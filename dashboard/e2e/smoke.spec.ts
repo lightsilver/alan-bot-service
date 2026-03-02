@@ -379,4 +379,185 @@ test.describe('Alan dashboard smoke', () => {
       )
       .toBe(simulateContent);
   });
+
+  test('chat page asset controls can switch and toggle worldbook/preset', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    const wbA = `pw-chat-wb-a-${stamp}`;
+    const wbB = `pw-chat-wb-b-${stamp}`;
+    const presetA = `pw-chat-preset-a-${stamp}`;
+    const presetB = `pw-chat-preset-b-${stamp}`;
+
+    const uploadWorldbook = async (name: string) => {
+      const res = await page.request.post('/api/v1/worldbooks/upload', {
+        multipart: {
+          worldbook: {
+            name: `${name}.json`,
+            mimeType: 'application/json',
+            buffer: Buffer.from(
+              JSON.stringify({
+                name,
+                entries: [
+                  {
+                    keys: [`key-${name}`],
+                    content: `content-${name}`,
+                    enabled: true,
+                  },
+                ],
+              }),
+            ),
+          },
+        },
+      });
+      expect(res.ok()).toBeTruthy();
+      const payload = await res.json();
+      return payload.data?.worldbook?.id as string;
+    };
+
+    const uploadPreset = async (name: string) => {
+      const res = await page.request.post('/api/v1/presets/upload', {
+        multipart: {
+          preset: {
+            name: `${name}.json`,
+            mimeType: 'application/json',
+            buffer: Buffer.from(
+              JSON.stringify({
+                temperature: 0.7,
+                top_p: 0.9,
+                prompts: [
+                  {
+                    identifier: `id-${name}`,
+                    name,
+                    role: 'system',
+                    content: `You are ${name}.`,
+                    marker: false,
+                    injection_position: 0,
+                    injection_depth: 0,
+                    injection_order: 100,
+                    forbid_overrides: false,
+                    enabled: true,
+                  },
+                ],
+                prompt_order: [
+                  {
+                    character_id: 100000,
+                    order: [
+                      { identifier: `id-${name}`, enabled: true },
+                      { identifier: 'chatHistory', enabled: true },
+                    ],
+                  },
+                ],
+              }),
+            ),
+          },
+        },
+      });
+      expect(res.ok()).toBeTruthy();
+      const payload = await res.json();
+      return payload.data?.preset?.id as string;
+    };
+
+    const wbAId = await uploadWorldbook(wbA);
+    await uploadWorldbook(wbB);
+    const presetAId = await uploadPreset(presetA);
+    await uploadPreset(presetB);
+
+    await page.goto('/chat');
+    await expect(page).toHaveURL(/\/chat$/);
+
+    await expect(
+      page.locator('label:has-text("Worldbook") select').first(),
+    ).toBeVisible();
+    await expect(
+      page.locator('label:has-text("Preset") select').first(),
+    ).toBeVisible();
+
+    await page
+      .locator('label:has-text("Worldbook") select')
+      .first()
+      .selectOption(wbAId);
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/v1/worldbooks');
+        if (!res.ok()) return null;
+        const payload = await res.json();
+        const active = payload.data?.worldbooks?.find(
+          (item: { active?: boolean }) => item.active === true,
+        );
+        return active?.id ?? null;
+      })
+      .toBe(wbAId);
+
+    await page.getByRole('button', { name: 'Disable WB' }).click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/v1/worldbooks');
+        if (!res.ok()) return null;
+        const payload = await res.json();
+        const active = payload.data?.worldbooks?.find(
+          (item: { active?: boolean }) => item.active === true,
+        );
+        return active?.enabled ?? null;
+      })
+      .toBe(false);
+
+    await page.getByRole('button', { name: 'Enable WB' }).click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/v1/worldbooks');
+        if (!res.ok()) return null;
+        const payload = await res.json();
+        const active = payload.data?.worldbooks?.find(
+          (item: { active?: boolean }) => item.active === true,
+        );
+        return active?.enabled ?? null;
+      })
+      .toBe(true);
+
+    await expect(
+      page.locator('label:has-text("Preset") select').first(),
+    ).toBeEnabled();
+    await page
+      .locator('label:has-text("Preset") select')
+      .first()
+      .selectOption(presetAId);
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/v1/presets');
+        if (!res.ok()) return null;
+        const payload = await res.json();
+        const active = payload.data?.presets?.find(
+          (item: { active?: boolean }) => item.active === true,
+        );
+        return active?.id ?? null;
+      })
+      .toBe(presetAId);
+
+    await page.getByRole('button', { name: 'Disable Preset' }).click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/v1/presets');
+        if (!res.ok()) return null;
+        const payload = await res.json();
+        const active = payload.data?.presets?.find(
+          (item: { active?: boolean }) => item.active === true,
+        );
+        return active?.enabled ?? null;
+      })
+      .toBe(false);
+
+    await page.getByRole('button', { name: 'Enable Preset' }).click();
+    await expect
+      .poll(async () => {
+        const res = await page.request.get('/api/v1/presets');
+        if (!res.ok()) return null;
+        const payload = await res.json();
+        const active = payload.data?.presets?.find(
+          (item: { active?: boolean }) => item.active === true,
+        );
+        return active?.enabled ?? null;
+      })
+      .toBe(true);
+  });
 });
