@@ -293,7 +293,7 @@
 
 1. 所有新增能力均有 API，不依赖前端私有逻辑。
 2. API 返回结构统一，错误码统一。
-3. 提供接口文档与示例 payload（见 `docs/debug-console-api-v1-examples.md`）。
+3. 提供接口文档与示例 payload（见 `docs/debug-console-api-v1-examples.md` 与 `docs/debug-console-api-v1-openapi.yaml`）。
 
 ### 11.3 质量验收
 

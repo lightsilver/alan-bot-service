@@ -3,6 +3,8 @@
 Date: 2026-03-02  
 Scope: `/api/v1/*` (dashboard + external integrators)
 
+OpenAPI Draft: `docs/debug-console-api-v1-openapi.yaml`
+
 ## 1. Common Response Envelope
 
 Success:

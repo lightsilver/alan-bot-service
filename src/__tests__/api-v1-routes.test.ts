@@ -20,6 +20,81 @@ type Envelope<T> = {
   error?: { code?: string; message?: string };
 };
 
+async function uploadWorldbook(app: Hono, name: string): Promise<string> {
+  const body = new FormData();
+  body.set('worldbook', new File(
+    [JSON.stringify({
+      name,
+      entries: [
+        { keys: [`key-${name}`], content: `content-${name}`, enabled: true },
+      ],
+    })],
+    `${name}.json`,
+    { type: 'application/json' },
+  ));
+
+  const res = await app.request('http://local/api/v1/worldbooks/upload', {
+    method: 'POST',
+    body,
+  });
+  const payload = await res.json() as Envelope<{
+    status: 'ok';
+    worldbook: { id: string };
+  }>;
+  expect(res.status).toBe(201);
+  expect(payload.ok).toBe(true);
+  expect(typeof payload.data.worldbook.id).toBe('string');
+  return payload.data.worldbook.id;
+}
+
+async function uploadPreset(app: Hono, name: string): Promise<string> {
+  const body = new FormData();
+  body.set('preset', new File(
+    [JSON.stringify({
+      temperature: 0.7,
+      top_p: 0.9,
+      prompts: [
+        {
+          identifier: `id-${name}`,
+          name,
+          role: 'system',
+          content: `You are ${name}.`,
+          marker: false,
+          injection_position: 0,
+          injection_depth: 0,
+          injection_order: 100,
+          forbid_overrides: false,
+          enabled: true,
+        },
+      ],
+      prompt_order: [
+        {
+          character_id: 100000,
+          order: [
+            { identifier: `id-${name}`, enabled: true },
+            { identifier: 'chatHistory', enabled: true },
+          ],
+        },
+      ],
+    })],
+    `${name}.json`,
+    { type: 'application/json' },
+  ));
+
+  const res = await app.request('http://local/api/v1/presets/upload', {
+    method: 'POST',
+    body,
+  });
+  const payload = await res.json() as Envelope<{
+    status: 'ok';
+    preset: { id: string };
+  }>;
+  expect(res.status).toBe(201);
+  expect(payload.ok).toBe(true);
+  expect(typeof payload.data.preset.id).toBe('string');
+  return payload.data.preset.id;
+}
+
 function makeConfig(workspacePath: string): AlanConfig {
   return {
     port: 3099,
@@ -119,5 +194,86 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(400);
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
+  });
+
+  it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
+    const app = makeApp(engine);
+    const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);
+    const presetId = await uploadPreset(app, `preset-${Date.now()}`);
+
+    const disableWorldbookRes = await app.request(
+      `http://local/api/v1/worldbooks/${worldbookId}/disable`,
+      { method: 'POST' },
+    );
+    const disableWorldbookPayload = await disableWorldbookRes.json() as Envelope<{
+      status: 'ok';
+      worldbook: { id: string; enabled: boolean };
+    }>;
+    expect(disableWorldbookRes.status).toBe(200);
+    expect(disableWorldbookPayload.ok).toBe(true);
+    expect(disableWorldbookPayload.data.worldbook.enabled).toBe(false);
+
+    const enableWorldbookRes = await app.request(
+      `http://local/api/v1/worldbooks/${worldbookId}/enable`,
+      { method: 'POST' },
+    );
+    const enableWorldbookPayload = await enableWorldbookRes.json() as Envelope<{
+      status: 'ok';
+      worldbook: { id: string; enabled: boolean };
+    }>;
+    expect(enableWorldbookRes.status).toBe(200);
+    expect(enableWorldbookPayload.ok).toBe(true);
+    expect(enableWorldbookPayload.data.worldbook.enabled).toBe(true);
+
+    const disablePresetRes = await app.request(
+      `http://local/api/v1/presets/${presetId}/disable`,
+      { method: 'POST' },
+    );
+    const disablePresetPayload = await disablePresetRes.json() as Envelope<{
+      status: 'ok';
+      preset: { id: string; enabled: boolean };
+    }>;
+    expect(disablePresetRes.status).toBe(200);
+    expect(disablePresetPayload.ok).toBe(true);
+    expect(disablePresetPayload.data.preset.enabled).toBe(false);
+
+    const enablePresetRes = await app.request(
+      `http://local/api/v1/presets/${presetId}/enable`,
+      { method: 'POST' },
+    );
+    const enablePresetPayload = await enablePresetRes.json() as Envelope<{
+      status: 'ok';
+      preset: { id: string; enabled: boolean };
+    }>;
+    expect(enablePresetRes.status).toBe(200);
+    expect(enablePresetPayload.ok).toBe(true);
+    expect(enablePresetPayload.data.preset.enabled).toBe(true);
+  });
+
+  it('normalizes debug simulate server errors with v1 error envelope', async () => {
+    const app = makeApp(engine);
+    const originalRun = engine.run;
+    (engine as { run: typeof engine.run }).run = async () => {
+      throw new Error('forced simulate failure');
+    };
+
+    try {
+      const res = await app.request('http://local/api/v1/debug/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trigger: 'user_message',
+          content: 'hello',
+        }),
+      });
+      const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+      expect(res.status).toBe(500);
+      expect(payload.ok).toBe(false);
+      expect(payload.error?.code).toBe('HTTP_500');
+      expect(payload.error?.message).toContain('forced simulate failure');
+    } finally {
+      (engine as { run: typeof engine.run }).run = originalRun;
+    }
   });
 });

@@ -1,0 +1,690 @@
+openapi: 3.1.0
+info:
+  title: Alan Debug Console API
+  version: 1.0.0-draft
+  description: |
+    API-first debug console contract for Alan engine.
+    This is a draft OpenAPI spec for `/api/v1` endpoints.
+    Date: 2026-03-02
+servers:
+  - url: http://127.0.0.1:7089
+    description: Local internal server
+tags:
+  - name: Health
+  - name: State
+  - name: Cards
+  - name: Presets
+  - name: Worldbooks
+  - name: Models
+  - name: Chat
+  - name: Debug
+paths:
+  /api/v1/health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: Health status
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/HealthData'
+  /api/v1/state:
+    get:
+      tags: [State]
+      summary: Aggregated runtime state
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/metrics:
+    get:
+      tags: [State]
+      summary: Recent coordinator metrics
+      parameters:
+        - in: query
+          name: last
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 20
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+
+  /api/v1/cards:
+    get:
+      tags: [Cards]
+      summary: List imported cards
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/cards/upload:
+    post:
+      tags: [Cards]
+      summary: Upload card (.png/.json)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                card:
+                  type: string
+                  format: binary
+              required: [card]
+      responses:
+        '201':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/cards/{id}:
+    get:
+      tags: [Cards]
+      summary: Get card detail
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/cards/{id}/activate:
+    post:
+      tags: [Cards]
+      summary: Activate card
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/presets:
+    get:
+      tags: [Presets]
+      summary: List imported presets
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/presets/upload:
+    post:
+      tags: [Presets]
+      summary: Upload preset (.json)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                preset:
+                  type: string
+                  format: binary
+              required: [preset]
+      responses:
+        '201':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/presets/{id}:
+    get:
+      tags: [Presets]
+      summary: Get preset detail
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/presets/{id}/activate:
+    post:
+      tags: [Presets]
+      summary: Activate preset
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/presets/{id}/enable:
+    post:
+      tags: [Presets]
+      summary: Enable preset
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/presets/{id}/disable:
+    post:
+      tags: [Presets]
+      summary: Disable preset
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/worldbooks:
+    get:
+      tags: [Worldbooks]
+      summary: List imported worldbooks
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/worldbooks/upload:
+    post:
+      tags: [Worldbooks]
+      summary: Upload worldbook (.json)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                worldbook:
+                  type: string
+                  format: binary
+              required: [worldbook]
+      responses:
+        '201':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/worldbooks/{id}:
+    get:
+      tags: [Worldbooks]
+      summary: Get worldbook detail
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/worldbooks/{id}/activate:
+    post:
+      tags: [Worldbooks]
+      summary: Activate worldbook
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/worldbooks/{id}/enable:
+    post:
+      tags: [Worldbooks]
+      summary: Enable worldbook
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/worldbooks/{id}/disable:
+    post:
+      tags: [Worldbooks]
+      summary: Disable worldbook
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/models:
+    get:
+      tags: [Models]
+      summary: List model registry and active assignment
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+    post:
+      tags: [Models]
+      summary: Add model entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddModelRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/models/parse:
+    post:
+      tags: [Models]
+      summary: Parse pasted provider config text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+              required: [text]
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/models/probe:
+    post:
+      tags: [Models]
+      summary: Probe provider connectivity and detect format
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                base_url:
+                  type: string
+                api_key:
+                  type: string
+              required: [base_url]
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/models/active:
+    put:
+      tags: [Models]
+      summary: Set active model for s1/s2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role:
+                  type: string
+                  enum: [s1, s2]
+                id:
+                  type: string
+              required: [role, id]
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/models/{id}:
+    delete:
+      tags: [Models]
+      summary: Delete model entry
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/chat/sessions:
+    get:
+      tags: [Chat]
+      summary: List recent sessions
+      parameters:
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/chat/history:
+    get:
+      tags: [Chat]
+      summary: Get chat history
+      parameters:
+        - in: query
+          name: session_id
+          schema:
+            type: string
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 500
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/chat/messages:
+    post:
+      tags: [Chat]
+      summary: Run one message (non-stream)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatMessageRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /api/v1/chat/messages/stream:
+    post:
+      tags: [Chat]
+      summary: Run one message with SSE stream
+      description: |
+        Event order:
+        1) `start` — trace metadata
+        2) `delta` — text chunks (repeat)
+        3) `done` — final reply + metrics snapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatMessageRequest'
+      responses:
+        '200':
+          description: SSE stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: |
+                  event: start
+                  data: {"type":"start","trace_id":"tr_x","decision":"reply"}
+
+                  event: delta
+                  data: {"type":"delta","text":"hello"}
+
+                  event: done
+                  data: {"type":"done","trace_id":"tr_x","decision":"reply","reply":"hello"}
+        '400':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+
+  /api/v1/debug/simulate:
+    post:
+      tags: [Debug]
+      summary: Manually simulate one event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulateRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '500':
+          $ref: '#/components/responses/Error'
+  /api/v1/debug/traces:
+    get:
+      tags: [Debug]
+      summary: Get recent traces
+      parameters:
+        - in: query
+          name: last
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+  /api/v1/debug/traces/{id}:
+    get:
+      tags: [Debug]
+      summary: Get trace by id
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/debug/wi/explain:
+    post:
+      tags: [Debug]
+      summary: Explain WI retrieval scores
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                timestamp:
+                  type: string
+                  format: date-time
+                top_k:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                include_disabled:
+                  type: boolean
+              required: [content]
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/debug/faults:
+    get:
+      tags: [Debug]
+      summary: Get current fault injection state
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags: [Debug]
+      summary: Update fault injection state (debug mode)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/debug/faults/presets:
+    get:
+      tags: [Debug]
+      summary: List fault presets
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/debug/faults/presets/{id}:
+    post:
+      tags: [Debug]
+      summary: Apply fault preset
+      parameters:
+        - $ref: '#/components/parameters/IdPath'
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+  /api/v1/debug/export:
+    get:
+      tags: [Debug]
+      summary: Export debug bundle
+      parameters:
+        - in: query
+          name: metrics_last
+          schema: { type: integer }
+        - in: query
+          name: traces_last
+          schema: { type: integer }
+        - in: query
+          name: sessions_limit
+          schema: { type: integer }
+        - in: query
+          name: messages_limit
+          schema: { type: integer }
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '404':
+          $ref: '#/components/responses/Error'
+
+components:
+  parameters:
+    IdPath:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+  responses:
+    Success:
+      description: Success envelope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/SuccessEnvelope'
+    Error:
+      description: Error envelope
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    SuccessEnvelope:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          const: true
+        data:
+          type: object
+          additionalProperties: true
+      required: [ok, data]
+    ErrorEnvelope:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          const: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+          required: [code, message]
+      required: [ok, error]
+    HealthData:
+      type: object
+      properties:
+        status:
+          type: string
+          example: ok
+        agent_id:
+          type: string
+        uptime_s:
+          type: integer
+      required: [status, agent_id, uptime_s]
+    ChatMessageRequest:
+      type: object
+      properties:
+        message:
+          type: string
+          minLength: 1
+        trigger:
+          type: string
+          enum:
+            - user_message
+            - heartbeat
+            - cron
+            - direct_message
+            - social_notification
+            - fact_sync
+            - system_event
+          default: user_message
+        timestamp:
+          type: string
+          format: date-time
+        metadata:
+          type: object
+          additionalProperties: true
+      required: [message]
+    SimulateRequest:
+      type: object
+      properties:
+        trigger:
+          type: string
+          enum:
+            - user_message
+            - heartbeat
+            - cron
+            - direct_message
+            - social_notification
+            - fact_sync
+            - system_event
+        content:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+      required: [trigger, content]
+    AddModelRequest:
+      type: object
+      properties:
+        label:
+          type: string
+        base_url:
+          type: string
+        api_key:
+          type: string
+        model_id:
+          type: string
+        role:
+          type: string
+          enum: [s1, s2]
+        api_format:
+          type: string
+          enum: [anthropic, openai]
+      required: [label, base_url, model_id, role]
