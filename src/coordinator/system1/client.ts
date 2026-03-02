@@ -1,15 +1,20 @@
 /**
  * System 1 — LLM client with tool_use parsing and degradation chain.
  * PRD v6.0 §3.2
+ *
+ * Uses the dual-format LLM adapter to support both Anthropic and OpenAI providers.
  */
 
 import type { System1Output, EmotionDimension, EventImportance } from '../../types/index.js';
 import type { System1CallParams } from './types.js';
 import { buildSystem1Prompt } from './prompt.js';
 import { PROCESS_EVENT_TOOL } from './schema.js';
+import { callLLM } from '../../llm/adapter.js';
+import type { ApiFormat } from '../../llm/adapter.js';
 
 const VALID_IMPORTANCES = new Set([0.0, 0.3, 0.6, 1.0]);
 const EMOTION_DIMENSIONS: EmotionDimension[] = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'];
+const DEFAULT_SYSTEM1_TIMEOUT_MS = 20_000;
 
 function clamp(min: number, max: number, v: number): number {
   return Math.min(max, Math.max(min, v));
@@ -72,6 +77,8 @@ export interface System1Config {
   baseUrl: string;
   model: string;
   apiKey?: string;
+  apiFormat?: ApiFormat;
+  timeoutMs?: number;
 }
 
 /**
@@ -90,60 +97,33 @@ export async function callSystem1(
   const promptParams = { ...params, previousImpulse: params.oldImpulse ?? params.previousImpulse };
   const { system, messages } = buildSystem1Prompt(promptParams);
 
-  const url = `${config.baseUrl.replace(/\/$/, '')}/v1/messages`;
+  const format = config.apiFormat ?? 'anthropic';
 
-  const body = {
+  const result = await callLLM({
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
     model: config.model,
-    max_tokens: 2048,
+    format,
     system,
     messages,
-    tools: [PROCESS_EVENT_TOOL],
-    tool_choice: { type: 'auto' },
-  };
+    maxTokens: 2048,
+    tools: [PROCESS_EVENT_TOOL as unknown as { name: string; description: string; input_schema: Record<string, unknown> }],
+    toolChoice: { type: 'auto' },
+    timeoutMs: config.timeoutMs ?? DEFAULT_SYSTEM1_TIMEOUT_MS,
+  });
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  };
-  if (config.apiKey) {
-    headers['x-api-key'] = config.apiKey;
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  if (!response.ok) {
-    return null;
-  }
-
-  const data = await response.json() as {
-    content?: Array<{ type: string; name?: string; input?: Record<string, unknown>; text?: string }>;
-  };
-
-  if (!data.content || !Array.isArray(data.content)) return null;
+  if (!result || !result.content || result.content.length === 0) return null;
 
   // Path a: look for tool_use block
-  const toolBlock = data.content.find(b => b.type === 'tool_use' && b.name === 'process_event');
-  if (toolBlock?.input) {
+  const toolBlock = result.content.find(b => b.type === 'tool_use' && b.name === 'process_event');
+  if (toolBlock && toolBlock.type === 'tool_use') {
     return sanitizeOutput(toolBlock.input);
   }
 
   // Path b: try regex from text blocks
-  const textContent = data.content
-    .filter(b => b.type === 'text' && b.text)
-    .map(b => b.text!)
+  const textContent = result.content
+    .filter(b => b.type === 'text' && 'text' in b)
+    .map(b => (b as { type: 'text'; text: string }).text)
     .join('\n');
 
   if (textContent) {

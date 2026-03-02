@@ -39,15 +39,15 @@ export function ChatPanel() {
   }, [messages]);
 
   const handleSend = useCallback(async (text: string) => {
-    // Add user message
-    setMessages(prev => [...prev, { role: 'user', content: text, timestamp: new Date().toISOString() }]);
+    const now = new Date().toISOString();
+    setMessages(prev => [
+      ...prev,
+      { role: 'user', content: text, timestamp: now },
+      { role: 'assistant', content: '', timestamp: now },
+    ]);
     setStreaming(true);
 
-    // Stream response
     let accumulated = '';
-    const assistantIdx = messages.length + 1; // Position of assistant message
-
-    setMessages(prev => [...prev, { role: 'assistant', content: '', timestamp: new Date().toISOString() }]);
 
     try {
       for await (const chunk of streamChat(text)) {
@@ -76,11 +76,14 @@ export function ChatPanel() {
     } finally {
       setStreaming(false);
     }
-  }, [messages.length]);
+  }, []);
 
   return (
-    <div className="flex flex-col h-full">
-      <div ref={scrollRef} className="flex-1 overflow-y-auto py-4 space-y-1">
+    <div className="flex flex-1 min-h-0 flex-col">
+      <div
+        ref={scrollRef}
+        className="flex-1 min-h-0 overflow-y-auto px-2 py-4 space-y-1"
+      >
         {messages.length === 0 && (
           <div className="flex items-center justify-center h-full text-[var(--text-muted)] text-sm">
             Send a message to start chatting

@@ -35,12 +35,13 @@ export function loadConfig(): AlanConfig {
     event_bus_url: env('ALAN_EVENT_BUS_URL', ''),
     event_bus_key: env('ALAN_EVENT_BUS_KEY', ''),
     agent_id: env('ALAN_AGENT_ID', 'alan-default'),
-    fire_threshold: envFloat('ALAN_FIRE_THRESHOLD', 0.6),
+    fire_threshold: envFloat('ALAN_FIRE_THRESHOLD', 0.15),
     user_message_increment: envFloat('ALAN_USER_MSG_INCREMENT', 0.1),
     session_timeout_hours: envInt('ALAN_SESSION_TIMEOUT_HOURS', 4),
     wi_weights: DEFAULT_WI_WEIGHTS,
     wi_activation_threshold: envFloat('ALAN_WI_THRESHOLD', 0.5),
     s1_api_key: process.env.ALAN_S1_API_KEY || undefined,
+    s1_timeout_ms: envInt('ALAN_S1_TIMEOUT_MS', 20_000),
     s2_api_key: process.env.ALAN_S2_API_KEY || undefined,
     s2_max_tokens: envInt('ALAN_S2_MAX_TOKENS', 4000),
     character_language: (env('ALAN_CHARACTER_LANGUAGE', 'zh') as 'zh' | 'en' | 'ja'),
@@ -55,5 +56,11 @@ export function loadConfig(): AlanConfig {
       ? process.env.ALAN_DISABLED_GUARDS.split(',').map(s => s.trim()).filter(Boolean)
       : undefined,
     sampling_preset: (process.env.ALAN_SAMPLING_PRESET as 'balanced' | 'creative' | 'controlled' | undefined) ?? undefined,
+    system1_api_format: (env('ALAN_S1_API_FORMAT', 'anthropic') as 'anthropic' | 'openai'),
+    system2_api_format: (env('ALAN_S2_API_FORMAT', 'anthropic') as 'anthropic' | 'openai'),
+    parse_llm_base_url: env('ALAN_PARSE_LLM_BASE_URL', 'https://api.siliconflow.cn'),
+    parse_llm_api_key: process.env.ALAN_PARSE_LLM_API_KEY || undefined,
+    parse_llm_model: env('ALAN_PARSE_LLM_MODEL', 'Pro/moonshotai/Kimi-K2.5'),
+    debug_mode: env('ALAN_DEBUG_MODE', 'false') === 'true',
   };
 }

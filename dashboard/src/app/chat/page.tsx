@@ -13,14 +13,14 @@ export default function ChatPage() {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full min-h-0">
       {/* Left — Card List */}
       <div className="w-[240px] border-r border-[var(--border)] overflow-y-auto bg-[var(--bg-surface)]">
         <CardList onSelectCard={setSelectedCardId} />
       </div>
 
       {/* Center — Chat */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <div className="border-b border-[var(--border)] bg-[var(--bg-surface)]">
           <div className="px-4 py-2 text-sm font-medium">
             {state?.card?.character_name ?? 'Alan Chat'}

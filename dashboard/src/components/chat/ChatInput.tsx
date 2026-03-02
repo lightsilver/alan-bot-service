@@ -36,8 +36,8 @@ export function ChatInput({ onSend, disabled }: Props) {
   };
 
   return (
-    <div className="border-t border-[var(--border)] p-3">
-      <div className="flex items-end gap-2 bg-[var(--bg-elevated)] rounded-xl px-3 py-2">
+    <div className="border-t border-[var(--border)] bg-[var(--bg-surface)] p-3">
+      <div className="flex items-end gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-2 focus-within:border-[var(--accent)]">
         <textarea
           ref={textareaRef}
           value={text}
@@ -47,9 +47,10 @@ export function ChatInput({ onSend, disabled }: Props) {
           placeholder="Type a message..."
           disabled={disabled}
           rows={1}
-          className="flex-1 bg-transparent resize-none outline-none text-sm text-[var(--text)] placeholder:text-[var(--text-dim)] max-h-[150px]"
+          className="min-h-[24px] max-h-[150px] flex-1 resize-none bg-transparent text-sm leading-6 text-[var(--text)] outline-none placeholder:text-[var(--text-dim)]"
         />
         <button
+          type="button"
           onClick={handleSend}
           disabled={disabled || !text.trim()}
           className="p-1.5 rounded-lg bg-[var(--accent)] text-white disabled:opacity-30 hover:bg-[var(--accent-hover)] transition-colors"

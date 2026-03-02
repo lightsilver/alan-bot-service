@@ -275,50 +275,122 @@ export async function* streamChat(message: string): AsyncGenerator<string> {
   });
 
   if (!res.ok || !res.body) {
-    throw new Error(`Chat failed: ${res.status}`);
+    const raw = await res.text().catch(() => '');
+    let serverMessage = '';
+    try {
+      const payload = JSON.parse(raw) as {
+        error?: { message?: string };
+      };
+      serverMessage = payload.error?.message ?? '';
+    } catch {
+      serverMessage = raw.slice(0, 200);
+    }
+
+    // Fallback: if stream endpoint fails, try non-stream endpoint once.
+    try {
+      const fallback = await v1<{
+        trace_id: string;
+        decision: string;
+        reply: string;
+      }>('/api/v1/chat/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      if (fallback.reply) {
+        yield fallback.reply;
+        return;
+      }
+    } catch {
+      // continue to throw original stream error
+    }
+
+    throw new Error(
+      `Chat failed: ${res.status}${serverMessage ? ` - ${serverMessage}` : ''}`,
+    );
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let hasDelta = false;
+
+  const parseEvent = (rawEvent: string): {
+    eventType: string;
+    data: string;
+  } => {
+    let eventType = '';
+    const dataLines: string[] = [];
+
+    for (const line of rawEvent.split(/\r?\n/)) {
+      if (line.startsWith('event:')) {
+        eventType = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+
+    return {
+      eventType,
+      data: dataLines.join('\n'),
+    };
+  };
 
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
 
     buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split('\n\n');
+    const events = buffer.split(/\r?\n\r?\n/);
     buffer = events.pop() ?? '';
 
     for (const rawEvent of events) {
-      let eventType = '';
-      let data = '';
-
-      for (const line of rawEvent.split('\n')) {
-        if (line.startsWith('event:')) {
-          eventType = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          data += line.slice(5).trim();
-        }
-      }
+      const { eventType, data } = parseEvent(rawEvent);
 
       if (!data) continue;
 
       try {
         const event = JSON.parse(data);
         if (eventType === 'delta' && event.type === 'delta' && typeof event.text === 'string') {
+          hasDelta = true;
           yield event.text;
         }
         if (eventType === 'error') {
           throw new Error(event.message ?? 'Streaming failed');
         }
         if (eventType === 'done') {
+          if (
+            !hasDelta &&
+            typeof event.reply === 'string' &&
+            event.reply.length > 0
+          ) {
+            yield event.reply;
+          }
           return;
         }
       } catch (err) {
         if (eventType === 'error' && err instanceof Error) {
           throw err;
         }
+      }
+    }
+  }
+
+  if (buffer.trim().length > 0) {
+    const { eventType, data } = parseEvent(buffer);
+    if (data) {
+      try {
+        const event = JSON.parse(data) as { reply?: string; type?: string };
+        if (
+          eventType === 'done' &&
+          !hasDelta &&
+          typeof event.reply === 'string' &&
+          event.reply.length > 0
+        ) {
+          yield event.reply;
+        }
+      } catch {
+        // ignore incomplete trailing chunk
       }
     }
   }
