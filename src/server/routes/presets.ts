@@ -16,6 +16,7 @@ interface PresetManifestEntry {
   source_name: string;
   file: string;
   active: boolean;
+  enabled?: boolean;
   imported_at: string;
 }
 
@@ -34,7 +35,12 @@ function manifestPath(workspace: string): string {
 function loadManifest(workspace: string): PresetManifest {
   const p = manifestPath(workspace);
   if (fs.existsSync(p)) {
-    return JSON.parse(fs.readFileSync(p, 'utf-8')) as PresetManifest;
+    const manifest = JSON.parse(fs.readFileSync(p, 'utf-8')) as PresetManifest;
+    // Backward compatibility: manifests written before "enabled" existed.
+    for (const preset of manifest.presets) {
+      if (preset.enabled === undefined) preset.enabled = true;
+    }
+    return manifest;
   }
   return { presets: [] };
 }
@@ -89,6 +95,7 @@ export function presetRoutes(engine: AlanEngine) {
         source_name: parsed.source_name,
         file: savedName,
         active: true,
+        enabled: true,
         imported_at: new Date().toISOString(),
       });
       saveManifest(ws, manifest);
@@ -166,6 +173,28 @@ export function presetRoutes(engine: AlanEngine) {
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 500);
     }
+  });
+
+  app.post('/admin/presets/:id/enable', (c) => {
+    const id = c.req.param('id');
+    const manifest = loadManifest(ws);
+    const entry = manifest.presets.find(p => p.id === id);
+    if (!entry) return c.json({ error: 'preset not found' }, 404);
+
+    entry.enabled = true;
+    saveManifest(ws, manifest);
+    return c.json({ status: 'ok', preset: { id, enabled: true } });
+  });
+
+  app.post('/admin/presets/:id/disable', (c) => {
+    const id = c.req.param('id');
+    const manifest = loadManifest(ws);
+    const entry = manifest.presets.find(p => p.id === id);
+    if (!entry) return c.json({ error: 'preset not found' }, 404);
+
+    entry.enabled = false;
+    saveManifest(ws, manifest);
+    return c.json({ status: 'ok', preset: { id, enabled: false } });
   });
 
   return app;

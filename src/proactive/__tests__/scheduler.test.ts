@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   computeNextInterval,
   getTimeOfDayFactor,
@@ -83,6 +83,14 @@ describe('getRecencyFactor', () => {
 });
 
 describe('computeNextInterval', () => {
+  beforeEach(() => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('high impulse → shorter interval', () => {
     const emotion = makeEmotion({ last_interaction: new Date().toISOString() });
     // Use timezone_offset_hours to force active daytime hours

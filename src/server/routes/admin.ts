@@ -2,9 +2,17 @@ import { Hono } from 'hono';
 import { importCard } from '../../card-import/index.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
 import type { AlanEngine } from '../engine.js';
+import type { TriggerType } from '../../types/actions.js';
 
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
+
+  type SimulateBody = {
+    trigger?: TriggerType;
+    content?: string;
+    timestamp?: string;
+    metadata?: Record<string, unknown>;
+  };
 
   app.post('/admin/reimport', async (c) => {
     const body = await c.req.json<{ card_path?: string }>().catch(() => ({} as { card_path?: string }));
@@ -64,6 +72,32 @@ export function adminRoutes(engine: AlanEngine) {
         status: 'ok',
         decision: result.decision,
         actions: result.actions.map(a => a.type),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.post('/admin/simulate', async (c) => {
+    const body = await c.req.json<SimulateBody>().catch(() => null);
+    if (!body?.content || body.content.trim().length === 0) {
+      return c.json({ status: 'error', message: 'content is required' }, 400);
+    }
+
+    try {
+      const result = await engine.run({
+        trigger: body.trigger ?? 'user_message',
+        content: body.content,
+        timestamp: body.timestamp ?? new Date().toISOString(),
+        metadata: body.metadata,
+      });
+
+      return c.json({
+        status: 'ok',
+        decision: result.decision,
+        reply: result.reply ?? '',
+        actions: result.actions,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
