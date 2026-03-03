@@ -20,6 +20,7 @@ import { MetricsWriter } from '../storage/metrics.js';
 import { TraceWriter } from '../storage/traces.js';
 import { FaultInjectionStore } from '../storage/faults.js';
 import { makeEmotionState } from '../emotion/calculator.js';
+import { makeDefaultMemoryPools } from '../emotion/dynamics.js';
 import { mapSocialEvent } from '../social/event-mapper.js';
 import type { SocialEvent } from '../social/types.js';
 import type { CardData } from '../card-import/mapper.js';
@@ -207,12 +208,14 @@ export class AlanEngine {
     const tick = async () => {
       try {
         // Heartbeat
-        await fetch(`${this.config.event_bus_url}/agents/${this.config.agent_id}/heartbeat`, {
+        await fetch(`${this.config.event_bus_url}/agents/heartbeat`, {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: this.config.agent_id }),
         });
         // Poll events
         const res = await fetch(
-          `${this.config.event_bus_url}/agents/${this.config.agent_id}/events?limit=10`,
+          `${this.config.event_bus_url}/events/poll/${this.config.agent_id}`,
         );
         if (!res.ok) return;
         const events = (await res.json()) as SocialEvent[];
@@ -263,12 +266,14 @@ export class AlanEngine {
         {
           current: makeEmotionState(0.5),
           baseline: makeEmotionState(0.5),
-          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-          last_interaction: new Date().toISOString(),
-          session_start: new Date().toISOString(),
-        },
-        'suppress',
-      );
+            suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+            last_interaction: new Date().toISOString(),
+            session_start: new Date().toISOString(),
+            custom_emotions: {},
+            memory_pools: makeDefaultMemoryPools(),
+          },
+          'suppress',
+        );
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
@@ -304,12 +309,14 @@ export class AlanEngine {
       this.emotionStore.write(ws, {
         current: defaultState,
         baseline: defaultState,
-        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-        last_interaction: now,
-        session_start: now,
-      });
-      emotionInitialized = true;
-    }
+          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+          last_interaction: now,
+          session_start: now,
+          custom_emotions: {},
+          memory_pools: makeDefaultMemoryPools(),
+        });
+        emotionInitialized = true;
+      }
 
     // 4. Write initial IMPULSE.md if missing
     const impulsePath = path.join(ws, 'IMPULSE.md');

@@ -5,11 +5,18 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EmotionSnapshot, EmotionState, SuppressionFatigue } from '../types/index.js';
+import type {
+  CustomEmotionState,
+  EmotionSnapshot,
+  EmotionState,
+  MemoryPools,
+  SuppressionFatigue,
+} from '../types/index.js';
 
 const FILENAME = 'emotion_state.md';
 
 const EMOTION_DIMS = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'] as const;
+const DEFAULT_MEMORY_POOLS: MemoryPools = { attachment_pool: 0, stress_pool: 0 };
 
 export class EmotionStateStore {
   /** Read and parse emotion_state.md. Returns null if file missing or parse fails. */
@@ -41,6 +48,13 @@ export class EmotionStateStore {
     const origStreakKeys = Object.keys(snapshot.banned_word_streak ?? {}).length;
     const verifiedStreakKeys = Object.keys(verified.banned_word_streak ?? {}).length;
     if (origStreakKeys !== verifiedStreakKeys) return false;
+    const expectedCustom = snapshot.custom_emotions ?? {};
+    const actualCustom = verified.custom_emotions ?? {};
+    if (Object.keys(expectedCustom).length !== Object.keys(actualCustom).length) return false;
+    const expectedPools = snapshot.memory_pools ?? DEFAULT_MEMORY_POOLS;
+    const actualPools = verified.memory_pools ?? DEFAULT_MEMORY_POOLS;
+    if (Math.abs(expectedPools.attachment_pool - actualPools.attachment_pool) > 0.001) return false;
+    if (Math.abs(expectedPools.stress_pool - actualPools.stress_pool) > 0.001) return false;
     return true;
   }
 }
@@ -71,6 +85,13 @@ function serializeEmotionMd(s: EmotionSnapshot): string {
     '## Banned Word Streak',
     `- data: ${JSON.stringify(s.banned_word_streak ?? {})}`,
     '',
+    '## Memory Pools',
+    `- attachment_pool: ${(s.memory_pools?.attachment_pool ?? DEFAULT_MEMORY_POOLS.attachment_pool).toFixed(3)}`,
+    `- stress_pool: ${(s.memory_pools?.stress_pool ?? DEFAULT_MEMORY_POOLS.stress_pool).toFixed(3)}`,
+    '',
+    '## Custom Emotions',
+    `- data: ${JSON.stringify(s.custom_emotions ?? {})}`,
+    '',
   ];
   return lines.join('\n');
 }
@@ -84,7 +105,18 @@ function parseEmotionMd(content: string): EmotionSnapshot | null {
     if (!current || !baseline || !suppression || !meta) return null;
     const directiveHistory = parseDirectiveHistorySection(content);
     const bannedWordStreak = parseBannedWordStreakSection(content);
-    return { current, baseline, suppression, ...meta, directive_history: directiveHistory, banned_word_streak: bannedWordStreak };
+    const memoryPools = parseMemoryPoolsSection(content);
+    const customEmotions = parseCustomEmotionsSection(content);
+    return {
+      current,
+      baseline,
+      suppression,
+      ...meta,
+      directive_history: directiveHistory,
+      banned_word_streak: bannedWordStreak,
+      memory_pools: memoryPools,
+      custom_emotions: customEmotions,
+    };
   } catch {
     return null;
   }
@@ -151,6 +183,37 @@ function parseBannedWordStreakSection(content: string): Record<string, number> {
   if (!dataMatch) return {};
   try {
     return JSON.parse(dataMatch[1].trim()) as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+function parseMemoryPoolsSection(content: string): MemoryPools {
+  const regex = /## Memory Pools\n([\s\S]*?)(?=\n##|$)/;
+  const match = content.match(regex);
+  if (!match) return { ...DEFAULT_MEMORY_POOLS };
+  const block = match[1];
+  const attachment = extractNum(block, 'attachment_pool');
+  const stress = extractNum(block, 'stress_pool');
+  return {
+    attachment_pool: attachment ?? DEFAULT_MEMORY_POOLS.attachment_pool,
+    stress_pool: stress ?? DEFAULT_MEMORY_POOLS.stress_pool,
+  };
+}
+
+function parseCustomEmotionsSection(content: string): CustomEmotionState {
+  const regex = /## Custom Emotions\n([\s\S]*?)(?=\n##|$)/;
+  const match = content.match(regex);
+  if (!match) return {};
+  const dataMatch = match[1].match(/- data:\s*(.*)/);
+  if (!dataMatch) return {};
+  try {
+    const raw = JSON.parse(dataMatch[1].trim()) as Record<string, unknown>;
+    const parsed: CustomEmotionState = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'number' && Number.isFinite(v)) parsed[k] = v;
+    }
+    return parsed;
   } catch {
     return {};
   }

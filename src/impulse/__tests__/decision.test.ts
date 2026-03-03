@@ -41,40 +41,38 @@ describe('decideBehavior', () => {
     });
   });
 
-  describe('user_message trigger (3-zone)', () => {
-    const threshold = 0.6;
-    const hesitateFloor = threshold * 0.6; // 0.36
-
+  describe('user_message trigger (3-stage)', () => {
     it('replies when impulse >= threshold', () => {
       expect(decideBehavior(makeImpulse(0.7), 'user_message', makeSuppression())).toBe('reply');
     });
 
-    it('suppresses when impulse < hesitate floor', () => {
-      expect(decideBehavior(makeImpulse(0.3), 'user_message', makeSuppression())).toBe('suppress');
+    it('hesitates in middle band', () => {
+      expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression())).toBe('hesitate');
     });
 
-    it('hesitates in the middle zone with low consecutive_hesitate', () => {
-      expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression(0))).toBe('hesitate');
-      expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression(1))).toBe('hesitate');
+    it('suppresses when impulse is below lower threshold', () => {
+      expect(decideBehavior(makeImpulse(0.2), 'user_message', makeSuppression())).toBe('suppress');
+      expect(decideBehavior(makeImpulse(0.39), 'user_message', makeSuppression())).toBe('suppress');
     });
 
-    it('forces reply after 2 consecutive hesitations', () => {
+    it('does not keep hesitating forever', () => {
       expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression(2))).toBe('reply');
-      expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression(5))).toBe('reply');
+      expect(decideBehavior(makeImpulse(0.42), 'user_message', makeSuppression(3))).toBe('suppress');
     });
   });
 
-  describe('direct_message trigger (same as user_message)', () => {
-    it('replies when impulse >= threshold', () => {
-      expect(decideBehavior(makeImpulse(0.8), 'direct_message', makeSuppression())).toBe('reply');
+  describe('direct_message trigger (3-stage with reply bias)', () => {
+    it('replies with a small positive bias', () => {
+      expect(decideBehavior(makeImpulse(0.56), 'direct_message', makeSuppression())).toBe('reply');
     });
 
-    it('hesitates in middle zone', () => {
-      expect(decideBehavior(makeImpulse(0.5), 'direct_message', makeSuppression(0))).toBe('hesitate');
+    it('still hesitates/suppresses on lower impulse', () => {
+      expect(decideBehavior(makeImpulse(0.38), 'direct_message', makeSuppression())).toBe('hesitate');
+      expect(decideBehavior(makeImpulse(0.2), 'direct_message', makeSuppression())).toBe('suppress');
     });
 
-    it('forces reply after 2 hesitations', () => {
-      expect(decideBehavior(makeImpulse(0.5), 'direct_message', makeSuppression(2))).toBe('reply');
+    it('obeys consecutive hesitate cap', () => {
+      expect(decideBehavior(makeImpulse(0.45), 'direct_message', makeSuppression(2))).toBe('reply');
     });
   });
 });

@@ -2,7 +2,7 @@
  * ST Card V2 types and behavioral engine config.
  */
 
-import type { EmotionDimension } from '../types/index.js';
+import type { CustomEmotionDefinition, EmotionDimension } from '../types/index.js';
 
 /** ST Card V2 World Info entry (raw from card JSON) */
 export interface STCardWIEntry {
@@ -47,7 +47,7 @@ export interface BehavioralEngineConfig {
     suppress_ceiling?: number;
   };
   emotion_templates?: Record<string, Partial<Record<EmotionDimension, number>>>;
-  custom_emotions?: Record<string, { range: [number, number]; baseline: number }>;
+  custom_emotions?: Record<string, CustomEmotionDefinition>;
 }
 
 export interface STCardV2 {

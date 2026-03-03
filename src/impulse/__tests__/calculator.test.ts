@@ -78,4 +78,28 @@ describe('calculateImpulse', () => {
     // value ≈ 0.336, threshold 0.2 → fired
     expect(result.fired).toBe(true);
   });
+
+  it('adds memory pressure from attachment/stress pools', () => {
+    const base = calculateImpulse({
+      emotionDeltas: {},
+      suppressionCount: 0,
+      hoursSinceLastInteraction: 0,
+      eventImportance: 0,
+      consecutiveUnreplied: 0,
+    });
+    const withPools = calculateImpulse({
+      emotionDeltas: {},
+      suppressionCount: 0,
+      hoursSinceLastInteraction: 0,
+      eventImportance: 0,
+      consecutiveUnreplied: 0,
+      memoryPools: {
+        attachment_pool: 0.7,
+        stress_pool: 0.8,
+      },
+    });
+
+    expect((withPools.components.memory_pressure ?? 0)).toBeGreaterThan(0);
+    expect(withPools.value).toBeGreaterThan(base.value);
+  });
 });

@@ -53,17 +53,19 @@ npm run typecheck    # tsc --noEmit
 | `ALAN_S2_MODEL` | `claude-opus-4-6` | System 2 model name |
 | `ALAN_S2_TIMEOUT_MS` | `20000` | Timeout per System 2 attempt before retry/degrade |
 | `ALAN_EMBEDDING_URL` | `http://127.0.0.1:8080` | Embedding proxy URL |
-| `ALAN_EVENT_BUS_URL` | _(empty)_ | Event Bus URL (Phase 6) |
+| `ALAN_EVENT_BUS_URL` | _(empty)_ | Event Bus / social server URL |
 | `ALAN_EVENT_BUS_KEY` | _(empty)_ | Event Bus API key |
 | `ALAN_AGENT_ID` | `alan-default` | Agent identifier |
-| `ALAN_FIRE_THRESHOLD` | `0.6` | Impulse fire threshold |
+| `ALAN_FIRE_THRESHOLD` | `0.15` | Impulse fire threshold |
 | `ALAN_USER_MSG_INCREMENT` | `0.1` | Impulse increment per user message |
 | `ALAN_SESSION_TIMEOUT_HOURS` | `4` | Session timeout |
 | `ALAN_WI_THRESHOLD` | `0.5` | WI activation threshold |
 
 ## Status
 
-Phase 0 complete. All modules are built and wired together. System 1/2 LLM calls use placeholder/mock implementations — real LLM integration is Phase 1. Event Bus is Phase 6.
+Core engine + Debug Console API v1 are implemented and wired end-to-end.
+System 1/2 use real upstream LLM adapters with degrade fallback paths.
+Social/event-bus integration is optional and enabled when `ALAN_EVENT_BUS_URL` is configured.
 
 ## Debug Tenant Isolation
 

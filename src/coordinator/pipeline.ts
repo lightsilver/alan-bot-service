@@ -9,7 +9,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { EmotionDimension, EmotionSnapshot, System1Output } from '../types/index.js';
+import type {
+  EmotionDimension,
+  EmotionSnapshot,
+  System1Output,
+} from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList, PipelineContext } from './types.js';
 import { Mutex } from './mutex.js';
@@ -20,6 +24,12 @@ import type { System1Config } from './system1/client.js';
 import { callSystem2 } from './system2/client.js';
 import type { System2Config } from './system2/types.js';
 import { updateEmotion, makeEmotionState, makeDefaultHalfLife } from '../emotion/calculator.js';
+import {
+  evolveCustomEmotions,
+  evolveMemoryPools,
+  makeDefaultMemoryPools,
+  mergeEmotionDeltas,
+} from '../emotion/dynamics.js';
 import { narrativize, writeDirective } from '../emotion/narrativizer.js';
 import { calculateImpulse } from '../impulse/calculator.js';
 import { decideBehavior } from '../impulse/decision.js';
@@ -44,6 +54,7 @@ import type { EmbeddingConfig } from '../embedding/client.js';
 import { assemble, SAMPLING_PRESETS } from './prompt-assembler.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { AlanPreset } from '../preset-import/types.js';
+import type { BehavioralEngineConfig } from '../card-import/types.js';
 import { expandMacros } from '../preset-import/macros.js';
 import { getGuardText } from '../quality/guards.js';
 import { getBannedWordText } from '../quality/banned-words.js';
@@ -59,6 +70,7 @@ export class Pipeline {
   private traceWriter: TraceWriter;
   private cardDataCache: { data: CardData | null; loaded: boolean } = { data: null, loaded: false };
   private presetCache: { data: AlanPreset | null; loaded: boolean } = { data: null, loaded: false };
+  private behaviorConfigCache: { data: BehavioralEngineConfig | null; loaded: boolean } = { data: null, loaded: false };
 
   constructor(
     private config: AlanConfig,
@@ -77,10 +89,12 @@ export class Pipeline {
   invalidateRuntimeCaches(): void {
     this.cardDataCache = { data: null, loaded: false };
     this.presetCache = { data: null, loaded: false };
+    this.behaviorConfigCache = { data: null, loaded: false };
   }
 
   invalidateCardDataCache(): void {
     this.cardDataCache = { data: null, loaded: false };
+    this.behaviorConfigCache = { data: null, loaded: false };
   }
 
   invalidatePresetCache(): void {
@@ -117,6 +131,23 @@ export class Pipeline {
       this.presetCache = { data: null, loaded: true };
     }
     return this.presetCache.data;
+  }
+
+  private loadBehavioralConfig(): BehavioralEngineConfig | null {
+    if (this.behaviorConfigCache.loaded) return this.behaviorConfigCache.data;
+    const extensionsPath = path.join(this.config.workspace_path, 'internal', 'extensions.json');
+    try {
+      const raw = JSON.parse(fs.readFileSync(extensionsPath, 'utf-8')) as {
+        behavioral_engine?: BehavioralEngineConfig;
+      };
+      this.behaviorConfigCache = {
+        data: raw.behavioral_engine ?? null,
+        loaded: true,
+      };
+    } catch {
+      this.behaviorConfigCache = { data: null, loaded: true };
+    }
+    return this.behaviorConfigCache.data;
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
@@ -224,12 +255,30 @@ export class Pipeline {
     }
 
     // (g) Deterministic emotion calculation
+    const behavioralConfig = this.loadBehavioralConfig();
+    const s1CustomDeltas = extractSystem1CustomDeltas(system1Output);
+    const customEvolution = evolveCustomEmotions({
+      definitions: behavioralConfig?.custom_emotions,
+      previousValues: emotionBefore.custom_emotions,
+      elapsedHours,
+      eventContent: event.content,
+      trigger: event.trigger,
+      s1CustomDeltas,
+    });
+    if (customEvolution.diagnostics.length > 0 && this.config.debug_mode) {
+      console.warn('[pipeline] custom_emotions diagnostics:', customEvolution.diagnostics.join(' | '));
+    }
+    const mergedEmotionDeltas = mergeEmotionDeltas(
+      system1Output.emotional_interpretation,
+      customEvolution.projectedCoreDeltas,
+    );
+
     const emotionAfter = updateEmotion(
       emotionBefore.current,
       emotionBefore.baseline,
       makeDefaultHalfLife(),
       elapsedHours,
-      system1Output.emotional_interpretation,
+      mergedEmotionDeltas,
     );
 
     // (h) Emotion narrativization
@@ -283,13 +332,14 @@ export class Pipeline {
 
     // (j) Impulse calculation
     const impulse = calculateImpulse({
-      emotionDeltas: system1Output.emotional_interpretation,
+      emotionDeltas: mergedEmotionDeltas,
       suppressionCount: emotionBefore.suppression.count,
       hoursSinceLastInteraction: elapsedHours,
       eventImportance: system1Output.event_classification.importance,
       consecutiveUnreplied: event.trigger === 'user_message' ? 1 : 0,
       fireThreshold: this.config.fire_threshold,
       userMessageIncrement: this.config.user_message_increment,
+      memoryPools: emotionBefore.memory_pools ?? makeDefaultMemoryPools(),
     });
 
     // (k) Behavior decision
@@ -304,6 +354,12 @@ export class Pipeline {
     // Update emotion snapshot (with directive_history tracking — PRD §2.1.5)
     const prevHistory = emotionBefore.directive_history ?? [];
     const newDirectiveHistory = [...prevHistory, directiveResult.patternId].slice(-3);
+    const nextMemoryPools = evolveMemoryPools({
+      previous: emotionBefore.memory_pools,
+      elapsedHours,
+      decision,
+      trigger: event.trigger,
+    });
     const newSnapshot: EmotionSnapshot = {
       current: emotionAfter,
       baseline: emotionBefore.baseline,
@@ -312,6 +368,10 @@ export class Pipeline {
       session_start: emotionBefore.session_start,
       directive_history: newDirectiveHistory,
       banned_word_streak: emotionBefore.banned_word_streak ?? {},
+      custom_emotions: Object.keys(customEvolution.values).length > 0
+        ? customEvolution.values
+        : (emotionBefore.custom_emotions ?? {}),
+      memory_pools: nextMemoryPools,
     };
 
     // Write IMPULSE.md immediately (doesn't depend on S2 outcome)
@@ -410,7 +470,7 @@ export class Pipeline {
       if (this.config.event_bus_url) {
         try {
           const res = await fetch(
-            `${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`,
+            `${this.config.event_bus_url}/social/posts?agent_id=${this.config.agent_id}&limit=5`,
           );
           if (res.ok) {
             const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
@@ -664,6 +724,8 @@ function makeDefaultSnapshot(): EmotionSnapshot {
     suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
     last_interaction: now,
     session_start: now,
+    custom_emotions: {},
+    memory_pools: makeDefaultMemoryPools(),
   };
 }
 
@@ -699,4 +761,16 @@ function makeDegradedSystem1Output(): System1Output {
     impulse_narrative: '',
     memory_consolidation: { should_save: false, summary: '' },
   };
+}
+
+function extractSystem1CustomDeltas(output: System1Output): Record<string, number> {
+  const raw = output as unknown as { custom_deltas?: Record<string, unknown> };
+  if (!raw.custom_deltas || typeof raw.custom_deltas !== 'object') return {};
+  const result: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw.custom_deltas)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      result[k] = v;
+    }
+  }
+  return result;
 }

@@ -105,7 +105,7 @@ interface DirectiveResult {
 }
 
 type PatternId =
-  | 'sadness' | 'joy' | 'anger' | 'anxiety' | 'longing'
+  | 'sadness' | 'joy' | 'anger' | 'anxiety' | 'longing' | 'trust'
   | 'intimate_trust' | 'mixed_conflict' | 'calm' | 'suppression';
 
 const DIRECTIVE_TEMPLATES: Record<PatternId, Record<Language, string[]>> = {
@@ -177,6 +177,20 @@ const DIRECTIVE_TEMPLATES: Record<PatternId, Record<Language, string[]>> = {
     ja: [
       '記憶と現実を交錯させて距離感を演出。感覚の記憶は直接的な恋しさより力強い。',
       'キャラクターに具体的な古い物——匂い、歌、ある交差点——に触れさせ、「会いたい」の代わりに過去と現在の落差を使う。',
+    ],
+  },
+  trust: {
+    zh: [
+      '语气放松而笃定。优先使用具体承诺和可执行的小动作来传达可靠感。',
+      '让角色用稳定的回应节奏和细节记忆建立安全感，而不是空泛安慰。',
+    ],
+    en: [
+      'Use a relaxed but assured tone. Convey reliability through concrete commitments and small actionable gestures.',
+      'Build safety through consistent response rhythm and remembered details, not vague reassurance.',
+    ],
+    ja: [
+      '落ち着いて確信のある口調にする。抽象的な慰めより、具体的な約束と小さな行動で信頼を示す。',
+      '返答の安定したリズムと覚えている細部で安心感を作る。空疎な励ましは避ける。',
     ],
   },
   intimate_trust: {

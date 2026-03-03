@@ -12,10 +12,28 @@ export type EmotionDimension = 'joy' | 'sadness' | 'anger' | 'anxiety' | 'longin
 
 export type EmotionState = Record<EmotionDimension, number>;
 
+export type CustomEmotionType = 'affect' | 'preference' | 'motif';
+
+export interface CustomEmotionDefinition {
+  range: [number, number];
+  baseline: number;
+  type?: CustomEmotionType;
+  projection?: Partial<Record<EmotionDimension, number>>;
+  half_life_hours?: number;
+  max_step?: number;
+}
+
+export type CustomEmotionState = Record<string, number>;
+
+export interface MemoryPools {
+  attachment_pool: number;
+  stress_pool: number;
+}
+
 export interface EmotionConfig {
   baseline: Partial<EmotionState>;
   half_life: Partial<Record<EmotionDimension, number>>; // hours, default 2.0
-  custom_emotions?: Record<string, { range: [number, number]; baseline: number }>;
+  custom_emotions?: Record<string, CustomEmotionDefinition>;
 }
 
 export interface SuppressionFatigue {
@@ -33,6 +51,8 @@ export interface EmotionSnapshot {
   session_start: string;    // ISO timestamp
   directive_history?: string[]; // last 3 writeDirective pattern IDs (PRD §2.1.5)
   banned_word_streak?: Record<string, number>; // consecutive hit count per banned word (PRD §2.3.3)
+  custom_emotions?: CustomEmotionState;
+  memory_pools?: MemoryPools;
 }
 
 // ============================================================
@@ -46,6 +66,7 @@ export interface ImpulseComponents {
   time_pressure: number;
   event_importance: number;
   user_message_increment: number;
+  memory_pressure?: number;
 }
 
 export interface ImpulseResult {

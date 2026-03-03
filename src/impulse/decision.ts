@@ -13,11 +13,13 @@ import type { TriggerType, BehaviorDecision } from '../types/actions.js';
  *   else → suppress
  *
  * user_message / direct_message:
- *   impulse < threshold * 0.6 → suppress
- *   threshold * 0.6 <= impulse < threshold:
- *     consecutive_hesitate < 2 → hesitate
- *     else → reply (forced after 2 hesitations)
- *   impulse >= threshold → reply
+ *   3-stage decision:
+ *   high impulse   -> reply
+ *   medium impulse -> hesitate
+ *   low impulse    -> suppress
+ *
+ *   When consecutive hesitate exceeds cap, force reply/suppress to avoid
+ *   indefinite hanging.
  */
 export function decideBehavior(
   impulse: ImpulseResult,
@@ -25,18 +27,29 @@ export function decideBehavior(
   suppression: SuppressionFatigue,
 ): BehaviorDecision {
   const { value, fire_threshold } = impulse;
+  const nonInteractiveTriggers: TriggerType[] = [
+    'heartbeat',
+    'cron',
+    'social_notification',
+    'fact_sync',
+    'system_event',
+  ];
 
   // Non-interactive triggers: binary fire/suppress
-  if (trigger === 'heartbeat' || trigger === 'cron' || trigger === 'social_notification' || trigger === 'fact_sync' || trigger === 'system_event') {
+  if (nonInteractiveTriggers.includes(trigger)) {
     return value >= fire_threshold ? 'reply' : 'suppress';
   }
 
-  // Interactive triggers: user_message / direct_message
-  const hesitateFloor = fire_threshold * 0.6;
+  // Interactive triggers: user_message / direct_message — 3-stage decision.
+  const effectiveValue = trigger === 'direct_message' ? value + 0.05 : value;
+  const replyCutoff = Math.max(fire_threshold, 0.58);
+  const suppressCutoff = Math.max(0.1, replyCutoff - 0.2);
+  const maxConsecutiveHesitate = 2;
 
-  if (value >= fire_threshold) return 'reply';
-  if (value < hesitateFloor) return 'suppress';
-
-  // In the hesitation zone
-  return suppression.consecutive_hesitate < 2 ? 'hesitate' : 'reply';
+  if (effectiveValue >= replyCutoff) return 'reply';
+  if (effectiveValue < suppressCutoff) return 'suppress';
+  if (suppression.consecutive_hesitate >= maxConsecutiveHesitate) {
+    return effectiveValue >= suppressCutoff + 0.05 ? 'reply' : 'suppress';
+  }
+  return 'hesitate';
 }

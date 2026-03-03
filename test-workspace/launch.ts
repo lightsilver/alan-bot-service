@@ -18,7 +18,8 @@ const workspacePath = path.join(__dirname, 'data');
 const cardPath = path.join(__dirname, 'test-card.json');
 
 // Set env vars before importing config
-process.env.ALAN_PORT = '7088';
+// Use dedicated test-only ports to avoid conflicting with dashboard/backend dev servers.
+process.env.ALAN_PORT = '7188';
 process.env.ALAN_WORKSPACE = workspacePath;
 process.env.ALAN_S1_BASE_URL = 'https://coding.dashscope.aliyuncs.com/apps/anthropic';
 process.env.ALAN_S2_BASE_URL = 'https://coding.dashscope.aliyuncs.com/apps/anthropic';

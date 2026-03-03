@@ -34,6 +34,35 @@ describe('MemoryAdapter', () => {
     expect(sections.length).toBe(3); // header + 2 entries
   });
 
+  it('writes memory to active card scoped file when card manifest exists', async () => {
+    const activeCardId = 'card-001';
+    const manifestDir = path.join(tmpDir, 'internal', 'cards');
+    fs.mkdirSync(manifestDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(manifestDir, 'manifest.json'),
+      JSON.stringify({
+        cards: [
+          { id: 'card-000', active: false },
+          { id: activeCardId, active: true },
+        ],
+      }),
+      'utf-8',
+    );
+
+    await adapter.execute({ type: 'update_memory', content: 'Scoped entry' });
+
+    const scopedPath = path.join(
+      tmpDir,
+      'internal',
+      'cards',
+      activeCardId,
+      'MEMORY.md',
+    );
+    expect(fs.existsSync(scopedPath)).toBe(true);
+    expect(fs.readFileSync(scopedPath, 'utf-8')).toContain('Scoped entry');
+    expect(fs.existsSync(path.join(tmpDir, 'MEMORY.md'))).toBe(false);
+  });
+
   it('trims to ~150 entries when exceeding 200 lines', async () => {
     // Write 210 entries (each ~3 lines: \n## timestamp\n\ncontent\n)
     const memPath = path.join(tmpDir, 'MEMORY.md');

@@ -177,9 +177,25 @@ describe('api-v1 routes', () => {
 
     const body = await res.text();
     expect(body).toContain('event: start');
-    expect(body).toContain('event: delta');
     expect(body).toContain('event: done');
-    expect(body).toContain('"type":"done"');
+
+    const doneMatch = body.match(/event: done\ndata: (.+)\n/);
+    expect(doneMatch).not.toBeNull();
+    const done = JSON.parse(doneMatch![1]) as {
+      type: 'done';
+      decision: 'reply' | 'hesitate' | 'suppress';
+      reply: string;
+    };
+    expect(done.type).toBe('done');
+
+    // `reply` should stream at least one delta; hesitate/suppress may only emit start+done.
+    if (done.decision === 'reply') {
+      expect(body).toContain('event: delta');
+      expect(done.reply.length).toBeGreaterThan(0);
+    } else {
+      expect(body).not.toContain('event: delta');
+      expect(done.reply).toBe('');
+    }
   });
 
   it('returns 400 for chat/messages/stream when message is missing', async () => {

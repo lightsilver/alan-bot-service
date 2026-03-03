@@ -3,7 +3,7 @@
  * PRD v6.0 §3.1.1
  */
 
-import type { EmotionDimension } from '../types/index.js';
+import type { EmotionDimension, MemoryPools } from '../types/index.js';
 import type { ImpulseComponents, ImpulseResult } from '../types/index.js';
 
 function clamp01(v: number): number {
@@ -37,6 +37,10 @@ export interface ImpulseParams {
   userMessageIncrement?: number;
   /** Fire threshold, default 0.6 */
   fireThreshold?: number;
+  /** Optional memory pools from slow variables */
+  memoryPools?: MemoryPools;
+  /** Weight for memory pressure contribution */
+  memoryPressureWeight?: number;
 }
 
 /**
@@ -58,6 +62,7 @@ export function calculateImpulse(params: ImpulseParams): ImpulseResult {
   const steepness = params.steepness ?? 1.0;
   const userMsgInc = params.userMessageIncrement ?? 0.1;
   const fireThreshold = params.fireThreshold ?? 0.6;
+  const memoryPressureWeight = params.memoryPressureWeight ?? 0.2;
 
   // Component 1: base
   const base = baseImpulse;
@@ -78,7 +83,19 @@ export function calculateImpulse(params: ImpulseParams): ImpulseResult {
   // Component 6: user message increment
   const userMsgIncrement = userMsgInc * params.consecutiveUnreplied;
 
-  const raw = base + emotionUrgency + suppressionPressure + timePressure + eventImp + userMsgIncrement;
+  // Component 7: memory pressure from slow variables
+  const memoryPools = params.memoryPools;
+  const memoryPressure = memoryPools
+    ? (memoryPools.stress_pool * 0.7 + memoryPools.attachment_pool * 0.3) * memoryPressureWeight
+    : 0;
+
+  const raw = base
+    + emotionUrgency
+    + suppressionPressure
+    + timePressure
+    + eventImp
+    + userMsgIncrement
+    + memoryPressure;
   const value = clamp01(raw);
 
   const components: ImpulseComponents = {
@@ -88,6 +105,7 @@ export function calculateImpulse(params: ImpulseParams): ImpulseResult {
     time_pressure: timePressure,
     event_importance: eventImp,
     user_message_increment: userMsgIncrement,
+    memory_pressure: memoryPressure,
   };
 
   return {

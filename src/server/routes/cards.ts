@@ -11,6 +11,7 @@ import { importCard, buildEmotionBaseline } from '../../card-import/index.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
 import { exportCard } from '../../card-import/export.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
+import { makeDefaultMemoryPools } from '../../emotion/dynamics.js';
 import { EmotionStateStore } from '../../storage/emotion-state.js';
 import type { EmotionState, EmotionSnapshot } from '../../types/index.js';
 import type { AlanEngine } from '../engine.js';
@@ -91,6 +92,8 @@ function resetCharacterSessionState(
     session_start: new Date().toISOString(),
     directive_history: [],
     banned_word_streak: {},
+    custom_emotions: {},
+    memory_pools: makeDefaultMemoryPools(),
   };
   store.write(workspace, snapshot);
 

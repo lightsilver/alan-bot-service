@@ -513,7 +513,7 @@ describe('F3: Proactive scheduler E2E', () => {
         heartbeatCalls.push(url);
         return new Response('OK', { status: 200 });
       }
-      if (url.includes('/agents/') && url.includes('/events')) {
+      if (url.includes('/events/poll/')) {
         return new Response(JSON.stringify([]), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
