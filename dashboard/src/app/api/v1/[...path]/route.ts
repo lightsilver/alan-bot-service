@@ -12,6 +12,27 @@ type RouteContext = {
   }>;
 };
 
+function firstHeaderValue(raw: string | null): string | null {
+  if (!raw) return null;
+  const first = raw.split(',')[0]?.trim();
+  return first || null;
+}
+
+function resolveTenantFromRequest(req: NextRequest): string {
+  const explicitTenant = firstHeaderValue(req.headers.get('x-alan-tenant-id'));
+  if (explicitTenant) return explicitTenant;
+
+  const explicitClient = firstHeaderValue(req.headers.get('x-alan-client-id'));
+  if (explicitClient) return `client:${explicitClient}`;
+
+  const ip =
+    firstHeaderValue(req.headers.get('x-forwarded-for'))
+    ?? firstHeaderValue(req.headers.get('x-real-ip'))
+    ?? firstHeaderValue(req.headers.get('cf-connecting-ip'))
+    ?? 'local';
+  return `ip:${ip}`;
+}
+
 async function proxy(req: NextRequest, ctx: RouteContext): Promise<Response> {
   const { path = [] } = await ctx.params;
   const target = new URL(`/api/v1/${path.join('/')}`, INTERNAL_BASE);
@@ -21,6 +42,7 @@ async function proxy(req: NextRequest, ctx: RouteContext): Promise<Response> {
   headers.delete('host');
   headers.delete('connection');
   headers.delete('content-length');
+  headers.set('x-alan-tenant-id', resolveTenantFromRequest(req));
 
   const method = req.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';

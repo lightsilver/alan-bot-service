@@ -64,3 +64,14 @@ npm run typecheck    # tsc --noEmit
 ## Status
 
 Phase 0 complete. All modules are built and wired together. System 1/2 LLM calls use placeholder/mock implementations — real LLM integration is Phase 1. Event Bus is Phase 6.
+
+## Debug Tenant Isolation
+
+- Internal APIs (`/api/v1/*`) support lightweight tenant isolation.
+- Tenant ID priority:
+  1. `x-alan-tenant-id`
+  2. `x-alan-client-id`
+  3. client IP hash (`x-forwarded-for` / `x-real-ip` / `cf-connecting-ip`)
+- Each tenant gets an isolated workspace under:
+  - `${ALAN_WORKSPACE}/tenants/<tenant-id>`
+- Dashboard API client automatically sends `x-alan-client-id` (browser-persistent UUID).

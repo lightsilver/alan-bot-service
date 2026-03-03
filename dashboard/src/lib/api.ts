@@ -25,8 +25,37 @@ import type {
 
 const BASE = '';  // Same-origin via rewrites
 
+const CLIENT_ID_KEY = 'alan_debug_client_id';
+
+function getClientId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const existing = window.localStorage.getItem(CLIENT_ID_KEY);
+    if (existing) return existing;
+    const generated = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `cid-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(CLIENT_ID_KEY, generated);
+    return generated;
+  } catch {
+    return null;
+  }
+}
+
+function withClientHeaders(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers);
+  const clientId = getClientId();
+  if (clientId) {
+    headers.set('x-alan-client-id', clientId);
+  }
+  return {
+    ...init,
+    headers,
+  };
+}
+
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${url}`, init);
+  const res = await fetch(`${BASE}${url}`, withClientHeaders(init));
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`${res.status}: ${body}`);
@@ -266,13 +295,13 @@ export async function exportDebugBundle(params?: {
 // ── Streaming Chat (Alan v1 SSE) ──
 
 export async function* streamChat(message: string): AsyncGenerator<string> {
-  const res = await fetch('/api/v1/chat/messages/stream', {
+  const res = await fetch('/api/v1/chat/messages/stream', withClientHeaders({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       message,
     }),
-  });
+  }));
 
   if (!res.ok || !res.body) {
     const raw = await res.text().catch(() => '');

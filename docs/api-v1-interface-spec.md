@@ -16,12 +16,29 @@ Alan 当前包含两层服务：
 - Admin 原始接口（`/admin/*`）
 - Debug 原始接口（`/debug/*`）
 
-Dashboard 默认通过 Next.js rewrite 代理：
+Dashboard 默认通过 Next.js App Route 代理：
 
 1. 浏览器请求 `http://127.0.0.1:3000/api/v1/*`
-2. Next 转发到 `http://127.0.0.1:7089/api/v1/*`
+2. Next Route Handler 转发到 `http://127.0.0.1:7089/api/v1/*`
 
 生产对接建议直接对接 `/api/v1/*`，不要直接依赖 `/admin/*`。
+
+## 1.1 多用户隔离（调试模式）
+
+`/api/v1/*` 支持轻量租户隔离。后端会按以下优先级识别 tenant：
+
+1. `x-alan-tenant-id`
+2. `x-alan-client-id`
+3. 客户端 IP（`x-forwarded-for` / `x-real-ip` / `cf-connecting-ip`）
+
+每个 tenant 使用独立 workspace：
+
+`$ALAN_WORKSPACE/tenants/<tenant-id>`
+
+说明：
+
+1. Dashboard 默认会自动下发 `x-alan-client-id`（浏览器持久化 UUID）
+2. 浏览器无法直接读取机器 MAC 地址，不建议以 MAC 作为 Web 端唯一标识
 
 ## 2. 统一返回结构
 
@@ -583,4 +600,3 @@ data: { "message": "..." }
 1. 路由实现：[src/server/routes/api-v1.ts](../src/server/routes/api-v1.ts)
 2. OpenAPI 草稿：[docs/debug-console-api-v1-openapi.yaml](./debug-console-api-v1-openapi.yaml)
 3. 请求示例：[docs/debug-console-api-v1-examples.md](./debug-console-api-v1-examples.md)
-
