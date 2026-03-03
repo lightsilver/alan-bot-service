@@ -1,9 +1,12 @@
+import fs from 'node:fs';
 import type Database from 'better-sqlite3';
 import type {
   AffectiveTraceMemory,
   CommitmentMemory,
   EpisodeMemory,
   FactMemory,
+  MemoryExtractionProfile,
+  MemoryRegexRule,
   PromptMemoryContextOptions,
 } from './types.js';
 
@@ -12,8 +15,33 @@ type IngestOptions = {
   source?: string;
 };
 
+interface StructuredMemoryStoreOptions {
+  extractionProfile?: MemoryExtractionProfile;
+}
+
 export class StructuredMemoryStore {
-  constructor(private readonly db: Database.Database) {}
+  private extractionProfile: MemoryExtractionProfile;
+
+  constructor(
+    private readonly db: Database.Database,
+    options?: StructuredMemoryStoreOptions,
+  ) {
+    this.extractionProfile = options?.extractionProfile ?? DEFAULT_EXTRACTION_PROFILE;
+  }
+
+  setExtractionProfile(profile: MemoryExtractionProfile): void {
+    this.extractionProfile = sanitizeProfile(profile);
+  }
+
+  static loadExtractionProfile(filePath: string): MemoryExtractionProfile | null {
+    try {
+      if (!fs.existsSync(filePath)) return null;
+      const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as MemoryExtractionProfile;
+      return sanitizeProfile(raw);
+    } catch {
+      return null;
+    }
+  }
 
   ingest(content: string, options?: IngestOptions): void {
     const trimmed = content.trim();
@@ -34,7 +62,7 @@ export class StructuredMemoryStore {
       tags: ['conversation'],
     });
 
-    const fact = extractFact(trimmed);
+    const fact = extractFactFromProfile(trimmed, this.extractionProfile) ?? extractFact(trimmed);
     if (fact) {
       this.upsertFact(fact.key, fact.value, {
         source,
@@ -44,15 +72,17 @@ export class StructuredMemoryStore {
     }
 
     const commitmentDue = parseCommitmentDue(trimmed, now);
-    if (looksLikeCommitment(trimmed)) {
+    const profileCommitment = extractCommitmentFromProfile(trimmed, this.extractionProfile);
+    if (profileCommitment || looksLikeCommitment(trimmed)) {
       this.addCommitment(trimmed, {
         source,
         createdAt: now,
-        dueAt: commitmentDue,
+        dueAt: profileCommitment?.dueAt ?? commitmentDue,
       });
     }
 
-    const affective = extractAffectiveTrace(trimmed);
+    const affective = extractAffectiveFromProfile(trimmed, this.extractionProfile)
+      ?? extractAffectiveTrace(trimmed);
     if (affective) {
       this.addAffectiveTrace(affective.emotion, affective.summary, {
         source,
@@ -308,6 +338,110 @@ export class StructuredMemoryStore {
       tags: splitTags(tagged.attrs.tags),
     });
   }
+}
+
+const DEFAULT_EXTRACTION_PROFILE: MemoryExtractionProfile = {
+  facts: [
+    { pattern: '用户(?:叫|名叫|名字是)\\s*([^\\s，。]+)', flags: 'i', key: 'user.name', valueGroup: 1 },
+    { pattern: "user(?:'s)? name is ([a-zA-Z][a-zA-Z -]{0,30})", flags: 'i', key: 'user.name', valueGroup: 1 },
+    { pattern: '用户喜欢([^，。]+)', flags: 'i', key: 'user.likes', valueGroup: 1 },
+    { pattern: 'user likes ([^.,;]+)', flags: 'i', key: 'user.likes', valueGroup: 1 },
+  ],
+  commitments: [
+    { pattern: '明天|tomorrow', flags: 'i' },
+    { pattern: '下周|next week', flags: 'i' },
+    { pattern: '今晚|tonight', flags: 'i' },
+    { pattern: '答应|记得|提醒|会去|promise|remember to|deadline|面试', flags: 'i' },
+  ],
+  affective: [
+    { pattern: '开心|高兴|安心|warm|happy|relieved', flags: 'i', emotion: 'joy', intensity: 0.6, valence: 0.7 },
+    { pattern: '难过|失落|想你|担心|sad|miss|anxious', flags: 'i', emotion: 'longing', intensity: 0.65, valence: -0.2 },
+  ],
+};
+
+function sanitizeProfile(profile: MemoryExtractionProfile): MemoryExtractionProfile {
+  return {
+    facts: sanitizeRules(profile.facts),
+    commitments: sanitizeRules(profile.commitments),
+    affective: sanitizeRules(profile.affective),
+  };
+}
+
+function sanitizeRules(rules: MemoryRegexRule[] | undefined): MemoryRegexRule[] | undefined {
+  if (!Array.isArray(rules)) return undefined;
+  return rules
+    .filter((rule): rule is MemoryRegexRule => typeof rule?.pattern === 'string' && rule.pattern.length > 0)
+    .map((rule) => ({
+      pattern: rule.pattern,
+      flags: typeof rule.flags === 'string' ? rule.flags : undefined,
+      key: typeof rule.key === 'string' ? rule.key : undefined,
+      valueGroup: typeof rule.valueGroup === 'number' ? rule.valueGroup : undefined,
+      emotion: typeof rule.emotion === 'string' ? rule.emotion : undefined,
+      intensity: typeof rule.intensity === 'number' ? rule.intensity : undefined,
+      valence: typeof rule.valence === 'number' ? rule.valence : undefined,
+    }));
+}
+
+function compileRule(rule: MemoryRegexRule): RegExp | null {
+  try {
+    return new RegExp(rule.pattern, rule.flags ?? '');
+  } catch {
+    return null;
+  }
+}
+
+function extractFactFromProfile(
+  content: string,
+  profile: MemoryExtractionProfile,
+): { key: string; value: string } | null {
+  for (const rule of profile.facts ?? []) {
+    const regex = compileRule(rule);
+    if (!regex) continue;
+    const match = content.match(regex);
+    if (!match) continue;
+    const key = rule.key ?? 'fact';
+    const group = rule.valueGroup ?? 1;
+    const value = (match[group] ?? '').trim();
+    if (value) {
+      return { key, value };
+    }
+  }
+  return null;
+}
+
+function extractCommitmentFromProfile(
+  content: string,
+  profile: MemoryExtractionProfile,
+): { dueAt: string | null } | null {
+  let matched = false;
+  for (const rule of profile.commitments ?? []) {
+    const regex = compileRule(rule);
+    if (!regex) continue;
+    if (regex.test(content)) {
+      matched = true;
+      break;
+    }
+  }
+  if (!matched) return null;
+  return { dueAt: parseCommitmentDue(content, new Date().toISOString()) };
+}
+
+function extractAffectiveFromProfile(
+  content: string,
+  profile: MemoryExtractionProfile,
+): { emotion: string; summary: string; intensity: number; valence: number } | null {
+  for (const rule of profile.affective ?? []) {
+    const regex = compileRule(rule);
+    if (!regex) continue;
+    if (!regex.test(content)) continue;
+    return {
+      emotion: rule.emotion ?? 'mixed',
+      summary: content,
+      intensity: clamp(rule.intensity ?? 0.6, 0, 1),
+      valence: clamp(rule.valence ?? 0, -1, 1),
+    };
+  }
+  return null;
 }
 
 function parseTaggedMemory(

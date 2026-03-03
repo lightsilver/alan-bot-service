@@ -59,4 +59,38 @@ describe('StructuredMemoryStore', () => {
     expect(context).toContain('Shared Episodes');
     expect(context).toContain('Open Commitments');
   });
+
+  it('supports configurable extraction profile rules', () => {
+    store.setExtractionProfile({
+      facts: [
+        {
+          pattern: 'fav_game:\\s*([^\\n]+)',
+          flags: 'i',
+          key: 'user.favorite_game',
+          valueGroup: 1,
+        },
+      ],
+    });
+    store.ingest('fav_game: Disco Elysium');
+
+    const fact = db.prepare(`
+      SELECT key, value
+      FROM companion_facts
+      WHERE key = 'user.favorite_game'
+    `).get() as { key: string; value: string } | undefined;
+
+    expect(fact?.key).toBe('user.favorite_game');
+    expect(fact?.value).toContain('Disco Elysium');
+  });
+
+  it('loads extraction profile from JSON file', () => {
+    const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
+    fs.writeFileSync(profilePath, JSON.stringify({
+      facts: [{ pattern: 'city:\\s*([^\\n]+)', key: 'user.city', valueGroup: 1 }],
+    }), 'utf-8');
+
+    const loaded = StructuredMemoryStore.loadExtractionProfile(profilePath);
+    expect(loaded).toBeTruthy();
+    expect(loaded?.facts?.[0]?.key).toBe('user.city');
+  });
 });

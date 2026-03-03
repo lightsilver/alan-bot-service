@@ -25,6 +25,29 @@ function parseArgs(argv: string[]) {
   return args;
 }
 
+function summarizeCompanion(verdicts: Array<{
+  scores: {
+    perceived_understanding: number;
+    reengagement_intent: number;
+    relational_continuity: number;
+    character_distinctiveness: number;
+    non_intrusive_proactivity: number;
+  };
+  overall: number;
+}>) {
+  const avg = (arr: number[]) =>
+    arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+  return {
+    sample_count: verdicts.length,
+    perceived_understanding: Number(avg(verdicts.map((v) => v.scores.perceived_understanding)).toFixed(2)),
+    reengagement_intent: Number(avg(verdicts.map((v) => v.scores.reengagement_intent)).toFixed(2)),
+    relational_continuity: Number(avg(verdicts.map((v) => v.scores.relational_continuity)).toFixed(2)),
+    character_distinctiveness: Number(avg(verdicts.map((v) => v.scores.character_distinctiveness)).toFixed(2)),
+    non_intrusive_proactivity: Number(avg(verdicts.map((v) => v.scores.non_intrusive_proactivity)).toFixed(2)),
+    overall: Number(avg(verdicts.map((v) => v.overall)).toFixed(2)),
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv);
   const url = (args.url as string) ?? 'http://localhost:7088';
@@ -115,6 +138,17 @@ async function main() {
       },
     });
     console.log(`Companion verdicts: ${companionVerdicts.length}`);
+    if (companionVerdicts.length > 0) {
+      const summary = summarizeCompanion(companionVerdicts);
+      console.log(`Companion summary: ${JSON.stringify(summary)}`);
+      fs.mkdirSync(outputDir, { recursive: true });
+      const summaryPath = path.join(
+        outputDir,
+        `companion-summary-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+      );
+      fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2), 'utf-8');
+      console.log(`Companion summary JSON: ${summaryPath}`);
+    }
   }
 
   if (args.report) {

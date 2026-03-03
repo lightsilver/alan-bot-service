@@ -45,3 +45,19 @@ export interface PromptMemoryContextOptions {
   affectiveLimit?: number;
   commitmentLimit?: number;
 }
+
+export interface MemoryRegexRule {
+  pattern: string;
+  flags?: string;
+  key?: string;
+  valueGroup?: number;
+  emotion?: string;
+  intensity?: number;
+  valence?: number;
+}
+
+export interface MemoryExtractionProfile {
+  facts?: MemoryRegexRule[];
+  commitments?: MemoryRegexRule[];
+  affective?: MemoryRegexRule[];
+}

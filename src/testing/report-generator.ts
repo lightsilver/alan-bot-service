@@ -119,6 +119,17 @@ function buildVerdictSection(verdicts: JudgeVerdict[]): string {
 function buildCompanionVerdictSection(verdicts: CompanionVerdict[]): string {
   if (verdicts.length === 0) return '';
 
+  const avg = (arr: number[]): string =>
+    (arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length)).toFixed(2);
+  const summary = {
+    perceived_understanding: avg(verdicts.map((v) => v.scores.perceived_understanding)),
+    reengagement_intent: avg(verdicts.map((v) => v.scores.reengagement_intent)),
+    relational_continuity: avg(verdicts.map((v) => v.scores.relational_continuity)),
+    character_distinctiveness: avg(verdicts.map((v) => v.scores.character_distinctiveness)),
+    non_intrusive_proactivity: avg(verdicts.map((v) => v.scores.non_intrusive_proactivity)),
+    overall: avg(verdicts.map((v) => v.overall)),
+  };
+
   const rows = verdicts
     .map((v) => {
       const s = v.scores;
@@ -139,6 +150,9 @@ function buildCompanionVerdictSection(verdicts: CompanionVerdict[]): string {
   return `
     <div class="verdicts companion">
       <h2>Companion Scores</h2>
+      <div class="config">
+        <pre>${escapeHtml(JSON.stringify(summary, null, 2))}</pre>
+      </div>
       <table>
         <thead><tr>
           <th>#</th><th>Card</th><th>Understanding</th><th>Re-engage</th><th>Continuity</th><th>Distinctive</th><th>Non-intrusive</th><th>Overall</th><th>Notes</th>

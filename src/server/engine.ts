@@ -76,6 +76,18 @@ export class AlanEngine {
     this.chatHistory = new ChatHistoryStore(db);
     this.wiStore = new WIStore(db);
     this.structuredMemoryStore = new StructuredMemoryStore(db);
+    const extractionProfilePath = path.join(
+      config.workspace_path,
+      'internal',
+      'memory-extraction.json',
+    );
+    const extractionProfile = StructuredMemoryStore.loadExtractionProfile(
+      extractionProfilePath,
+    );
+    if (extractionProfile) {
+      this.structuredMemoryStore.setExtractionProfile(extractionProfile);
+      console.log('[alan-engine] loaded memory extraction profile');
+    }
     this.emotionStore = new EmotionStateStore();
     this.metricsWriter = new MetricsWriter(config.workspace_path);
     this.traceWriter = new TraceWriter(config.workspace_path);

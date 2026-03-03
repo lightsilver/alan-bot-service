@@ -4,5 +4,7 @@ export type {
   CommitmentMemory,
   EpisodeMemory,
   FactMemory,
+  MemoryExtractionProfile,
+  MemoryRegexRule,
   PromptMemoryContextOptions,
 } from './types.js';
