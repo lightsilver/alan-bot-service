@@ -68,6 +68,37 @@ export class WIStore {
     return rows.map((row) => this.rowToEntry(row));
   }
 
+  /** Delete all card-imported WI entries (id starts with 'wi-'). */
+  deleteCardEntries(): number {
+    const result = this.db
+      .prepare(`DELETE FROM wi_entries WHERE id LIKE 'wi-%'`)
+      .run();
+    return result.changes;
+  }
+
+  /** Delete a single entry by ID. */
+  deleteEntry(id: string): boolean {
+    const result = this.db
+      .prepare(`DELETE FROM wi_entries WHERE id = ?`)
+      .run(id);
+    return result.changes > 0;
+  }
+
+  /** Get a single entry by ID. */
+  getEntry(id: string): WIEntry | null {
+    const row = this.db
+      .prepare(`SELECT * FROM wi_entries WHERE id = ?`)
+      .get(id) as {
+        id: string;
+        content: string;
+        keys: string;
+        config: string;
+        embedding: Buffer | null;
+        embedding_status: string;
+      } | undefined;
+    return row ? this.rowToEntry(row) : null;
+  }
+
   updateEmbedding(id: string, embedding: number[]): void {
     const blob = Buffer.from(new Float32Array(embedding).buffer);
     this.db
