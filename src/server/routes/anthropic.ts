@@ -30,13 +30,22 @@ export function anthropicRoutes(engine: AlanEngine) {
     const extraction = extractUserMessage(messages);
     const userText = extraction.text || '';
 
-    // Create CoordinatorEvent and run pipeline
-    const result = await engine.run({
-      trigger: 'user_message',
-      content: userText,
-      timestamp: new Date().toISOString(),
-      metadata: extraction.fallback ? { extraction_fallback: true } : undefined,
-    });
+    // Create CoordinatorEvent and run through inbox (batches rapid-fire messages)
+    let result;
+    try {
+      result = await engine.inbox.submit({
+        trigger: 'user_message',
+        content: userText,
+        timestamp: new Date().toISOString(),
+        metadata: extraction.fallback ? { extraction_fallback: true } : undefined,
+      });
+    } catch (err) {
+      console.error('[anthropic] engine.run() failed:', err);
+      return c.json({
+        type: 'error',
+        error: { type: 'server_error', message: err instanceof Error ? err.message : String(err) },
+      }, 500);
+    }
 
     // Determine reply text based on decision
     let replyText: string;

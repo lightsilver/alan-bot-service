@@ -271,7 +271,7 @@ export function apiV1Routes(engine: AlanEngine) {
     }
 
     try {
-      const result = await engine.run({
+      const result = await engine.inbox.submit({
         trigger: body.trigger ?? 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
@@ -283,6 +283,9 @@ export function apiV1Routes(engine: AlanEngine) {
           trace_id: result.trace_id,
           decision: result.decision,
           reply: result.reply ?? '',
+          segments: result.segments,
+          delivery_mode: result.delivery_mode,
+          merged_messages: result.merged_messages,
           actions: result.actions,
           impulse: result.impulse,
           emotion: result.emotion,
@@ -290,6 +293,7 @@ export function apiV1Routes(engine: AlanEngine) {
         },
       });
     } catch (err) {
+      console.error('[api-v1] /chat/messages failed:', err);
       return c.json({
         ok: false,
         error: {
@@ -311,7 +315,7 @@ export function apiV1Routes(engine: AlanEngine) {
     }
 
     try {
-      const result = await engine.run({
+      const result = await engine.inbox.submit({
         trigger: body.trigger ?? 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
@@ -365,6 +369,9 @@ export function apiV1Routes(engine: AlanEngine) {
             trace_id: result.trace_id,
             decision: result.decision,
             reply: finalReply,
+            segments: result.segments,
+            delivery_mode: result.delivery_mode,
+            merged_messages: result.merged_messages,
             usage,
             actions: result.actions,
             impulse: result.impulse,
@@ -374,6 +381,7 @@ export function apiV1Routes(engine: AlanEngine) {
         });
       });
     } catch (err) {
+      console.error('[api-v1] /chat/messages/stream failed:', err);
       return c.json({
         ok: false,
         error: {

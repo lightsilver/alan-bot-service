@@ -212,4 +212,14 @@ export interface AlanConfig {
   parse_llm_model?: string;
   /** Enables debug-only endpoints like fault injection/export bundle */
   debug_mode?: boolean;
+  /** Message merge window in ms for batching rapid-fire messages (default 2000) */
+  merge_window_ms?: number;
+  /** Proactive scheduler: base interval in minutes (default 5) */
+  proactive_base_minutes?: number;
+  /** Proactive scheduler: user timezone offset from UTC in hours */
+  proactive_timezone_offset_hours?: number;
+  /** Proactive scheduler: minimum interval in minutes (default 1) */
+  proactive_min_minutes?: number;
+  /** Proactive scheduler: maximum interval in minutes (default 480) */
+  proactive_max_minutes?: number;
 }
