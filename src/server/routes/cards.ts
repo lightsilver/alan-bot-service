@@ -51,6 +51,23 @@ function saveManifest(workspace: string, manifest: CardManifest): void {
   fs.writeFileSync(manifestPath(workspace), JSON.stringify(manifest, null, 2), 'utf-8');
 }
 
+function cardMemoryPath(workspace: string, cardId: string): string {
+  return path.join(workspace, 'internal', 'cards', cardId, 'MEMORY.md');
+}
+
+function readCardMemory(workspace: string, cardId: string): string | null {
+  const scoped = cardMemoryPath(workspace, cardId);
+  if (fs.existsSync(scoped)) {
+    return fs.readFileSync(scoped, 'utf-8');
+  }
+  // Backward compatibility for legacy deployments before card-scoped memory.
+  const legacy = path.join(workspace, 'MEMORY.md');
+  if (fs.existsSync(legacy)) {
+    return fs.readFileSync(legacy, 'utf-8');
+  }
+  return null;
+}
+
 /**
  * Reset character session state with an optional emotion baseline.
  * Uses the provided baseline or falls back to flat 0.5 neutral (G7).
@@ -137,6 +154,7 @@ export function cardRoutes(engine: AlanEngine) {
         llmResult?.emotion_baseline,
       );
       resetCharacterSessionState(ws, baseline);
+      engine.reloadCardRuntime();
 
       // Extract card name from card-data.json
       let cardName = file.name.replace(ext, '');
@@ -232,6 +250,7 @@ export function cardRoutes(engine: AlanEngine) {
         llmResult?.emotion_baseline,
       );
       resetCharacterSessionState(ws, baseline);
+      engine.reloadCardRuntime();
 
       const manifest = loadManifest(ws);
       for (const card of manifest.cards) card.active = false;
@@ -276,11 +295,34 @@ export function cardRoutes(engine: AlanEngine) {
       return fs.existsSync(p) ? fs.readFileSync(p, 'utf-8') : null;
     };
 
+    // Read greetings from internal/greetings.json
+    let greetings: string[] = [];
+    const greetingsPath = path.join(ws, 'internal', 'greetings.json');
+    if (fs.existsSync(greetingsPath)) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(greetingsPath, 'utf-8'));
+        greetings = Array.isArray(raw) ? raw : [];
+      } catch { /* ignore */ }
+    }
+
     return c.json({
       ...card,
+      files: {
+        identity: readFile('IDENTITY.md'),
+        soul: readFile('SOUL.md'),
+        memory: readCardMemory(ws, card.id),
+        impulse: readFile('IMPULSE.md'),
+        emotion_state: readFile('emotion_state.md'),
+        card_data: (() => {
+          const p = path.join(ws, 'internal', 'card-data.json');
+          return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf-8')) : null;
+        })(),
+        greetings,
+      },
+      // Legacy flat fields for backwards compat
       identity: readFile('IDENTITY.md'),
       soul: readFile('SOUL.md'),
-      memory: readFile('MEMORY.md'),
+      memory: readCardMemory(ws, card.id),
       card_data: (() => {
         const p = path.join(ws, 'internal', 'card-data.json');
         return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf-8')) : null;
@@ -337,6 +379,7 @@ export function cardRoutes(engine: AlanEngine) {
         llmResult?.emotion_baseline,
       );
       resetCharacterSessionState(ws, baseline);
+      engine.reloadCardRuntime();
 
       // Update active status
       for (const m of manifest.cards) m.active = m.id === id;
