@@ -88,7 +88,9 @@ describe('DeliveryAdapter', () => {
     const payload = result.payload as DeliveryPayload;
     expect(payload.content).toBe('Part one');
     expect(payload.delayed.length).toBe(1);
-    expect(payload.delayed[0].delay).toBeLessThanOrEqual(800);
+    // Burst keeps base delay short, but total delay also includes typing simulation.
+    expect(payload.delayed[0].delay).toBeGreaterThanOrEqual(300);
+    expect(payload.delayed[0].delay).toBeLessThanOrEqual(1000);
   });
 
   it('fragmented mode: multi-message with standard delays', async () => {
