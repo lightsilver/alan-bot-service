@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { CardIndexEntry, CardIndex } from './types.js';
 import { parseCardFile } from '../card-import/png-parser.js';
 import type { STCardV2 } from '../card-import/types.js';
+import { extractRawEntries } from '../card-import/wi-utils.js';
 
 /** CJK Unicode ranges for language detection */
 const CJK_REGEX = /[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaff\u3040-\u309f\u30a0-\u30ff\uac00-\ud7af]/g;
@@ -101,8 +102,9 @@ function collectCardText(card: STCardV2): string {
   ];
 
   if (card.character_book) {
-    for (const entry of card.character_book.entries) {
-      parts.push(entry.content);
+    const entries = extractRawEntries(card.character_book);
+    for (const entry of entries) {
+      parts.push(entry.content ?? '');
     }
   }
 
@@ -164,6 +166,8 @@ export function indexCards(
       const ext = path.extname(filePath).toLowerCase();
       const fullText = collectCardText(card);
 
+      const wiEntries = extractRawEntries(card.character_book);
+
       const entry: CardIndexEntry = {
         path: filePath,
         name: card.name,
@@ -173,8 +177,8 @@ export function indexCards(
         detected_language: detectLanguage(card.description),
         token_estimate: estimateTokens(fullText),
         tags: card.tags ?? [],
-        has_lorebook: !!card.character_book && card.character_book.entries.length > 0,
-        wi_count: card.character_book?.entries.length ?? 0,
+        has_lorebook: wiEntries.length > 0,
+        wi_count: wiEntries.length,
       };
 
       entries.push(entry);
