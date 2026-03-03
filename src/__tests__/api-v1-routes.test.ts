@@ -248,6 +248,77 @@ describe('api-v1 routes', () => {
     expect(mutePayload.ok).toBe(true);
   });
 
+  it('reloads memory extraction profile via api-v1 admin route', async () => {
+    const app = makeApp(engine);
+    const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
+
+    fs.writeFileSync(profilePath, JSON.stringify({
+      facts: [
+        {
+          pattern: 'city:\\s*([^\\n]+)',
+          key: 'user.city',
+          valueGroup: 1,
+        },
+      ],
+    }), 'utf-8');
+
+    const reloadRes = await app.request(
+      'http://local/api/v1/admin/memory-extraction/reload',
+      { method: 'POST' },
+    );
+    const reloadPayload = await reloadRes.json() as Envelope<{
+      loaded: boolean;
+      profile: { facts?: Array<{ key?: string }> };
+    }>;
+    expect(reloadRes.status).toBe(200);
+    expect(reloadPayload.ok).toBe(true);
+    expect(reloadPayload.data.loaded).toBe(true);
+    expect(reloadPayload.data.profile.facts?.[0]?.key).toBe('user.city');
+
+    engine.structuredMemoryStore.ingest('city: Hangzhou');
+    const fact = engine.structuredMemoryStore.getPromptContext();
+    expect(fact).toContain('user.city: Hangzhou');
+  });
+
+  it('updates commitment status via api-v1 memory route', async () => {
+    const app = makeApp(engine);
+    engine.structuredMemoryStore.addCommitment('明天提醒我准备面试', {
+      dueAt: '2026-03-03T08:00:00.000Z',
+    });
+
+    const openBefore = await app.request('http://local/api/v1/memory/commitments?status=open');
+    const openBeforePayload = await openBefore.json() as Envelope<{
+      commitments: Array<{ id: number; status: string }>;
+    }>;
+    expect(openBefore.status).toBe(200);
+    expect(openBeforePayload.ok).toBe(true);
+    expect(openBeforePayload.data.commitments.length).toBeGreaterThanOrEqual(1);
+
+    const targetId = openBeforePayload.data.commitments[0].id;
+    const updateRes = await app.request(
+      `http://local/api/v1/memory/commitments/${targetId}/status`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      },
+    );
+    const updatePayload = await updateRes.json() as Envelope<{
+      commitment: { id: number; status: string };
+    }>;
+    expect(updateRes.status).toBe(200);
+    expect(updatePayload.ok).toBe(true);
+    expect(updatePayload.data.commitment.status).toBe('done');
+
+    const openAfter = await app.request('http://local/api/v1/memory/commitments?status=open');
+    const openAfterPayload = await openAfter.json() as Envelope<{
+      commitments: Array<{ id: number; status: string }>;
+    }>;
+    expect(openAfter.status).toBe(200);
+    expect(openAfterPayload.ok).toBe(true);
+    expect(openAfterPayload.data.commitments.some((c) => c.id === targetId)).toBe(false);
+  });
+
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
     const app = makeApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);

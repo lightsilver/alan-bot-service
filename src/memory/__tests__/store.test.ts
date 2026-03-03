@@ -93,4 +93,62 @@ describe('StructuredMemoryStore', () => {
     expect(loaded).toBeTruthy();
     expect(loaded?.facts?.[0]?.key).toBe('user.city');
   });
+
+  it('supports commitment status lifecycle transitions', () => {
+    const now = '2026-03-03T00:00:00.000Z';
+    store.addCommitment('提醒我明天面试', {
+      dueAt: '2026-03-03T08:00:00.000Z',
+      createdAt: now,
+    });
+    const idRow = db.prepare(`
+      SELECT id
+      FROM companion_commitments
+      LIMIT 1
+    `).get() as { id: number } | undefined;
+    expect(idRow?.id).toBeTruthy();
+    const id = idRow?.id ?? 0;
+
+    const done = store.setCommitmentStatus(id, 'done', '2026-03-03T09:00:00.000Z');
+    expect(done).toBe(true);
+    let statusRow = db.prepare(`
+      SELECT status, completed_at
+      FROM companion_commitments
+      WHERE id = @id
+    `).get({ id }) as { status: string; completed_at: string | null } | undefined;
+    expect(statusRow?.status).toBe('done');
+    expect(statusRow?.completed_at).toBe('2026-03-03T09:00:00.000Z');
+
+    const reopened = store.setCommitmentStatus(id, 'open');
+    expect(reopened).toBe(true);
+    statusRow = db.prepare(`
+      SELECT status, completed_at
+      FROM companion_commitments
+      WHERE id = @id
+    `).get({ id }) as { status: string; completed_at: string | null } | undefined;
+    expect(statusRow?.status).toBe('open');
+    expect(statusRow?.completed_at).toBeNull();
+  });
+
+  it('filters reminder candidates by cooldown hours', () => {
+    const now = '2026-03-03T12:00:00.000Z';
+    store.addCommitment('今天下午五点开会', {
+      dueAt: '2026-03-03T10:00:00.000Z',
+      createdAt: '2026-03-03T09:00:00.000Z',
+    });
+
+    const idRow = db.prepare(`
+      SELECT id
+      FROM companion_commitments
+      LIMIT 1
+    `).get() as { id: number } | undefined;
+    const id = idRow?.id ?? 0;
+    store.markCommitmentReminded(id, '2026-03-03T09:30:00.000Z');
+
+    const blocked = store.getDueCommitmentsForReminder(now, 5, 6);
+    expect(blocked).toHaveLength(0);
+
+    const dueAgain = store.getDueCommitmentsForReminder(now, 5, 2);
+    expect(dueAgain).toHaveLength(1);
+    expect(dueAgain[0].id).toBe(id);
+  });
 });

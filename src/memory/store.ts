@@ -33,6 +33,18 @@ export class StructuredMemoryStore {
     this.extractionProfile = sanitizeProfile(profile);
   }
 
+  resetExtractionProfile(): void {
+    this.extractionProfile = sanitizeProfile(DEFAULT_EXTRACTION_PROFILE);
+  }
+
+  getExtractionProfile(): MemoryExtractionProfile {
+    return {
+      facts: copyRules(this.extractionProfile.facts),
+      commitments: copyRules(this.extractionProfile.commitments),
+      affective: copyRules(this.extractionProfile.affective),
+    };
+  }
+
   static loadExtractionProfile(filePath: string): MemoryExtractionProfile | null {
     try {
       if (!fs.existsSync(filePath)) return null;
@@ -205,12 +217,96 @@ export class StructuredMemoryStore {
     return rows;
   }
 
+  getDueCommitmentsForReminder(
+    nowIso: string,
+    limit = 5,
+    cooldownHours = 6,
+  ): CommitmentMemory[] {
+    const nowMs = new Date(nowIso).getTime();
+    return this.getDueCommitments(nowIso, limit).filter((item) => {
+      if (!item.last_reminded_at) return true;
+      const remindedMs = new Date(item.last_reminded_at).getTime();
+      if (!Number.isFinite(remindedMs) || !Number.isFinite(nowMs)) return true;
+      const elapsedHours = (nowMs - remindedMs) / 3_600_000;
+      return elapsedHours >= cooldownHours;
+    });
+  }
+
   markCommitmentReminded(id: number, remindedAt: string): void {
     this.db.prepare(`
       UPDATE companion_commitments
       SET last_reminded_at = @reminded_at
       WHERE id = @id
     `).run({ id, reminded_at: remindedAt });
+  }
+
+  setCommitmentStatus(
+    id: number,
+    status: CommitmentMemory['status'],
+    completedAt?: string,
+  ): boolean {
+    if (status === 'open') {
+      const result = this.db.prepare(`
+        UPDATE companion_commitments
+        SET status = 'open',
+            completed_at = NULL
+        WHERE id = @id
+      `).run({ id });
+      return result.changes > 0;
+    }
+
+    const result = this.db.prepare(`
+      UPDATE companion_commitments
+      SET status = @status,
+          completed_at = @completed_at
+      WHERE id = @id
+    `).run({
+      id,
+      status,
+      completed_at: completedAt ?? new Date().toISOString(),
+    });
+    return result.changes > 0;
+  }
+
+  getCommitmentById(id: number): CommitmentMemory | null {
+    const row = this.db.prepare(`
+      SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+      FROM companion_commitments
+      WHERE id = @id
+    `).get({ id }) as CommitmentMemory | undefined;
+    return row ?? null;
+  }
+
+  listCommitments(options?: {
+    status?: CommitmentMemory['status'] | 'all';
+    limit?: number;
+  }): CommitmentMemory[] {
+    const status = options?.status ?? 'all';
+    const limit = options?.limit ?? 50;
+    if (status === 'all') {
+      return this.db.prepare(`
+        SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+        FROM companion_commitments
+        ORDER BY
+          CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
+          due_at ASC,
+          created_at DESC
+        LIMIT @limit
+      `).all({ limit }) as CommitmentMemory[];
+    }
+    return this.db.prepare(`
+      SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+      FROM companion_commitments
+      WHERE status = @status
+      ORDER BY
+        CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
+        due_at ASC,
+        created_at DESC
+      LIMIT @limit
+    `).all({
+      status,
+      limit,
+    }) as CommitmentMemory[];
   }
 
   getPromptContext(options?: PromptMemoryContextOptions): string {
@@ -380,6 +476,12 @@ function sanitizeRules(rules: MemoryRegexRule[] | undefined): MemoryRegexRule[] 
       intensity: typeof rule.intensity === 'number' ? rule.intensity : undefined,
       valence: typeof rule.valence === 'number' ? rule.valence : undefined,
     }));
+}
+
+function copyRules(
+  rules: MemoryRegexRule[] | undefined,
+): MemoryRegexRule[] | undefined {
+  return rules?.map((rule) => ({ ...rule }));
 }
 
 function compileRule(rule: MemoryRegexRule): RegExp | null {

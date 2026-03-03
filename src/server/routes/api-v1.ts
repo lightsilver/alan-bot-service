@@ -442,6 +442,29 @@ export function apiV1Routes(
     return wrapForwardFlattenEnvelope(c, res);
   });
 
+  // ---- Companion Memory / Admin ----
+  app.get('/api/v1/memory/commitments', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(adminApp, `/admin/commitments${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/memory/commitments/:id/status', async (c) => {
+    const id = c.req.param('id');
+    const res = await forward(adminApp, `/admin/commitments/${id}/status`, c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/admin/memory-extraction', async (c) => {
+    const res = await forward(adminApp, '/admin/memory-extraction', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/admin/memory-extraction/reload', async (c) => {
+    const res = await forward(adminApp, '/admin/memory-extraction/reload', c, 'POST');
+    return wrapForward(c, res);
+  });
+
   // ---- Debug ----
   app.post('/api/v1/debug/simulate', async (c) => {
     const res = await forward(adminApp, '/admin/simulate', c, 'POST');

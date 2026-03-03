@@ -29,6 +29,7 @@ import { evaluateTriggers } from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
 import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
+import type { MemoryExtractionProfile } from '../memory/types.js';
 
 export interface ProactiveMessageSink {
   enqueue(msg: {
@@ -60,6 +61,7 @@ export class AlanEngine {
   private proactiveScheduler?: ProactiveScheduler;
   private readonly proactiveSink?: ProactiveMessageSink;
   private readonly lifeLoopStatePath: string;
+  private readonly memoryExtractionProfilePath: string;
 
   constructor(readonly config: AlanConfig, options: AlanEngineOptions = {}) {
     // Ensure workspace internal dir exists
@@ -70,19 +72,19 @@ export class AlanEngine {
       'internal',
       'life-loop-state.json',
     );
+    this.memoryExtractionProfilePath = path.join(
+      config.workspace_path,
+      'internal',
+      'memory-extraction.json',
+    );
 
     // Storage
     const db = initDatabase(config.workspace_path);
     this.chatHistory = new ChatHistoryStore(db);
     this.wiStore = new WIStore(db);
     this.structuredMemoryStore = new StructuredMemoryStore(db);
-    const extractionProfilePath = path.join(
-      config.workspace_path,
-      'internal',
-      'memory-extraction.json',
-    );
     const extractionProfile = StructuredMemoryStore.loadExtractionProfile(
-      extractionProfilePath,
+      this.memoryExtractionProfilePath,
     );
     if (extractionProfile) {
       this.structuredMemoryStore.setExtractionProfile(extractionProfile);
@@ -219,6 +221,64 @@ export class AlanEngine {
     this.pipeline.invalidateRuntimeCaches();
   }
 
+  getMemoryExtractionProfileInfo(): {
+    path: string;
+    file_exists: boolean;
+    profile: MemoryExtractionProfile;
+  } {
+    return {
+      path: this.memoryExtractionProfilePath,
+      file_exists: fs.existsSync(this.memoryExtractionProfilePath),
+      profile: this.structuredMemoryStore.getExtractionProfile(),
+    };
+  }
+
+  reloadMemoryExtractionProfile(): {
+    path: string;
+    file_exists: boolean;
+    loaded: boolean;
+    source: 'file' | 'default' | 'cached';
+    profile: MemoryExtractionProfile;
+    message: string;
+  } {
+    const exists = fs.existsSync(this.memoryExtractionProfilePath);
+    if (!exists) {
+      this.structuredMemoryStore.resetExtractionProfile();
+      return {
+        path: this.memoryExtractionProfilePath,
+        file_exists: false,
+        loaded: false,
+        source: 'default',
+        profile: this.structuredMemoryStore.getExtractionProfile(),
+        message: 'profile file not found, default profile applied',
+      };
+    }
+
+    const profile = StructuredMemoryStore.loadExtractionProfile(
+      this.memoryExtractionProfilePath,
+    );
+    if (!profile) {
+      return {
+        path: this.memoryExtractionProfilePath,
+        file_exists: true,
+        loaded: false,
+        source: 'cached',
+        profile: this.structuredMemoryStore.getExtractionProfile(),
+        message: 'profile file exists but is invalid JSON or unreadable',
+      };
+    }
+
+    this.structuredMemoryStore.setExtractionProfile(profile);
+    return {
+      path: this.memoryExtractionProfilePath,
+      file_exists: true,
+      loaded: true,
+      source: 'file',
+      profile: this.structuredMemoryStore.getExtractionProfile(),
+      message: 'memory extraction profile reloaded from file',
+    };
+  }
+
   destroy(): void {
     if (this.archiveTimer) clearInterval(this.archiveTimer);
     this.proactiveScheduler?.destroy();
@@ -296,13 +356,7 @@ export class AlanEngine {
           const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
 
           const dueCommitments = this.structuredMemoryStore
-            .getDueCommitments(nowIso, 5)
-            .filter((item) => {
-              if (!item.last_reminded_at) return true;
-              const remindedMs = new Date(item.last_reminded_at).getTime();
-              const diffHours = (now.getTime() - remindedMs) / 3_600_000;
-              return diffHours >= 6;
-            })
+            .getDueCommitmentsForReminder(nowIso, 5, 6)
             .map((item) => ({
               id: item.id,
               content: item.content,

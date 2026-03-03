@@ -63,6 +63,14 @@ Outputs:
 1. HTML report containing per-case companion table and aggregate summary.
 2. `companion-summary-*.json` with aggregate metrics.
 
+Compare baseline vs candidate:
+
+```bash
+npx tsx src/testing/cli/compare-companion.ts \
+  --baseline test-reports/companion-summary-baseline.json \
+  --candidate test-reports/companion-summary-candidate.json
+```
+
 ## Success Threshold (v1 recommendation)
 
 Compared to baseline branch:
