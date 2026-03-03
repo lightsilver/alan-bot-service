@@ -71,7 +71,7 @@ describe('System 1 integration (mock server)', () => {
     });
   });
 
-  server = serve({ fetch: app.fetch, port: PORT });
+  server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT });
 
   afterAll(() => {
     server.close();

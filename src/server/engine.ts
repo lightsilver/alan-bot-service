@@ -9,6 +9,7 @@ import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
 import { DeliveryAdapter } from '../action/adapters/delivery.js';
+import type { DeliveryPayload } from '../action/adapters/delivery.js';
 import { MemoryAdapter } from '../action/adapters/memory.js';
 import { EventBusAdapter } from '../action/adapters/event-bus.js';
 import { initDatabase } from '../storage/database.js';
@@ -16,22 +17,30 @@ import { ChatHistoryStore } from '../storage/chat-history.js';
 import { WIStore } from '../storage/wi-store.js';
 import { EmotionStateStore } from '../storage/emotion-state.js';
 import { MetricsWriter } from '../storage/metrics.js';
+import { TraceWriter } from '../storage/traces.js';
+import { FaultInjectionStore } from '../storage/faults.js';
 import { makeEmotionState } from '../emotion/calculator.js';
+import { makeDefaultMemoryPools } from '../emotion/dynamics.js';
 import { mapSocialEvent } from '../social/event-mapper.js';
 import type { SocialEvent } from '../social/types.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './routes/models.js';
+import { ProactiveScheduler } from '../proactive/scheduler.js';
+import { MessageInbox } from './message-inbox.js';
 
 export class AlanEngine {
   readonly pipeline: Pipeline;
   readonly dispatcher: ActionDispatcher;
   readonly emotionStore: EmotionStateStore;
   readonly metricsWriter: MetricsWriter;
+  readonly traceWriter: TraceWriter;
+  readonly faultStore: FaultInjectionStore;
   readonly chatHistory: ChatHistoryStore;
   readonly wiStore: WIStore;
+  readonly inbox: MessageInbox;
   private coldStartDone = false;
   private archiveTimer?: ReturnType<typeof setInterval>;
-  private socialTimer?: ReturnType<typeof setInterval>;
+  private proactiveScheduler?: ProactiveScheduler;
 
   constructor(readonly config: AlanConfig) {
     // Ensure workspace internal dir exists
@@ -43,15 +52,26 @@ export class AlanEngine {
     this.wiStore = new WIStore(db);
     this.emotionStore = new EmotionStateStore();
     this.metricsWriter = new MetricsWriter(config.workspace_path);
+    this.traceWriter = new TraceWriter(config.workspace_path);
+    this.faultStore = new FaultInjectionStore(config.workspace_path);
 
     // Coordinator
-    this.pipeline = new Pipeline(config, this.wiStore, this.chatHistory);
+    this.pipeline = new Pipeline(config, this.wiStore, this.chatHistory, this.faultStore);
 
     // Action Dispatcher
     this.dispatcher = new ActionDispatcher(config.workspace_path);
     this.dispatcher.registerAdapter(new DeliveryAdapter());
     this.dispatcher.registerAdapter(new MemoryAdapter(config.workspace_path, this.pipeline.memoryQueue));
     this.dispatcher.registerAdapter(new EventBusAdapter(config.event_bus_url, config.agent_id));
+
+    // Message inbox: batches rapid-fire user messages during LLM processing
+    this.inbox = new MessageInbox(
+      (event) => this.run(event),
+      {
+        mergeWindowMs: config.merge_window_ms ?? 2000,
+        language: config.character_language,
+      },
+    );
 
     console.log(`[alan-engine] initialized for agent "${config.agent_id}" at ${config.workspace_path}`);
 
@@ -65,9 +85,9 @@ export class AlanEngine {
       }
     }, 24 * 60 * 60 * 1000);
 
-    // Social layer: register + start polling
+    // Social layer: register + start adaptive proactive scheduler
     this.registerAgent();
-    this.startSocialLoop();
+    this.startProactiveScheduler();
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
@@ -77,21 +97,42 @@ export class AlanEngine {
       this.coldStartDone = true;
     }
 
+    // Capture pre-run interaction timestamp for session rollover.
+    // Using post-run timestamp would always pin writes to the latest session.
+    const prevLastInteraction = this.emotionStore
+      .read(this.config.workspace_path)
+      ?.last_interaction ?? null;
+
     // Run coordinator pipeline
     const result = await this.pipeline.run(event);
 
-    // Dispatch actions
-    await this.dispatcher.dispatch(result.actions);
+    // Dispatch actions and extract delivery segments
+    const dispatchResult = await this.dispatcher.dispatch(result.actions);
+
+    // Extract segments from delivery adapter result
+    for (const dr of dispatchResult.results) {
+      if (dr.success && dr.payload && 'segments' in (dr.payload as object)) {
+        const deliveryPayload = dr.payload as DeliveryPayload;
+        if (deliveryPayload.segments) {
+          result.segments = deliveryPayload.segments;
+          result.delivery_mode = deliveryPayload.delivery_mode;
+          break;
+        }
+      }
+    }
 
     // Write chat history
     const sessionId = this.chatHistory.getOrCreateSession(
-      result.emotion.last_interaction,
+      prevLastInteraction,
       this.config.session_timeout_hours,
     );
     this.chatHistory.write(sessionId, 'user', event.content);
     if (result.reply) {
       this.chatHistory.write(sessionId, 'assistant', result.reply);
     }
+
+    // Reschedule proactive check based on post-run emotional state
+    this.proactiveScheduler?.reschedule(result.impulse, result.emotion, result.decision);
 
     return result;
   }
@@ -105,18 +146,37 @@ export class AlanEngine {
       this.config.system1_base_url = entry.base_url;
       this.config.system1_model = entry.model_id;
       this.config.s1_api_key = entry.api_key;
-      console.log(`[alan-engine] S1 model switched to "${entry.label}" (${entry.model_id} @ ${entry.base_url})`);
+      this.config.system1_api_format = entry.api_format ?? 'anthropic';
+      console.log(`[alan-engine] S1 model switched to "${entry.label}" (${entry.model_id} @ ${entry.base_url}, format=${entry.api_format})`);
     } else {
       this.config.system2_base_url = entry.base_url;
       this.config.system2_model = entry.model_id;
       this.config.s2_api_key = entry.api_key;
-      console.log(`[alan-engine] S2 model switched to "${entry.label}" (${entry.model_id} @ ${entry.base_url})`);
+      this.config.system2_api_format = entry.api_format ?? 'anthropic';
+      console.log(`[alan-engine] S2 model switched to "${entry.label}" (${entry.model_id} @ ${entry.base_url}, format=${entry.api_format})`);
     }
+  }
+
+  reloadCardRuntime(): void {
+    this.pipeline.invalidateCardDataCache();
+  }
+
+  reloadPresetRuntime(): void {
+    this.pipeline.invalidatePresetCache();
+  }
+
+  reloadRuntimeCaches(): void {
+    this.pipeline.invalidateRuntimeCaches();
   }
 
   destroy(): void {
     if (this.archiveTimer) clearInterval(this.archiveTimer);
-    this.stopSocialLoop();
+    this.proactiveScheduler?.destroy();
+  }
+
+  /** @deprecated Use proactive scheduler instead. Kept for backward compatibility. */
+  stopSocialLoop(): void {
+    this.proactiveScheduler?.destroy();
   }
 
   private async registerAgent(): Promise<void> {
@@ -137,36 +197,86 @@ export class AlanEngine {
     }
   }
 
-  private startSocialLoop(intervalMs = 30_000): void {
+  /**
+   * Adaptive proactive scheduler — replaces fixed 30s setInterval.
+   * Polls event bus and runs social events through the pipeline.
+   * Schedule adapts based on impulse/emotion state after each run.
+   */
+  private startProactiveScheduler(): void {
     if (!this.config.event_bus_url) return;
-    this.socialTimer = setInterval(async () => {
+
+    const tick = async () => {
       try {
         // Heartbeat
-        await fetch(`${this.config.event_bus_url}/agents/${this.config.agent_id}/heartbeat`, {
+        await fetch(`${this.config.event_bus_url}/agents/heartbeat`, {
           method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: this.config.agent_id }),
         });
         // Poll events
         const res = await fetch(
-          `${this.config.event_bus_url}/agents/${this.config.agent_id}/events?limit=10`,
+          `${this.config.event_bus_url}/events/poll/${this.config.agent_id}`,
         );
         if (!res.ok) return;
         const events = (await res.json()) as SocialEvent[];
         for (const evt of events) {
           const mapped = mapSocialEvent(evt);
           if (mapped) {
-            this.run(mapped).catch(err =>
-              console.error('[alan-engine] social event processing failed:', err),
-            );
+            // run() calls reschedule() internally after each pipeline run
+            await this.run(mapped);
           }
         }
       } catch {
         // Silent — event bus may be down
       }
-    }, intervalMs);
-  }
 
-  stopSocialLoop(): void {
-    if (this.socialTimer) clearInterval(this.socialTimer);
+      // If no social events triggered a run(), schedule next tick with default state
+      // (the scheduler reschedules itself inside run() when events are processed)
+      if (!this.proactiveScheduler?.lastScheduledMs) {
+        const emotionState = this.emotionStore.read(this.config.workspace_path);
+        if (emotionState) {
+          this.proactiveScheduler?.reschedule(
+            { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+            emotionState,
+            'suppress',
+          );
+        }
+      }
+    };
+
+    this.proactiveScheduler = new ProactiveScheduler(tick, {
+      base_minutes: this.config.proactive_base_minutes,
+      timezone_offset_hours: this.config.proactive_timezone_offset_hours,
+      min_minutes: this.config.proactive_min_minutes,
+      max_minutes: this.config.proactive_max_minutes,
+    });
+
+    // Initial schedule: start with a moderate first check
+    const emotionState = this.emotionStore.read(this.config.workspace_path);
+    if (emotionState) {
+      this.proactiveScheduler.reschedule(
+        { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+        emotionState,
+        'suppress',
+      );
+    } else {
+      // No emotion state yet (first boot) — do a check in 30s
+      this.proactiveScheduler.reschedule(
+        { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+        {
+          current: makeEmotionState(0.5),
+          baseline: makeEmotionState(0.5),
+            suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+            last_interaction: new Date().toISOString(),
+            session_start: new Date().toISOString(),
+            custom_emotions: {},
+            memory_pools: makeDefaultMemoryPools(),
+          },
+          'suppress',
+        );
+    }
+
+    console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
   }
 
   private detectColdStart(): void {
@@ -199,12 +309,14 @@ export class AlanEngine {
       this.emotionStore.write(ws, {
         current: defaultState,
         baseline: defaultState,
-        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-        last_interaction: now,
-        session_start: now,
-      });
-      emotionInitialized = true;
-    }
+          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+          last_interaction: now,
+          session_start: now,
+          custom_emotions: {},
+          memory_pools: makeDefaultMemoryPools(),
+        });
+        emotionInitialized = true;
+      }
 
     // 4. Write initial IMPULSE.md if missing
     const impulsePath = path.join(ws, 'IMPULSE.md');

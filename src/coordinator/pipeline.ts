@@ -8,7 +8,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { EmotionDimension, EmotionSnapshot, System1Output } from '../types/index.js';
+import { randomUUID } from 'node:crypto';
+import type {
+  EmotionDimension,
+  EmotionSnapshot,
+  System1Output,
+} from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList, PipelineContext } from './types.js';
 import { Mutex } from './mutex.js';
@@ -19,6 +24,12 @@ import type { System1Config } from './system1/client.js';
 import { callSystem2 } from './system2/client.js';
 import type { System2Config } from './system2/types.js';
 import { updateEmotion, makeEmotionState, makeDefaultHalfLife } from '../emotion/calculator.js';
+import {
+  evolveCustomEmotions,
+  evolveMemoryPools,
+  makeDefaultMemoryPools,
+  mergeEmotionDeltas,
+} from '../emotion/dynamics.js';
 import { narrativize, writeDirective } from '../emotion/narrativizer.js';
 import { calculateImpulse } from '../impulse/calculator.js';
 import { decideBehavior } from '../impulse/decision.js';
@@ -32,6 +43,10 @@ import { evaluateState } from '../wi-engine/state-evaluator.js';
 import { evaluateTemporal } from '../wi-engine/temporal-evaluator.js';
 import { EmotionStateStore } from '../storage/emotion-state.js';
 import { MetricsWriter } from '../storage/metrics.js';
+import { TraceWriter } from '../storage/traces.js';
+import type { TraceWIScore } from '../storage/traces.js';
+import type { FaultInjectionStore, FaultInjectionState } from '../storage/faults.js';
+import { DEFAULT_FAULTS } from '../storage/faults.js';
 import type { WIStore } from '../storage/wi-store.js';
 import type { ChatHistoryStore } from '../storage/chat-history.js';
 import { getEmbedding } from '../embedding/client.js';
@@ -39,6 +54,7 @@ import type { EmbeddingConfig } from '../embedding/client.js';
 import { assemble, SAMPLING_PRESETS } from './prompt-assembler.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { AlanPreset } from '../preset-import/types.js';
+import type { BehavioralEngineConfig } from '../card-import/types.js';
 import { expandMacros } from '../preset-import/macros.js';
 import { getGuardText } from '../quality/guards.js';
 import { getBannedWordText } from '../quality/banned-words.js';
@@ -51,15 +67,46 @@ export class Pipeline {
   readonly memoryQueue = new MemoryQueue();
   private emotionStore = new EmotionStateStore();
   private metricsWriter: MetricsWriter;
+  private traceWriter: TraceWriter;
   private cardDataCache: { data: CardData | null; loaded: boolean } = { data: null, loaded: false };
   private presetCache: { data: AlanPreset | null; loaded: boolean } = { data: null, loaded: false };
+  private behaviorConfigCache: { data: BehavioralEngineConfig | null; loaded: boolean } = { data: null, loaded: false };
 
   constructor(
     private config: AlanConfig,
     private wiStore?: WIStore,
     private chatHistory?: ChatHistoryStore,
+    private faultStore?: FaultInjectionStore,
   ) {
     this.metricsWriter = new MetricsWriter(config.workspace_path);
+    this.traceWriter = new TraceWriter(config.workspace_path);
+  }
+
+  /**
+   * Invalidate cached card/preset runtime data so the next run reads latest files.
+   * This is used by admin activation/toggle routes for hot reload behavior.
+   */
+  invalidateRuntimeCaches(): void {
+    this.cardDataCache = { data: null, loaded: false };
+    this.presetCache = { data: null, loaded: false };
+    this.behaviorConfigCache = { data: null, loaded: false };
+  }
+
+  invalidateCardDataCache(): void {
+    this.cardDataCache = { data: null, loaded: false };
+    this.behaviorConfigCache = { data: null, loaded: false };
+  }
+
+  invalidatePresetCache(): void {
+    this.presetCache = { data: null, loaded: false };
+  }
+
+  private getFaultState(): FaultInjectionState {
+    try {
+      return this.faultStore?.get() ?? { ...DEFAULT_FAULTS };
+    } catch {
+      return { ...DEFAULT_FAULTS };
+    }
   }
 
   private loadCardData(): CardData | null {
@@ -86,6 +133,23 @@ export class Pipeline {
     return this.presetCache.data;
   }
 
+  private loadBehavioralConfig(): BehavioralEngineConfig | null {
+    if (this.behaviorConfigCache.loaded) return this.behaviorConfigCache.data;
+    const extensionsPath = path.join(this.config.workspace_path, 'internal', 'extensions.json');
+    try {
+      const raw = JSON.parse(fs.readFileSync(extensionsPath, 'utf-8')) as {
+        behavioral_engine?: BehavioralEngineConfig;
+      };
+      this.behaviorConfigCache = {
+        data: raw.behavioral_engine ?? null,
+        loaded: true,
+      };
+    } catch {
+      this.behaviorConfigCache = { data: null, loaded: true };
+    }
+    return this.behaviorConfigCache.data;
+  }
+
   async run(event: CoordinatorEvent): Promise<ActionList> {
     const startMs = Date.now();
 
@@ -99,7 +163,15 @@ export class Pipeline {
   }
 
   private async executePipeline(event: CoordinatorEvent, startMs: number): Promise<ActionList> {
+    const traceId = randomUUID();
     const now = new Date(event.timestamp);
+    const faultState = this.getFaultState();
+    const appliedFaults: string[] = [];
+
+    if (faultState.enabled && faultState.extra_latency_ms > 0) {
+      appliedFaults.push(`extra_latency_ms:${faultState.extra_latency_ms}`);
+      await sleep(faultState.extra_latency_ms);
+    }
 
     // (b) Time calculation
     const emotionBefore = this.emotionStore.read(this.config.workspace_path) ?? makeDefaultSnapshot();
@@ -113,9 +185,15 @@ export class Pipeline {
     const impulseMd = readFileOr(impulseMdPath, '');
 
     // (e) WI pre-filter — load from store, get query embedding
-    const allWI = this.wiStore
+    const allWIBase = this.wiStore
       ? this.wiStore.getAllEntries().filter(e => e.enabled !== false)
       : [];
+    const allWI = faultState.enabled && faultState.disable_wi
+      ? []
+      : allWIBase;
+    if (faultState.enabled && faultState.disable_wi) {
+      appliedFaults.push('disable_wi');
+    }
 
     const embeddingConfig: EmbeddingConfig = {
       baseUrl: this.config.embedding_url,
@@ -127,6 +205,9 @@ export class Pipeline {
       : null;
 
     const candidates = preFilter(event.content, queryEmbedding, allWI, this.config.wi_weights);
+    const wiCandidateIds = candidates.map(c => c.id);
+    let wiCandidateScores: TraceWIScore[] = [];
+    let wiActivatedIds: string[] = [];
 
     // (f) System 1 call (with degradation)
     const s1StartMs = Date.now();
@@ -134,27 +215,34 @@ export class Pipeline {
       baseUrl: this.config.system1_base_url,
       model: this.config.system1_model,
       apiKey: this.config.s1_api_key,
+      apiFormat: this.config.system1_api_format,
+      timeoutMs: this.config.s1_timeout_ms,
     };
     const identityMd = readFileOr(path.join(this.config.workspace_path, 'IDENTITY.md'), '');
     const wiCandidateSummaries = candidates.map(c => ({
       id: c.id,
       summary: c.content.slice(0, 100),
     }));
-    const s1Raw = await callSystem1(
-      {
-        characterFilter: identityMd,
-        emotionState: emotionBefore.current,
-        eventContent: event.content,
-        triggerType: event.trigger,
-        wiCandidates: wiCandidateSummaries,
-        language: this.config.character_language,
-        previousImpulse: impulseMd || null,
-        oldImpulse: impulseMd || null,
-      },
-      s1Config,
-    );
+    const s1Raw = faultState.enabled && faultState.force_s1_degraded
+      ? null
+      : await callSystem1(
+          {
+            characterFilter: identityMd,
+            emotionState: emotionBefore.current,
+            eventContent: event.content,
+            triggerType: event.trigger,
+            wiCandidates: wiCandidateSummaries,
+            language: this.config.character_language,
+            previousImpulse: impulseMd || null,
+            oldImpulse: impulseMd || null,
+          },
+          s1Config,
+        );
     const system1Output = s1Raw ?? makeDegradedSystem1Output();
     const s1Degraded = s1Raw === null;
+    if (faultState.enabled && faultState.force_s1_degraded) {
+      appliedFaults.push('force_s1_degraded');
+    }
     const s1Ms = Date.now() - s1StartMs;
 
     // Phase 1: Sanitize S1 impulse_narrative — replace absolute-ban words with [...]
@@ -167,12 +255,30 @@ export class Pipeline {
     }
 
     // (g) Deterministic emotion calculation
+    const behavioralConfig = this.loadBehavioralConfig();
+    const s1CustomDeltas = extractSystem1CustomDeltas(system1Output);
+    const customEvolution = evolveCustomEmotions({
+      definitions: behavioralConfig?.custom_emotions,
+      previousValues: emotionBefore.custom_emotions,
+      elapsedHours,
+      eventContent: event.content,
+      trigger: event.trigger,
+      s1CustomDeltas,
+    });
+    if (customEvolution.diagnostics.length > 0 && this.config.debug_mode) {
+      console.warn('[pipeline] custom_emotions diagnostics:', customEvolution.diagnostics.join(' | '));
+    }
+    const mergedEmotionDeltas = mergeEmotionDeltas(
+      system1Output.emotional_interpretation,
+      customEvolution.projectedCoreDeltas,
+    );
+
     const emotionAfter = updateEmotion(
       emotionBefore.current,
       emotionBefore.baseline,
       makeDefaultHalfLife(),
       elapsedHours,
-      system1Output.emotional_interpretation,
+      mergedEmotionDeltas,
     );
 
     // (h) Emotion narrativization
@@ -226,21 +332,34 @@ export class Pipeline {
 
     // (j) Impulse calculation
     const impulse = calculateImpulse({
-      emotionDeltas: system1Output.emotional_interpretation,
+      emotionDeltas: mergedEmotionDeltas,
       suppressionCount: emotionBefore.suppression.count,
       hoursSinceLastInteraction: elapsedHours,
       eventImportance: system1Output.event_classification.importance,
       consecutiveUnreplied: event.trigger === 'user_message' ? 1 : 0,
       fireThreshold: this.config.fire_threshold,
       userMessageIncrement: this.config.user_message_increment,
+      memoryPools: emotionBefore.memory_pools ?? makeDefaultMemoryPools(),
     });
 
     // (k) Behavior decision
-    const decision = decideBehavior(impulse, event.trigger, emotionBefore.suppression);
+    let decision = decideBehavior(impulse, event.trigger, emotionBefore.suppression);
+    if (faultState.enabled && faultState.force_decision) {
+      decision = faultState.force_decision;
+      appliedFaults.push(`force_decision:${faultState.force_decision}`);
+    }
+    // Debug: decision outcome
+    if (s1Degraded) console.warn(`[pipeline] S1 degraded — using fallback emotion/impulse`);
 
     // Update emotion snapshot (with directive_history tracking — PRD §2.1.5)
     const prevHistory = emotionBefore.directive_history ?? [];
     const newDirectiveHistory = [...prevHistory, directiveResult.patternId].slice(-3);
+    const nextMemoryPools = evolveMemoryPools({
+      previous: emotionBefore.memory_pools,
+      elapsedHours,
+      decision,
+      trigger: event.trigger,
+    });
     const newSnapshot: EmotionSnapshot = {
       current: emotionAfter,
       baseline: emotionBefore.baseline,
@@ -249,6 +368,10 @@ export class Pipeline {
       session_start: emotionBefore.session_start,
       directive_history: newDirectiveHistory,
       banned_word_streak: emotionBefore.banned_word_streak ?? {},
+      custom_emotions: Object.keys(customEvolution.values).length > 0
+        ? customEvolution.values
+        : (emotionBefore.custom_emotions ?? {}),
+      memory_pools: nextMemoryPools,
     };
 
     // Write IMPULSE.md immediately (doesn't depend on S2 outcome)
@@ -284,13 +407,23 @@ export class Pipeline {
           state: stateScores.get(c.id) ?? 0,
           temporal: temporalScores.get(c.id) ?? 0,
         };
-        combinedScores.set(c.id, combineSignals(scores, this.config.wi_weights));
+        const combined = combineSignals(scores, this.config.wi_weights);
+        combinedScores.set(c.id, combined);
+        wiCandidateScores.push({
+          id: c.id,
+          text: scores.text,
+          semantic: scores.semantic,
+          state: scores.state,
+          temporal: scores.temporal,
+          combined,
+        });
       }
       const activatedWI = activateEntries(
         candidates,
         combinedScores,
         this.config.wi_activation_threshold,
       );
+      wiActivatedIds = activatedWI.map(entry => entry.id);
 
       // 4-layer prompt assembly
       const soulMdPath = path.join(this.config.workspace_path, 'SOUL.md');
@@ -337,7 +470,7 @@ export class Pipeline {
       if (this.config.event_bus_url) {
         try {
           const res = await fetch(
-            `${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`,
+            `${this.config.event_bus_url}/social/posts?agent_id=${this.config.agent_id}&limit=5`,
           );
           if (res.ok) {
             const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
@@ -405,27 +538,60 @@ export class Pipeline {
       const resolvedSampler = presetSampler ?? configSampler;
 
       // System 2 call via serial queue
+      // Cap max_tokens to avoid excessively long generation times on shared API providers
+      const rawMaxTokens = preset?.max_output_tokens ?? this.config.s2_max_tokens;
+      const maxOutputTokens = Math.min(rawMaxTokens, 4096);
       const s2Config: System2Config = {
         baseUrl: this.config.system2_base_url,
         model: this.config.system2_model,
         apiKey: this.config.s2_api_key,
-        maxTokens: preset?.max_output_tokens ?? this.config.s2_max_tokens,
+        apiFormat: this.config.system2_api_format,
+        timeoutMs: this.config.s2_timeout_ms,
+        maxTokens: maxOutputTokens,
         sampler: resolvedSampler,
       };
-      const s2Start = Date.now();
-      const s2Result = await this.s2Queue.enqueue(async () => {
-        return callSystem2(assembled, s2Config);
-      });
-      s2Ms = Date.now() - s2Start;
+      if (faultState.enabled && faultState.force_s2_degraded) {
+        reply = '...';
+        s2Ms = 0;
+        s2Usage = { input_tokens: 0, output_tokens: 1 };
+        s2StreamChunks.push({ type: 'text_delta', text: reply });
+        s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 1 } });
+        appliedFaults.push('force_s2_degraded');
+      } else if (faultState.enabled && faultState.force_reply_text) {
+        reply = faultState.force_reply_text;
+        s2Ms = 0;
+        s2Usage = { input_tokens: 0, output_tokens: 0 };
+        s2StreamChunks.push({ type: 'text_delta', text: reply });
+        s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 0 } });
+        appliedFaults.push('force_reply_text');
+      } else {
+        const s2Start = Date.now();
+        try {
+          const s2Result = await this.s2Queue.enqueue(async () => {
+            return callSystem2(assembled, s2Config);
+          });
 
-      // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
-      for await (const chunk of s2Result.stream) {
-        s2StreamChunks.push(chunk);
-        if (chunk.type === 'stop' && chunk.usage) {
-          s2Usage = chunk.usage;
+          // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
+          for await (const chunk of s2Result.stream) {
+            s2StreamChunks.push(chunk);
+            if (chunk.type === 'stop' && chunk.usage) {
+              s2Usage = chunk.usage;
+            }
+          }
+          reply = s2Result.text;
+        } catch (err) {
+          // Stream-level failures (e.g., AbortError during read) should degrade gracefully.
+          console.error('[pipeline] S2 stream failed, degrading to hesitate:', err);
+          reply = '...';
+          s2Usage = { input_tokens: 0, output_tokens: 1 };
+          s2StreamChunks.push({ type: 'text_delta', text: reply });
+          s2StreamChunks.push({
+            type: 'stop',
+            usage: { input_tokens: 0, output_tokens: 1 },
+          });
         }
+        s2Ms = Date.now() - s2Start;
       }
-      reply = s2Result.text;
 
       // Phase 2: Post-processor — scan S2 output for banned words, update streak
       if (reply && resolvedOutputStyle !== 'casual') {
@@ -473,6 +639,9 @@ export class Pipeline {
       banned_words_found: s2BannedWordsFound.length > 0 ? s2BannedWordsFound : undefined,
       s1_banned_word_sanitized: s1Sanitized.replaced || undefined,
       write_directive_debug: directiveResult.debug,
+      fault_injection: faultState.enabled || appliedFaults.length > 0
+        ? { enabled: faultState.enabled, applied: appliedFaults }
+        : undefined,
     };
     this.metricsWriter.write(metrics);
 
@@ -490,7 +659,37 @@ export class Pipeline {
         })()
       : undefined;
 
+    this.traceWriter.write({
+      trace_id: traceId,
+      timestamp: event.timestamp,
+      event: {
+        trigger: event.trigger,
+        content: event.content,
+        metadata: event.metadata,
+      },
+      decision,
+      actions,
+      action_types: actions.map(action => action.type),
+      impulse,
+      emotion_before: emotionBefore,
+      emotion_after: newSnapshot,
+      system1_output_raw: system1Output,
+      wi: {
+        total_entries: allWI.length,
+        candidate_ids: wiCandidateIds,
+        activated_ids: wiActivatedIds,
+        candidate_scores: wiCandidateScores,
+      },
+      fault_injection: {
+        enabled: faultState.enabled,
+        applied: appliedFaults,
+      },
+      metrics,
+      reply: reply ?? null,
+    });
+
     return {
+      trace_id: traceId,
       decision,
       actions,
       metrics,
@@ -513,6 +712,10 @@ function readFileOr(filePath: string, fallback: string): string {
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function makeDefaultSnapshot(): EmotionSnapshot {
   const now = new Date().toISOString();
   return {
@@ -521,6 +724,8 @@ function makeDefaultSnapshot(): EmotionSnapshot {
     suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
     last_interaction: now,
     session_start: now,
+    custom_emotions: {},
+    memory_pools: makeDefaultMemoryPools(),
   };
 }
 
@@ -556,4 +761,16 @@ function makeDegradedSystem1Output(): System1Output {
     impulse_narrative: '',
     memory_consolidation: { should_save: false, summary: '' },
   };
+}
+
+function extractSystem1CustomDeltas(output: System1Output): Record<string, number> {
+  const raw = output as unknown as { custom_deltas?: Record<string, unknown> };
+  if (!raw.custom_deltas || typeof raw.custom_deltas !== 'object') return {};
+  const result: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw.custom_deltas)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      result[k] = v;
+    }
+  }
+  return result;
 }

@@ -29,7 +29,7 @@ let servers: Array<ReturnType<typeof serve>> = [];
 
 function startServer(app: Hono, port: number): Promise<void> {
   return new Promise((resolve) => {
-    const s = serve({ fetch: app.fetch, port }, () => resolve());
+    const s = serve({ fetch: app.fetch, hostname: '127.0.0.1', port }, () => resolve());
     servers.push(s);
   });
 }

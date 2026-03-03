@@ -2,9 +2,10 @@
  * Coordinator types — events, pipeline context, action list.
  */
 
-import type { TriggerType, Action, BehaviorDecision, CoordinatorMetrics } from '../types/actions.js';
+import type { TriggerType, Action, BehaviorDecision, CoordinatorMetrics, DeliveryMode } from '../types/actions.js';
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
 import type { System2StreamChunk } from './system2/types.js';
+import type { Segment } from '../action/adapters/message-splitter.js';
 
 export interface CoordinatorEvent {
   trigger: TriggerType;
@@ -14,6 +15,7 @@ export interface CoordinatorEvent {
 }
 
 export interface ActionList {
+  trace_id: string;
   decision: BehaviorDecision;
   actions: Action[];
   metrics: CoordinatorMetrics;
@@ -22,6 +24,12 @@ export interface ActionList {
   system1: System1Output;
   reply?: string;
   stream?: AsyncIterable<System2StreamChunk>;
+  /** Structured message segments with staggered delays */
+  segments?: Segment[];
+  /** Active delivery mode for this reply */
+  delivery_mode?: DeliveryMode;
+  /** Number of user messages merged into this pipeline run (Feature 2) */
+  merged_messages?: number;
 }
 
 export interface PipelineContext {

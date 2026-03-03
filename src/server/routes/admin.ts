@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { importCard } from '../../card-import/index.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
+import type { TriggerType } from '../../types/actions.js';
 import type { AlanEngine } from '../engine.js';
 
 export function adminRoutes(engine: AlanEngine) {
@@ -64,6 +65,36 @@ export function adminRoutes(engine: AlanEngine) {
         status: 'ok',
         decision: result.decision,
         actions: result.actions.map(a => a.type),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.post('/admin/simulate', async (c) => {
+    try {
+      const body = await c.req.json<{
+        trigger?: TriggerType;
+        content?: string;
+        timestamp?: string;
+      }>().catch(() => null);
+
+      const trigger = body?.trigger ?? 'user_message';
+      const content = body?.content ?? '';
+      const timestamp = body?.timestamp ?? new Date().toISOString();
+
+      const result = await engine.run({ trigger, content, timestamp });
+      return c.json({
+        status: 'ok',
+        trace_id: result.trace_id,
+        decision: result.decision,
+        actions: result.actions,
+        action_types: result.actions.map(a => a.type),
+        impulse: result.impulse,
+        emotion: result.emotion,
+        metrics: result.metrics,
+        reply: result.reply ?? null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

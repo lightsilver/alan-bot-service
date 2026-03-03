@@ -5,15 +5,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseCardFile } from './png-parser.js';
-import { mapCard, persistCardData } from './mapper.js';
+import { mapCard, persistCardData, persistExtensions } from './mapper.js';
 import { validateSchemaVersion } from './schema-version.js';
+import { applyDefaults } from './defaults.js';
 import { backfillEmbeddings } from '../embedding/backfill.js';
 import { callImportLLM } from './import-llm.js';
 import { initDatabase } from '../storage/database.js';
 import { WIStore } from '../storage/wi-store.js';
+import { makeEmotionState } from '../emotion/calculator.js';
 import type { EmbeddingConfig } from '../embedding/client.js';
 import type { AlanConfig } from '../types/actions.js';
-import type { ImportResult } from './types.js';
+import type { EmotionDimension, EmotionState } from '../types/index.js';
+import type { ImportResult, BehavioralEngineConfig } from './types.js';
 
 export interface ImportOptions {
   reimport?: boolean;
@@ -50,7 +53,7 @@ export async function importCard(
   // Validate schema version from behavioral_engine extension
   validateSchemaVersion(card.extensions?.behavioral_engine?.schema_version);
 
-  // Map to workspace
+  // Map to workspace (writes IDENTITY.md, greetings.json, WI entries)
   const result = mapCard(card, workspacePath);
 
   // Restore preserved files
@@ -62,10 +65,18 @@ export async function importCard(
   // Detect language from description
   const lang = detectLanguage(card.description);
 
-  // Persist card prompt data for prompt assembler
+  // Persist card prompt data for prompt assembler (includes character_book metadata)
   persistCardData(card, workspacePath, lang);
 
+  // Persist full extensions for round-trip fidelity (G3)
+  persistExtensions(card.extensions, workspacePath);
+
+  // Apply behavioral_engine defaults (G4) — ensures all fields populated
+  const behavioralEngine = applyDefaults(card.extensions?.behavioral_engine);
+
   // Run Import LLM for first-time imports when config is available
+  // NOTE: Only called here when alanConfig is provided. The upload route should
+  // NOT pass alanConfig and instead call callImportLLM separately to avoid double-invocation.
   if (!reimport && options?.alanConfig) {
     try {
       await callImportLLM(options.alanConfig, workspacePath);
@@ -90,8 +101,37 @@ export async function importCard(
 
   return {
     ...result,
+    behavioral_engine: behavioralEngine,
     detected_language: lang,
   };
+}
+
+/**
+ * Build emotion baseline from card extension and/or LLM-generated values.
+ * Priority: LLM result > card extension > flat 0.5 neutral.
+ */
+export function buildEmotionBaseline(
+  behavioralEngine?: BehavioralEngineConfig,
+  llmBaseline?: Partial<Record<EmotionDimension, number>>,
+): EmotionState {
+  const base = makeEmotionState(0.5);
+  // Apply card extension baseline
+  if (behavioralEngine?.emotion_baseline) {
+    for (const [dim, val] of Object.entries(behavioralEngine.emotion_baseline)) {
+      if (typeof val === 'number') {
+        (base as Record<string, number>)[dim] = Math.min(1, Math.max(0, val));
+      }
+    }
+  }
+  // Override with LLM-calibrated values (higher priority)
+  if (llmBaseline) {
+    for (const [dim, val] of Object.entries(llmBaseline)) {
+      if (typeof val === 'number') {
+        (base as Record<string, number>)[dim] = Math.min(1, Math.max(0, val));
+      }
+    }
+  }
+  return base;
 }
 
 /** Simple language detection based on character ranges. */
@@ -120,4 +160,4 @@ function detectLanguage(text: string): string {
 }
 
 export { parseCardFile } from './png-parser.js';
-export type { STCardV2, BehavioralEngineConfig, ImportResult } from './types.js';
+export type { STCardV2, BehavioralEngineConfig, ImportResult, ImportReport } from './types.js';

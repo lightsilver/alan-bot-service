@@ -8,9 +8,12 @@
     "dev": "tsx watch src/server/index.ts",
     "start": "node dist/server/index.js",
     "test": "vitest run",
+    "test:e2e": "vitest run src/__tests__/integration.test.ts src/__tests__/e2e-card-flow.test.ts",
+    "test:e2e:watch": "vitest src/__tests__/integration.test.ts src/__tests__/e2e-card-flow.test.ts",
     "test:watch": "vitest",
     "lint": "eslint src/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "mock:llm": "node test-workspace/mock-llm-server.js"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",

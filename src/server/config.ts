@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { AlanConfig, WISignalWeights } from '../types/actions.js';
 
 const DEFAULT_WI_WEIGHTS: WISignalWeights = {
@@ -21,10 +23,28 @@ function envFloat(key: string, fallback: number): number {
   return v ? parseFloat(v) : fallback;
 }
 
+function resolveWorkspacePath(): string {
+  const fromEnv = process.env.ALAN_WORKSPACE?.trim();
+  if (fromEnv) return fromEnv;
+
+  const dockerDefault = '/home/node/.openclaw/workspace';
+  try {
+    fs.mkdirSync(path.join(dockerDefault, 'internal'), { recursive: true });
+    return dockerDefault;
+  } catch {
+    const localFallback = path.resolve(
+      process.cwd(),
+      'test-workspace/manual-run',
+    );
+    fs.mkdirSync(path.join(localFallback, 'internal'), { recursive: true });
+    return localFallback;
+  }
+}
+
 export function loadConfig(): AlanConfig {
   return {
     port: envInt('ALAN_PORT', 7088),
-    workspace_path: env('ALAN_WORKSPACE', '/home/node/.openclaw/workspace'),
+    workspace_path: resolveWorkspacePath(),
     system1_base_url: env('ALAN_S1_BASE_URL', 'http://127.0.0.1:8080'),
     system2_base_url: env('ALAN_S2_BASE_URL', 'http://127.0.0.1:8080'),
     system1_model: env('ALAN_S1_MODEL', 'gemini-2.5-flash'),
@@ -35,13 +55,15 @@ export function loadConfig(): AlanConfig {
     event_bus_url: env('ALAN_EVENT_BUS_URL', ''),
     event_bus_key: env('ALAN_EVENT_BUS_KEY', ''),
     agent_id: env('ALAN_AGENT_ID', 'alan-default'),
-    fire_threshold: envFloat('ALAN_FIRE_THRESHOLD', 0.6),
+    fire_threshold: envFloat('ALAN_FIRE_THRESHOLD', 0.15),
     user_message_increment: envFloat('ALAN_USER_MSG_INCREMENT', 0.1),
     session_timeout_hours: envInt('ALAN_SESSION_TIMEOUT_HOURS', 4),
     wi_weights: DEFAULT_WI_WEIGHTS,
     wi_activation_threshold: envFloat('ALAN_WI_THRESHOLD', 0.5),
     s1_api_key: process.env.ALAN_S1_API_KEY || undefined,
+    s1_timeout_ms: envInt('ALAN_S1_TIMEOUT_MS', 20_000),
     s2_api_key: process.env.ALAN_S2_API_KEY || undefined,
+    s2_timeout_ms: envInt('ALAN_S2_TIMEOUT_MS', 20_000),
     s2_max_tokens: envInt('ALAN_S2_MAX_TOKENS', 4000),
     character_language: (env('ALAN_CHARACTER_LANGUAGE', 'zh') as 'zh' | 'en' | 'ja'),
     import_llm_base_url: process.env.ALAN_IMPORT_LLM_BASE_URL
@@ -55,5 +77,11 @@ export function loadConfig(): AlanConfig {
       ? process.env.ALAN_DISABLED_GUARDS.split(',').map(s => s.trim()).filter(Boolean)
       : undefined,
     sampling_preset: (process.env.ALAN_SAMPLING_PRESET as 'balanced' | 'creative' | 'controlled' | undefined) ?? undefined,
+    system1_api_format: (env('ALAN_S1_API_FORMAT', 'anthropic') as 'anthropic' | 'openai'),
+    system2_api_format: (env('ALAN_S2_API_FORMAT', 'anthropic') as 'anthropic' | 'openai'),
+    parse_llm_base_url: env('ALAN_PARSE_LLM_BASE_URL', 'https://api.siliconflow.cn'),
+    parse_llm_api_key: process.env.ALAN_PARSE_LLM_API_KEY || undefined,
+    parse_llm_model: env('ALAN_PARSE_LLM_MODEL', 'Pro/moonshotai/Kimi-K2.5'),
+    debug_mode: env('ALAN_DEBUG_MODE', 'false') === 'true',
   };
 }

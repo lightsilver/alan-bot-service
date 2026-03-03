@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { MessageSquare, Upload, Cpu } from 'lucide-react';
+import { MessageSquare, Upload, Cpu, FlaskConical } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NAV = [
   { href: '/chat', label: 'Chat', icon: MessageSquare },
   { href: '/import', label: 'Import', icon: Upload },
   { href: '/models', label: 'Models', icon: Cpu },
+  { href: '/debug', label: 'Debug', icon: FlaskConical },
 ];
 
 export function Sidebar() {
@@ -22,6 +23,7 @@ export function Sidebar() {
           key={href}
           href={href}
           title={label}
+          aria-label={label}
           className={cn(
             'w-10 h-10 flex items-center justify-center rounded-lg transition-colors',
             pathname.startsWith(href)

@@ -81,6 +81,10 @@ export interface CoordinatorMetrics {
     variant_index: number;
     suppression_skipped: boolean;
   };
+  fault_injection?: {
+    enabled: boolean;
+    applied: string[];
+  };
 }
 
 // ============================================================
@@ -176,8 +180,12 @@ export interface AlanConfig {
   wi_activation_threshold: number;
   /** API key for System 1 LLM (optional — omit to rely on proxy auth) */
   s1_api_key?: string;
+  /** Timeout (ms) for System 1 LLM call before degrade fallback (default 20000) */
+  s1_timeout_ms?: number;
   /** API key for System 2 LLM (optional — omit to rely on proxy auth) */
   s2_api_key?: string;
+  /** Timeout (ms) for a single System 2 LLM attempt before retry/degrade fallback (default 20000) */
+  s2_timeout_ms?: number;
   /** Max tokens for System 2 response (default 4000) */
   s2_max_tokens: number;
   /** Character language for impulse narrative (default 'zh') */
@@ -194,4 +202,24 @@ export interface AlanConfig {
   disabled_guards?: string[];
   /** Sampling preset for S2 (PRD §2.3.1) */
   sampling_preset?: 'balanced' | 'creative' | 'controlled';
+  /** API format for System 1 (default: 'anthropic') */
+  system1_api_format?: 'anthropic' | 'openai';
+  /** API format for System 2 (default: 'anthropic') */
+  system2_api_format?: 'anthropic' | 'openai';
+  /** LLM for parsing pasted config text */
+  parse_llm_base_url?: string;
+  parse_llm_api_key?: string;
+  parse_llm_model?: string;
+  /** Enables debug-only endpoints like fault injection/export bundle */
+  debug_mode?: boolean;
+  /** Message merge window in ms for batching rapid-fire messages (default 2000) */
+  merge_window_ms?: number;
+  /** Proactive scheduler: base interval in minutes (default 5) */
+  proactive_base_minutes?: number;
+  /** Proactive scheduler: user timezone offset from UTC in hours */
+  proactive_timezone_offset_hours?: number;
+  /** Proactive scheduler: minimum interval in minutes (default 1) */
+  proactive_min_minutes?: number;
+  /** Proactive scheduler: maximum interval in minutes (default 480) */
+  proactive_max_minutes?: number;
 }

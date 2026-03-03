@@ -7,14 +7,9 @@ import path from 'node:path';
 import type { WIEntry } from '../types/actions.js';
 import { WIStore } from '../storage/wi-store.js';
 import { initDatabase } from '../storage/database.js';
-import type { STCardV2, STCardWIEntry, BehavioralEngineConfig } from './types.js';
-
-const SELECTIVE_LOGIC_MAP: Record<number, WIEntry['selective_logic']> = {
-  0: 'AND_ANY',
-  1: 'AND_ALL',
-  2: 'NOT_ANY',
-  3: 'NOT_ALL',
-};
+import type { STCardV2, BehavioralEngineConfig, ImportReport } from './types.js';
+import { extractRawEntries, normalizeKeys, mapSelectiveLogic } from './wi-utils.js';
+import type { RawWIEntry } from './wi-utils.js';
 
 export interface CardData {
   system_prompt: string;
@@ -23,6 +18,13 @@ export interface CardData {
   character_name: string;
   detected_language: string;
   output_style?: 'default' | 'casual';
+  character_book_meta?: {
+    name?: string;
+    description?: string;
+    scan_depth?: number;
+    token_budget?: number;
+    recursive_scanning?: boolean;
+  };
 }
 
 export interface MapResult {
@@ -33,33 +35,57 @@ export interface MapResult {
   greetings: string[];
   behavioral_engine: BehavioralEngineConfig | undefined;
   wi_count: number;
+  report: ImportReport;
 }
 
 export function mapCard(card: STCardV2, workspacePath: string): MapResult {
   fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
 
+  const report: ImportReport = {
+    wi_total_in_card: 0,
+    wi_imported: 0,
+    wi_skipped: 0,
+    fields_mapped: [],
+    warnings: [],
+  };
+
   // 1. Write IDENTITY.md
   const identityPath = path.join(workspacePath, 'IDENTITY.md');
   const identityMd = buildIdentityMd(card);
   fs.writeFileSync(identityPath, identityMd, 'utf-8');
+  report.fields_mapped.push('IDENTITY.md');
 
   // 2. Write greeting pool
   const greetings = [card.first_mes, ...(card.alternate_greetings ?? [])].filter(Boolean);
   const greetingsPath = path.join(workspacePath, 'internal', 'greetings.json');
   fs.writeFileSync(greetingsPath, JSON.stringify(greetings, null, 2), 'utf-8');
+  report.fields_mapped.push('internal/greetings.json');
 
-  // 3. Import WI entries to SQLite
+  // 3. Import WI entries to SQLite — supports both array and object-dict formats
+  const rawEntries = extractRawEntries(card.character_book);
+  report.wi_total_in_card = rawEntries.length;
+
   let wiCount = 0;
-  if (card.character_book?.entries?.length) {
+  if (rawEntries.length > 0) {
     const db = initDatabase(workspacePath);
     const wiStore = new WIStore(db);
-    for (const raw of card.character_book.entries) {
+    // Clear existing card entries before re-import
+    wiStore.deleteCardEntries();
+
+    for (const raw of rawEntries) {
+      const keys = normalizeKeys(raw.keys);
+      const content = (raw.content ?? '').trim();
+      if (keys.length === 0 || !content) {
+        report.wi_skipped++;
+        continue;
+      }
       const entry = mapWIEntry(raw, wiCount);
       wiStore.upsertEntry(entry);
       wiCount++;
     }
     db.close();
   }
+  report.wi_imported = wiCount;
 
   // 4. Extract behavioral_engine
   const behavioralEngine = card.extensions?.behavioral_engine;
@@ -72,6 +98,7 @@ export function mapCard(card: STCardV2, workspacePath: string): MapResult {
     greetings,
     behavioral_engine: behavioralEngine,
     wi_count: wiCount,
+    report,
   };
 }
 
@@ -91,6 +118,7 @@ function buildIdentityMd(card: STCardV2): string {
 
 /**
  * Write card prompt data to internal/card-data.json for use by prompt assembler.
+ * Includes character_book metadata (G5).
  */
 export function persistCardData(
   card: STCardV2,
@@ -109,6 +137,13 @@ export function persistCardData(
     mes_example: card.mes_example || '',
     character_name: card.name,
     detected_language: detectedLanguage,
+    character_book_meta: card.character_book ? {
+      name: card.character_book.name,
+      description: card.character_book.description,
+      scan_depth: card.character_book.scan_depth,
+      token_budget: card.character_book.token_budget,
+      recursive_scanning: card.character_book.recursive_scanning,
+    } : undefined,
   };
 
   fs.writeFileSync(
@@ -118,19 +153,40 @@ export function persistCardData(
   );
 }
 
-function mapWIEntry(raw: STCardWIEntry, index: number): WIEntry {
+/**
+ * Persist full extensions object for round-trip fidelity (G3).
+ */
+export function persistExtensions(
+  extensions: Record<string, unknown> | undefined,
+  workspacePath: string,
+): void {
+  if (!extensions) return;
+  const internalDir = path.join(workspacePath, 'internal');
+  fs.mkdirSync(internalDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(internalDir, 'extensions.json'),
+    JSON.stringify(extensions, null, 2),
+    'utf-8',
+  );
+}
+
+/**
+ * Map a single raw WI entry to a WIEntry.
+ * Uses normalizeKeys for keys/secondary_keys (B2), mapSelectiveLogic (B1/B3),
+ * and maps whole_words/regex (B3).
+ */
+function mapWIEntry(raw: RawWIEntry, index: number): WIEntry {
   const id = `wi-${index}`;
-  const selectiveLogic = raw.selective_logic != null
-    ? SELECTIVE_LOGIC_MAP[raw.selective_logic]
-    : undefined;
+  const keys = normalizeKeys(raw.keys);
+  const secondaryKeys = normalizeKeys(raw.secondary_keys);
 
   return {
     id,
-    keys: raw.keys,
-    secondary_keys: raw.secondary_keys,
-    content: raw.content,
+    keys,
+    secondary_keys: secondaryKeys.length > 0 ? secondaryKeys : undefined,
+    content: (raw.content ?? '').trim(),
     comment: raw.comment,
-    selective_logic: selectiveLogic,
+    selective_logic: mapSelectiveLogic(raw.selective_logic),
     constant: raw.constant,
     enabled: raw.enabled ?? true,
     position: raw.position,
@@ -144,6 +200,8 @@ function mapWIEntry(raw: STCardWIEntry, index: number): WIEntry {
     group: raw.group,
     scan_depth: raw.scan_depth,
     case_sensitive: raw.case_sensitive,
+    whole_words: raw.whole_words,
+    regex: raw.regex,
     embedding: 'pending',
   };
 }

@@ -18,12 +18,13 @@ const workspacePath = path.join(__dirname, 'data');
 const cardPath = path.join(__dirname, 'test-card.json');
 
 // Set env vars before importing config
-process.env.ALAN_PORT = '7088';
+// Use dedicated test-only ports to avoid conflicting with dashboard/backend dev servers.
+process.env.ALAN_PORT = '7188';
 process.env.ALAN_WORKSPACE = workspacePath;
 process.env.ALAN_S1_BASE_URL = 'https://coding.dashscope.aliyuncs.com/apps/anthropic';
 process.env.ALAN_S2_BASE_URL = 'https://coding.dashscope.aliyuncs.com/apps/anthropic';
-process.env.ALAN_S1_MODEL = 'glm-4.7';
-process.env.ALAN_S2_MODEL = 'MiniMax-M2.5';
+process.env.ALAN_S1_MODEL = 'qwen3-coder-plus';
+process.env.ALAN_S2_MODEL = 'qwen3.5-plus';
 process.env.ALAN_S1_API_KEY = 'sk-sp-2b91f8df849d4a17a51269d2901aef6b';
 process.env.ALAN_S2_API_KEY = 'sk-sp-2b91f8df849d4a17a51269d2901aef6b';
 process.env.ALAN_EMBEDDING_URL = 'https://api.siliconflow.cn';

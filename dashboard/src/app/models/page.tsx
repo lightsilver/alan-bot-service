@@ -1,14 +1,13 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { ModelList } from '@/components/models/ModelList';
-import { ModelForm } from '@/components/models/ModelForm';
-import { getModels, addModel, setActiveModel, deleteModel } from '@/lib/api';
-import type { ModelEntry, ModelRegistry } from '@/lib/types';
+import { QuickSetup } from '@/components/models/QuickSetup';
+import { getModels, setActiveModel, deleteModel } from '@/lib/api';
+import type { ModelRegistry } from '@/lib/types';
+import { Trash2, Zap } from 'lucide-react';
 
 export default function ModelsPage() {
   const [registry, setRegistry] = useState<ModelRegistry>({ models: [], active: {} });
-  const [showForm, setShowForm] = useState<'s1' | 's2' | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -17,11 +16,6 @@ export default function ModelsPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-
-  const handleAdd = async (data: Parameters<typeof addModel>[0]) => {
-    await addModel(data);
-    await load();
-  };
 
   const handleSetActive = async (role: 's1' | 's2', id: string) => {
     await setActiveModel(role, id);
@@ -33,69 +27,139 @@ export default function ModelsPage() {
     await load();
   };
 
+  const activeS1 = registry.models.find(m => m.id === registry.active.s1);
+  const activeS2 = registry.models.find(m => m.id === registry.active.s2);
+
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-4xl mx-auto p-8">
+      <div className="max-w-3xl mx-auto p-8">
         <h1 className="text-xl font-semibold mb-6">Model Management</h1>
 
-        {/* Current active display */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border)] rounded-lg p-4 mb-6">
-          <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
-            Currently Active
-          </h3>
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <span className="text-[var(--text-muted)]">S1:</span>{' '}
-              {registry.active.s1 ? (
-                <span className="font-mono">
-                  {registry.models.find(m => m.id === registry.active.s1)?.label ?? registry.active.s1}
-                </span>
-              ) : (
-                <span className="text-[var(--text-dim)]">Using env default</span>
-              )}
-            </div>
-            <div>
-              <span className="text-[var(--text-muted)]">S2:</span>{' '}
-              {registry.active.s2 ? (
-                <span className="font-mono">
-                  {registry.models.find(m => m.id === registry.active.s2)?.label ?? registry.active.s2}
-                </span>
-              ) : (
-                <span className="text-[var(--text-dim)]">Using env default</span>
-              )}
-            </div>
+        {/* Quick Setup */}
+        <QuickSetup onDone={load} />
+
+        {/* Current Active */}
+        <div className="mt-8">
+          <h2 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-3">
+            Current Active
+          </h2>
+          <div className="space-y-2">
+            {activeS1 ? (
+              <ActiveModelRow
+                role="S1"
+                model={activeS1}
+                onRemove={() => handleDelete(activeS1.id).then(load)}
+              />
+            ) : (
+              <div className="text-sm text-[var(--text-dim)] py-2">
+                S1: Using env default
+              </div>
+            )}
+            {activeS2 ? (
+              <ActiveModelRow
+                role="S2"
+                model={activeS2}
+                onRemove={() => handleDelete(activeS2.id).then(load)}
+              />
+            ) : (
+              <div className="text-sm text-[var(--text-dim)] py-2">
+                S2: Using env default
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Dual-column model lists */}
-        <div className="flex gap-6">
-          <ModelList
-            role="s1"
-            models={registry.models}
-            activeId={registry.active.s1}
-            onSetActive={(id) => handleSetActive('s1', id)}
-            onDelete={handleDelete}
-            onAdd={() => setShowForm('s1')}
-          />
-          <ModelList
-            role="s2"
-            models={registry.models}
-            activeId={registry.active.s2}
-            onSetActive={(id) => handleSetActive('s2', id)}
-            onDelete={handleDelete}
-            onAdd={() => setShowForm('s2')}
-          />
-        </div>
-
-        {/* Add Model Dialog */}
-        {showForm && (
-          <ModelForm
-            role={showForm}
-            onSubmit={handleAdd}
-            onClose={() => setShowForm(null)}
-          />
+        {/* All models list */}
+        {registry.models.length > 0 && (
+          <div className="mt-8">
+            <h2 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-3">
+              All Models
+            </h2>
+            <div className="space-y-2">
+              {registry.models.map((model) => {
+                const isActiveS1 = model.id === registry.active.s1;
+                const isActiveS2 = model.id === registry.active.s2;
+                return (
+                  <div
+                    key={model.id}
+                    className={`p-3 rounded-lg border transition-colors ${
+                      isActiveS1 || isActiveS2
+                        ? 'border-[var(--accent)]/30 bg-[var(--accent)]/5'
+                        : 'border-[var(--border)] bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        {(isActiveS1 || isActiveS2) && <Zap size={14} className="text-[var(--accent)]" />}
+                        <span className="text-sm font-medium">{model.label}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg)] text-[var(--text-muted)]">
+                          {model.role.toUpperCase()}
+                        </span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg)] text-[var(--text-dim)]">
+                          {model.api_format ?? 'anthropic'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {!isActiveS1 && model.role === 's1' && (
+                          <button
+                            onClick={() => handleSetActive('s1', model.id)}
+                            className="text-xs px-2 py-1 rounded text-[var(--accent)] hover:bg-[var(--accent)]/10"
+                          >
+                            Activate
+                          </button>
+                        )}
+                        {!isActiveS2 && model.role === 's2' && (
+                          <button
+                            onClick={() => handleSetActive('s2', model.id)}
+                            className="text-xs px-2 py-1 rounded text-[var(--accent)] hover:bg-[var(--accent)]/10"
+                          >
+                            Activate
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleDelete(model.id)}
+                          className="p-1 rounded text-[var(--text-dim)] hover:text-[var(--danger)] hover:bg-red-900/20"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-xs text-[var(--text-muted)] mt-1 font-mono">{model.model_id}</div>
+                    <div className="text-xs text-[var(--text-dim)] truncate">{model.base_url}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ActiveModelRow({ role, model, onRemove }: {
+  role: string;
+  model: { label: string; model_id: string; base_url: string; api_format?: string };
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between p-3 rounded-lg border border-[var(--accent)]/20 bg-[var(--accent)]/5">
+      <div>
+        <div className="text-sm">
+          <span className="font-semibold text-[var(--accent)]">{role}:</span>{' '}
+          <span className="font-mono">{model.model_id}</span>
+          <span className="text-[var(--text-dim)] ml-2">@ {new URL(model.base_url).hostname}</span>
+        </div>
+        <div className="text-xs text-[var(--text-dim)] mt-0.5">
+          {model.api_format ?? 'anthropic'} format
+        </div>
+      </div>
+      <button
+        onClick={onRemove}
+        className="text-xs px-2 py-1 rounded text-[var(--text-dim)] hover:text-[var(--danger)] hover:bg-red-900/20"
+      >
+        Remove
+      </button>
     </div>
   );
 }

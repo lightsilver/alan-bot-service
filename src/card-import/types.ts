@@ -2,7 +2,7 @@
  * ST Card V2 types and behavioral engine config.
  */
 
-import type { EmotionDimension } from '../types/index.js';
+import type { CustomEmotionDefinition, EmotionDimension } from '../types/index.js';
 
 /** ST Card V2 World Info entry (raw from card JSON) */
 export interface STCardWIEntry {
@@ -24,11 +24,13 @@ export interface STCardWIEntry {
   group?: string;
   scan_depth?: number;
   case_sensitive?: boolean;
+  whole_words?: boolean;
+  regex?: boolean;
   extensions?: Record<string, unknown>;
 }
 
 export interface STCardCharacterBook {
-  entries: STCardWIEntry[];
+  entries: STCardWIEntry[] | Record<string, STCardWIEntry>;
   name?: string;
   description?: string;
   scan_depth?: number;
@@ -45,7 +47,7 @@ export interface BehavioralEngineConfig {
     suppress_ceiling?: number;
   };
   emotion_templates?: Record<string, Partial<Record<EmotionDimension, number>>>;
-  custom_emotions?: Record<string, { range: [number, number]; baseline: number }>;
+  custom_emotions?: Record<string, CustomEmotionDefinition>;
 }
 
 export interface STCardV2 {
@@ -76,6 +78,14 @@ export interface STCardV2Wrapper {
   data: STCardV2;
 }
 
+export interface ImportReport {
+  wi_total_in_card: number;
+  wi_imported: number;
+  wi_skipped: number;
+  fields_mapped: string[];
+  warnings: string[];
+}
+
 export interface ImportResult {
   identity_path: string;
   system_prompt: string | undefined;
@@ -85,4 +95,5 @@ export interface ImportResult {
   behavioral_engine: BehavioralEngineConfig | undefined;
   wi_count: number;
   detected_language: string;
+  report: ImportReport;
 }

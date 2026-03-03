@@ -10,6 +10,13 @@ import type { Action } from '../../types/actions.js';
 import type { ActionAdapter, ActionResult } from './base.js';
 import type { MemoryQueue } from '../../coordinator/memory-queue.js';
 
+interface CardManifest {
+  cards: Array<{
+    id: string;
+    active: boolean;
+  }>;
+}
+
 export class MemoryAdapter implements ActionAdapter {
   constructor(
     private workspacePath: string,
@@ -27,9 +34,11 @@ export class MemoryAdapter implements ActionAdapter {
 
     try {
       const writeOp = async () => {
-        const memPath = path.join(this.workspacePath, 'MEMORY.md');
+        const memPath = this.resolveMemoryPath();
         const timestamp = new Date().toISOString();
         const entry = `\n## ${timestamp}\n\n${action.content}\n`;
+
+        fs.mkdirSync(path.dirname(memPath), { recursive: true });
 
         if (fs.existsSync(memPath)) {
           fs.appendFileSync(memPath, entry, 'utf-8');
@@ -58,6 +67,36 @@ export class MemoryAdapter implements ActionAdapter {
       return { success: true };
     } catch (err) {
       return { success: false, error: String(err) };
+    }
+  }
+
+  private resolveMemoryPath(): string {
+    const manifestPath = path.join(
+      this.workspacePath,
+      'internal',
+      'cards',
+      'manifest.json',
+    );
+    try {
+      if (!fs.existsSync(manifestPath)) {
+        return path.join(this.workspacePath, 'MEMORY.md');
+      }
+      const manifest = JSON.parse(
+        fs.readFileSync(manifestPath, 'utf-8'),
+      ) as CardManifest;
+      const active = manifest.cards.find((card) => card.active);
+      if (!active) {
+        return path.join(this.workspacePath, 'MEMORY.md');
+      }
+      return path.join(
+        this.workspacePath,
+        'internal',
+        'cards',
+        active.id,
+        'MEMORY.md',
+      );
+    } catch {
+      return path.join(this.workspacePath, 'MEMORY.md');
     }
   }
 }

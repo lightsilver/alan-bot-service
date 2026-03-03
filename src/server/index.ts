@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { serve } from '@hono/node-server';
 import { loadConfig } from './config.js';
-import { AlanEngine } from './engine.js';
 import { healthRoutes } from './routes/health.js';
 import { anthropicRoutes } from './routes/anthropic.js';
 import { debugRoutes } from './routes/debug.js';
@@ -9,24 +9,42 @@ import { adminRoutes } from './routes/admin.js';
 import { modelRoutes } from './routes/models.js';
 import { cardRoutes } from './routes/cards.js';
 import { presetRoutes } from './routes/presets.js';
+import { worldbookRoutes } from './routes/worldbooks.js';
 import { chatRoutes } from './routes/chat.js';
+import { apiV1Routes } from './routes/api-v1.js';
+import {
+  TenantEngineManager,
+  resolveTenantId,
+  runWithTenant,
+} from './tenant.js';
 
 const config = loadConfig();
-const engine = new AlanEngine(config);
+const tenantManager = new TenantEngineManager(config);
+const engine = tenantManager.getEngineProxy();
+
+const tenantMiddleware = async (c: Context, next: () => Promise<void>) => {
+  const tenantId = resolveTenantId(c.req.raw.headers);
+  c.header('x-alan-tenant-id', tenantId);
+  await runWithTenant(tenantId, next);
+};
 
 // Public app — binds 0.0.0.0
 const publicApp = new Hono();
+publicApp.use('*', tenantMiddleware);
 publicApp.route('/', healthRoutes(config));
 publicApp.route('/', anthropicRoutes(engine));
 
 // Internal app — binds 127.0.0.1 (debug + admin + dashboard APIs)
 const internalApp = new Hono();
+internalApp.use('*', tenantMiddleware);
 internalApp.route('/', debugRoutes(engine));
 internalApp.route('/', adminRoutes(engine));
 internalApp.route('/', modelRoutes(engine));
 internalApp.route('/', cardRoutes(engine));
 internalApp.route('/', presetRoutes(engine));
+internalApp.route('/', worldbookRoutes(engine));
 internalApp.route('/', chatRoutes(engine));
+internalApp.route('/', apiV1Routes(engine));
 
 const internalPort = config.port + 1;
 
