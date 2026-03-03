@@ -151,4 +151,40 @@ describe('StructuredMemoryStore', () => {
     expect(dueAgain).toHaveLength(1);
     expect(dueAgain[0].id).toBe(id);
   });
+
+  it('auto closes matching open commitment from completion-style user message', () => {
+    store.addCommitment('提醒我明天面试结束后告诉你', {
+      dueAt: '2026-03-04T10:00:00.000Z',
+      createdAt: '2026-03-03T08:00:00.000Z',
+    });
+    store.addCommitment('今晚记得喝水', {
+      dueAt: '2026-03-03T20:00:00.000Z',
+      createdAt: '2026-03-03T09:00:00.000Z',
+    });
+
+    const closed = store.autoCloseCommitmentFromUserMessage(
+      '面试已经结束了，我搞定了。',
+      { nowIso: '2026-03-04T12:00:00.000Z' },
+    );
+
+    expect(closed).toBeTruthy();
+    expect(closed?.status).toBe('done');
+    expect(closed?.content).toContain('面试');
+  });
+
+  it('does not auto close when user message is future plan', () => {
+    store.addCommitment('明天记得去面试', {
+      dueAt: '2026-03-04T10:00:00.000Z',
+      createdAt: '2026-03-03T08:00:00.000Z',
+    });
+
+    const closed = store.autoCloseCommitmentFromUserMessage(
+      '我明天会去面试，记得提醒我。',
+      { nowIso: '2026-03-03T12:00:00.000Z' },
+    );
+
+    expect(closed).toBeNull();
+    const open = store.listCommitments({ status: 'open' });
+    expect(open).toHaveLength(1);
+  });
 });

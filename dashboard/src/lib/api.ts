@@ -21,6 +21,10 @@ import type {
   ProbeResult,
   ParseResult,
   ApiFormat,
+  ProactiveStatus,
+  ProactiveMessage,
+  MemoryCommitment,
+  MemoryExtractionProfile,
 } from './types';
 
 const BASE = '';  // Same-origin via rewrites
@@ -201,6 +205,78 @@ export async function getChatHistory(sessionId?: string, limit = 50): Promise<{ 
 
 export async function getChatSessions(limit = 20): Promise<{ sessions: SessionInfo[] }> {
   return v1(`/api/v1/chat/sessions?limit=${limit}`);
+}
+
+// ── Companion ──
+
+export async function getProactiveStatus(): Promise<ProactiveStatus> {
+  return v1('/api/v1/proactive/status');
+}
+
+export async function getProactiveMessages(data?: {
+  unread?: boolean;
+  limit?: number;
+}): Promise<{ messages: ProactiveMessage[]; total: number }> {
+  const params = new URLSearchParams();
+  if (typeof data?.unread === 'boolean') {
+    params.set('unread', data.unread ? 'true' : 'false');
+  }
+  if (typeof data?.limit === 'number') {
+    params.set('limit', String(data.limit));
+  }
+  const suffix = params.toString();
+  return v1(`/api/v1/proactive/messages${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function markProactiveMessageRead(id: string): Promise<void> {
+  await v1(`/api/v1/proactive/messages/${id}/read`, { method: 'POST' });
+}
+
+export async function muteProactiveMessage(id: string): Promise<void> {
+  await v1(`/api/v1/proactive/messages/${id}/mute`, { method: 'POST' });
+}
+
+export async function getMemoryCommitments(data?: {
+  status?: 'open' | 'done' | 'cancelled' | 'all';
+  limit?: number;
+}): Promise<{ commitments: MemoryCommitment[]; total: number }> {
+  const params = new URLSearchParams();
+  if (data?.status) params.set('status', data.status);
+  if (typeof data?.limit === 'number') params.set('limit', String(data.limit));
+  const suffix = params.toString();
+  return v1(`/api/v1/memory/commitments${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function setMemoryCommitmentStatus(
+  id: number,
+  status: 'open' | 'done' | 'cancelled',
+): Promise<{ commitment: MemoryCommitment | null }> {
+  return v1(`/api/v1/memory/commitments/${id}/status`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function getMemoryExtractionInfo(): Promise<{
+  path: string;
+  file_exists: boolean;
+  profile: MemoryExtractionProfile;
+}> {
+  return v1('/api/v1/admin/memory-extraction');
+}
+
+export async function reloadMemoryExtractionProfile(): Promise<{
+  path: string;
+  file_exists: boolean;
+  loaded: boolean;
+  source: 'file' | 'default' | 'cached';
+  profile: MemoryExtractionProfile;
+  message: string;
+}> {
+  return v1('/api/v1/admin/memory-extraction/reload', {
+    method: 'POST',
+  });
 }
 
 // ── Debug ──

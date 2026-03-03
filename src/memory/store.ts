@@ -309,6 +309,56 @@ export class StructuredMemoryStore {
     }) as CommitmentMemory[];
   }
 
+  autoCloseCommitmentFromUserMessage(
+    content: string,
+    options?: {
+      nowIso?: string;
+      limit?: number;
+    },
+  ): CommitmentMemory | null {
+    const trimmed = content.trim();
+    if (!trimmed) return null;
+    if (!looksLikeCompletionIntent(trimmed)) return null;
+    if (looksLikeFutureIntent(trimmed)) return null;
+
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    const open = this.listCommitments({
+      status: 'open',
+      limit: options?.limit ?? 20,
+    });
+    if (open.length === 0) return null;
+
+    const userTokens = extractKeywordTokens(trimmed);
+    let candidate: CommitmentMemory | null = null;
+    let bestScore = -1;
+
+    for (const item of open) {
+      const score = scoreCommitmentMatch(item, userTokens, nowIso);
+      if (score > bestScore) {
+        bestScore = score;
+        candidate = item;
+        continue;
+      }
+      if (score === bestScore && candidate && compareDuePriority(item, candidate) < 0) {
+        candidate = item;
+      }
+    }
+
+    const minScore = userTokens.size > 0 ? 1 : 2;
+    if (bestScore < minScore) {
+      if (open.length === 1) {
+        candidate = open[0];
+      } else {
+        return null;
+      }
+    }
+
+    if (!candidate) return null;
+    const updated = this.setCommitmentStatus(candidate.id, 'done', nowIso);
+    if (!updated) return null;
+    return this.getCommitmentById(candidate.id);
+  }
+
   getPromptContext(options?: PromptMemoryContextOptions): string {
     const factLimit = options?.factLimit ?? 6;
     const episodeLimit = options?.episodeLimit ?? 4;
@@ -645,4 +695,93 @@ function extractAffectiveTrace(
     return { emotion: 'longing', summary: content, intensity: 0.65, valence: -0.2 };
   }
   return null;
+}
+
+function looksLikeCompletionIntent(content: string): boolean {
+  return /完成了|完成啦|搞定了|处理好了|结束了|做完了|面试(完了|结束|搞定)|我去了|我做了|i did it|already did|done\b|finished\b|completed\b|handled\b|sorted\b|went to/i
+    .test(content);
+}
+
+function looksLikeFutureIntent(content: string): boolean {
+  return /明天|下周|稍后|待会|等会|一会|会去|会做|will\b|tomorrow|next week|later|soon|remind me/i
+    .test(content);
+}
+
+function compareDuePriority(a: CommitmentMemory, b: CommitmentMemory): number {
+  const ad = a.due_at ? new Date(a.due_at).getTime() : Number.POSITIVE_INFINITY;
+  const bd = b.due_at ? new Date(b.due_at).getTime() : Number.POSITIVE_INFINITY;
+  if (ad !== bd) return ad - bd;
+  return a.id - b.id;
+}
+
+function scoreCommitmentMatch(
+  item: CommitmentMemory,
+  userTokens: Set<string>,
+  nowIso: string,
+): number {
+  const commitmentTokens = extractKeywordTokens(item.content);
+  let score = 0;
+  for (const token of userTokens) {
+    if (commitmentTokens.has(token)) {
+      score += token.length >= 4 ? 2 : 1;
+    }
+  }
+
+  if (item.due_at) {
+    const dueMs = new Date(item.due_at).getTime();
+    const nowMs = new Date(nowIso).getTime();
+    if (Number.isFinite(dueMs) && Number.isFinite(nowMs)) {
+      if (dueMs <= nowMs) score += 0.75;
+      if (dueMs <= nowMs + 24 * 3_600_000) score += 0.25;
+    }
+  }
+  return score;
+}
+
+function extractKeywordTokens(content: string): Set<string> {
+  const tokens = new Set<string>();
+  const latinStopwords = new Set([
+    'the',
+    'and',
+    'just',
+    'that',
+    'this',
+    'then',
+    'with',
+    'from',
+    'have',
+    'will',
+    'done',
+    'already',
+  ]);
+  const zhStopwords = new Set([
+    '已经',
+    '今天',
+    '刚刚',
+    '然后',
+    '现在',
+    '真的',
+    '一下',
+  ]);
+
+  const matches = content.match(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2,}/gi) ?? [];
+  for (const raw of matches) {
+    if (/[\u4e00-\u9fff]/.test(raw)) {
+      const phrase = raw.trim();
+      if (!phrase || zhStopwords.has(phrase)) continue;
+      if (phrase.length >= 2) {
+        tokens.add(phrase);
+        for (let i = 0; i < phrase.length - 1; i++) {
+          tokens.add(phrase.slice(i, i + 2));
+        }
+      }
+      continue;
+    }
+
+    const token = raw.toLowerCase();
+    if (latinStopwords.has(token)) continue;
+    tokens.add(token);
+  }
+
+  return tokens;
 }

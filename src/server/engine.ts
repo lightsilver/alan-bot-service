@@ -155,6 +155,25 @@ export class AlanEngine {
       .read(this.config.workspace_path)
       ?.last_interaction ?? null;
 
+    // Auto-close matched open commitment when user explicitly confirms completion.
+    if (event.trigger === 'user_message') {
+      const autoClosed = this.structuredMemoryStore.autoCloseCommitmentFromUserMessage(
+        event.content,
+        { nowIso: event.timestamp },
+      );
+      if (autoClosed) {
+        this.structuredMemoryStore.addEpisode(
+          `Commitment closed by user confirmation: ${autoClosed.content}`,
+          {
+            salience: 0.7,
+            tags: ['commitment', 'closure'],
+            source: 'commitment_auto_close',
+            createdAt: event.timestamp,
+          },
+        );
+      }
+    }
+
     // Run coordinator pipeline
     const result = await this.pipeline.run(event);
 
