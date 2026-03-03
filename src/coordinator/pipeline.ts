@@ -50,6 +50,7 @@ import { getGuardText } from '../quality/guards.js';
 import { getBannedWordText } from '../quality/banned-words.js';
 import { scanForBannedWords, sanitizeS1Output } from '../quality/post-processor.js';
 import { resolveDeliveryMode } from '../action/adapters/delivery-modes.js';
+import type { StructuredMemoryStore } from '../memory/store.js';
 
 export class Pipeline {
   private mutex = new Mutex();
@@ -67,6 +68,7 @@ export class Pipeline {
     private wiStore?: WIStore,
     private chatHistory?: ChatHistoryStore,
     private faultStore?: FaultInjectionStore,
+    private structuredMemoryStore?: StructuredMemoryStore,
   ) {
     this.metricsWriter = new MetricsWriter(config.workspace_path);
     this.traceWriter = new TraceWriter(config.workspace_path);
@@ -160,6 +162,7 @@ export class Pipeline {
     const traceId = randomUUID();
     const now = new Date(event.timestamp);
     const faultState = this.getFaultState();
+    const qualityProfile = this.config.companion_mode ? 'companion' : 'default';
     const appliedFaults: string[] = [];
 
     if (faultState.enabled && faultState.extra_latency_ms > 0) {
@@ -243,6 +246,7 @@ export class Pipeline {
     const s1Sanitized = sanitizeS1Output(
       system1Output.impulse_narrative,
       this.config.character_language,
+      qualityProfile,
     );
     if (s1Sanitized.replaced) {
       system1Output.impulse_narrative = s1Sanitized.sanitized;
@@ -413,10 +417,15 @@ export class Pipeline {
 
       // Phase 1: Guard text and banned word text for L1 injection
       const guardResult = resolvedOutputStyle !== 'casual'
-        ? getGuardText(this.config.character_language, this.config.disabled_guards)
+        ? getGuardText(this.config.character_language, {
+            profile: qualityProfile,
+            disabledGuards: this.config.disabled_guards,
+          })
         : null;
       const bannedWordText = resolvedOutputStyle !== 'casual'
-        ? getBannedWordText(this.config.character_language)
+        ? getBannedWordText(this.config.character_language, {
+            profile: qualityProfile,
+          })
         : undefined;
 
       // Phase 2: Reinforcement from previous turn's post-processor streak
@@ -457,6 +466,8 @@ export class Pipeline {
           // Silent — social layer may be unavailable
         }
       }
+
+      const memoryContext = this.structuredMemoryStore?.getPromptContext();
 
       const assembled = assemble({
         systemPrompt: cardData?.system_prompt ?? '',
@@ -501,6 +512,7 @@ export class Pipeline {
         bannedWordText,
         reinforcement,
         socialContext,
+        memoryContext,
       });
 
       // Phase 2: Resolve sampling preset (config preset → lookup, merged with card preset)
@@ -573,6 +585,7 @@ export class Pipeline {
           reply,
           this.config.character_language,
           newSnapshot.banned_word_streak ?? {},
+          qualityProfile,
         );
         newSnapshot.banned_word_streak = postResult.updatedStreak;
         // Store scan results for metrics

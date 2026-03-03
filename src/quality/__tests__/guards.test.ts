@@ -115,6 +115,13 @@ describe('getGuardText', () => {
     const result = getGuardText('en', ['nonexistent_guard']);
     expect(result.enabledGuards).toHaveLength(4);
   });
+
+  it('companion profile relaxes anti_possessive by default', () => {
+    const result = getGuardText('en', { profile: 'companion' });
+    expect(result.enabledGuards).toHaveLength(3);
+    expect(result.enabledGuards).not.toContain('anti_possessive');
+    expect(result.text).not.toContain('Anti-possessive');
+  });
 });
 
 describe('MINIMAL_IDENTITY_FRAME', () => {

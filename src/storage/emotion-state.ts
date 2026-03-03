@@ -27,6 +27,7 @@ export class EmotionStateStore {
   /** Write snapshot to emotion_state.md, then read-back verify. */
   write(workspacePath: string, snapshot: EmotionSnapshot): boolean {
     const filePath = path.join(workspacePath, FILENAME);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const md = serializeEmotionMd(snapshot);
     fs.writeFileSync(filePath, md, 'utf-8');
 

@@ -27,6 +27,22 @@ import type { ModelEntry } from './routes/models.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
 import { evaluateTriggers } from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
+import { StructuredMemoryStore } from '../memory/store.js';
+import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
+
+export interface ProactiveMessageSink {
+  enqueue(msg: {
+    characterId: string;
+    content: string;
+    triggerReason?: string;
+    triggerType?: string;
+  }): unknown;
+  setTyping?: (typing: boolean) => void;
+}
+
+interface AlanEngineOptions {
+  proactiveSink?: ProactiveMessageSink;
+}
 
 export class AlanEngine {
   readonly pipeline: Pipeline;
@@ -37,31 +53,53 @@ export class AlanEngine {
   readonly faultStore: FaultInjectionStore;
   readonly chatHistory: ChatHistoryStore;
   readonly wiStore: WIStore;
+  readonly structuredMemoryStore: StructuredMemoryStore;
   readonly inbox: MessageInbox;
   private coldStartDone = false;
   private archiveTimer?: ReturnType<typeof setInterval>;
   private proactiveScheduler?: ProactiveScheduler;
+  private readonly proactiveSink?: ProactiveMessageSink;
+  private readonly lifeLoopStatePath: string;
 
-  constructor(readonly config: AlanConfig) {
+  constructor(readonly config: AlanConfig, options: AlanEngineOptions = {}) {
     // Ensure workspace internal dir exists
     fs.mkdirSync(path.join(config.workspace_path, 'internal'), { recursive: true });
+    this.proactiveSink = options.proactiveSink;
+    this.lifeLoopStatePath = path.join(
+      config.workspace_path,
+      'internal',
+      'life-loop-state.json',
+    );
 
     // Storage
     const db = initDatabase(config.workspace_path);
     this.chatHistory = new ChatHistoryStore(db);
     this.wiStore = new WIStore(db);
+    this.structuredMemoryStore = new StructuredMemoryStore(db);
     this.emotionStore = new EmotionStateStore();
     this.metricsWriter = new MetricsWriter(config.workspace_path);
     this.traceWriter = new TraceWriter(config.workspace_path);
     this.faultStore = new FaultInjectionStore(config.workspace_path);
 
     // Coordinator
-    this.pipeline = new Pipeline(config, this.wiStore, this.chatHistory, this.faultStore);
+    this.pipeline = new Pipeline(
+      config,
+      this.wiStore,
+      this.chatHistory,
+      this.faultStore,
+      this.structuredMemoryStore,
+    );
 
     // Action Dispatcher
     this.dispatcher = new ActionDispatcher(config.workspace_path);
     this.dispatcher.registerAdapter(new DeliveryAdapter());
-    this.dispatcher.registerAdapter(new MemoryAdapter(config.workspace_path, this.pipeline.memoryQueue));
+    this.dispatcher.registerAdapter(
+      new MemoryAdapter(
+        config.workspace_path,
+        this.pipeline.memoryQueue,
+        this.structuredMemoryStore,
+      ),
+    );
     this.dispatcher.registerAdapter(new EventBusAdapter(config.event_bus_url, config.agent_id));
 
     // Message inbox: batches rapid-fire user messages during LLM processing
@@ -236,6 +274,7 @@ export class AlanEngine {
         const emotionState = this.emotionStore.read(this.config.workspace_path);
         if (emotionState) {
           const now = new Date();
+          const nowIso = now.toISOString();
           const lastInteraction = new Date(emotionState.last_interaction);
           const hoursSinceLastInteraction = Math.max(
             0,
@@ -244,25 +283,81 @@ export class AlanEngine {
           const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
           const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
 
+          const dueCommitments = this.structuredMemoryStore
+            .getDueCommitments(nowIso, 5)
+            .filter((item) => {
+              if (!item.last_reminded_at) return true;
+              const remindedMs = new Date(item.last_reminded_at).getTime();
+              const diffHours = (now.getTime() - remindedMs) / 3_600_000;
+              return diffHours >= 6;
+            })
+            .map((item) => ({
+              id: item.id,
+              content: item.content,
+              due_at: item.due_at,
+            }));
+
           const triggerEval = evaluateTriggers({
             emotion: emotionState,
             hoursSinceLastInteraction,
             localHour,
+            dueCommitments,
           });
 
-          if (triggerEval.winner.fired) {
+          if (
+            triggerEval.winner.fired
+            && triggerEval.winner.suggestedAction === 'message'
+          ) {
             ranPipeline = true;
-            await this.run({
-              trigger: 'heartbeat',
-              content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
-              timestamp: now.toISOString(),
-              metadata: {
-                proactive_trigger: triggerEval.winner.type,
-                proactive_reason: triggerEval.winner.reason,
-                proactive_confidence: triggerEval.winner.confidence,
-                proactive_suggested_action: triggerEval.winner.suggestedAction,
-              },
+            this.proactiveSink?.setTyping?.(true);
+            try {
+              const result = await this.run({
+                trigger: 'heartbeat',
+                content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
+                timestamp: nowIso,
+                metadata: {
+                  proactive_trigger: triggerEval.winner.type,
+                  proactive_reason: triggerEval.winner.reason,
+                  proactive_confidence: triggerEval.winner.confidence,
+                  proactive_suggested_action: triggerEval.winner.suggestedAction,
+                  proactive_metadata: triggerEval.winner.metadata,
+                },
+              });
+
+              if (result.reply) {
+                this.pushProactiveMessage(result.reply, {
+                  triggerReason: triggerEval.winner.reason,
+                  triggerType: triggerEval.winner.type,
+                });
+              }
+
+              const commitmentId = triggerEval.winner.metadata?.commitment_id;
+              if (typeof commitmentId === 'number') {
+                this.structuredMemoryStore.markCommitmentReminded(
+                  commitmentId,
+                  nowIso,
+                );
+              }
+            } finally {
+              this.proactiveSink?.setTyping?.(false);
+            }
+          } else {
+            const state = this.readLifeLoopState();
+            const lifeEvent = maybeGenerateLifeEvent({
+              nowIso,
+              localHour,
+              hoursSinceLastInteraction,
+              lastEventAt: state.last_event_at,
             });
+            if (lifeEvent) {
+              this.structuredMemoryStore.addEpisode(lifeEvent.content, {
+                salience: 0.45,
+                tags: lifeEvent.tags,
+                source: 'life_loop',
+                createdAt: nowIso,
+              });
+              this.writeLifeLoopState({ last_event_at: nowIso });
+            }
           }
         }
       }
@@ -272,7 +367,7 @@ export class AlanEngine {
         const emotionState = this.emotionStore.read(this.config.workspace_path);
         if (emotionState) {
           this.proactiveScheduler?.reschedule(
-            { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+            this.makeNeutralImpulse(),
             emotionState,
             'suppress',
           );
@@ -291,14 +386,14 @@ export class AlanEngine {
     const emotionState = this.emotionStore.read(this.config.workspace_path);
     if (emotionState) {
       this.proactiveScheduler.reschedule(
-        { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+        this.makeNeutralImpulse(),
         emotionState,
         'suppress',
       );
     } else {
       // No emotion state yet (first boot) — do a check in 30s
       this.proactiveScheduler.reschedule(
-        { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+        this.makeNeutralImpulse(),
         {
           current: makeEmotionState(0.5),
           baseline: makeEmotionState(0.5),
@@ -311,6 +406,57 @@ export class AlanEngine {
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
+  }
+
+  private readLifeLoopState(): { last_event_at?: string } {
+    try {
+      if (!fs.existsSync(this.lifeLoopStatePath)) return {};
+      const raw = fs.readFileSync(this.lifeLoopStatePath, 'utf-8');
+      return JSON.parse(raw) as { last_event_at?: string };
+    } catch {
+      return {};
+    }
+  }
+
+  private writeLifeLoopState(state: { last_event_at?: string }): void {
+    try {
+      fs.writeFileSync(
+        this.lifeLoopStatePath,
+        JSON.stringify(state, null, 2),
+        'utf-8',
+      );
+    } catch {
+      // best-effort persistence
+    }
+  }
+
+  private makeNeutralImpulse(): import('../types/index.js').ImpulseResult {
+    return {
+      value: 0.3,
+      components: {
+        base_impulse: 0.3,
+        emotion_urgency: 0,
+        suppression_pressure: 0,
+        time_pressure: 0,
+        event_importance: 0,
+        user_message_increment: 0,
+      },
+      fire_threshold: 0.6,
+      fired: false,
+    };
+  }
+
+  pushProactiveMessage(
+    content: string,
+    options?: { triggerReason?: string; triggerType?: string },
+  ): void {
+    if (!content.trim()) return;
+    this.proactiveSink?.enqueue({
+      characterId: this.config.agent_id,
+      content,
+      triggerReason: options?.triggerReason,
+      triggerType: options?.triggerType,
+    });
   }
 
   private detectColdStart(): void {

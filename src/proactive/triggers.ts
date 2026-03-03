@@ -5,7 +5,18 @@
 
 import type { EmotionSnapshot } from '../types/index.js';
 
-export type TriggerType = 'emotion' | 'idle' | 'night_checkin' | 'none';
+export type TriggerType =
+  | 'emotion'
+  | 'idle'
+  | 'night_checkin'
+  | 'commitment_due'
+  | 'none';
+
+export interface MemoryCommitmentSignal {
+  id: number;
+  content: string;
+  due_at: string | null;
+}
 
 export interface TriggerCandidate {
   type: TriggerType;
@@ -13,6 +24,7 @@ export interface TriggerCandidate {
   confidence: number;
   reason: string;
   suggestedAction: 'message' | 'wait';
+  metadata?: Record<string, unknown>;
 }
 
 export interface TriggerEvaluation {
@@ -24,6 +36,7 @@ export interface TriggerInput {
   emotion: EmotionSnapshot;
   hoursSinceLastInteraction: number;
   localHour: number;
+  dueCommitments?: MemoryCommitmentSignal[];
 }
 
 function clamp01(v: number): number {
@@ -47,6 +60,7 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   const trust = clamp01(input.emotion.current.trust);
   const hours = Math.max(0, input.hoursSinceLastInteraction);
   const localHour = ((Math.trunc(input.localHour) % 24) + 24) % 24;
+  const dueCommitments = input.dueCommitments ?? [];
 
   const emotionConfidence = clamp01((longing - 0.6) / 0.4 + (hours - 2) / 8);
   candidates.push({
@@ -74,6 +88,19 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
     confidence: nightConfidence,
     reason: `night hour=${localHour}, trust=${trust.toFixed(2)}, gap=${hours.toFixed(1)}h`,
     suggestedAction: 'message',
+  });
+
+  const due = dueCommitments[0];
+  const commitmentConfidence = clamp01(0.7 + (hours - 1) / 8);
+  candidates.push({
+    type: 'commitment_due',
+    fired: Boolean(due),
+    confidence: commitmentConfidence,
+    reason: due
+      ? `commitment due: ${due.content.slice(0, 60)}`
+      : 'no due commitment',
+    suggestedAction: due ? 'message' : 'wait',
+    metadata: due ? { commitment_id: due.id, due_at: due.due_at } : undefined,
   });
 
   const fired = candidates

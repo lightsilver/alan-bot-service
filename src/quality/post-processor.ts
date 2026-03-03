@@ -6,6 +6,7 @@
 import { getAbsoluteBanWords } from './banned-words.js';
 
 export type Language = 'zh' | 'en' | 'ja';
+export type BannedWordProfile = 'default' | 'companion';
 
 export interface PostProcessResult {
   /** Number of banned word hits found */
@@ -43,8 +44,9 @@ export function scanForBannedWords(
   text: string,
   language: Language,
   currentStreak: Record<string, number>,
+  profile: BannedWordProfile = 'default',
 ): PostProcessResult {
-  const banWords = getAbsoluteBanWords(language);
+  const banWords = getAbsoluteBanWords(language, { profile });
   const wordsFound: string[] = [];
   const updatedStreak: Record<string, number> = {};
   const reinforcements: string[] = [];
@@ -79,8 +81,9 @@ export function scanForBannedWords(
 export function sanitizeS1Output(
   text: string,
   language: Language,
+  profile: BannedWordProfile = 'default',
 ): { sanitized: string; replaced: boolean } {
-  const banWords = getAbsoluteBanWords(language);
+  const banWords = getAbsoluteBanWords(language, { profile });
   let sanitized = text;
   let replaced = false;
 

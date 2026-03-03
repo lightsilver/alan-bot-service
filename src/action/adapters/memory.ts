@@ -9,11 +9,13 @@ import path from 'node:path';
 import type { Action } from '../../types/actions.js';
 import type { ActionAdapter, ActionResult } from './base.js';
 import type { MemoryQueue } from '../../coordinator/memory-queue.js';
+import type { StructuredMemoryStore } from '../../memory/store.js';
 
 export class MemoryAdapter implements ActionAdapter {
   constructor(
     private workspacePath: string,
     private memoryQueue?: MemoryQueue,
+    private structuredMemory?: StructuredMemoryStore,
   ) {}
 
   canHandle(action: Action): boolean {
@@ -47,6 +49,12 @@ export class MemoryAdapter implements ActionAdapter {
           const kept = entries.slice(-150).map(s => '## ' + s);
           fs.writeFileSync(memPath, header.trimEnd() + '\n' + kept.join('\n'), 'utf-8');
         }
+
+        // Structured memory is the primary long-term store used by proactive + recall.
+        this.structuredMemory?.ingest(action.content, {
+          timestamp,
+          source: 'update_memory_action',
+        });
       };
 
       if (this.memoryQueue) {

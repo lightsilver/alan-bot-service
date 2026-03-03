@@ -82,6 +82,17 @@ describe('scanForBannedWords', () => {
     expect(result.wordsFound).toContain('time seemed to stop');
   });
 
+  it('companion profile relaxes selected cliche matches', () => {
+    const result = scanForBannedWords(
+      '一阵复杂的情绪心中涌起，让她说不出话来。',
+      'zh',
+      {},
+      'companion',
+    );
+    expect(result.wordsFound).not.toContain('心中涌起');
+    expect(result.hitCount).toBe(0);
+  });
+
   // ── Streak tracking ──────────────────────────────────────────
 
   it('first hit sets streak count to 1', () => {
@@ -269,6 +280,13 @@ describe('sanitizeS1Output', () => {
   it('does not replace cautious-level en words', () => {
     const input = 'She suddenly turned around.';
     const { sanitized, replaced } = sanitizeS1Output(input, 'en');
+    expect(sanitized).toBe(input);
+    expect(replaced).toBe(false);
+  });
+
+  it('companion profile keeps intimate wording in S1 narrative when allowed', () => {
+    const input = '一阵复杂的感情心中涌起。';
+    const { sanitized, replaced } = sanitizeS1Output(input, 'zh', 'companion');
     expect(sanitized).toBe(input);
     expect(replaced).toBe(false);
   });

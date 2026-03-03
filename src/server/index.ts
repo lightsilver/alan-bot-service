@@ -20,9 +20,9 @@ import {
 } from './tenant.js';
 
 const config = loadConfig();
-const tenantManager = new TenantEngineManager(config);
-const engine = tenantManager.getEngineProxy();
 const proactiveStore = new ProactiveMessageStore();
+const tenantManager = new TenantEngineManager(config, proactiveStore);
+const engine = tenantManager.getEngineProxy();
 
 const tenantMiddleware = async (c: Context, next: () => Promise<void>) => {
   const tenantId = resolveTenantId(c.req.raw.headers);

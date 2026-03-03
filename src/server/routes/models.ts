@@ -15,6 +15,7 @@ export interface ModelEntry {
   base_url: string;
   api_key?: string;
   model_id: string;
+  api_format?: 'anthropic' | 'openai';
   role: 's1' | 's2';
   added_at: string;
 }
@@ -59,6 +60,7 @@ export function modelRoutes(engine: AlanEngine) {
       base_url: string;
       api_key?: string;
       model_id: string;
+      api_format?: 'anthropic' | 'openai';
       role: 's1' | 's2';
     }>();
 
@@ -75,6 +77,7 @@ export function modelRoutes(engine: AlanEngine) {
       base_url: body.base_url,
       api_key: body.api_key,
       model_id: body.model_id,
+      api_format: body.api_format,
       role: body.role,
       added_at: new Date().toISOString(),
     };

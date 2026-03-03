@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import type { AlanConfig } from '../types/actions.js';
 import { AlanEngine } from './engine.js';
+import type { ProactiveMessageSink } from './engine.js';
 import type { ModelEntry } from './routes/models.js';
 
 const tenantContext = new AsyncLocalStorage<string>();
@@ -80,7 +81,10 @@ function restoreModelRegistry(engine: AlanEngine): void {
 export class TenantEngineManager {
   private engines = new Map<string, AlanEngine>();
 
-  constructor(private readonly baseConfig: AlanConfig) {}
+  constructor(
+    private readonly baseConfig: AlanConfig,
+    private readonly proactiveSink?: ProactiveMessageSink,
+  ) {}
 
   getEngine(tenantId: string): AlanEngine {
     const normalized = sanitizeTenant(tenantId);
@@ -100,7 +104,9 @@ export class TenantEngineManager {
       agent_id: `${this.baseConfig.agent_id}-${normalized}`,
     };
 
-    const engine = new AlanEngine(tenantConfig);
+    const engine = new AlanEngine(tenantConfig, {
+      proactiveSink: this.proactiveSink,
+    });
     restoreModelRegistry(engine);
     this.engines.set(normalized, engine);
     console.log(`[alan] tenant "${normalized}" workspace: ${workspacePath}`);

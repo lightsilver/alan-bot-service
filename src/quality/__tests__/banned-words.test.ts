@@ -120,4 +120,12 @@ describe('getAbsoluteBanWords', () => {
     const words = getAbsoluteBanWords('ja');
     expect(words).not.toContain('突然');
   });
+
+  it('companion profile relaxes selected cliche bans while keeping core bans', () => {
+    const words = getAbsoluteBanWords('zh', { profile: 'companion' });
+    expect(words).not.toContain('某种');
+    expect(words).not.toContain('心中涌起');
+    expect(words).toContain('某种难以言表的');
+    expect(words).toContain('声音不高，却');
+  });
 });

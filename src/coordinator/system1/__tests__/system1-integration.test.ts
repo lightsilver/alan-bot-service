@@ -70,7 +70,7 @@ describe('System 1 integration (mock server)', () => {
   });
 
   function installFetchMock(): void {
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init);
       const url = new URL(request.url);
       const target = `${url.protocol}//${url.host}`;
