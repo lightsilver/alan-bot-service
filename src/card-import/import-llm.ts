@@ -9,36 +9,50 @@ import type { AlanConfig } from '../types/actions.js';
 import type { EmotionDimension } from '../types/index.js';
 import type { CardData } from './mapper.js';
 
-const GENERATE_CHARACTER_INIT_TOOL = {
-  name: 'generate_character_init',
-  description: 'Generate initial character behavioral data from their identity and prompt.',
-  input_schema: {
-    type: 'object' as const,
-    required: ['impulse_narrative', 'emotion_baseline', 'soul_description'],
-    properties: {
-      impulse_narrative: {
-        type: 'string',
-        description: 'A short first-person internal monologue for IMPULSE.md reflecting the character\'s initial state before any interaction. Written in the character\'s language.',
-      },
-      emotion_baseline: {
-        type: 'object',
-        description: 'Baseline emotion values (0.0-1.0) for each dimension, calibrated to the character personality.',
-        properties: {
-          joy: { type: 'number', minimum: 0, maximum: 1 },
-          sadness: { type: 'number', minimum: 0, maximum: 1 },
-          anger: { type: 'number', minimum: 0, maximum: 1 },
-          anxiety: { type: 'number', minimum: 0, maximum: 1 },
-          longing: { type: 'number', minimum: 0, maximum: 1 },
-          trust: { type: 'number', minimum: 0, maximum: 1 },
+function buildToolDefinition(lang: string) {
+  const soulDesc = lang === 'zh'
+    ? '用中文写的简短行为指南（SOUL.md），描述角色的行为方式、反应模式和说话风格。'
+    : lang === 'ja'
+      ? 'このキャラクターの行動ガイド（SOUL.md）。話し方、感情的な傾向、関係性スタイル。日本語で。'
+      : 'A brief behavioral guide (SOUL.md) describing how this character should behave, react, and speak. Written in English.';
+
+  const impulseDesc = lang === 'zh'
+    ? '角色在与用户互动前的第一人称内心独白。用角色的语言（中文）撰写。'
+    : lang === 'ja'
+      ? 'ユーザーとの対話前のキャラクターの一人称の内心独白。キャラクターの言語（日本語）で書く。'
+      : "A short first-person internal monologue for IMPULSE.md reflecting the character's initial state before any interaction. Written in the character's language.";
+
+  return {
+    name: 'generate_character_init',
+    description: 'Generate initial character behavioral data from their identity and prompt.',
+    input_schema: {
+      type: 'object' as const,
+      required: ['impulse_narrative', 'emotion_baseline', 'soul_description'],
+      properties: {
+        impulse_narrative: {
+          type: 'string',
+          description: impulseDesc,
+        },
+        emotion_baseline: {
+          type: 'object',
+          description: 'Baseline emotion values (0.0-1.0) for each dimension, calibrated to the character personality.',
+          properties: {
+            joy: { type: 'number', minimum: 0, maximum: 1 },
+            sadness: { type: 'number', minimum: 0, maximum: 1 },
+            anger: { type: 'number', minimum: 0, maximum: 1 },
+            anxiety: { type: 'number', minimum: 0, maximum: 1 },
+            longing: { type: 'number', minimum: 0, maximum: 1 },
+            trust: { type: 'number', minimum: 0, maximum: 1 },
+          },
+        },
+        soul_description: {
+          type: 'string',
+          description: soulDesc,
         },
       },
-      soul_description: {
-        type: 'string',
-        description: 'A brief behavioral guide (SOUL.md) describing how this character should behave, react, and speak. Written in English.',
-      },
     },
-  },
-};
+  };
+}
 
 export interface ImportLLMResult {
   impulse_narrative: string;
@@ -101,12 +115,14 @@ export async function callImportLLM(
     headers['x-api-key'] = apiKey;
   }
 
+  const tool = buildToolDefinition(cardData.detected_language);
+
   const body = {
     model,
     max_tokens: 2048,
     system: systemPrompt,
     messages: [{ role: 'user', content: userMessage }],
-    tools: [GENERATE_CHARACTER_INIT_TOOL],
+    tools: [tool],
     tool_choice: { type: 'tool', name: 'generate_character_init' },
   };
 
