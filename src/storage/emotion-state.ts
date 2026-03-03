@@ -37,6 +37,7 @@ export class EmotionStateStore {
     for (const dim of EMOTION_DIMS) {
       if (Math.abs(verified.current[dim] - snapshot.current[dim]) > 0.001) return false;
     }
+    if (!sameCustomState(verified.custom_state, snapshot.custom_state)) return false;
     if ((verified.directive_history?.length ?? 0) !== (snapshot.directive_history?.length ?? 0)) return false;
     const origStreakKeys = Object.keys(snapshot.banned_word_streak ?? {}).length;
     const verifiedStreakKeys = Object.keys(verified.banned_word_streak ?? {}).length;
@@ -54,6 +55,9 @@ function serializeEmotionMd(s: EmotionSnapshot): string {
     '',
     '## Baseline',
     ...EMOTION_DIMS.map((d) => `- ${d}: ${s.baseline[d].toFixed(3)}`),
+    '',
+    '## Custom State',
+    `- data: ${JSON.stringify(s.custom_state ?? {})}`,
     '',
     '## Suppression',
     `- count: ${s.suppression.count}`,
@@ -79,12 +83,21 @@ function parseEmotionMd(content: string): EmotionSnapshot | null {
   try {
     const current = parseSection(content, 'Current');
     const baseline = parseSection(content, 'Baseline');
+    const customState = parseCustomStateSection(content);
     const suppression = parseSuppressionSection(content);
     const meta = parseMetaSection(content);
     if (!current || !baseline || !suppression || !meta) return null;
     const directiveHistory = parseDirectiveHistorySection(content);
     const bannedWordStreak = parseBannedWordStreakSection(content);
-    return { current, baseline, suppression, ...meta, directive_history: directiveHistory, banned_word_streak: bannedWordStreak };
+    return {
+      current,
+      baseline,
+      custom_state: customState,
+      suppression,
+      ...meta,
+      directive_history: directiveHistory,
+      banned_word_streak: bannedWordStreak,
+    };
   } catch {
     return null;
   }
@@ -143,6 +156,24 @@ function parseDirectiveHistorySection(content: string): string[] {
   return entriesMatch[1].trim().split(',').filter(Boolean);
 }
 
+function parseCustomStateSection(content: string): Record<string, number> | undefined {
+  const regex = /## Custom State\n([\s\S]*?)(?=\n##|$)/;
+  const match = content.match(regex);
+  if (!match) return undefined;
+  const dataMatch = match[1].match(/- data:\s*(.*)/);
+  if (!dataMatch) return undefined;
+  try {
+    const raw = JSON.parse(dataMatch[1].trim()) as Record<string, unknown>;
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'number' && Number.isFinite(v)) cleaned[k] = v;
+    }
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseBannedWordStreakSection(content: string): Record<string, number> {
   const regex = /## Banned Word Streak\n([\s\S]*?)(?=\n##|$)/;
   const match = content.match(regex);
@@ -161,4 +192,23 @@ function extractNum(block: string, key: string): number | null {
   if (!m) return null;
   const v = parseFloat(m[1]);
   return isNaN(v) ? null : v;
+}
+
+function sameCustomState(
+  a?: Record<string, number>,
+  b?: Record<string, number>,
+): boolean {
+  const aState = a ?? {};
+  const bState = b ?? {};
+  const keys = new Set([...Object.keys(aState), ...Object.keys(bState)]);
+  for (const key of keys) {
+    const av = aState[key];
+    const bv = bState[key];
+    if (typeof av !== 'number' || typeof bv !== 'number') {
+      if (av !== bv) return false;
+      continue;
+    }
+    if (Math.abs(av - bv) > 0.001) return false;
+  }
+  return true;
 }

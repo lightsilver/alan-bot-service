@@ -28,6 +28,7 @@ export interface SuppressionFatigue {
 export interface EmotionSnapshot {
   current: EmotionState;
   baseline: EmotionState;
+  custom_state?: Record<string, number>; // custom emotions from behavioral_engine
   suppression: SuppressionFatigue;
   last_interaction: string; // ISO timestamp
   session_start: string;    // ISO timestamp

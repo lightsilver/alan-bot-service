@@ -4,11 +4,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { TestResult, JudgeVerdict } from './types.js';
+import type { TestResult, JudgeVerdict, CompanionVerdict } from './types.js';
 
 export interface ReportData {
   results: TestResult[];
   verdicts?: JudgeVerdict[];
+  companionVerdicts?: CompanionVerdict[];
   timestamp: string;
   config: Record<string, unknown>;
 }
@@ -115,6 +116,38 @@ function buildVerdictSection(verdicts: JudgeVerdict[]): string {
     </div>`;
 }
 
+function buildCompanionVerdictSection(verdicts: CompanionVerdict[]): string {
+  if (verdicts.length === 0) return '';
+
+  const rows = verdicts
+    .map((v) => {
+      const s = v.scores;
+      return `<tr>
+        <td>${v.case_index}</td>
+        <td>${escapeHtml(v.card_name)}</td>
+        <td>${s.perceived_understanding}</td>
+        <td>${s.reengagement_intent}</td>
+        <td>${s.relational_continuity}</td>
+        <td>${s.character_distinctiveness}</td>
+        <td>${s.non_intrusive_proactivity}</td>
+        <td><strong>${v.overall.toFixed(1)}</strong></td>
+        <td>${escapeHtml(v.notes)}</td>
+      </tr>`;
+    })
+    .join('\n');
+
+  return `
+    <div class="verdicts companion">
+      <h2>Companion Scores</h2>
+      <table>
+        <thead><tr>
+          <th>#</th><th>Card</th><th>Understanding</th><th>Re-engage</th><th>Continuity</th><th>Distinctive</th><th>Non-intrusive</th><th>Overall</th><th>Notes</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
 export function generateReport(data: ReportData, outputDir: string): string {
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -150,6 +183,7 @@ export function generateReport(data: ReportData, outputDir: string): string {
 ${buildSummarySection(data.results)}
 ${buildResultsTable(data.results)}
 ${data.verdicts ? buildVerdictSection(data.verdicts) : ''}
+${data.companionVerdicts ? buildCompanionVerdictSection(data.companionVerdicts) : ''}
 </body>
 </html>`;
 

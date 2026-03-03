@@ -223,6 +223,8 @@ export class Pipeline {
       system1Output.impulse_narrative = s1Sanitized.sanitized;
     }
 
+    const behavioralConfig = this.loadBehavioralConfig();
+
     // (g) Deterministic emotion calculation
     const emotionAfter = updateEmotion(
       emotionBefore.current,
@@ -230,6 +232,12 @@ export class Pipeline {
       makeDefaultHalfLife(),
       elapsedHours,
       system1Output.emotional_interpretation,
+    );
+    const customStateAfter = updateCustomEmotionState(
+      emotionBefore.custom_state,
+      behavioralConfig?.custom_emotions,
+      system1Output.custom_deltas,
+      elapsedHours,
     );
 
     // (h) Emotion narrativization
@@ -307,6 +315,7 @@ export class Pipeline {
     const newSnapshot: EmotionSnapshot = {
       current: emotionAfter,
       baseline: emotionBefore.baseline,
+      custom_state: customStateAfter,
       suppression: updateSuppression(emotionBefore.suppression, decision, event.timestamp),
       last_interaction: event.timestamp,
       session_start: emotionBefore.session_start,
@@ -654,6 +663,48 @@ function readFileOr(filePath: string, fallback: string): string {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function updateCustomEmotionState(
+  previousState: Record<string, number> | undefined,
+  customDefs:
+    | Record<string, { range: [number, number]; baseline: number }>
+    | undefined,
+  customDeltas: Record<string, number> | undefined,
+  elapsedHours: number,
+): Record<string, number> | undefined {
+  const prev = previousState ?? {};
+  const next: Record<string, number> = {};
+
+  if (!customDefs || Object.keys(customDefs).length === 0) {
+    if (Object.keys(prev).length === 0) return undefined;
+    return { ...prev };
+  }
+
+  // Preserve unknown keys for forward compatibility when character definitions change.
+  for (const [key, value] of Object.entries(prev)) {
+    if (!(key in customDefs)) {
+      next[key] = value;
+    }
+  }
+
+  const DEFAULT_HALF_LIFE_HOURS = 2.0;
+  for (const [name, def] of Object.entries(customDefs)) {
+    const [min, max] = def.range;
+    const baseline = clampNumber(min, max, def.baseline);
+    const current = clampNumber(min, max, prev[name] ?? baseline);
+    const decayed =
+      baseline +
+      (current - baseline) * Math.exp(-elapsedHours / DEFAULT_HALF_LIFE_HOURS);
+    const delta = clampNumber(-0.5, 0.5, customDeltas?.[name] ?? 0);
+    next[name] = clampNumber(min, max, decayed + delta);
+  }
+
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function clampNumber(min: number, max: number, value: number): number {
+  return Math.min(max, Math.max(min, value));
 }
 
 function makeDefaultSnapshot(): EmotionSnapshot {

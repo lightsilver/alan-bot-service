@@ -25,6 +25,7 @@ import type { SocialEvent } from '../social/types.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './routes/models.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
+import { evaluateTriggers } from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
 
 export class AlanEngine {
@@ -205,6 +206,7 @@ export class AlanEngine {
     if (!this.config.event_bus_url) return;
 
     const tick = async () => {
+      let ranPipeline = false;
       try {
         // Heartbeat
         await fetch(`${this.config.event_bus_url}/agents/${this.config.agent_id}/heartbeat`, {
@@ -214,22 +216,59 @@ export class AlanEngine {
         const res = await fetch(
           `${this.config.event_bus_url}/agents/${this.config.agent_id}/events?limit=10`,
         );
-        if (!res.ok) return;
-        const events = (await res.json()) as SocialEvent[];
-        for (const evt of events) {
-          const mapped = mapSocialEvent(evt);
-          if (mapped) {
-            // run() calls reschedule() internally after each pipeline run
-            await this.run(mapped);
+        if (res.ok) {
+          const events = (await res.json()) as SocialEvent[];
+          for (const evt of events) {
+            const mapped = mapSocialEvent(evt);
+            if (mapped) {
+              ranPipeline = true;
+              // run() calls reschedule() internally after each pipeline run
+              await this.run(mapped);
+            }
           }
         }
       } catch {
         // Silent — event bus may be down
       }
 
-      // If no social events triggered a run(), schedule next tick with default state
-      // (the scheduler reschedules itself inside run() when events are processed)
-      if (!this.proactiveScheduler?.lastScheduledMs) {
+      // No social events this tick: evaluate proactive triggers from time + emotion + memory.
+      if (!ranPipeline) {
+        const emotionState = this.emotionStore.read(this.config.workspace_path);
+        if (emotionState) {
+          const now = new Date();
+          const lastInteraction = new Date(emotionState.last_interaction);
+          const hoursSinceLastInteraction = Math.max(
+            0,
+            (now.getTime() - lastInteraction.getTime()) / 3_600_000,
+          );
+          const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
+          const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
+
+          const triggerEval = evaluateTriggers({
+            emotion: emotionState,
+            hoursSinceLastInteraction,
+            localHour,
+          });
+
+          if (triggerEval.winner.fired) {
+            ranPipeline = true;
+            await this.run({
+              trigger: 'heartbeat',
+              content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
+              timestamp: now.toISOString(),
+              metadata: {
+                proactive_trigger: triggerEval.winner.type,
+                proactive_reason: triggerEval.winner.reason,
+                proactive_confidence: triggerEval.winner.confidence,
+                proactive_suggested_action: triggerEval.winner.suggestedAction,
+              },
+            });
+          }
+        }
+      }
+
+      // If this tick did not run the pipeline, we still need to schedule the next tick.
+      if (!ranPipeline) {
         const emotionState = this.emotionStore.read(this.config.workspace_path);
         if (emotionState) {
           this.proactiveScheduler?.reschedule(

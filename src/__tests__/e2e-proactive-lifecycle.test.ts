@@ -223,6 +223,54 @@ describe('Proactive scheduler lifecycle E2E', () => {
     engine.destroy();
   });
 
+  it('idle window keeps scheduling ticks even when no social events', async () => {
+    vi.useFakeTimers();
+
+    const { heartbeatCalls } = installMocks({ socialEvents: [] });
+    const engine = new AlanEngine(makeConfig(tmpDir));
+    const scheduler = (engine as unknown as { proactiveScheduler: { lastScheduledMs: number } }).proactiveScheduler;
+
+    const firstInterval = scheduler.lastScheduledMs;
+    await vi.advanceTimersByTimeAsync(firstInterval + 1);
+    expect(heartbeatCalls.length).toBeGreaterThanOrEqual(1);
+
+    const secondInterval = scheduler.lastScheduledMs;
+    await vi.advanceTimersByTimeAsync(secondInterval + 1);
+
+    // In idle windows the scheduler must keep ticking, not stop after the first run.
+    expect(heartbeatCalls.length).toBeGreaterThanOrEqual(2);
+
+    engine.destroy();
+  });
+
+  it('idle tick runs pipeline when proactive trigger fires', async () => {
+    vi.useFakeTimers();
+
+    const { heartbeatCalls } = installMocks({ socialEvents: [] });
+    const emotionStore = new EmotionStateStore();
+    const sixHoursAgo = new Date(Date.now() - 6 * 3600_000).toISOString();
+    emotionStore.write(tmpDir, {
+      current: { joy: 0.4, sadness: 0.2, anger: 0.1, anxiety: 0.2, longing: 0.8, trust: 0.6 },
+      baseline: { joy: 0.4, sadness: 0.2, anger: 0.1, anxiety: 0.2, longing: 0.6, trust: 0.6 },
+      suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+      last_interaction: sixHoursAgo,
+      session_start: sixHoursAgo,
+    });
+
+    const engine = new AlanEngine(makeConfig(tmpDir));
+    const scheduler = (engine as unknown as { proactiveScheduler: { lastScheduledMs: number } }).proactiveScheduler;
+    const firstInterval = scheduler.lastScheduledMs;
+    await vi.advanceTimersByTimeAsync(firstInterval + 1);
+
+    // Heartbeat occurred and a trigger-driven pipeline run should call S1.
+    expect(heartbeatCalls.length).toBeGreaterThanOrEqual(1);
+    const mockCalls = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls;
+    const s1Calls = mockCalls.filter((c: unknown[]) => String(c[0]).includes('localhost:19811'));
+    expect(s1Calls.length).toBeGreaterThanOrEqual(1);
+
+    engine.destroy();
+  });
+
   it('proactive tick with social event triggers full pipeline', async () => {
     // Simulate what the proactive tick does: map a social event → run() → reschedule.
     // We call engine.run() directly with the mapped event to test the full pipeline,
