@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ChatPanel } from '@/components/chat/ChatPanel';
 import { AssetControls } from '@/components/chat/AssetControls';
+import { CompanionConsole } from '@/components/chat/CompanionConsole';
 import { StatePanel } from '@/components/character/StatePanel';
 import { CardList } from '@/components/character/CardList';
 import { CardDetail } from '@/components/character/CardDetail';
@@ -26,6 +27,7 @@ export default function ChatPage() {
             {state?.card?.character_name ?? 'Alan Chat'}
           </div>
           <AssetControls onChanged={refresh} />
+          <CompanionConsole />
         </div>
         <ChatPanel />
       </div>

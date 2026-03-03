@@ -198,6 +198,8 @@ export interface AlanConfig {
   import_llm_api_key?: string;
   /** Writing quality output style — 'default' injects quality rules, 'casual' skips them (PRD §2.1.3) */
   output_style?: 'default' | 'casual';
+  /** Companion mode relaxes non-safety writing guards for intimacy-focused experience */
+  companion_mode?: boolean;
   /** Guard IDs to disable (PRD §2.2.1) */
   disabled_guards?: string[];
   /** Sampling preset for S2 (PRD §2.3.1) */

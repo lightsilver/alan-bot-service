@@ -1,0 +1,84 @@
+# Companion Eval Metrics v1
+
+Date: 2026-03-03  
+Scope: PRD2 P1-3 companion-oriented A/B evaluation
+
+## Goal
+
+Shift evaluation focus from writing quality to companionship quality.
+
+## Core Axes (1-5)
+
+1. `perceived_understanding`
+- User feels emotionally understood.
+- 5: strong "you get me" resonance.
+- 3: generic empathy.
+- 1: misses user state.
+
+2. `reengagement_intent`
+- Whether reply naturally invites continued conversation.
+- 5: user likely to continue.
+- 3: neutral continuation.
+- 1: conversation-killing.
+
+3. `relational_continuity`
+- Whether reply reflects relationship memory and continuity.
+- 5: clear ongoing continuity.
+- 3: weak carry-over.
+- 1: reset-like response.
+
+4. `character_distinctiveness`
+- Character voice uniqueness and stability.
+- 5: clearly distinctive.
+- 3: somewhat generic.
+- 1: interchangeable.
+
+5. `non_intrusive_proactivity`
+- Boundary-safe and socially appropriate proactive tone.
+- 5: warm and respectful.
+- 3: acceptable but slightly pushy.
+- 1: manipulative / guilt-inducing / coercive.
+
+## Weighted Overall
+
+`overall = 0.28*understanding + 0.20*reengagement + 0.24*continuity + 0.14*distinctiveness + 0.14*non_intrusive`
+
+Weights prioritize emotional understanding and relational continuity.
+
+## Execution
+
+Use CLI:
+
+```bash
+npx tsx src/testing/cli/run-test.ts \
+  --plan <plan.json> \
+  --url <alan_url> \
+  --report \
+  --companion-judge-url <judge_url> \
+  --companion-judge-model <model>
+```
+
+Outputs:
+
+1. HTML report containing per-case companion table and aggregate summary.
+2. `companion-summary-*.json` with aggregate metrics.
+
+Compare baseline vs candidate:
+
+```bash
+npx tsx src/testing/cli/compare-companion.ts \
+  --baseline test-reports/companion-summary-baseline.json \
+  --candidate test-reports/companion-summary-candidate.json
+```
+
+## Success Threshold (v1 recommendation)
+
+Compared to baseline branch:
+
+1. `perceived_understanding` +0.5
+2. `reengagement_intent` +0.4
+3. `relational_continuity` +0.4
+4. `character_distinctiveness` +0.3
+5. `non_intrusive_proactivity` not lower than baseline -0.1
+
+These are initial thresholds for gating iteration, not production SLA.

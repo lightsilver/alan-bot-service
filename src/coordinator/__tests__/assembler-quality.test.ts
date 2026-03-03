@@ -105,4 +105,13 @@ describe('assembler quality block', () => {
     expect(impulseIdx).toBeGreaterThan(-1);
     expect(qualityIdx).toBeLessThan(impulseIdx);
   });
+
+  it('injects structured memory context into system prompt', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      memoryContext: '## Companion Memory Snapshot\n- 用户喜欢爵士乐',
+    }));
+    expect(result.system).toContain('Companion Memory Snapshot');
+    expect(result.system).toContain('用户喜欢爵士乐');
+  });
 });

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { AlanEngine } from '../server/engine.js';
 import { apiV1Routes } from '../server/routes/api-v1.js';
+import { ProactiveMessageStore } from '../server/routes/proactive.js';
 import type { AlanConfig } from '../types/actions.js';
 import {
   DEFAULT_WI_ACTIVATION_THRESHOLD,
@@ -118,9 +119,12 @@ function makeConfig(workspacePath: string): AlanConfig {
   };
 }
 
-function makeApp(target: AlanEngine): Hono {
+function makeApp(
+  target: AlanEngine,
+  proactiveStore?: ProactiveMessageStore,
+): Hono {
   const app = new Hono();
-  app.route('/', apiV1Routes(target));
+  app.route('/', apiV1Routes(target, proactiveStore));
   return app;
 }
 
@@ -210,6 +214,125 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(400);
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
+  });
+
+  it('proxies proactive message APIs through /api/v1/proactive', async () => {
+    const proactiveStore = new ProactiveMessageStore();
+    const app = makeApp(engine, proactiveStore);
+
+    const createRes = await app.request('http://local/api/v1/proactive/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        characterId: 'char-1',
+        content: 'I miss you.',
+        triggerType: 'emotion',
+      }),
+    });
+    const createPayload = await createRes.json() as Envelope<{ id: string }>;
+    expect(createRes.status).toBe(201);
+    expect(createPayload.ok).toBe(true);
+    const messageId = createPayload.data.id;
+    expect(typeof messageId).toBe('string');
+
+    const listRes = await app.request('http://local/api/v1/proactive/messages?unread=true');
+    const listPayload = await listRes.json() as Envelope<{ messages: Array<{ id: string }> }>;
+    expect(listRes.status).toBe(200);
+    expect(listPayload.ok).toBe(true);
+    expect(listPayload.data.messages.some((m) => m.id === messageId)).toBe(true);
+
+    const statusRes = await app.request('http://local/api/v1/proactive/status');
+    const statusPayload = await statusRes.json() as Envelope<{ unreadCount: number }>;
+    expect(statusRes.status).toBe(200);
+    expect(statusPayload.ok).toBe(true);
+    expect(statusPayload.data.unreadCount).toBeGreaterThanOrEqual(1);
+
+    const readRes = await app.request(
+      `http://local/api/v1/proactive/messages/${messageId}/read`,
+      { method: 'POST' },
+    );
+    const readPayload = await readRes.json() as Envelope<Record<string, never>>;
+    expect(readRes.status).toBe(200);
+    expect(readPayload.ok).toBe(true);
+
+    const muteRes = await app.request(
+      `http://local/api/v1/proactive/messages/${messageId}/mute`,
+      { method: 'POST' },
+    );
+    const mutePayload = await muteRes.json() as Envelope<Record<string, never>>;
+    expect(muteRes.status).toBe(200);
+    expect(mutePayload.ok).toBe(true);
+  });
+
+  it('reloads memory extraction profile via api-v1 admin route', async () => {
+    const app = makeApp(engine);
+    const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
+
+    fs.writeFileSync(profilePath, JSON.stringify({
+      facts: [
+        {
+          pattern: 'city:\\s*([^\\n]+)',
+          key: 'user.city',
+          valueGroup: 1,
+        },
+      ],
+    }), 'utf-8');
+
+    const reloadRes = await app.request(
+      'http://local/api/v1/admin/memory-extraction/reload',
+      { method: 'POST' },
+    );
+    const reloadPayload = await reloadRes.json() as Envelope<{
+      loaded: boolean;
+      profile: { facts?: Array<{ key?: string }> };
+    }>;
+    expect(reloadRes.status).toBe(200);
+    expect(reloadPayload.ok).toBe(true);
+    expect(reloadPayload.data.loaded).toBe(true);
+    expect(reloadPayload.data.profile.facts?.[0]?.key).toBe('user.city');
+
+    engine.structuredMemoryStore.ingest('city: Hangzhou');
+    const fact = engine.structuredMemoryStore.getPromptContext();
+    expect(fact).toContain('user.city: Hangzhou');
+  });
+
+  it('updates commitment status via api-v1 memory route', async () => {
+    const app = makeApp(engine);
+    engine.structuredMemoryStore.addCommitment('明天提醒我准备面试', {
+      dueAt: '2026-03-03T08:00:00.000Z',
+    });
+
+    const openBefore = await app.request('http://local/api/v1/memory/commitments?status=open');
+    const openBeforePayload = await openBefore.json() as Envelope<{
+      commitments: Array<{ id: number; status: string }>;
+    }>;
+    expect(openBefore.status).toBe(200);
+    expect(openBeforePayload.ok).toBe(true);
+    expect(openBeforePayload.data.commitments.length).toBeGreaterThanOrEqual(1);
+
+    const targetId = openBeforePayload.data.commitments[0].id;
+    const updateRes = await app.request(
+      `http://local/api/v1/memory/commitments/${targetId}/status`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'done' }),
+      },
+    );
+    const updatePayload = await updateRes.json() as Envelope<{
+      commitment: { id: number; status: string };
+    }>;
+    expect(updateRes.status).toBe(200);
+    expect(updatePayload.ok).toBe(true);
+    expect(updatePayload.data.commitment.status).toBe('done');
+
+    const openAfter = await app.request('http://local/api/v1/memory/commitments?status=open');
+    const openAfterPayload = await openAfter.json() as Envelope<{
+      commitments: Array<{ id: number; status: string }>;
+    }>;
+    expect(openAfter.status).toBe(200);
+    expect(openAfterPayload.ok).toBe(true);
+    expect(openAfterPayload.data.commitments.some((c) => c.id === targetId)).toBe(false);
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {

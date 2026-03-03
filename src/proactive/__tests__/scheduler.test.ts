@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   computeNextInterval,
   getTimeOfDayFactor,
@@ -84,7 +84,6 @@ describe('getRecencyFactor', () => {
 
 describe('computeNextInterval', () => {
   beforeEach(() => {
-    // Remove ±30% jitter randomness so relational assertions stay deterministic.
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
   });
 

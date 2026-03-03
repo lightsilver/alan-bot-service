@@ -73,6 +73,7 @@ export function loadConfig(): AlanConfig {
     import_llm_api_key: process.env.ALAN_IMPORT_LLM_API_KEY
       || process.env.ALAN_S1_API_KEY || undefined,
     output_style: (process.env.ALAN_OUTPUT_STYLE as 'default' | 'casual' | undefined) ?? undefined,
+    companion_mode: env('ALAN_COMPANION_MODE', 'false') === 'true',
     disabled_guards: process.env.ALAN_DISABLED_GUARDS
       ? process.env.ALAN_DISABLED_GUARDS.split(',').map(s => s.trim()).filter(Boolean)
       : undefined,

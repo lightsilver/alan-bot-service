@@ -41,6 +41,16 @@ export const PROCESS_EVENT_TOOL = {
           trust: { type: 'number' as const, minimum: -0.3, maximum: 0.3 },
         },
       },
+      custom_deltas: {
+        type: 'object' as const,
+        description:
+          'Optional deltas for custom emotions from behavioral_engine.custom_emotions. Keys should match custom emotion names.',
+        additionalProperties: {
+          type: 'number' as const,
+          minimum: -0.5,
+          maximum: 0.5,
+        },
+      },
       cognitive_projection: {
         type: 'string' as const,
         description: 'What the character would think upon receiving this event. Inner monologue.',

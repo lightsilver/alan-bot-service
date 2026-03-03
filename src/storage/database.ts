@@ -6,7 +6,7 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 
 const MIGRATIONS: Record<number, string[]> = {
   1: [
@@ -37,7 +37,50 @@ const MIGRATIONS: Record<number, string[]> = {
       embedding_status TEXT DEFAULT 'pending'
     )`,
     `CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)`,
-    `INSERT INTO schema_version (version) VALUES (${SCHEMA_VERSION})`,
+    `INSERT INTO schema_version (version) VALUES (1)`,
+  ],
+  2: [
+    `CREATE TABLE IF NOT EXISTS companion_facts (
+      id INTEGER PRIMARY KEY,
+      key TEXT NOT NULL UNIQUE,
+      value TEXT NOT NULL,
+      confidence REAL NOT NULL DEFAULT 0.7,
+      source TEXT,
+      updated_at TEXT NOT NULL,
+      expires_at TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_companion_facts_updated ON companion_facts(updated_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS companion_episodes (
+      id INTEGER PRIMARY KEY,
+      summary TEXT NOT NULL,
+      salience REAL NOT NULL DEFAULT 0.5,
+      tags TEXT,
+      created_at TEXT NOT NULL,
+      last_recalled_at TEXT,
+      source TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_companion_episodes_created ON companion_episodes(created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS companion_affective_traces (
+      id INTEGER PRIMARY KEY,
+      emotion TEXT NOT NULL,
+      valence REAL NOT NULL,
+      intensity REAL NOT NULL,
+      summary TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      source TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_companion_affective_created ON companion_affective_traces(created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS companion_commitments (
+      id INTEGER PRIMARY KEY,
+      content TEXT NOT NULL,
+      due_at TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at TEXT NOT NULL,
+      completed_at TEXT,
+      source TEXT,
+      last_reminded_at TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_companion_commitments_due ON companion_commitments(status, due_at)`,
   ],
 };
 
@@ -58,10 +101,19 @@ function runMigrations(db: Database.Database): void {
     .get();
 
   if (!hasVersionTable) {
-    const stmts = MIGRATIONS[1];
     db.transaction(() => {
-      for (const sql of stmts) {
+      const bootstrap = MIGRATIONS[1] ?? [];
+      for (const sql of bootstrap) {
         db.exec(sql);
+      }
+      if (SCHEMA_VERSION > 1) {
+        for (let v = 2; v <= SCHEMA_VERSION; v++) {
+          const stmts = MIGRATIONS[v] ?? [];
+          for (const sql of stmts) {
+            db.exec(sql);
+          }
+        }
+        db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
       }
     })();
     return;

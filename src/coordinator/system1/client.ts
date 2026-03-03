@@ -44,6 +44,25 @@ export function sanitizeOutput(raw: Record<string, unknown>): System1Output {
   }
 
   const mc = (raw.memory_consolidation ?? {}) as Record<string, unknown>;
+  const rawCustomDeltas = (raw.custom_deltas ?? {}) as Record<string, unknown>;
+  const customDeltas: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawCustomDeltas)) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      customDeltas[k] = clamp(-0.5, 0.5, v);
+    }
+  }
+
+  const rawSocial = (raw.social_actions ?? {}) as Record<string, unknown>;
+  const socialActions: NonNullable<System1Output['social_actions']> = {};
+  if (typeof rawSocial.should_post === 'boolean') socialActions.should_post = rawSocial.should_post;
+  if (typeof rawSocial.post_content === 'string') socialActions.post_content = rawSocial.post_content;
+  if (typeof rawSocial.post_mood === 'string') socialActions.post_mood = rawSocial.post_mood;
+  if (typeof rawSocial.should_react === 'boolean') socialActions.should_react = rawSocial.should_react;
+  if (typeof rawSocial.react_target === 'string') socialActions.react_target = rawSocial.react_target;
+  if (rawSocial.react_type === 'like' || rawSocial.react_type === 'comment') {
+    socialActions.react_type = rawSocial.react_type;
+  }
+  if (typeof rawSocial.react_content === 'string') socialActions.react_content = rawSocial.react_content;
 
   return {
     event_classification: {
@@ -58,6 +77,8 @@ export function sanitizeOutput(raw: Record<string, unknown>): System1Output {
       should_save: typeof mc.should_save === 'boolean' ? mc.should_save : false,
       summary: typeof mc.summary === 'string' ? mc.summary : '',
     },
+    custom_deltas: Object.keys(customDeltas).length > 0 ? customDeltas : undefined,
+    social_actions: Object.keys(socialActions).length > 0 ? socialActions : undefined,
   };
 }
 

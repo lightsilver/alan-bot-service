@@ -10,6 +10,11 @@ export interface GuardResult {
   enabledGuards: string[]; // List of active guard IDs
 }
 
+export interface GuardProfileOptions {
+  profile?: 'default' | 'companion';
+  disabledGuards?: string[];
+}
+
 // ============================================================
 // Guard Definitions
 // ============================================================
@@ -106,9 +111,18 @@ export const MINIMAL_IDENTITY_FRAME: Record<Language, string> = {
  */
 export function getGuardText(
   language: Language,
-  disabledGuards?: string[],
+  optionsOrDisabledGuards?: GuardProfileOptions | string[],
 ): GuardResult {
-  const disabled = new Set(disabledGuards ?? []);
+  const options = Array.isArray(optionsOrDisabledGuards)
+    ? { profile: 'default' as const, disabledGuards: optionsOrDisabledGuards }
+    : (optionsOrDisabledGuards ?? { profile: 'default' as const });
+  const profile = options.profile ?? 'default';
+
+  const disabled = new Set(options.disabledGuards ?? []);
+  if (profile === 'companion') {
+    // Companion mode keeps safety rails, but relaxes possessive-expression style filtering.
+    disabled.add('anti_possessive');
+  }
   const active = GUARDS.filter((g) => !disabled.has(g.id));
 
   if (active.length === 0) {

@@ -9,11 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type {
-  EmotionDimension,
-  EmotionSnapshot,
-  System1Output,
-} from '../types/index.js';
+import type { EmotionDimension, EmotionSnapshot, System1Output } from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList, PipelineContext } from './types.js';
 import { Mutex } from './mutex.js';
@@ -24,12 +20,6 @@ import type { System1Config } from './system1/client.js';
 import { callSystem2 } from './system2/client.js';
 import type { System2Config } from './system2/types.js';
 import { updateEmotion, makeEmotionState, makeDefaultHalfLife } from '../emotion/calculator.js';
-import {
-  evolveCustomEmotions,
-  evolveMemoryPools,
-  makeDefaultMemoryPools,
-  mergeEmotionDeltas,
-} from '../emotion/dynamics.js';
 import { narrativize, writeDirective } from '../emotion/narrativizer.js';
 import { calculateImpulse } from '../impulse/calculator.js';
 import { decideBehavior } from '../impulse/decision.js';
@@ -53,13 +43,14 @@ import { getEmbedding } from '../embedding/client.js';
 import type { EmbeddingConfig } from '../embedding/client.js';
 import { assemble, SAMPLING_PRESETS } from './prompt-assembler.js';
 import type { CardData } from '../card-import/mapper.js';
-import type { AlanPreset } from '../preset-import/types.js';
 import type { BehavioralEngineConfig } from '../card-import/types.js';
+import type { AlanPreset } from '../preset-import/types.js';
 import { expandMacros } from '../preset-import/macros.js';
 import { getGuardText } from '../quality/guards.js';
 import { getBannedWordText } from '../quality/banned-words.js';
 import { scanForBannedWords, sanitizeS1Output } from '../quality/post-processor.js';
 import { resolveDeliveryMode } from '../action/adapters/delivery-modes.js';
+import type { StructuredMemoryStore } from '../memory/store.js';
 
 export class Pipeline {
   private mutex = new Mutex();
@@ -77,6 +68,7 @@ export class Pipeline {
     private wiStore?: WIStore,
     private chatHistory?: ChatHistoryStore,
     private faultStore?: FaultInjectionStore,
+    private structuredMemoryStore?: StructuredMemoryStore,
   ) {
     this.metricsWriter = new MetricsWriter(config.workspace_path);
     this.traceWriter = new TraceWriter(config.workspace_path);
@@ -135,7 +127,11 @@ export class Pipeline {
 
   private loadBehavioralConfig(): BehavioralEngineConfig | null {
     if (this.behaviorConfigCache.loaded) return this.behaviorConfigCache.data;
-    const extensionsPath = path.join(this.config.workspace_path, 'internal', 'extensions.json');
+    const extensionsPath = path.join(
+      this.config.workspace_path,
+      'internal',
+      'extensions.json',
+    );
     try {
       const raw = JSON.parse(fs.readFileSync(extensionsPath, 'utf-8')) as {
         behavioral_engine?: BehavioralEngineConfig;
@@ -166,6 +162,7 @@ export class Pipeline {
     const traceId = randomUUID();
     const now = new Date(event.timestamp);
     const faultState = this.getFaultState();
+    const qualityProfile = this.config.companion_mode ? 'companion' : 'default';
     const appliedFaults: string[] = [];
 
     if (faultState.enabled && faultState.extra_latency_ms > 0) {
@@ -249,36 +246,27 @@ export class Pipeline {
     const s1Sanitized = sanitizeS1Output(
       system1Output.impulse_narrative,
       this.config.character_language,
+      qualityProfile,
     );
     if (s1Sanitized.replaced) {
       system1Output.impulse_narrative = s1Sanitized.sanitized;
     }
 
-    // (g) Deterministic emotion calculation
     const behavioralConfig = this.loadBehavioralConfig();
-    const s1CustomDeltas = extractSystem1CustomDeltas(system1Output);
-    const customEvolution = evolveCustomEmotions({
-      definitions: behavioralConfig?.custom_emotions,
-      previousValues: emotionBefore.custom_emotions,
-      elapsedHours,
-      eventContent: event.content,
-      trigger: event.trigger,
-      s1CustomDeltas,
-    });
-    if (customEvolution.diagnostics.length > 0 && this.config.debug_mode) {
-      console.warn('[pipeline] custom_emotions diagnostics:', customEvolution.diagnostics.join(' | '));
-    }
-    const mergedEmotionDeltas = mergeEmotionDeltas(
-      system1Output.emotional_interpretation,
-      customEvolution.projectedCoreDeltas,
-    );
 
+    // (g) Deterministic emotion calculation
     const emotionAfter = updateEmotion(
       emotionBefore.current,
       emotionBefore.baseline,
       makeDefaultHalfLife(),
       elapsedHours,
-      mergedEmotionDeltas,
+      system1Output.emotional_interpretation,
+    );
+    const customStateAfter = updateCustomEmotionState(
+      emotionBefore.custom_state,
+      behavioralConfig?.custom_emotions,
+      system1Output.custom_deltas,
+      elapsedHours,
     );
 
     // (h) Emotion narrativization
@@ -332,14 +320,13 @@ export class Pipeline {
 
     // (j) Impulse calculation
     const impulse = calculateImpulse({
-      emotionDeltas: mergedEmotionDeltas,
+      emotionDeltas: system1Output.emotional_interpretation,
       suppressionCount: emotionBefore.suppression.count,
       hoursSinceLastInteraction: elapsedHours,
       eventImportance: system1Output.event_classification.importance,
       consecutiveUnreplied: event.trigger === 'user_message' ? 1 : 0,
-      fireThreshold: this.config.fire_threshold,
+      fireThreshold: behavioralConfig?.thresholds?.fire ?? this.config.fire_threshold,
       userMessageIncrement: this.config.user_message_increment,
-      memoryPools: emotionBefore.memory_pools ?? makeDefaultMemoryPools(),
     });
 
     // (k) Behavior decision
@@ -354,24 +341,15 @@ export class Pipeline {
     // Update emotion snapshot (with directive_history tracking — PRD §2.1.5)
     const prevHistory = emotionBefore.directive_history ?? [];
     const newDirectiveHistory = [...prevHistory, directiveResult.patternId].slice(-3);
-    const nextMemoryPools = evolveMemoryPools({
-      previous: emotionBefore.memory_pools,
-      elapsedHours,
-      decision,
-      trigger: event.trigger,
-    });
     const newSnapshot: EmotionSnapshot = {
       current: emotionAfter,
       baseline: emotionBefore.baseline,
+      custom_state: customStateAfter,
       suppression: updateSuppression(emotionBefore.suppression, decision, event.timestamp),
       last_interaction: event.timestamp,
       session_start: emotionBefore.session_start,
       directive_history: newDirectiveHistory,
       banned_word_streak: emotionBefore.banned_word_streak ?? {},
-      custom_emotions: Object.keys(customEvolution.values).length > 0
-        ? customEvolution.values
-        : (emotionBefore.custom_emotions ?? {}),
-      memory_pools: nextMemoryPools,
     };
 
     // Write IMPULSE.md immediately (doesn't depend on S2 outcome)
@@ -439,10 +417,15 @@ export class Pipeline {
 
       // Phase 1: Guard text and banned word text for L1 injection
       const guardResult = resolvedOutputStyle !== 'casual'
-        ? getGuardText(this.config.character_language, this.config.disabled_guards)
+        ? getGuardText(this.config.character_language, {
+            profile: qualityProfile,
+            disabledGuards: this.config.disabled_guards,
+          })
         : null;
       const bannedWordText = resolvedOutputStyle !== 'casual'
-        ? getBannedWordText(this.config.character_language)
+        ? getBannedWordText(this.config.character_language, {
+            profile: qualityProfile,
+          })
         : undefined;
 
       // Phase 2: Reinforcement from previous turn's post-processor streak
@@ -470,7 +453,7 @@ export class Pipeline {
       if (this.config.event_bus_url) {
         try {
           const res = await fetch(
-            `${this.config.event_bus_url}/social/posts?agent_id=${this.config.agent_id}&limit=5`,
+            `${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`,
           );
           if (res.ok) {
             const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
@@ -483,6 +466,8 @@ export class Pipeline {
           // Silent — social layer may be unavailable
         }
       }
+
+      const memoryContext = this.structuredMemoryStore?.getPromptContext();
 
       const assembled = assemble({
         systemPrompt: cardData?.system_prompt ?? '',
@@ -527,6 +512,7 @@ export class Pipeline {
         bannedWordText,
         reinforcement,
         socialContext,
+        memoryContext,
       });
 
       // Phase 2: Resolve sampling preset (config preset → lookup, merged with card preset)
@@ -599,6 +585,7 @@ export class Pipeline {
           reply,
           this.config.character_language,
           newSnapshot.banned_word_streak ?? {},
+          qualityProfile,
         );
         newSnapshot.banned_word_streak = postResult.updatedStreak;
         // Store scan results for metrics
@@ -716,6 +703,48 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function updateCustomEmotionState(
+  previousState: Record<string, number> | undefined,
+  customDefs:
+    | Record<string, { range: [number, number]; baseline: number }>
+    | undefined,
+  customDeltas: Record<string, number> | undefined,
+  elapsedHours: number,
+): Record<string, number> | undefined {
+  const prev = previousState ?? {};
+  const next: Record<string, number> = {};
+
+  if (!customDefs || Object.keys(customDefs).length === 0) {
+    if (Object.keys(prev).length === 0) return undefined;
+    return { ...prev };
+  }
+
+  // Preserve unknown keys for forward compatibility when character definitions change.
+  for (const [key, value] of Object.entries(prev)) {
+    if (!(key in customDefs)) {
+      next[key] = value;
+    }
+  }
+
+  const DEFAULT_HALF_LIFE_HOURS = 2.0;
+  for (const [name, def] of Object.entries(customDefs)) {
+    const [min, max] = def.range;
+    const baseline = clampNumber(min, max, def.baseline);
+    const current = clampNumber(min, max, prev[name] ?? baseline);
+    const decayed =
+      baseline +
+      (current - baseline) * Math.exp(-elapsedHours / DEFAULT_HALF_LIFE_HOURS);
+    const delta = clampNumber(-0.5, 0.5, customDeltas?.[name] ?? 0);
+    next[name] = clampNumber(min, max, decayed + delta);
+  }
+
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function clampNumber(min: number, max: number, value: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 function makeDefaultSnapshot(): EmotionSnapshot {
   const now = new Date().toISOString();
   return {
@@ -724,8 +753,6 @@ function makeDefaultSnapshot(): EmotionSnapshot {
     suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
     last_interaction: now,
     session_start: now,
-    custom_emotions: {},
-    memory_pools: makeDefaultMemoryPools(),
   };
 }
 
@@ -761,16 +788,4 @@ function makeDegradedSystem1Output(): System1Output {
     impulse_narrative: '',
     memory_consolidation: { should_save: false, summary: '' },
   };
-}
-
-function extractSystem1CustomDeltas(output: System1Output): Record<string, number> {
-  const raw = output as unknown as { custom_deltas?: Record<string, unknown> };
-  if (!raw.custom_deltas || typeof raw.custom_deltas !== 'object') return {};
-  const result: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw.custom_deltas)) {
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      result[k] = v;
-    }
-  }
-  return result;
 }

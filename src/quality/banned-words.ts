@@ -5,6 +5,10 @@
 
 type Language = 'zh' | 'en' | 'ja';
 
+export interface BannedWordOptions {
+  profile?: 'default' | 'companion';
+}
+
 export interface BannedWordEntry {
   word: string;
   level: 'absolute' | 'cautious';
@@ -49,6 +53,12 @@ const BANNED_WORDS: Record<Language, BannedWordEntry[]> = {
   ],
 };
 
+const COMPANION_RELAXED_WORDS: Record<Language, Set<string>> = {
+  zh: new Set(['某种', '涌上心头', '心中涌起']),
+  en: new Set(['a shiver ran down', 'time seemed to stop']),
+  ja: new Set(['胸の奥が熱くなる', '時が止まったかのように']),
+};
+
 const BANNED_WORD_TEXT: Record<Language, string> = {
   zh: `## 禁用表达
 ### 绝对禁止（任何场景）
@@ -87,15 +97,64 @@ const BANNED_WORD_TEXT: Record<Language, string> = {
 /**
  * Returns ~200 token formatted text for L1 prompt injection.
  */
-export function getBannedWordText(language: Language): string {
+export function getBannedWordText(
+  language: Language,
+  options?: BannedWordOptions,
+): string {
+  const profile = options?.profile ?? 'default';
+  if (profile === 'companion') {
+    const entries = resolveEntries(language, profile);
+    const absolute = entries
+      .filter((e) => e.level === 'absolute')
+      .map((e) => e.word);
+    const cautious = entries
+      .filter((e) => e.level === 'cautious')
+      .map((e) => e.word);
+
+    const title: Record<Language, string> = {
+      zh: '## 禁用表达（陪伴模式）',
+      en: '## Banned Expressions (Companion Mode)',
+      ja: '## 禁止表現（コンパニオンモード）',
+    };
+    const absoluteTitle: Record<Language, string> = {
+      zh: '### 绝对禁止（安全与严重文风问题）',
+      en: '### Absolute ban (safety + severe style failures)',
+      ja: '### 絶対禁止（安全性と重大な文体崩壊）',
+    };
+    const cautiousTitle: Record<Language, string> = {
+      zh: '### 慎用（比喻泛滥时避免）',
+      en: '### Cautious use (avoid overused metaphor transitions)',
+      ja: '### 慎用（比喩の乱用を回避）',
+    };
+    return [
+      title[language],
+      absoluteTitle[language],
+      absolute.join('、'),
+      '',
+      cautiousTitle[language],
+      cautious.join('、'),
+    ].join('\n');
+  }
   return BANNED_WORD_TEXT[language];
 }
 
 /**
  * Returns absolute-ban words only for post-processor regex scanning.
  */
-export function getAbsoluteBanWords(language: Language): string[] {
-  return BANNED_WORDS[language]
+export function getAbsoluteBanWords(
+  language: Language,
+  options?: BannedWordOptions,
+): string[] {
+  return resolveEntries(language, options?.profile ?? 'default')
     .filter((e) => e.level === 'absolute')
     .map((e) => e.word);
+}
+
+function resolveEntries(
+  language: Language,
+  profile: 'default' | 'companion',
+): BannedWordEntry[] {
+  if (profile === 'default') return BANNED_WORDS[language];
+  const relaxed = COMPANION_RELAXED_WORDS[language];
+  return BANNED_WORDS[language].filter((entry) => !relaxed.has(entry.word));
 }

@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { MemoryAdapter } from '../adapters/memory.js';
+import { initDatabase } from '../../storage/database.js';
+import { StructuredMemoryStore } from '../../memory/store.js';
 
 describe('MemoryAdapter', () => {
   let tmpDir: string;
@@ -87,5 +89,25 @@ describe('MemoryAdapter', () => {
   it('returns error for non-update_memory actions', async () => {
     const result = await adapter.execute({ type: 'reply', content: 'hello' });
     expect(result.success).toBe(false);
+  });
+
+  it('writes structured memory alongside MEMORY.md append', async () => {
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    const db = initDatabase(tmpDir);
+    const structured = new StructuredMemoryStore(db);
+    const structuredAdapter = new MemoryAdapter(tmpDir, undefined, structured);
+
+    await structuredAdapter.execute({
+      type: 'update_memory',
+      content: '用户喜欢咖啡。',
+    });
+
+    const fact = db.prepare(`
+      SELECT value
+      FROM companion_facts
+      WHERE key = 'user.likes'
+    `).get() as { value: string } | undefined;
+    expect(fact?.value).toContain('咖啡');
+    db.close();
   });
 });

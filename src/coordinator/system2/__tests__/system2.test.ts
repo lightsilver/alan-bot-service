@@ -1,6 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
-import { serve } from '@hono/node-server';
 import { callSystem2 } from '../client.js';
 import type { System2Config, System2StreamChunk } from '../types.js';
 
@@ -12,9 +11,9 @@ function sseLines(events: Array<{ type: string; data: Record<string, unknown> }>
     .join('\n\n') + '\n\n';
 }
 
-function makeConfig(port: number): System2Config {
+function makeConfig(baseUrl: string): System2Config {
   return {
-    baseUrl: `http://127.0.0.1:${port}`,
+    baseUrl,
     model: 'test-model',
     maxTokens: 100,
   };
@@ -25,27 +24,28 @@ const prompt = {
   messages: [{ role: 'user' as const, content: 'Hello' }],
 };
 
-let servers: Array<ReturnType<typeof serve>> = [];
-
-function startServer(app: Hono, port: number): Promise<void> {
-  return new Promise((resolve) => {
-    const s = serve({ fetch: app.fetch, hostname: '127.0.0.1', port }, () => resolve());
-    servers.push(s);
+function installFetchMock(app: Hono, baseUrl: string): void {
+  vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    const target = `${url.protocol}//${url.host}`;
+    if (target !== baseUrl) {
+      throw new TypeError('fetch failed');
+    }
+    const proxied = new Request(`http://local${url.pathname}${url.search}`, request);
+    return app.request(proxied);
   });
 }
 
 afterEach(() => {
-  for (const s of servers) {
-    s.close();
-  }
-  servers = [];
+  vi.unstubAllGlobals();
 });
 
 // --- Tests ---
 
 describe('callSystem2', () => {
   it('streams text deltas correctly', async () => {
-    const PORT = 19201;
+    const BASE_URL = 'http://mock-s2-1.local';
     const app = new Hono();
     app.post('/v1/messages', (c) => {
       const body = sseLines([
@@ -59,9 +59,9 @@ describe('callSystem2', () => {
       ]);
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
     });
-    await startServer(app, PORT);
+    installFetchMock(app, BASE_URL);
 
-    const result = await callSystem2(prompt, makeConfig(PORT));
+    const result = await callSystem2(prompt, makeConfig(BASE_URL));
     const chunks: System2StreamChunk[] = [];
     for await (const chunk of result.stream) {
       chunks.push(chunk);
@@ -78,7 +78,7 @@ describe('callSystem2', () => {
   });
 
   it('captures token usage from message events', async () => {
-    const PORT = 19202;
+    const BASE_URL = 'http://mock-s2-2.local';
     const app = new Hono();
     app.post('/v1/messages', (c) => {
       const body = sseLines([
@@ -89,9 +89,9 @@ describe('callSystem2', () => {
       ]);
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
     });
-    await startServer(app, PORT);
+    installFetchMock(app, BASE_URL);
 
-    const result = await callSystem2(prompt, makeConfig(PORT));
+    const result = await callSystem2(prompt, makeConfig(BASE_URL));
     for await (const _ of result.stream) { /* drain */ }
 
     expect(result.usage.input_tokens).toBe(42);
@@ -99,7 +99,7 @@ describe('callSystem2', () => {
   });
 
   it('retries on first failure then succeeds', async () => {
-    const PORT = 19203;
+    const BASE_URL = 'http://mock-s2-3.local';
     let callCount = 0;
     const app = new Hono();
     app.post('/v1/messages', (c) => {
@@ -115,9 +115,9 @@ describe('callSystem2', () => {
       ]);
       return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
     });
-    await startServer(app, PORT);
+    installFetchMock(app, BASE_URL);
 
-    const result = await callSystem2(prompt, makeConfig(PORT));
+    const result = await callSystem2(prompt, makeConfig(BASE_URL));
     for await (const _ of result.stream) { /* drain */ }
 
     expect(callCount).toBe(2);
@@ -125,14 +125,14 @@ describe('callSystem2', () => {
   });
 
   it('degrades to hesitate after all retries fail', async () => {
-    const PORT = 19204;
+    const BASE_URL = 'http://mock-s2-4.local';
     const app = new Hono();
     app.post('/v1/messages', (c) => {
       return c.text('Internal Server Error', 500);
     });
-    await startServer(app, PORT);
+    installFetchMock(app, BASE_URL);
 
-    const result = await callSystem2(prompt, makeConfig(PORT));
+    const result = await callSystem2(prompt, makeConfig(BASE_URL));
     const chunks: System2StreamChunk[] = [];
     for await (const chunk of result.stream) {
       chunks.push(chunk);
@@ -145,8 +145,10 @@ describe('callSystem2', () => {
   });
 
   it('handles unreachable server', async () => {
-    // Port 19299 — nothing listening
-    const result = await callSystem2(prompt, makeConfig(19299));
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    const result = await callSystem2(prompt, makeConfig('http://mock-s2-down.local'));
     const chunks: System2StreamChunk[] = [];
     for await (const chunk of result.stream) {
       chunks.push(chunk);

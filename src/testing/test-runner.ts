@@ -2,9 +2,11 @@
  * Test Runner -- executes test plans against Alan Engine or ST.
  */
 
-import type { TestPlan, TestResult } from './types.js';
+import type { TestPlan, TestResult, CompanionVerdict } from './types.js';
 import { sendMessage as sendAlanMessage } from './alan-client.js';
 import type { AlanClientConfig } from './alan-client.js';
+import { CompanionJudge } from './companion-judge.js';
+import type { CompanionJudgeConfig } from './companion-judge.js';
 
 /**
  * Parse a time jump instruction from a Director message.
@@ -20,6 +22,10 @@ export interface RunnerConfig {
   alanConfig: AlanClientConfig;
   parallel?: number;
   timeout_ms?: number;
+}
+
+export interface CompanionEvalConfig {
+  judge: CompanionJudgeConfig;
 }
 
 async function runInBatches<T>(
@@ -114,4 +120,56 @@ export async function runTests(
   const tasks = plan.cases.map((testCase, i) => () => runSingleCase(testCase, i, config));
 
   return runInBatches(tasks, parallel);
+}
+
+function buildConversationHistory(
+  replies: TestResult['replies'],
+): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const turn of replies) {
+    if (parseTimeJump(turn.prompt) !== null) continue;
+    history.push({ role: 'user', content: turn.prompt });
+    if (!turn.reply.startsWith('[TIME_ADVANCED:')) {
+      history.push({ role: 'assistant', content: turn.reply });
+    }
+  }
+  return history;
+}
+
+/**
+ * Run companion evaluation on successful test results.
+ * Returns one verdict per evaluable case.
+ */
+export async function runCompanionEvaluation(
+  plan: TestPlan,
+  results: TestResult[],
+  config: CompanionEvalConfig,
+): Promise<CompanionVerdict[]> {
+  const judge = new CompanionJudge(config.judge);
+  const verdicts: CompanionVerdict[] = [];
+
+  for (const result of results) {
+    if (!result.success || result.replies.length === 0) continue;
+    const testCase = plan.cases[result.case_index];
+    if (!testCase) continue;
+
+    const lastReply = [...result.replies]
+      .reverse()
+      .find((r) => !r.reply.startsWith('[TIME_ADVANCED:'));
+    if (!lastReply) continue;
+
+    const verdict = await judge.evaluate(
+      {
+        characterName: result.card_name,
+        characterDescription: '',
+        conversationHistory: buildConversationHistory(result.replies),
+        replyToEvaluate: lastReply.reply,
+        expectedLanguage: testCase.expected_language,
+      },
+      result.case_index,
+    );
+    verdicts.push(verdict);
+  }
+
+  return verdicts;
 }

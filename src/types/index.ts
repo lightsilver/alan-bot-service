@@ -12,28 +12,10 @@ export type EmotionDimension = 'joy' | 'sadness' | 'anger' | 'anxiety' | 'longin
 
 export type EmotionState = Record<EmotionDimension, number>;
 
-export type CustomEmotionType = 'affect' | 'preference' | 'motif';
-
-export interface CustomEmotionDefinition {
-  range: [number, number];
-  baseline: number;
-  type?: CustomEmotionType;
-  projection?: Partial<Record<EmotionDimension, number>>;
-  half_life_hours?: number;
-  max_step?: number;
-}
-
-export type CustomEmotionState = Record<string, number>;
-
-export interface MemoryPools {
-  attachment_pool: number;
-  stress_pool: number;
-}
-
 export interface EmotionConfig {
   baseline: Partial<EmotionState>;
   half_life: Partial<Record<EmotionDimension, number>>; // hours, default 2.0
-  custom_emotions?: Record<string, CustomEmotionDefinition>;
+  custom_emotions?: Record<string, { range: [number, number]; baseline: number }>;
 }
 
 export interface SuppressionFatigue {
@@ -46,13 +28,12 @@ export interface SuppressionFatigue {
 export interface EmotionSnapshot {
   current: EmotionState;
   baseline: EmotionState;
+  custom_state?: Record<string, number>; // custom emotions from behavioral_engine
   suppression: SuppressionFatigue;
   last_interaction: string; // ISO timestamp
   session_start: string;    // ISO timestamp
   directive_history?: string[]; // last 3 writeDirective pattern IDs (PRD §2.1.5)
   banned_word_streak?: Record<string, number>; // consecutive hit count per banned word (PRD §2.3.3)
-  custom_emotions?: CustomEmotionState;
-  memory_pools?: MemoryPools;
 }
 
 // ============================================================
@@ -66,7 +47,6 @@ export interface ImpulseComponents {
   time_pressure: number;
   event_importance: number;
   user_message_increment: number;
-  memory_pressure?: number;
 }
 
 export interface ImpulseResult {
@@ -95,6 +75,7 @@ export interface System1Output {
     should_save: boolean;
     summary: string;
   };
+  custom_deltas?: Record<string, number>;
   social_actions?: {
     should_post?: boolean;
     post_content?: string;

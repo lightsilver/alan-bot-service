@@ -1,6 +1,5 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
-import { serve } from '@hono/node-server';
 import { callSystem1 } from '../client.js';
 import type { System1Config } from '../client.js';
 import type { System1CallParams } from '../types.js';
@@ -20,9 +19,8 @@ function makeParams(overrides?: Partial<System1CallParams>): System1CallParams {
 }
 
 describe('System 1 integration (mock server)', () => {
-  let server: ReturnType<typeof serve>;
-  const PORT = 19876;
-  const config: System1Config = { baseUrl: `http://127.0.0.1:${PORT}`, model: 'test-model' };
+  const BASE_URL = 'http://mock-s1.local';
+  const config: System1Config = { baseUrl: BASE_URL, model: 'test-model' };
 
   const app = new Hono();
 
@@ -71,13 +69,25 @@ describe('System 1 integration (mock server)', () => {
     });
   });
 
-  server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: PORT });
+  function installFetchMock(): void {
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      const target = `${url.protocol}//${url.host}`;
+      if (target !== BASE_URL) {
+        throw new TypeError('fetch failed');
+      }
+      const proxied = new Request(`http://local${url.pathname}${url.search}`, request);
+      return app.request(proxied);
+    });
+  }
 
-  afterAll(() => {
-    server.close();
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('parses tool_use response correctly', async () => {
+    installFetchMock();
     const result = await callSystem1(makeParams(), config);
     expect(result).not.toBeNull();
     expect(result!.event_classification.importance).toBe(0.6);
@@ -87,6 +97,7 @@ describe('System 1 integration (mock server)', () => {
   });
 
   it('falls back to regex parsing when no tool_use block', async () => {
+    installFetchMock();
     const result = await callSystem1(makeParams({ eventContent: 'TRIGGER_TEXT_ONLY' }), config);
     expect(result).not.toBeNull();
     expect(result!.event_classification.importance).toBe(0.6);
@@ -95,11 +106,13 @@ describe('System 1 integration (mock server)', () => {
   });
 
   it('returns null on server error', async () => {
+    installFetchMock();
     const result = await callSystem1(makeParams({ eventContent: 'TRIGGER_500' }), config);
     expect(result).toBeNull();
   });
 
   it('returns null on garbage response', async () => {
+    installFetchMock();
     const result = await callSystem1(makeParams({ eventContent: 'TRIGGER_GARBAGE' }), config);
     expect(result).toBeNull();
   });
@@ -111,6 +124,7 @@ describe('System 1 integration (mock server)', () => {
   });
 
   it('clamps emotion deltas to +/-0.3', async () => {
+    installFetchMock();
     const result = await callSystem1(makeParams(), config);
     expect(result).not.toBeNull();
     expect(result!.emotional_interpretation.joy).toBeLessThanOrEqual(0.3);

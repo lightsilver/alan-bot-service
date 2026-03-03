@@ -9,6 +9,7 @@ import { modelRoutes } from './models.js';
 import { chatRoutes } from './chat.js';
 import { debugRoutes } from './debug.js';
 import { adminRoutes } from './admin.js';
+import { ProactiveMessageStore, proactiveRoutes } from './proactive.js';
 
 type ErrorPayload = {
   code: string;
@@ -57,6 +58,22 @@ async function wrapForward(c: {
   return c.json({ ok: false, error: normalizeError(payload, res.status) }, res.status);
 }
 
+async function wrapForwardFlattenEnvelope(c: {
+  json: (obj: unknown, status?: number) => Response;
+}, res: Response): Promise<Response> {
+  const payload = await readPayload(res);
+  if (res.ok) {
+    if (payload && typeof payload === 'object') {
+      const obj = payload as Record<string, unknown>;
+      if (obj.ok === true && 'data' in obj) {
+        return c.json({ ok: true, data: obj.data }, res.status);
+      }
+    }
+    return c.json({ ok: true, data: payload }, res.status);
+  }
+  return c.json({ ok: false, error: normalizeError(payload, res.status) }, res.status);
+}
+
 async function forward(
   app: Hono,
   targetPath: string,
@@ -87,7 +104,10 @@ type ChatMessageBody = {
   metadata?: Record<string, unknown>;
 };
 
-export function apiV1Routes(engine: AlanEngine) {
+export function apiV1Routes(
+  engine: AlanEngine,
+  proactiveStore: ProactiveMessageStore = new ProactiveMessageStore(),
+) {
   const app = new Hono();
 
   // Reuse existing route implementations and normalize output shape.
@@ -98,6 +118,7 @@ export function apiV1Routes(engine: AlanEngine) {
   const chatApp = chatRoutes(engine);
   const debugApp = debugRoutes(engine);
   const adminApp = adminRoutes(engine);
+  const proactiveApp = proactiveRoutes(proactiveStore);
 
   // ---- Health / State / Metrics ----
   app.get('/api/v1/health', (c) => {
@@ -390,6 +411,58 @@ export function apiV1Routes(engine: AlanEngine) {
         },
       }, 500);
     }
+  });
+
+  // ---- Proactive ----
+  app.get('/api/v1/proactive/messages', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(proactiveApp, `/proactive/messages${search}`, c, 'GET');
+    return wrapForwardFlattenEnvelope(c, res);
+  });
+
+  app.get('/api/v1/proactive/status', async (c) => {
+    const res = await forward(proactiveApp, '/proactive/status', c, 'GET');
+    return wrapForwardFlattenEnvelope(c, res);
+  });
+
+  app.post('/api/v1/proactive/messages/:id/read', async (c) => {
+    const id = c.req.param('id');
+    const res = await forward(proactiveApp, `/proactive/messages/${id}/read`, c, 'POST');
+    return wrapForwardFlattenEnvelope(c, res);
+  });
+
+  app.post('/api/v1/proactive/messages/:id/mute', async (c) => {
+    const id = c.req.param('id');
+    const res = await forward(proactiveApp, `/proactive/messages/${id}/mute`, c, 'POST');
+    return wrapForwardFlattenEnvelope(c, res);
+  });
+
+  app.post('/api/v1/proactive/messages', async (c) => {
+    const res = await forward(proactiveApp, '/proactive/messages', c, 'POST');
+    return wrapForwardFlattenEnvelope(c, res);
+  });
+
+  // ---- Companion Memory / Admin ----
+  app.get('/api/v1/memory/commitments', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(adminApp, `/admin/commitments${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/memory/commitments/:id/status', async (c) => {
+    const id = c.req.param('id');
+    const res = await forward(adminApp, `/admin/commitments/${id}/status`, c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/admin/memory-extraction', async (c) => {
+    const res = await forward(adminApp, '/admin/memory-extraction', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/admin/memory-extraction/reload', async (c) => {
+    const res = await forward(adminApp, '/admin/memory-extraction/reload', c, 'POST');
+    return wrapForward(c, res);
   });
 
   // ---- Debug ----

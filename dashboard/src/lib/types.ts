@@ -1,7 +1,5 @@
 // API response types — mirrors backend models
 
-export type ApiFormat = 'anthropic' | 'openai';
-
 export interface ModelEntry {
   id: string;
   label: string;
@@ -9,25 +7,7 @@ export interface ModelEntry {
   api_key?: string;
   model_id: string;
   role: 's1' | 's2';
-  api_format: ApiFormat;
   added_at: string;
-}
-
-export interface ProbeResult {
-  status: 'ok' | 'error';
-  detected_format: ApiFormat | 'unknown';
-  models?: string[];
-  test_reply?: string;
-  error?: string;
-}
-
-export interface ParseResult {
-  status: 'ok' | 'error';
-  base_url: string | null;
-  api_key: string | null;
-  model: string | null;
-  api_format: ApiFormat;
-  error?: string;
 }
 
 export interface ModelRegistry {
@@ -45,22 +25,6 @@ export interface CardManifestEntry {
   imported_at: string;
 }
 
-export interface CardDetailFiles {
-  identity: string | null;
-  soul: string | null;
-  memory: string | null;
-  impulse: string | null;
-  emotion_state: string | null;
-  card_data: {
-    character_name: string;
-    detected_language: string;
-    system_prompt: string;
-    post_history_instructions: string;
-    mes_example: string;
-  } | null;
-  greetings: string[];
-}
-
 export interface CardDetail extends CardManifestEntry {
   identity: string | null;
   soul: string | null;
@@ -72,7 +36,6 @@ export interface CardDetail extends CardManifestEntry {
     post_history_instructions: string;
     mes_example: string;
   } | null;
-  files?: CardDetailFiles;
 }
 
 export interface PresetManifestEntry {
@@ -91,7 +54,6 @@ export interface WorldbookManifestEntry {
   active: boolean;
   enabled: boolean;
   imported_at: string;
-  entry_count: number;
 }
 
 export interface EmotionState {
@@ -153,6 +115,52 @@ export interface DebugState {
   uptime_s: number;
 }
 
+export interface ProactiveMessage {
+  id: string;
+  characterId: string;
+  content: string;
+  createdAt: string;
+  isRead: boolean;
+  isMuted: boolean;
+  triggerReason?: string;
+  triggerType?: string;
+}
+
+export interface ProactiveStatus {
+  isTyping: boolean;
+  lastMessageTime?: string;
+  unreadCount: number;
+}
+
+export interface MemoryCommitment {
+  id: number;
+  content: string;
+  due_at: string | null;
+  status: 'open' | 'done' | 'cancelled';
+  created_at: string;
+  completed_at: string | null;
+  source: string | null;
+  last_reminded_at: string | null;
+}
+
+export interface MemoryExtractionRule {
+  pattern: string;
+  flags?: string;
+  key?: string;
+  valueGroup?: number;
+  emotion?: string;
+  intensity?: number;
+  valence?: number;
+}
+
+export interface MemoryExtractionProfile {
+  facts?: MemoryExtractionRule[];
+  commitments?: MemoryExtractionRule[];
+  affective?: MemoryExtractionRule[];
+}
+
+export type ApiFormat = 'anthropic' | 'openai';
+
 export type TriggerType =
   | 'user_message'
   | 'heartbeat'
@@ -166,115 +174,44 @@ export interface CoordinatorMetric {
   timestamp: string;
   trigger: TriggerType;
   duration_ms: number;
-  decision?: string;
+  system1_ms: number;
+  system2_ms: number | null;
+  emotion_delta: Record<string, number>;
+  wi_activated: number;
+  wi_total: number;
   actions: string[];
+  token_usage: {
+    s1_in: number;
+    s1_out: number;
+    s2_in: number | null;
+    s2_out: number | null;
+  };
   degraded: boolean;
 }
 
 export interface SimulateResponse {
-  status: 'ok';
-  trace_id: string;
   decision: 'reply' | 'hesitate' | 'suppress';
-  action_types: string[];
-  actions: Array<{ type: string } & Record<string, unknown>>;
-  impulse: {
-    value: number;
-    fire_threshold: number;
-    fired: boolean;
-    components: Record<string, number>;
-  };
-  emotion: {
-    current: EmotionState;
-    baseline: EmotionState;
-    suppression: {
-      count: number;
-      consecutive_hesitate: number;
-      accumulated: number;
-      last_suppress: string | null;
-    };
-    last_interaction: string;
-    session_start: string;
-  };
-  metrics: Record<string, unknown>;
-  reply: string | null;
+  reply: string;
+  actions: Array<Record<string, unknown>>;
 }
 
 export interface DebugTraceRecord {
   trace_id: string;
+  trigger: TriggerType;
   timestamp: string;
-  event: {
-    trigger: TriggerType;
-    content: string;
-    metadata?: Record<string, unknown>;
-  };
   decision: 'reply' | 'hesitate' | 'suppress';
-  action_types: string[];
-  actions: Array<{ type: string } & Record<string, unknown>>;
-  impulse: Record<string, unknown>;
-  emotion_before: Record<string, unknown>;
-  emotion_after: Record<string, unknown>;
-  system1_output_raw: Record<string, unknown>;
-  wi: {
-    total_entries: number;
-    candidate_ids: string[];
-    activated_ids: string[];
-    candidate_scores: Array<{
-      id: string;
-      text: number;
-      semantic: number;
-      state: number;
-      temporal: number;
-      combined: number;
-    }>;
-  };
-  fault_injection?: {
-    enabled: boolean;
-    applied: string[];
-  };
-  metrics: Record<string, unknown>;
-  reply: string | null;
-}
-
-export interface WIExplainCandidate {
-  id: string;
-  keys: string[];
-  secondary_keys: string[];
-  group: string | null;
-  enabled: boolean;
-  constant: boolean;
-  probability: number;
-  has_embedding: boolean;
-  text: number;
-  semantic: number;
-  state: number;
-  temporal: number;
-  combined: number;
-  above_threshold: boolean;
-  activated: boolean;
-  reasons: string[];
+  metrics?: CoordinatorMetric;
+  event?: Record<string, unknown>;
 }
 
 export interface WIExplainResponse {
-  event: {
-    content: string;
-    timestamp: string;
-  };
-  embedding: {
-    available: boolean;
-    dimension: number | null;
-  };
-  threshold: number;
-  weights: {
-    text_scanner: number;
-    semantic_scorer: number;
-    state_evaluator: number;
-    temporal_evaluator: number;
-  };
-  total_entries: number;
-  candidate_count: number;
-  activated_count: number;
-  activated_ids: string[];
-  candidates: WIExplainCandidate[];
+  query: string;
+  activated: Array<{
+    id: string;
+    score: number;
+    reason?: string;
+  }>;
+  total: number;
 }
 
 export interface FaultInjectionState {
@@ -289,53 +226,41 @@ export interface FaultInjectionState {
 
 export interface FaultInjectionUpdateResponse {
   status: 'ok';
-  debug_mode: boolean;
-  faults: FaultInjectionState;
-}
-
-export interface FaultPreset {
-  id: string;
-  name: string;
-  description: string;
-  expected: string[];
-  checks: {
-    require_applied_faults?: string[];
-    expect_decision?: 'reply' | 'hesitate' | 'suppress';
-    expect_reply_equals?: string;
-    expect_metrics_degraded?: boolean;
-    expect_wi_candidates_max?: number;
-  };
-  patch: Partial<FaultInjectionState>;
+  state: FaultInjectionState;
 }
 
 export interface FaultPresetListResponse {
-  presets: FaultPreset[];
+  presets: Array<{
+    id: string;
+    name: string;
+    description: string;
+  }>;
 }
 
 export interface FaultPresetApplyResponse {
   status: 'ok';
-  debug_mode: boolean;
-  preset: {
-    id: string;
-    name: string;
-    description: string;
-    expected: string[];
-    checks: FaultPreset['checks'];
-  };
-  faults: FaultInjectionState;
+  preset: string;
+  state: FaultInjectionState;
 }
 
 export interface DebugExportBundle {
-  generated_at: string;
-  agent_id: string;
-  debug_mode: boolean;
-  fault_injection: FaultInjectionState;
-  config: Record<string, unknown>;
-  runtime: Record<string, unknown>;
-  state: Record<string, unknown>;
-  manifests: Record<string, unknown>;
-  sessions: unknown[];
-  chat_messages: unknown[];
-  metrics: unknown[];
-  traces: unknown[];
+  state: DebugState;
+  metrics: CoordinatorMetric[];
+  traces: DebugTraceRecord[];
+  sessions: SessionInfo[];
+  chat_history: ChatMessage[];
+}
+
+export interface ParseResult {
+  ok: boolean;
+  format?: string;
+  parsed?: Record<string, unknown>;
+  warnings?: string[];
+  error?: string;
+}
+
+export interface ProbeResult {
+  ok: boolean;
+  models?: string[];
+  error?: string;
 }

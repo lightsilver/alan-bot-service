@@ -11,6 +11,7 @@
     "test:e2e": "vitest run src/__tests__/integration.test.ts src/__tests__/e2e-card-flow.test.ts",
     "test:e2e:watch": "vitest src/__tests__/integration.test.ts src/__tests__/e2e-card-flow.test.ts",
     "test:watch": "vitest",
+    "test:companion:compare": "tsx src/testing/cli/compare-companion.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "mock:llm": "node test-workspace/mock-llm-server.js"

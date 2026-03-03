@@ -56,6 +56,7 @@ export class TraceWriter {
   }
 
   write(record: PipelineTraceRecord): void {
+    fs.mkdirSync(this.internalDir, { recursive: true });
     fs.appendFileSync(this.traceFilePath, `${JSON.stringify(record)}\n`);
   }
 

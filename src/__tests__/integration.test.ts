@@ -149,6 +149,43 @@ function mockSystem2Fetch(replyText: string) {
   return { mockFn, restore: () => { globalThis.fetch = originalFetch; } };
 }
 
+function mockSystem1AndSystem2Fetch(
+  system1ToolInput: Record<string, unknown>,
+  replyText: string,
+) {
+  const originalFetch = globalThis.fetch;
+  const mockFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+    if (url.includes('localhost:9999/v1/messages')) {
+      return new Response(
+        JSON.stringify({
+          content: [
+            {
+              type: 'tool_use',
+              name: 'process_event',
+              input: system1ToolInput,
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    }
+    if (url.includes('localhost:9998')) {
+      return new Response(mockS2Stream(replyText), {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
+    return originalFetch(input, init);
+  });
+
+  globalThis.fetch = mockFn as typeof fetch;
+  return { mockFn, restore: () => { globalThis.fetch = originalFetch; } };
+}
+
 describe('Integration: full pipeline end-to-end', () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alan-integration-'));
@@ -216,6 +253,80 @@ describe('Integration: full pipeline end-to-end', () => {
     const metrics = JSON.parse(metricsContent.trim());
     expect(metrics.trigger).toBe('user_message');
     expect(metrics.duration_ms).toBeGreaterThanOrEqual(0);
+  });
+
+  it('uses behavioral_engine threshold fire over global config threshold', async () => {
+    const config = makeConfig(tmpDir);
+    config.fire_threshold = 0.5;
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'extensions.json'),
+      JSON.stringify({ behavioral_engine: { thresholds: { fire: 0.9 } } }, null, 2),
+      'utf-8',
+    );
+    const pipeline = new Pipeline(config);
+
+    const event: CoordinatorEvent = {
+      trigger: 'user_message',
+      content: 'hello',
+      timestamp: new Date().toISOString(),
+    };
+
+    const result = await pipeline.run(event);
+    expect(result.impulse.fire_threshold).toBe(0.9);
+  });
+
+  it('applies custom_deltas to behavioral_engine custom emotions and persists custom_state', async () => {
+    const config = makeConfig(tmpDir);
+    config.fire_threshold = 1.0; // keep heartbeat events on suppress path
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'extensions.json'),
+      JSON.stringify(
+        {
+          behavioral_engine: {
+            custom_emotions: {
+              jealousy: {
+                range: [0, 1],
+                baseline: 0.2,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+      'utf-8',
+    );
+
+    const mock = mockSystem1AndSystem2Fetch(
+      {
+        event_classification: { type: 'heartbeat', importance: 0.3 },
+        emotional_interpretation: {},
+        cognitive_projection: 'She misses the user a little.',
+        wi_expansion: [],
+        impulse_narrative: 'quiet pulse',
+        memory_consolidation: { should_save: false, summary: '' },
+        custom_deltas: { jealousy: 0.2 },
+      },
+      'unused',
+    );
+    try {
+      const pipeline = new Pipeline(config);
+      const event: CoordinatorEvent = {
+        trigger: 'heartbeat',
+        content: 'idle heartbeat',
+        timestamp: new Date().toISOString(),
+      };
+
+      const result = await pipeline.run(event);
+      expect(result.system1.custom_deltas?.jealousy).toBe(0.2);
+      expect(result.emotion.custom_state?.jealousy).toBeCloseTo(0.4, 3);
+
+      const store = new EmotionStateStore();
+      const updatedEmotion = store.read(tmpDir);
+      expect(updatedEmotion?.custom_state?.jealousy).toBeCloseTo(0.4, 3);
+    } finally {
+      mock.restore();
+    }
   });
 
   it('returns real reply text from System 2 when impulse fires', async () => {

@@ -5,18 +5,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type {
-  CustomEmotionState,
-  EmotionSnapshot,
-  EmotionState,
-  MemoryPools,
-  SuppressionFatigue,
-} from '../types/index.js';
+import type { EmotionSnapshot, EmotionState, SuppressionFatigue } from '../types/index.js';
 
 const FILENAME = 'emotion_state.md';
 
 const EMOTION_DIMS = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'] as const;
-const DEFAULT_MEMORY_POOLS: MemoryPools = { attachment_pool: 0, stress_pool: 0 };
 
 export class EmotionStateStore {
   /** Read and parse emotion_state.md. Returns null if file missing or parse fails. */
@@ -34,6 +27,7 @@ export class EmotionStateStore {
   /** Write snapshot to emotion_state.md, then read-back verify. */
   write(workspacePath: string, snapshot: EmotionSnapshot): boolean {
     const filePath = path.join(workspacePath, FILENAME);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const md = serializeEmotionMd(snapshot);
     fs.writeFileSync(filePath, md, 'utf-8');
 
@@ -44,17 +38,11 @@ export class EmotionStateStore {
     for (const dim of EMOTION_DIMS) {
       if (Math.abs(verified.current[dim] - snapshot.current[dim]) > 0.001) return false;
     }
+    if (!sameCustomState(verified.custom_state, snapshot.custom_state)) return false;
     if ((verified.directive_history?.length ?? 0) !== (snapshot.directive_history?.length ?? 0)) return false;
     const origStreakKeys = Object.keys(snapshot.banned_word_streak ?? {}).length;
     const verifiedStreakKeys = Object.keys(verified.banned_word_streak ?? {}).length;
     if (origStreakKeys !== verifiedStreakKeys) return false;
-    const expectedCustom = snapshot.custom_emotions ?? {};
-    const actualCustom = verified.custom_emotions ?? {};
-    if (Object.keys(expectedCustom).length !== Object.keys(actualCustom).length) return false;
-    const expectedPools = snapshot.memory_pools ?? DEFAULT_MEMORY_POOLS;
-    const actualPools = verified.memory_pools ?? DEFAULT_MEMORY_POOLS;
-    if (Math.abs(expectedPools.attachment_pool - actualPools.attachment_pool) > 0.001) return false;
-    if (Math.abs(expectedPools.stress_pool - actualPools.stress_pool) > 0.001) return false;
     return true;
   }
 }
@@ -68,6 +56,9 @@ function serializeEmotionMd(s: EmotionSnapshot): string {
     '',
     '## Baseline',
     ...EMOTION_DIMS.map((d) => `- ${d}: ${s.baseline[d].toFixed(3)}`),
+    '',
+    '## Custom State',
+    `- data: ${JSON.stringify(s.custom_state ?? {})}`,
     '',
     '## Suppression',
     `- count: ${s.suppression.count}`,
@@ -85,13 +76,6 @@ function serializeEmotionMd(s: EmotionSnapshot): string {
     '## Banned Word Streak',
     `- data: ${JSON.stringify(s.banned_word_streak ?? {})}`,
     '',
-    '## Memory Pools',
-    `- attachment_pool: ${(s.memory_pools?.attachment_pool ?? DEFAULT_MEMORY_POOLS.attachment_pool).toFixed(3)}`,
-    `- stress_pool: ${(s.memory_pools?.stress_pool ?? DEFAULT_MEMORY_POOLS.stress_pool).toFixed(3)}`,
-    '',
-    '## Custom Emotions',
-    `- data: ${JSON.stringify(s.custom_emotions ?? {})}`,
-    '',
   ];
   return lines.join('\n');
 }
@@ -100,22 +84,20 @@ function parseEmotionMd(content: string): EmotionSnapshot | null {
   try {
     const current = parseSection(content, 'Current');
     const baseline = parseSection(content, 'Baseline');
+    const customState = parseCustomStateSection(content);
     const suppression = parseSuppressionSection(content);
     const meta = parseMetaSection(content);
     if (!current || !baseline || !suppression || !meta) return null;
     const directiveHistory = parseDirectiveHistorySection(content);
     const bannedWordStreak = parseBannedWordStreakSection(content);
-    const memoryPools = parseMemoryPoolsSection(content);
-    const customEmotions = parseCustomEmotionsSection(content);
     return {
       current,
       baseline,
+      custom_state: customState,
       suppression,
       ...meta,
       directive_history: directiveHistory,
       banned_word_streak: bannedWordStreak,
-      memory_pools: memoryPools,
-      custom_emotions: customEmotions,
     };
   } catch {
     return null;
@@ -175,6 +157,24 @@ function parseDirectiveHistorySection(content: string): string[] {
   return entriesMatch[1].trim().split(',').filter(Boolean);
 }
 
+function parseCustomStateSection(content: string): Record<string, number> | undefined {
+  const regex = /## Custom State\n([\s\S]*?)(?=\n##|$)/;
+  const match = content.match(regex);
+  if (!match) return undefined;
+  const dataMatch = match[1].match(/- data:\s*(.*)/);
+  if (!dataMatch) return undefined;
+  try {
+    const raw = JSON.parse(dataMatch[1].trim()) as Record<string, unknown>;
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'number' && Number.isFinite(v)) cleaned[k] = v;
+    }
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parseBannedWordStreakSection(content: string): Record<string, number> {
   const regex = /## Banned Word Streak\n([\s\S]*?)(?=\n##|$)/;
   const match = content.match(regex);
@@ -188,40 +188,28 @@ function parseBannedWordStreakSection(content: string): Record<string, number> {
   }
 }
 
-function parseMemoryPoolsSection(content: string): MemoryPools {
-  const regex = /## Memory Pools\n([\s\S]*?)(?=\n##|$)/;
-  const match = content.match(regex);
-  if (!match) return { ...DEFAULT_MEMORY_POOLS };
-  const block = match[1];
-  const attachment = extractNum(block, 'attachment_pool');
-  const stress = extractNum(block, 'stress_pool');
-  return {
-    attachment_pool: attachment ?? DEFAULT_MEMORY_POOLS.attachment_pool,
-    stress_pool: stress ?? DEFAULT_MEMORY_POOLS.stress_pool,
-  };
-}
-
-function parseCustomEmotionsSection(content: string): CustomEmotionState {
-  const regex = /## Custom Emotions\n([\s\S]*?)(?=\n##|$)/;
-  const match = content.match(regex);
-  if (!match) return {};
-  const dataMatch = match[1].match(/- data:\s*(.*)/);
-  if (!dataMatch) return {};
-  try {
-    const raw = JSON.parse(dataMatch[1].trim()) as Record<string, unknown>;
-    const parsed: CustomEmotionState = {};
-    for (const [k, v] of Object.entries(raw)) {
-      if (typeof v === 'number' && Number.isFinite(v)) parsed[k] = v;
-    }
-    return parsed;
-  } catch {
-    return {};
-  }
-}
-
 function extractNum(block: string, key: string): number | null {
   const m = block.match(new RegExp(`- ${key}:\\s*([\\d.+-]+)`));
   if (!m) return null;
   const v = parseFloat(m[1]);
   return isNaN(v) ? null : v;
+}
+
+function sameCustomState(
+  a?: Record<string, number>,
+  b?: Record<string, number>,
+): boolean {
+  const aState = a ?? {};
+  const bState = b ?? {};
+  const keys = new Set([...Object.keys(aState), ...Object.keys(bState)]);
+  for (const key of keys) {
+    const av = aState[key];
+    const bv = bState[key];
+    if (typeof av !== 'number' || typeof bv !== 'number') {
+      if (av !== bv) return false;
+      continue;
+    }
+    if (Math.abs(av - bv) > 0.001) return false;
+  }
+  return true;
 }

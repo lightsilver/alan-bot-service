@@ -20,13 +20,30 @@ import { MetricsWriter } from '../storage/metrics.js';
 import { TraceWriter } from '../storage/traces.js';
 import { FaultInjectionStore } from '../storage/faults.js';
 import { makeEmotionState } from '../emotion/calculator.js';
-import { makeDefaultMemoryPools } from '../emotion/dynamics.js';
 import { mapSocialEvent } from '../social/event-mapper.js';
 import type { SocialEvent } from '../social/types.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './routes/models.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
+import { evaluateTriggers } from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
+import { StructuredMemoryStore } from '../memory/store.js';
+import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
+import type { MemoryExtractionProfile } from '../memory/types.js';
+
+export interface ProactiveMessageSink {
+  enqueue(msg: {
+    characterId: string;
+    content: string;
+    triggerReason?: string;
+    triggerType?: string;
+  }): unknown;
+  setTyping?: (typing: boolean) => void;
+}
+
+interface AlanEngineOptions {
+  proactiveSink?: ProactiveMessageSink;
+}
 
 export class AlanEngine {
   readonly pipeline: Pipeline;
@@ -37,31 +54,66 @@ export class AlanEngine {
   readonly faultStore: FaultInjectionStore;
   readonly chatHistory: ChatHistoryStore;
   readonly wiStore: WIStore;
+  readonly structuredMemoryStore: StructuredMemoryStore;
   readonly inbox: MessageInbox;
   private coldStartDone = false;
   private archiveTimer?: ReturnType<typeof setInterval>;
   private proactiveScheduler?: ProactiveScheduler;
+  private readonly proactiveSink?: ProactiveMessageSink;
+  private readonly lifeLoopStatePath: string;
+  private readonly memoryExtractionProfilePath: string;
 
-  constructor(readonly config: AlanConfig) {
+  constructor(readonly config: AlanConfig, options: AlanEngineOptions = {}) {
     // Ensure workspace internal dir exists
     fs.mkdirSync(path.join(config.workspace_path, 'internal'), { recursive: true });
+    this.proactiveSink = options.proactiveSink;
+    this.lifeLoopStatePath = path.join(
+      config.workspace_path,
+      'internal',
+      'life-loop-state.json',
+    );
+    this.memoryExtractionProfilePath = path.join(
+      config.workspace_path,
+      'internal',
+      'memory-extraction.json',
+    );
 
     // Storage
     const db = initDatabase(config.workspace_path);
     this.chatHistory = new ChatHistoryStore(db);
     this.wiStore = new WIStore(db);
+    this.structuredMemoryStore = new StructuredMemoryStore(db);
+    const extractionProfile = StructuredMemoryStore.loadExtractionProfile(
+      this.memoryExtractionProfilePath,
+    );
+    if (extractionProfile) {
+      this.structuredMemoryStore.setExtractionProfile(extractionProfile);
+      console.log('[alan-engine] loaded memory extraction profile');
+    }
     this.emotionStore = new EmotionStateStore();
     this.metricsWriter = new MetricsWriter(config.workspace_path);
     this.traceWriter = new TraceWriter(config.workspace_path);
     this.faultStore = new FaultInjectionStore(config.workspace_path);
 
     // Coordinator
-    this.pipeline = new Pipeline(config, this.wiStore, this.chatHistory, this.faultStore);
+    this.pipeline = new Pipeline(
+      config,
+      this.wiStore,
+      this.chatHistory,
+      this.faultStore,
+      this.structuredMemoryStore,
+    );
 
     // Action Dispatcher
     this.dispatcher = new ActionDispatcher(config.workspace_path);
     this.dispatcher.registerAdapter(new DeliveryAdapter());
-    this.dispatcher.registerAdapter(new MemoryAdapter(config.workspace_path, this.pipeline.memoryQueue));
+    this.dispatcher.registerAdapter(
+      new MemoryAdapter(
+        config.workspace_path,
+        this.pipeline.memoryQueue,
+        this.structuredMemoryStore,
+      ),
+    );
     this.dispatcher.registerAdapter(new EventBusAdapter(config.event_bus_url, config.agent_id));
 
     // Message inbox: batches rapid-fire user messages during LLM processing
@@ -102,6 +154,25 @@ export class AlanEngine {
     const prevLastInteraction = this.emotionStore
       .read(this.config.workspace_path)
       ?.last_interaction ?? null;
+
+    // Auto-close matched open commitment when user explicitly confirms completion.
+    if (event.trigger === 'user_message') {
+      const autoClosed = this.structuredMemoryStore.autoCloseCommitmentFromUserMessage(
+        event.content,
+        { nowIso: event.timestamp },
+      );
+      if (autoClosed) {
+        this.structuredMemoryStore.addEpisode(
+          `Commitment closed by user confirmation: ${autoClosed.content}`,
+          {
+            salience: 0.7,
+            tags: ['commitment', 'closure'],
+            source: 'commitment_auto_close',
+            createdAt: event.timestamp,
+          },
+        );
+      }
+    }
 
     // Run coordinator pipeline
     const result = await this.pipeline.run(event);
@@ -169,6 +240,64 @@ export class AlanEngine {
     this.pipeline.invalidateRuntimeCaches();
   }
 
+  getMemoryExtractionProfileInfo(): {
+    path: string;
+    file_exists: boolean;
+    profile: MemoryExtractionProfile;
+  } {
+    return {
+      path: this.memoryExtractionProfilePath,
+      file_exists: fs.existsSync(this.memoryExtractionProfilePath),
+      profile: this.structuredMemoryStore.getExtractionProfile(),
+    };
+  }
+
+  reloadMemoryExtractionProfile(): {
+    path: string;
+    file_exists: boolean;
+    loaded: boolean;
+    source: 'file' | 'default' | 'cached';
+    profile: MemoryExtractionProfile;
+    message: string;
+  } {
+    const exists = fs.existsSync(this.memoryExtractionProfilePath);
+    if (!exists) {
+      this.structuredMemoryStore.resetExtractionProfile();
+      return {
+        path: this.memoryExtractionProfilePath,
+        file_exists: false,
+        loaded: false,
+        source: 'default',
+        profile: this.structuredMemoryStore.getExtractionProfile(),
+        message: 'profile file not found, default profile applied',
+      };
+    }
+
+    const profile = StructuredMemoryStore.loadExtractionProfile(
+      this.memoryExtractionProfilePath,
+    );
+    if (!profile) {
+      return {
+        path: this.memoryExtractionProfilePath,
+        file_exists: true,
+        loaded: false,
+        source: 'cached',
+        profile: this.structuredMemoryStore.getExtractionProfile(),
+        message: 'profile file exists but is invalid JSON or unreadable',
+      };
+    }
+
+    this.structuredMemoryStore.setExtractionProfile(profile);
+    return {
+      path: this.memoryExtractionProfilePath,
+      file_exists: true,
+      loaded: true,
+      source: 'file',
+      profile: this.structuredMemoryStore.getExtractionProfile(),
+      message: 'memory extraction profile reloaded from file',
+    };
+  }
+
   destroy(): void {
     if (this.archiveTimer) clearInterval(this.archiveTimer);
     this.proactiveScheduler?.destroy();
@@ -206,37 +335,124 @@ export class AlanEngine {
     if (!this.config.event_bus_url) return;
 
     const tick = async () => {
+      let ranPipeline = false;
       try {
         // Heartbeat
-        await fetch(`${this.config.event_bus_url}/agents/heartbeat`, {
+        await fetch(`${this.config.event_bus_url}/agents/${this.config.agent_id}/heartbeat`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: this.config.agent_id }),
         });
         // Poll events
         const res = await fetch(
-          `${this.config.event_bus_url}/events/poll/${this.config.agent_id}`,
+          `${this.config.event_bus_url}/agents/${this.config.agent_id}/events?limit=10`,
         );
-        if (!res.ok) return;
-        const events = (await res.json()) as SocialEvent[];
-        for (const evt of events) {
-          const mapped = mapSocialEvent(evt);
-          if (mapped) {
-            // run() calls reschedule() internally after each pipeline run
-            await this.run(mapped);
+        if (res.ok) {
+          const events = (await res.json()) as SocialEvent[];
+          for (const evt of events) {
+            const mapped = mapSocialEvent(evt);
+            if (mapped) {
+              ranPipeline = true;
+              // run() calls reschedule() internally after each pipeline run
+              await this.run(mapped);
+            }
           }
         }
       } catch {
         // Silent — event bus may be down
       }
 
-      // If no social events triggered a run(), schedule next tick with default state
-      // (the scheduler reschedules itself inside run() when events are processed)
-      if (!this.proactiveScheduler?.lastScheduledMs) {
+      // No social events this tick: evaluate proactive triggers from time + emotion + memory.
+      if (!ranPipeline) {
+        const emotionState = this.emotionStore.read(this.config.workspace_path);
+        if (emotionState) {
+          const now = new Date();
+          const nowIso = now.toISOString();
+          const lastInteraction = new Date(emotionState.last_interaction);
+          const hoursSinceLastInteraction = Math.max(
+            0,
+            (now.getTime() - lastInteraction.getTime()) / 3_600_000,
+          );
+          const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
+          const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
+
+          const dueCommitments = this.structuredMemoryStore
+            .getDueCommitmentsForReminder(nowIso, 5, 6)
+            .map((item) => ({
+              id: item.id,
+              content: item.content,
+              due_at: item.due_at,
+            }));
+
+          const triggerEval = evaluateTriggers({
+            emotion: emotionState,
+            hoursSinceLastInteraction,
+            localHour,
+            dueCommitments,
+          });
+
+          if (
+            triggerEval.winner.fired
+            && triggerEval.winner.suggestedAction === 'message'
+          ) {
+            ranPipeline = true;
+            this.proactiveSink?.setTyping?.(true);
+            try {
+              const result = await this.run({
+                trigger: 'heartbeat',
+                content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
+                timestamp: nowIso,
+                metadata: {
+                  proactive_trigger: triggerEval.winner.type,
+                  proactive_reason: triggerEval.winner.reason,
+                  proactive_confidence: triggerEval.winner.confidence,
+                  proactive_suggested_action: triggerEval.winner.suggestedAction,
+                  proactive_metadata: triggerEval.winner.metadata,
+                },
+              });
+
+              if (result.reply) {
+                this.pushProactiveMessage(result.reply, {
+                  triggerReason: triggerEval.winner.reason,
+                  triggerType: triggerEval.winner.type,
+                });
+              }
+
+              const commitmentId = triggerEval.winner.metadata?.commitment_id;
+              if (typeof commitmentId === 'number') {
+                this.structuredMemoryStore.markCommitmentReminded(
+                  commitmentId,
+                  nowIso,
+                );
+              }
+            } finally {
+              this.proactiveSink?.setTyping?.(false);
+            }
+          } else {
+            const state = this.readLifeLoopState();
+            const lifeEvent = maybeGenerateLifeEvent({
+              nowIso,
+              localHour,
+              hoursSinceLastInteraction,
+              lastEventAt: state.last_event_at,
+            });
+            if (lifeEvent) {
+              this.structuredMemoryStore.addEpisode(lifeEvent.content, {
+                salience: 0.45,
+                tags: lifeEvent.tags,
+                source: 'life_loop',
+                createdAt: nowIso,
+              });
+              this.writeLifeLoopState({ last_event_at: nowIso });
+            }
+          }
+        }
+      }
+
+      // If this tick did not run the pipeline, we still need to schedule the next tick.
+      if (!ranPipeline) {
         const emotionState = this.emotionStore.read(this.config.workspace_path);
         if (emotionState) {
           this.proactiveScheduler?.reschedule(
-            { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+            this.makeNeutralImpulse(),
             emotionState,
             'suppress',
           );
@@ -255,28 +471,77 @@ export class AlanEngine {
     const emotionState = this.emotionStore.read(this.config.workspace_path);
     if (emotionState) {
       this.proactiveScheduler.reschedule(
-        { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+        this.makeNeutralImpulse(),
         emotionState,
         'suppress',
       );
     } else {
       // No emotion state yet (first boot) — do a check in 30s
       this.proactiveScheduler.reschedule(
-        { value: 0.3, components: { base_impulse: 0.3, emotion_urgency: 0, suppression_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.6, fired: false },
+        this.makeNeutralImpulse(),
         {
           current: makeEmotionState(0.5),
           baseline: makeEmotionState(0.5),
-            suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-            last_interaction: new Date().toISOString(),
-            session_start: new Date().toISOString(),
-            custom_emotions: {},
-            memory_pools: makeDefaultMemoryPools(),
-          },
-          'suppress',
-        );
+          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+          last_interaction: new Date().toISOString(),
+          session_start: new Date().toISOString(),
+        },
+        'suppress',
+      );
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
+  }
+
+  private readLifeLoopState(): { last_event_at?: string } {
+    try {
+      if (!fs.existsSync(this.lifeLoopStatePath)) return {};
+      const raw = fs.readFileSync(this.lifeLoopStatePath, 'utf-8');
+      return JSON.parse(raw) as { last_event_at?: string };
+    } catch {
+      return {};
+    }
+  }
+
+  private writeLifeLoopState(state: { last_event_at?: string }): void {
+    try {
+      fs.writeFileSync(
+        this.lifeLoopStatePath,
+        JSON.stringify(state, null, 2),
+        'utf-8',
+      );
+    } catch {
+      // best-effort persistence
+    }
+  }
+
+  private makeNeutralImpulse(): import('../types/index.js').ImpulseResult {
+    return {
+      value: 0.3,
+      components: {
+        base_impulse: 0.3,
+        emotion_urgency: 0,
+        suppression_pressure: 0,
+        time_pressure: 0,
+        event_importance: 0,
+        user_message_increment: 0,
+      },
+      fire_threshold: 0.6,
+      fired: false,
+    };
+  }
+
+  pushProactiveMessage(
+    content: string,
+    options?: { triggerReason?: string; triggerType?: string },
+  ): void {
+    if (!content.trim()) return;
+    this.proactiveSink?.enqueue({
+      characterId: this.config.agent_id,
+      content,
+      triggerReason: options?.triggerReason,
+      triggerType: options?.triggerType,
+    });
   }
 
   private detectColdStart(): void {
@@ -309,14 +574,12 @@ export class AlanEngine {
       this.emotionStore.write(ws, {
         current: defaultState,
         baseline: defaultState,
-          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-          last_interaction: now,
-          session_start: now,
-          custom_emotions: {},
-          memory_pools: makeDefaultMemoryPools(),
-        });
-        emotionInitialized = true;
-      }
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: now,
+        session_start: now,
+      });
+      emotionInitialized = true;
+    }
 
     // 4. Write initial IMPULSE.md if missing
     const impulsePath = path.join(ws, 'IMPULSE.md');

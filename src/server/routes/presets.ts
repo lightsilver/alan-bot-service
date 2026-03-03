@@ -16,7 +16,7 @@ interface PresetManifestEntry {
   source_name: string;
   file: string;
   active: boolean;
-  enabled: boolean;
+  enabled?: boolean;
   imported_at: string;
 }
 
@@ -35,13 +35,12 @@ function manifestPath(workspace: string): string {
 function loadManifest(workspace: string): PresetManifest {
   const p = manifestPath(workspace);
   if (fs.existsSync(p)) {
-    const raw = JSON.parse(fs.readFileSync(p, 'utf-8')) as PresetManifest;
-    // Backward compatibility: older manifests may not contain "enabled".
-    raw.presets = raw.presets.map((entry) => ({
-      ...entry,
-      enabled: entry.enabled ?? true,
-    }));
-    return raw;
+    const manifest = JSON.parse(fs.readFileSync(p, 'utf-8')) as PresetManifest;
+    // Backward compatibility: manifests written before "enabled" existed.
+    for (const preset of manifest.presets) {
+      if (preset.enabled === undefined) preset.enabled = true;
+    }
+    return manifest;
   }
   return { presets: [] };
 }
@@ -100,7 +99,6 @@ export function presetRoutes(engine: AlanEngine) {
         imported_at: new Date().toISOString(),
       });
       saveManifest(ws, manifest);
-      engine.reloadPresetRuntime();
 
       return c.json({
         status: 'ok',
@@ -132,9 +130,9 @@ export function presetRoutes(engine: AlanEngine) {
       return c.json({ error: 'preset file missing from storage' }, 500);
     }
 
-    // If this preset is active and enabled, read from workspace/internal/preset.json for the processed version
+    // If this preset is active, read from workspace/internal/preset.json for the processed version
     const activePath = path.join(ws, 'internal', 'preset.json');
-    if (entry.active && entry.enabled && fs.existsSync(activePath)) {
+    if (entry.active && fs.existsSync(activePath)) {
       const preset = JSON.parse(fs.readFileSync(activePath, 'utf-8')) as AlanPreset;
       return c.json({ ...entry, preset });
     }
@@ -164,12 +162,8 @@ export function presetRoutes(engine: AlanEngine) {
     try {
       const parsed = importPreset(savedPath, ws);
 
-      for (const p of manifest.presets) {
-        p.active = p.id === id;
-        if (p.id === id) p.enabled = true;
-      }
+      for (const p of manifest.presets) p.active = p.id === id;
       saveManifest(ws, manifest);
-      engine.reloadPresetRuntime();
 
       return c.json({
         status: 'ok',
@@ -187,25 +181,8 @@ export function presetRoutes(engine: AlanEngine) {
     const entry = manifest.presets.find(p => p.id === id);
     if (!entry) return c.json({ error: 'preset not found' }, 404);
 
-    const savedPath = path.join(presetsDir(ws), entry.file);
-    if (!fs.existsSync(savedPath)) {
-      return c.json({ error: 'preset file missing from storage' }, 500);
-    }
-
     entry.enabled = true;
     saveManifest(ws, manifest);
-
-    // If active, re-import to make runtime effective immediately.
-    if (entry.active) {
-      try {
-        importPreset(savedPath, ws);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return c.json({ error: message }, 500);
-      }
-    }
-    engine.reloadPresetRuntime();
-
     return c.json({ status: 'ok', preset: { id, enabled: true } });
   });
 
@@ -217,19 +194,6 @@ export function presetRoutes(engine: AlanEngine) {
 
     entry.enabled = false;
     saveManifest(ws, manifest);
-
-    // If this preset is currently active, remove runtime preset file.
-    if (entry.active) {
-      const activePath = path.join(ws, 'internal', 'preset.json');
-      try {
-        if (fs.existsSync(activePath)) fs.unlinkSync(activePath);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return c.json({ error: message }, 500);
-      }
-    }
-    engine.reloadPresetRuntime();
-
     return c.json({ status: 'ok', preset: { id, enabled: false } });
   });
 

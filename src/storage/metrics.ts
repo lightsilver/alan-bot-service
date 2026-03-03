@@ -17,6 +17,7 @@ export class MetricsWriter {
   write(metrics: CoordinatorMetrics): void {
     const date = metrics.timestamp.slice(0, 10); // YYYY-MM-DD
     const filePath = path.join(this.internalDir, `metrics-${date}.jsonl`);
+    fs.mkdirSync(this.internalDir, { recursive: true });
     fs.appendFileSync(filePath, JSON.stringify(metrics) + '\n');
   }
 

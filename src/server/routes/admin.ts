@@ -1,11 +1,24 @@
 import { Hono } from 'hono';
 import { importCard } from '../../card-import/index.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
-import type { TriggerType } from '../../types/actions.js';
 import type { AlanEngine } from '../engine.js';
+import type { TriggerType } from '../../types/actions.js';
+import type { CommitmentMemory } from '../../memory/types.js';
 
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
+
+  type SimulateBody = {
+    trigger?: TriggerType;
+    content?: string;
+    timestamp?: string;
+    metadata?: Record<string, unknown>;
+  };
+
+  type CommitmentStatusBody = {
+    status?: CommitmentMemory['status'];
+    completed_at?: string;
+  };
 
   app.post('/admin/reimport', async (c) => {
     const body = await c.req.json<{ card_path?: string }>().catch(() => ({} as { card_path?: string }));
@@ -73,33 +86,103 @@ export function adminRoutes(engine: AlanEngine) {
   });
 
   app.post('/admin/simulate', async (c) => {
+    const body = await c.req.json<SimulateBody>().catch(() => null);
+    if (!body?.content || body.content.trim().length === 0) {
+      return c.json({ status: 'error', message: 'content is required' }, 400);
+    }
+
     try {
-      const body = await c.req.json<{
-        trigger?: TriggerType;
-        content?: string;
-        timestamp?: string;
-      }>().catch(() => null);
+      const result = await engine.run({
+        trigger: body.trigger ?? 'user_message',
+        content: body.content,
+        timestamp: body.timestamp ?? new Date().toISOString(),
+        metadata: body.metadata,
+      });
 
-      const trigger = body?.trigger ?? 'user_message';
-      const content = body?.content ?? '';
-      const timestamp = body?.timestamp ?? new Date().toISOString();
-
-      const result = await engine.run({ trigger, content, timestamp });
       return c.json({
         status: 'ok',
-        trace_id: result.trace_id,
         decision: result.decision,
+        reply: result.reply ?? '',
         actions: result.actions,
-        action_types: result.actions.map(a => a.type),
-        impulse: result.impulse,
-        emotion: result.emotion,
-        metrics: result.metrics,
-        reply: result.reply ?? null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ status: 'error', message }, 500);
     }
+  });
+
+  app.get('/admin/memory-extraction', (c) => {
+    const info = engine.getMemoryExtractionProfileInfo();
+    return c.json({
+      status: 'ok',
+      ...info,
+    });
+  });
+
+  app.post('/admin/memory-extraction/reload', (c) => {
+    const result = engine.reloadMemoryExtractionProfile();
+    return c.json({
+      status: 'ok',
+      ...result,
+    });
+  });
+
+  app.get('/admin/commitments', (c) => {
+    const rawStatus = c.req.query('status');
+    const status: CommitmentMemory['status'] | 'all' =
+      rawStatus === 'open' || rawStatus === 'done' || rawStatus === 'cancelled'
+        ? rawStatus
+        : 'all';
+    const limitRaw = Number(c.req.query('limit') ?? '50');
+    const limit = Number.isFinite(limitRaw)
+      ? Math.min(Math.max(Math.floor(limitRaw), 1), 200)
+      : 50;
+    const commitments = engine.structuredMemoryStore.listCommitments({
+      status,
+      limit,
+    });
+    return c.json({
+      status: 'ok',
+      commitments,
+      total: commitments.length,
+    });
+  });
+
+  app.post('/admin/commitments/:id/status', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) {
+      return c.json({
+        status: 'error',
+        message: 'invalid commitment id',
+      }, 400);
+    }
+
+    const body = await c.req.json<CommitmentStatusBody>().catch(() => null);
+    const status = body?.status;
+    if (status !== 'open' && status !== 'done' && status !== 'cancelled') {
+      return c.json({
+        status: 'error',
+        message: 'status must be open, done, or cancelled',
+      }, 400);
+    }
+
+    const updated = engine.structuredMemoryStore.setCommitmentStatus(
+      id,
+      status,
+      body?.completed_at,
+    );
+    if (!updated) {
+      return c.json({
+        status: 'error',
+        message: 'commitment not found',
+      }, 404);
+    }
+
+    const commitment = engine.structuredMemoryStore.getCommitmentById(id);
+    return c.json({
+      status: 'ok',
+      commitment,
+    });
   });
 
   return app;

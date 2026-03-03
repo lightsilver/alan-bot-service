@@ -1,12 +1,14 @@
 #!/usr/bin/env npx tsx
 /**
  * CLI: npx tsx src/testing/cli/run-test.ts --plan <plan.json> [--parallel 4] [--report] [--fast]
+ *      Optional companion judge:
+ *      --companion-judge-url <url> [--companion-judge-model <model>] [--companion-judge-key <key>] [--companion-consensus <n>]
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import type { TestPlan, CardIndex } from '../types.js';
-import { runTests } from '../test-runner.js';
+import { runCompanionEvaluation, runTests } from '../test-runner.js';
 import { runFastTest } from '../fast-test.js';
 import { generateReport } from '../report-generator.js';
 
@@ -23,11 +25,40 @@ function parseArgs(argv: string[]) {
   return args;
 }
 
+function summarizeCompanion(verdicts: Array<{
+  scores: {
+    perceived_understanding: number;
+    reengagement_intent: number;
+    relational_continuity: number;
+    character_distinctiveness: number;
+    non_intrusive_proactivity: number;
+  };
+  overall: number;
+}>) {
+  const avg = (arr: number[]) =>
+    arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+  return {
+    sample_count: verdicts.length,
+    perceived_understanding: Number(avg(verdicts.map((v) => v.scores.perceived_understanding)).toFixed(2)),
+    reengagement_intent: Number(avg(verdicts.map((v) => v.scores.reengagement_intent)).toFixed(2)),
+    relational_continuity: Number(avg(verdicts.map((v) => v.scores.relational_continuity)).toFixed(2)),
+    character_distinctiveness: Number(avg(verdicts.map((v) => v.scores.character_distinctiveness)).toFixed(2)),
+    non_intrusive_proactivity: Number(avg(verdicts.map((v) => v.scores.non_intrusive_proactivity)).toFixed(2)),
+    overall: Number(avg(verdicts.map((v) => v.overall)).toFixed(2)),
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv);
   const url = (args.url as string) ?? 'http://localhost:7088';
   const outputDir = (args.output as string) ?? 'test-reports';
   const parallel = args.parallel ? parseInt(args.parallel as string, 10) : 1;
+  const companionJudgeUrl = args['companion-judge-url'] as string | undefined;
+  const companionJudgeModel = args['companion-judge-model'] as string | undefined;
+  const companionJudgeKey = args['companion-judge-key'] as string | undefined;
+  const companionConsensus = args['companion-consensus']
+    ? parseInt(args['companion-consensus'] as string, 10)
+    : undefined;
 
   if (args.fast) {
     // Fast test mode: load card-index.json from test-data/
@@ -72,6 +103,7 @@ async function main() {
   const planPath = args.plan as string;
   if (!planPath) {
     console.error('Usage: npx tsx src/testing/cli/run-test.ts --plan <plan.json> [--parallel N] [--report] [--url <url>]');
+    console.error('       Optional companion judge: --companion-judge-url <url> [--companion-judge-model <model>] [--companion-judge-key <key>] [--companion-consensus <n>]');
     console.error('       npx tsx src/testing/cli/run-test.ts --fast [--report] [--url <url>]');
     process.exit(1);
   }
@@ -87,6 +119,7 @@ async function main() {
 
   const passed = results.filter((r) => r.success).length;
   const failed = results.filter((r) => !r.success).length;
+  let companionVerdicts;
 
   console.log(`\nResults: ${passed}/${results.length} passed`);
   for (const r of results) {
@@ -94,12 +127,43 @@ async function main() {
     console.log(`  [${status}] ${r.card_name}${r.error ? ` - ${r.error}` : ''}`);
   }
 
+  if (companionJudgeUrl) {
+    console.log('\nRunning companion evaluation...');
+    companionVerdicts = await runCompanionEvaluation(plan, results, {
+      judge: {
+        llmBaseUrl: companionJudgeUrl,
+        llmModel: companionJudgeModel,
+        apiKey: companionJudgeKey,
+        consensusCount: companionConsensus,
+      },
+    });
+    console.log(`Companion verdicts: ${companionVerdicts.length}`);
+    if (companionVerdicts.length > 0) {
+      const summary = summarizeCompanion(companionVerdicts);
+      console.log(`Companion summary: ${JSON.stringify(summary)}`);
+      fs.mkdirSync(outputDir, { recursive: true });
+      const summaryPath = path.join(
+        outputDir,
+        `companion-summary-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+      );
+      fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2), 'utf-8');
+      console.log(`Companion summary JSON: ${summaryPath}`);
+    }
+  }
+
   if (args.report) {
     const reportPath = generateReport(
       {
         results,
+        companionVerdicts,
         timestamp: new Date().toISOString(),
-        config: { plan: planPath, parallel, url },
+        config: {
+          plan: planPath,
+          parallel,
+          url,
+          companion_judge_url: companionJudgeUrl ?? null,
+          companion_judge_model: companionJudgeModel ?? null,
+        },
       },
       outputDir,
     );

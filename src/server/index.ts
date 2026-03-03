@@ -12,6 +12,7 @@ import { presetRoutes } from './routes/presets.js';
 import { worldbookRoutes } from './routes/worldbooks.js';
 import { chatRoutes } from './routes/chat.js';
 import { apiV1Routes } from './routes/api-v1.js';
+import { ProactiveMessageStore, proactiveRoutes } from './routes/proactive.js';
 import {
   TenantEngineManager,
   resolveTenantId,
@@ -19,7 +20,8 @@ import {
 } from './tenant.js';
 
 const config = loadConfig();
-const tenantManager = new TenantEngineManager(config);
+const proactiveStore = new ProactiveMessageStore();
+const tenantManager = new TenantEngineManager(config, proactiveStore);
 const engine = tenantManager.getEngineProxy();
 
 const tenantMiddleware = async (c: Context, next: () => Promise<void>) => {
@@ -44,7 +46,8 @@ internalApp.route('/', cardRoutes(engine));
 internalApp.route('/', presetRoutes(engine));
 internalApp.route('/', worldbookRoutes(engine));
 internalApp.route('/', chatRoutes(engine));
-internalApp.route('/', apiV1Routes(engine));
+internalApp.route('/', proactiveRoutes(proactiveStore));
+internalApp.route('/', apiV1Routes(engine, proactiveStore));
 
 const internalPort = config.port + 1;
 
