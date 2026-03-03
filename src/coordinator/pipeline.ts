@@ -486,6 +486,7 @@ export class Pipeline {
         model: this.config.system2_model,
         apiKey: this.config.s2_api_key,
         apiFormat: this.config.system2_api_format,
+        timeoutMs: this.config.s2_timeout_ms,
         maxTokens: maxOutputTokens,
         sampler: resolvedSampler,
       };
@@ -505,19 +506,31 @@ export class Pipeline {
         appliedFaults.push('force_reply_text');
       } else {
         const s2Start = Date.now();
-        const s2Result = await this.s2Queue.enqueue(async () => {
-          return callSystem2(assembled, s2Config);
-        });
-        s2Ms = Date.now() - s2Start;
+        try {
+          const s2Result = await this.s2Queue.enqueue(async () => {
+            return callSystem2(assembled, s2Config);
+          });
 
-        // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
-        for await (const chunk of s2Result.stream) {
-          s2StreamChunks.push(chunk);
-          if (chunk.type === 'stop' && chunk.usage) {
-            s2Usage = chunk.usage;
+          // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
+          for await (const chunk of s2Result.stream) {
+            s2StreamChunks.push(chunk);
+            if (chunk.type === 'stop' && chunk.usage) {
+              s2Usage = chunk.usage;
+            }
           }
+          reply = s2Result.text;
+        } catch (err) {
+          // Stream-level failures (e.g., AbortError during read) should degrade gracefully.
+          console.error('[pipeline] S2 stream failed, degrading to hesitate:', err);
+          reply = '...';
+          s2Usage = { input_tokens: 0, output_tokens: 1 };
+          s2StreamChunks.push({ type: 'text_delta', text: reply });
+          s2StreamChunks.push({
+            type: 'stop',
+            usage: { input_tokens: 0, output_tokens: 1 },
+          });
         }
-        reply = s2Result.text;
+        s2Ms = Date.now() - s2Start;
       }
 
       // Phase 2: Post-processor — scan S2 output for banned words, update streak

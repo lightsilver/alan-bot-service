@@ -15,6 +15,8 @@ export interface System2Config {
   baseUrl: string;
   model: string;
   apiKey?: string;
+  apiFormat?: 'anthropic' | 'openai';
+  timeoutMs?: number;
   maxTokens: number;
   sampler?: SamplerParams;
 }

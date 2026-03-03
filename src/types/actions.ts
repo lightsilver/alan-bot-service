@@ -184,6 +184,8 @@ export interface AlanConfig {
   s1_timeout_ms?: number;
   /** API key for System 2 LLM (optional — omit to rely on proxy auth) */
   s2_api_key?: string;
+  /** Timeout (ms) for a single System 2 LLM attempt before retry/degrade fallback (default 20000) */
+  s2_timeout_ms?: number;
   /** Max tokens for System 2 response (default 4000) */
   s2_max_tokens: number;
   /** Character language for impulse narrative (default 'zh') */

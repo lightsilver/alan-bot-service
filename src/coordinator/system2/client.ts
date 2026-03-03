@@ -1,6 +1,8 @@
 /**
- * System 2 LLM client — streaming Anthropic Messages API.
+ * System 2 LLM client — streaming reply generation.
  * PRD v6.0 §3.3
+ *
+ * Uses the dual-format LLM adapter to support both Anthropic and OpenAI providers.
  *
  * Degradation:
  * - Timeout → retry once → return hesitate text ("...")
@@ -8,13 +10,14 @@
  */
 
 import type { System2Config, System2StreamChunk, System2Result } from './types.js';
-
-const S2_TIMEOUT_MS = 60_000;
+import { callLLMStream } from '../../llm/adapter.js';
 
 interface AssembledPrompt {
   system: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
+
+const DEFAULT_SYSTEM2_TIMEOUT_MS = 20_000;
 
 /**
  * Call System 2 LLM with streaming.
@@ -54,119 +57,30 @@ async function doCall(
   prompt: AssembledPrompt,
   config: System2Config,
 ): Promise<System2Result> {
-  const url = `${config.baseUrl.replace(/\/$/, '')}/v1/messages`;
+  const format = config.apiFormat ?? 'anthropic';
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  };
-  if (config.apiKey) {
-    headers['x-api-key'] = config.apiKey;
-  }
-
-  const body: Record<string, unknown> = {
+  const result = await callLLMStream({
+    baseUrl: config.baseUrl,
+    apiKey: config.apiKey,
     model: config.model,
-    max_tokens: config.maxTokens,
+    format,
     system: prompt.system,
     messages: prompt.messages,
-    stream: true,
-  };
-  if (config.sampler) {
-    if (config.sampler.temperature !== undefined) body.temperature = config.sampler.temperature;
-    if (config.sampler.top_p !== undefined) body.top_p = config.sampler.top_p;
-    if (config.sampler.top_k !== undefined) body.top_k = config.sampler.top_k;
-    if (config.sampler.frequency_penalty !== undefined) body.frequency_penalty = config.sampler.frequency_penalty;
-    if (config.sampler.presence_penalty !== undefined) body.presence_penalty = config.sampler.presence_penalty;
-  }
+    maxTokens: config.maxTokens,
+    sampler: config.sampler,
+    timeoutMs: config.timeoutMs ?? DEFAULT_SYSTEM2_TIMEOUT_MS,
+  });
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), S2_TIMEOUT_MS);
-
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } catch (err) {
-    clearTimeout(timeout);
-    throw err;
-  }
-
-  clearTimeout(timeout);
-
-  if (!response.ok) {
-    throw new Error(`System 2 HTTP ${response.status}`);
-  }
-
-  if (!response.body) {
-    throw new Error('System 2 response has no body');
-  }
-
-  let fullText = '';
-  let usage = { input_tokens: 0, output_tokens: 0 };
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-
-  async function* parseSSE(): AsyncGenerator<System2StreamChunk> {
-    let buffer = '';
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const line of lines) {
-          if (!line.startsWith('data:')) continue;
-          const data = line.slice(5).trim();
-          if (data === '[DONE]') return;
-
-          try {
-            const event = JSON.parse(data);
-
-            if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
-              const text = event.delta.text ?? '';
-              fullText += text;
-              yield { type: 'text_delta', text };
-            }
-
-            if (event.type === 'message_delta' && event.usage) {
-              usage.output_tokens = event.usage.output_tokens ?? usage.output_tokens;
-            }
-
-            if (event.type === 'message_start' && event.message?.usage) {
-              usage.input_tokens = event.message.usage.input_tokens ?? 0;
-            }
-
-            if (event.type === 'message_stop') {
-              yield { type: 'stop', usage: { ...usage } };
-              return;
-            }
-          } catch {
-            // Skip malformed JSON lines
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
+  // Re-wrap the stream to match System2StreamChunk type
+  async function* adaptStream(): AsyncGenerator<System2StreamChunk> {
+    for await (const chunk of result.stream) {
+      yield chunk as System2StreamChunk;
     }
-
-    // Stream ended without message_stop — still yield stop
-    yield { type: 'stop', usage: { ...usage } };
   }
-
-  const stream = parseSSE();
 
   return {
-    get text() { return fullText; },
-    stream,
-    get usage() { return { ...usage }; },
+    get text() { return result.text; },
+    stream: adaptStream(),
+    get usage() { return result.usage; },
   } as System2Result;
 }
