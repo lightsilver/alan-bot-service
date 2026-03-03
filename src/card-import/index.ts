@@ -135,7 +135,7 @@ export function buildEmotionBaseline(
 }
 
 /** Simple language detection based on character ranges. */
-function detectLanguage(text: string): string {
+export function detectLanguage(text: string): string {
   if (!text) return 'en';
 
   let cjk = 0;

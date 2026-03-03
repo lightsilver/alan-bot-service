@@ -1,0 +1,118 @@
+/**
+ * Generator Orchestrator — Path A entry point.
+ * Chains: extractor → WI generator → greeting writer → assembler → validator → importCard.
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { extractCharacterFields } from './extractor.js';
+import { generateWorldInfo } from './wi-generator.js';
+import { writeGreetings } from './greeting-writer.js';
+import { assembleCard } from './card-assembler.js';
+import { validateCard } from '../validator/structural.js';
+import { importCard } from '../index.js';
+import type { GenerateOptions, GenerateResult, LLMStats } from './types.js';
+
+function mergeStats(...stats: (LLMStats | undefined)[]): LLMStats {
+  const merged: LLMStats = { calls: 0, total_input_tokens: 0, total_output_tokens: 0 };
+  for (const s of stats) {
+    if (!s) continue;
+    merged.calls += s.calls;
+    merged.total_input_tokens += s.total_input_tokens;
+    merged.total_output_tokens += s.total_output_tokens;
+  }
+  return merged;
+}
+
+/**
+ * Generate a complete Alan workspace from a free-form character description document.
+ *
+ * Flow:
+ * 1. Extract structured fields from source text (fatal — throws on failure)
+ * 2. Generate World Info entries (non-fatal)
+ * 3. Generate greetings and dialogue examples (non-fatal)
+ * 4. Assemble ST Card V2
+ * 5. Validate structure
+ * 6. Import via existing importCard() pipeline
+ * 7. Optionally export the generated card JSON
+ */
+export async function generateFromDocument(options: GenerateOptions): Promise<GenerateResult> {
+  const { sourceText, alanConfig, workspacePath, exportCard: shouldExport, embeddingConfig } = options;
+
+  // Step 1: Extract fields (fatal)
+  const extractResult = await extractCharacterFields(sourceText, alanConfig);
+  if (!extractResult) {
+    throw new Error('[generator] Field extraction failed — cannot generate card without structured data.');
+  }
+  const { fields } = extractResult;
+
+  // Step 2: Generate WI (non-fatal)
+  let wiResult;
+  try {
+    wiResult = await generateWorldInfo(fields, alanConfig);
+  } catch (err) {
+    console.error('[generator] WI generation failed (non-fatal):', err);
+  }
+
+  // Step 3: Generate greetings (non-fatal)
+  let greetingResult;
+  try {
+    greetingResult = await writeGreetings(fields, alanConfig);
+  } catch (err) {
+    console.error('[generator] Greeting generation failed (non-fatal):', err);
+  }
+
+  // Step 4: Assemble card
+  const card = assembleCard(
+    fields,
+    wiResult?.entries ?? null,
+    greetingResult?.greetings ?? null,
+  );
+
+  // Step 5: Validate
+  const validation = validateCard(card.data);
+
+  // Step 6: Write temp JSON and import via existing pipeline
+  fs.mkdirSync(workspacePath, { recursive: true });
+  const tmpCardPath = path.join(workspacePath, 'internal', 'generated-card.json');
+  fs.mkdirSync(path.dirname(tmpCardPath), { recursive: true });
+  fs.writeFileSync(tmpCardPath, JSON.stringify(card, null, 2), 'utf-8');
+
+  const importResult = await importCard(tmpCardPath, workspacePath, {
+    alanConfig,
+    embeddingConfig,
+  });
+
+  // Step 7: Export card JSON if requested
+  let exportedPath: string | undefined;
+  if (shouldExport) {
+    exportedPath = path.join(workspacePath, `${fields.name || 'character'}.json`);
+    fs.writeFileSync(exportedPath, JSON.stringify(card, null, 2), 'utf-8');
+    console.log(`[generator] Exported card to ${exportedPath}`);
+  }
+
+  // Aggregate LLM stats
+  const llmStats = mergeStats(
+    extractResult.stats,
+    wiResult?.stats,
+    greetingResult?.stats,
+  );
+
+  return {
+    card,
+    importResult,
+    validation,
+    exportedPath,
+    llmStats,
+  };
+}
+
+// Re-export types for convenience
+export type { GenerateOptions, GenerateResult, LLMStats } from './types.js';
+export type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings } from './types.js';
+export type { ValidationResult, ValidationIssue } from './types.js';
+export { assembleCard } from './card-assembler.js';
+export { validateCard } from '../validator/structural.js';
+export { extractCharacterFields } from './extractor.js';
+export { generateWorldInfo } from './wi-generator.js';
+export { writeGreetings } from './greeting-writer.js';
