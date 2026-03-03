@@ -75,6 +75,7 @@ export interface System1Output {
     should_save: boolean;
     summary: string;
   };
+  custom_deltas?: Record<string, number>;
   social_actions?: {
     should_post?: boolean;
     post_content?: string;

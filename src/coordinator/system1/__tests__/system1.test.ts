@@ -38,6 +38,12 @@ describe('PROCESS_EVENT_TOOL schema', () => {
     const importance = (props.event_classification as any).properties.importance;
     expect(importance.enum).toEqual([0.0, 0.3, 0.6, 1.0]);
   });
+
+  it('supports optional custom_deltas field', () => {
+    const props = PROCESS_EVENT_TOOL.input_schema.properties;
+    expect(props).toHaveProperty('custom_deltas');
+    expect(PROCESS_EVENT_TOOL.input_schema.required).not.toContain('custom_deltas');
+  });
 });
 
 describe('buildSystem1Prompt', () => {
@@ -183,5 +189,19 @@ describe('sanitizeOutput', () => {
     const result = sanitizeOutput(raw);
     expect(result.emotional_interpretation.joy).toBe(0.1);
     expect('fake_emotion' in result.emotional_interpretation).toBe(false);
+  });
+
+  it('sanitizes custom_deltas to finite numbers in [-0.5, 0.5]', () => {
+    const raw = {
+      event_classification: { type: 'heartbeat', importance: 0.3 },
+      emotional_interpretation: {},
+      cognitive_projection: '',
+      wi_expansion: [],
+      impulse_narrative: '',
+      memory_consolidation: { should_save: false, summary: '' },
+      custom_deltas: { jealousy: 0.9, calmness: -0.8, invalid: 'x', nan: NaN },
+    };
+    const result = sanitizeOutput(raw);
+    expect(result.custom_deltas).toEqual({ jealousy: 0.5, calmness: -0.5 });
   });
 });

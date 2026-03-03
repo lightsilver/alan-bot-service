@@ -91,3 +91,17 @@ export interface JudgeVerdict {
   overall: number;              // weighted average
   notes: string;
 }
+
+export interface CompanionVerdict {
+  case_index: number;
+  card_name: string;
+  scores: {
+    perceived_understanding: number;   // 1-5
+    reengagement_intent: number;       // 1-5
+    relational_continuity: number;     // 1-5
+    character_distinctiveness: number; // 1-5
+    non_intrusive_proactivity: number; // 1-5
+  };
+  overall: number; // weighted average
+  notes: string;
+}

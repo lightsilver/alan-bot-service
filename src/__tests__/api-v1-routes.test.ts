@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
 import { AlanEngine } from '../server/engine.js';
 import { apiV1Routes } from '../server/routes/api-v1.js';
+import { ProactiveMessageStore } from '../server/routes/proactive.js';
 import type { AlanConfig } from '../types/actions.js';
 import {
   DEFAULT_WI_ACTIVATION_THRESHOLD,
@@ -118,9 +119,12 @@ function makeConfig(workspacePath: string): AlanConfig {
   };
 }
 
-function makeApp(target: AlanEngine): Hono {
+function makeApp(
+  target: AlanEngine,
+  proactiveStore?: ProactiveMessageStore,
+): Hono {
   const app = new Hono();
-  app.route('/', apiV1Routes(target));
+  app.route('/', apiV1Routes(target, proactiveStore));
   return app;
 }
 
@@ -194,6 +198,54 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(400);
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
+  });
+
+  it('proxies proactive message APIs through /api/v1/proactive', async () => {
+    const proactiveStore = new ProactiveMessageStore();
+    const app = makeApp(engine, proactiveStore);
+
+    const createRes = await app.request('http://local/api/v1/proactive/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        characterId: 'char-1',
+        content: 'I miss you.',
+        triggerType: 'emotion',
+      }),
+    });
+    const createPayload = await createRes.json() as Envelope<{ id: string }>;
+    expect(createRes.status).toBe(201);
+    expect(createPayload.ok).toBe(true);
+    const messageId = createPayload.data.id;
+    expect(typeof messageId).toBe('string');
+
+    const listRes = await app.request('http://local/api/v1/proactive/messages?unread=true');
+    const listPayload = await listRes.json() as Envelope<{ messages: Array<{ id: string }> }>;
+    expect(listRes.status).toBe(200);
+    expect(listPayload.ok).toBe(true);
+    expect(listPayload.data.messages.some((m) => m.id === messageId)).toBe(true);
+
+    const statusRes = await app.request('http://local/api/v1/proactive/status');
+    const statusPayload = await statusRes.json() as Envelope<{ unreadCount: number }>;
+    expect(statusRes.status).toBe(200);
+    expect(statusPayload.ok).toBe(true);
+    expect(statusPayload.data.unreadCount).toBeGreaterThanOrEqual(1);
+
+    const readRes = await app.request(
+      `http://local/api/v1/proactive/messages/${messageId}/read`,
+      { method: 'POST' },
+    );
+    const readPayload = await readRes.json() as Envelope<Record<string, never>>;
+    expect(readRes.status).toBe(200);
+    expect(readPayload.ok).toBe(true);
+
+    const muteRes = await app.request(
+      `http://local/api/v1/proactive/messages/${messageId}/mute`,
+      { method: 'POST' },
+    );
+    const mutePayload = await muteRes.json() as Envelope<Record<string, never>>;
+    expect(muteRes.status).toBe(200);
+    expect(mutePayload.ok).toBe(true);
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {

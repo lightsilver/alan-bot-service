@@ -43,6 +43,7 @@ import { getEmbedding } from '../embedding/client.js';
 import type { EmbeddingConfig } from '../embedding/client.js';
 import { assemble, SAMPLING_PRESETS } from './prompt-assembler.js';
 import type { CardData } from '../card-import/mapper.js';
+import type { BehavioralEngineConfig } from '../card-import/types.js';
 import type { AlanPreset } from '../preset-import/types.js';
 import { expandMacros } from '../preset-import/macros.js';
 import { getGuardText } from '../quality/guards.js';
@@ -59,6 +60,7 @@ export class Pipeline {
   private traceWriter: TraceWriter;
   private cardDataCache: { data: CardData | null; loaded: boolean } = { data: null, loaded: false };
   private presetCache: { data: AlanPreset | null; loaded: boolean } = { data: null, loaded: false };
+  private behaviorConfigCache: { data: BehavioralEngineConfig | null; loaded: boolean } = { data: null, loaded: false };
 
   constructor(
     private config: AlanConfig,
@@ -77,10 +79,12 @@ export class Pipeline {
   invalidateRuntimeCaches(): void {
     this.cardDataCache = { data: null, loaded: false };
     this.presetCache = { data: null, loaded: false };
+    this.behaviorConfigCache = { data: null, loaded: false };
   }
 
   invalidateCardDataCache(): void {
     this.cardDataCache = { data: null, loaded: false };
+    this.behaviorConfigCache = { data: null, loaded: false };
   }
 
   invalidatePresetCache(): void {
@@ -117,6 +121,27 @@ export class Pipeline {
       this.presetCache = { data: null, loaded: true };
     }
     return this.presetCache.data;
+  }
+
+  private loadBehavioralConfig(): BehavioralEngineConfig | null {
+    if (this.behaviorConfigCache.loaded) return this.behaviorConfigCache.data;
+    const extensionsPath = path.join(
+      this.config.workspace_path,
+      'internal',
+      'extensions.json',
+    );
+    try {
+      const raw = JSON.parse(fs.readFileSync(extensionsPath, 'utf-8')) as {
+        behavioral_engine?: BehavioralEngineConfig;
+      };
+      this.behaviorConfigCache = {
+        data: raw.behavioral_engine ?? null,
+        loaded: true,
+      };
+    } catch {
+      this.behaviorConfigCache = { data: null, loaded: true };
+    }
+    return this.behaviorConfigCache.data;
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
@@ -296,7 +321,7 @@ export class Pipeline {
       hoursSinceLastInteraction: elapsedHours,
       eventImportance: system1Output.event_classification.importance,
       consecutiveUnreplied: event.trigger === 'user_message' ? 1 : 0,
-      fireThreshold: this.config.fire_threshold,
+      fireThreshold: behavioralConfig?.thresholds?.fire ?? this.config.fire_threshold,
       userMessageIncrement: this.config.user_message_increment,
     });
 
