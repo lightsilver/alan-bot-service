@@ -103,7 +103,7 @@ async function main() {
     console.error(
       'Usage: npx tsx src/testing/cli/run-test.ts --plan <plan.json> '
       + '[--target alan|st] [--url <url>] [--st-url <url>] [--st-mode st-chat|openai-chat-completions] '
-      + '[--st-model <model>] [--st-key <key>] [--parallel N] [--report]',
+      + '[--st-model <model>] [--st-key <key>] [--parallel N] [--seed <n>] [--report]',
     );
     console.error('       Optional companion judge: --companion-judge-url <url> [--companion-judge-model <model>] [--companion-judge-key <key>] [--companion-consensus <n>]');
     console.error('       npx tsx src/testing/cli/run-test.ts --fast [--report] [--url <url>]');

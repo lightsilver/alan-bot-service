@@ -35,6 +35,8 @@ export interface DirectorConfig {
   supportsTimeJump?: boolean;
   /** Insert a time jump every N turns (default: 3) */
   timeJumpInterval?: number;
+  /** Optional seed for deterministic time jump generation */
+  seed?: number;
 }
 
 export interface DirectorContext {
@@ -114,9 +116,13 @@ const DEFAULT_MESSAGES: Record<TestDimension, Record<string, string>> = {
 export class Director {
   private config: DirectorConfig;
   private turnCount: number = 0;
+  private rng: () => number;
 
   constructor(config: DirectorConfig) {
     this.config = config;
+    this.rng = Number.isFinite(config.seed)
+      ? createSeededRng(config.seed as number)
+      : Math.random;
   }
 
   /**
@@ -139,10 +145,11 @@ export class Director {
   }
 
   /**
-   * Generate a time jump instruction with a random duration between 1-8 hours.
+   * Generate a time jump instruction with a duration between 1-8 hours.
+   * If seed is provided in config, this is deterministic.
    */
   generateTimeJump(): GeneratedMessage {
-    const hours = Math.floor(Math.random() * 8) + 1;
+    const hours = Math.floor(this.rng() * 8) + 1;
     return {
       content: `[TIME_JUMP: ${hours} hours]`,
       target_dimension: 'time_sensitivity',
@@ -258,4 +265,14 @@ Target dimension for this message: ${targetDimension}
 
 Generate a natural, in-character user message that specifically tests the "${targetDimension}" dimension. The message should feel like something a real user would say, not a robotic test prompt.`;
   }
+}
+
+function createSeededRng(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let n = Math.imul(t ^ (t >>> 15), t | 1);
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  };
 }
