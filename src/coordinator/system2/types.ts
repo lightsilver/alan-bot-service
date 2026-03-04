@@ -17,6 +17,7 @@ export interface System2Config {
   apiKey?: string;
   apiFormat?: 'anthropic' | 'openai';
   timeoutMs?: number;
+  degradeStyle?: 'legacy' | 'kaomoji';
   maxTokens: number;
   sampler?: SamplerParams;
 }

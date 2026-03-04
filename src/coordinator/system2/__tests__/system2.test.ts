@@ -11,11 +11,15 @@ function sseLines(events: Array<{ type: string; data: Record<string, unknown> }>
     .join('\n\n') + '\n\n';
 }
 
-function makeConfig(baseUrl: string): System2Config {
+function makeConfig(
+  baseUrl: string,
+  degradeStyle?: 'legacy' | 'kaomoji',
+): System2Config {
   return {
     baseUrl,
     model: 'test-model',
     maxTokens: 100,
+    degradeStyle,
   };
 }
 
@@ -44,6 +48,15 @@ afterEach(() => {
 // --- Tests ---
 
 describe('callSystem2', () => {
+  const kaomojiSet = new Set([
+    '( -_- )',
+    '( ¯‿¯ )',
+    '( -_- ) zzz',
+    '( ￣^￣ )',
+    '(╯-╰)',
+    '( ×ω× )',
+  ]);
+
   it('streams text deltas correctly', async () => {
     const BASE_URL = 'http://mock-s2-1.local';
     const app = new Hono();
@@ -156,5 +169,24 @@ describe('callSystem2', () => {
 
     expect(result.text).toBe('...');
     expect(result.usage.output_tokens).toBe(1);
+  });
+
+  it('uses kaomoji degrade style when configured', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    const result = await callSystem2(
+      prompt,
+      makeConfig('http://mock-s2-down.local', 'kaomoji'),
+    );
+    const chunks: System2StreamChunk[] = [];
+    for await (const chunk of result.stream) {
+      chunks.push(chunk);
+    }
+
+    expect(kaomojiSet.has(result.text)).toBe(true);
+    expect(chunks[0].type).toBe('text_delta');
+    expect(chunks[0].text).toBe(result.text);
+    expect(chunks[1].type).toBe('stop');
   });
 });

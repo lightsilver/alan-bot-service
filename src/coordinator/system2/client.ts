@@ -18,6 +18,14 @@ interface AssembledPrompt {
 }
 
 const DEFAULT_SYSTEM2_TIMEOUT_MS = 20_000;
+const KAOMOJI_DEGRADE_TEXTS = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
+
+function resolveDegradeText(style?: 'legacy' | 'kaomoji'): string {
+  if (style === 'kaomoji') {
+    return KAOMOJI_DEGRADE_TEXTS[Math.floor(Math.random() * KAOMOJI_DEGRADE_TEXTS.length)];
+  }
+  return '...';
+}
 
 /**
  * Call System 2 LLM with streaming.
@@ -40,10 +48,9 @@ export async function callSystem2(
     }
   }
 
-  // Degradation: return cold kaomoji instead of bare "..."
+  // Degradation: default legacy hesitate contract is "..."; kaomoji is opt-in.
   console.error('[system2] All attempts failed, degrading to hesitate', lastError);
-  const coldKaomoji = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
-  const hesitateText = coldKaomoji[Math.floor(Math.random() * coldKaomoji.length)];
+  const hesitateText = resolveDegradeText(config.degradeStyle);
   return {
     text: hesitateText,
     stream: (async function* () {

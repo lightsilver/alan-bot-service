@@ -30,6 +30,12 @@ function envOptionalFloat(key: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+function envS2DegradeStyle(): 'legacy' | 'kaomoji' {
+  return env('ALAN_S2_DEGRADE_STYLE', 'legacy') === 'kaomoji'
+    ? 'kaomoji'
+    : 'legacy';
+}
+
 function resolveWorkspacePath(): string {
   const fromEnv = process.env.ALAN_WORKSPACE?.trim();
   if (fromEnv) return fromEnv;
@@ -71,6 +77,7 @@ export function loadConfig(): AlanConfig {
     s1_timeout_ms: envInt('ALAN_S1_TIMEOUT_MS', 20_000),
     s2_api_key: process.env.ALAN_S2_API_KEY || undefined,
     s2_timeout_ms: envInt('ALAN_S2_TIMEOUT_MS', 20_000),
+    s2_degrade_style: envS2DegradeStyle(),
     s2_max_tokens: envInt('ALAN_S2_MAX_TOKENS', 4000),
     character_language: (env('ALAN_CHARACTER_LANGUAGE', 'zh') as 'zh' | 'en' | 'ja'),
     import_llm_base_url: process.env.ALAN_IMPORT_LLM_BASE_URL
