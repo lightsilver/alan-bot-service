@@ -50,6 +50,36 @@ interface AlanEngineOptions {
   proactiveSink?: ProactiveMessageSink;
 }
 
+type ActiveProactiveTriggerType = Exclude<TriggerType, 'none'>;
+
+export interface ProactiveRuntimePolicy {
+  cooldown_hours_by_type: Partial<Record<ActiveProactiveTriggerType, number>>;
+  quiet_hours: {
+    enabled: boolean;
+    start_hour: number;
+    end_hour: number;
+    urgent_confidence: number;
+    allow_types: ActiveProactiveTriggerType[];
+  };
+  updated_at?: string;
+}
+
+type ProactivePolicyPatch = {
+  cooldown_hours_by_type?: Partial<Record<ActiveProactiveTriggerType, number>>;
+  quiet_hours?: Partial<ProactiveRuntimePolicy['quiet_hours']>;
+};
+
+const DEFAULT_PROACTIVE_COOLDOWN_HOURS: Record<ActiveProactiveTriggerType, number> = {
+  emotion: 4,
+  idle: 8,
+  night_checkin: 12,
+  commitment_due: 2,
+};
+
+const DEFAULT_PROACTIVE_QUIET_ALLOW_TYPES: ActiveProactiveTriggerType[] = [
+  'commitment_due',
+];
+
 export class AlanEngine {
   readonly pipeline: Pipeline;
   readonly dispatcher: ActionDispatcher;
@@ -68,7 +98,9 @@ export class AlanEngine {
   private readonly proactiveSink?: ProactiveMessageSink;
   private readonly lifeLoopStatePath: string;
   private readonly proactiveStatePath: string;
+  private readonly proactivePolicyPath: string;
   private readonly memoryExtractionProfilePath: string;
+  private proactivePolicy: ProactiveRuntimePolicy;
 
   constructor(readonly config: AlanConfig, options: AlanEngineOptions = {}) {
     // Ensure workspace internal dir exists
@@ -84,11 +116,17 @@ export class AlanEngine {
       'internal',
       'proactive-state.json',
     );
+    this.proactivePolicyPath = path.join(
+      config.workspace_path,
+      'internal',
+      'proactive-policy.json',
+    );
     this.memoryExtractionProfilePath = path.join(
       config.workspace_path,
       'internal',
       'memory-extraction.json',
     );
+    this.proactivePolicy = this.loadProactivePolicy();
 
     // Storage
     const db = initDatabase(config.workspace_path);
@@ -369,6 +407,36 @@ export class AlanEngine {
     };
   }
 
+  getProactivePolicyInfo(): {
+    path: string;
+    file_exists: boolean;
+    policy: ProactiveRuntimePolicy;
+  } {
+    return {
+      path: this.proactivePolicyPath,
+      file_exists: fs.existsSync(this.proactivePolicyPath),
+      policy: this.proactivePolicy,
+    };
+  }
+
+  updateProactivePolicy(patch: ProactivePolicyPatch): ProactiveRuntimePolicy {
+    this.proactivePolicy = this.mergeProactivePolicy(this.proactivePolicy, patch);
+    this.writeProactivePolicy(this.proactivePolicy);
+    return this.proactivePolicy;
+  }
+
+  resetProactivePolicy(): ProactiveRuntimePolicy {
+    this.proactivePolicy = this.defaultProactivePolicy();
+    try {
+      if (fs.existsSync(this.proactivePolicyPath)) {
+        fs.unlinkSync(this.proactivePolicyPath);
+      }
+    } catch {
+      // best-effort cleanup
+    }
+    return this.proactivePolicy;
+  }
+
   destroy(): void {
     if (this.archiveTimer) clearInterval(this.archiveTimer);
     this.proactiveScheduler?.destroy();
@@ -580,14 +648,184 @@ export class AlanEngine {
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
   }
 
+  private defaultProactivePolicy(): ProactiveRuntimePolicy {
+    const configuredCooldowns: Partial<Record<ActiveProactiveTriggerType, number>> = {
+      emotion: this.config.proactive_cooldown_emotion_hours,
+      idle: this.config.proactive_cooldown_idle_hours,
+      night_checkin: this.config.proactive_cooldown_night_checkin_hours,
+      commitment_due: this.config.proactive_cooldown_commitment_due_hours,
+    };
+    const cooldown_hours_by_type: Partial<Record<ActiveProactiveTriggerType, number>> = {
+      emotion: this.normalizePositiveNumber(
+        configuredCooldowns.emotion,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.emotion,
+      ),
+      idle: this.normalizePositiveNumber(
+        configuredCooldowns.idle,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.idle,
+      ),
+      night_checkin: this.normalizePositiveNumber(
+        configuredCooldowns.night_checkin,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.night_checkin,
+      ),
+      commitment_due: this.normalizePositiveNumber(
+        configuredCooldowns.commitment_due,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.commitment_due,
+      ),
+    };
+
+    return {
+      cooldown_hours_by_type,
+      quiet_hours: {
+        enabled: true,
+        start_hour: this.normalizeHour(this.config.proactive_quiet_hours_start, 23),
+        end_hour: this.normalizeHour(this.config.proactive_quiet_hours_end, 7),
+        urgent_confidence: this.clamp01(
+          this.config.proactive_quiet_hours_urgent_confidence,
+          0.92,
+        ),
+        allow_types: [...DEFAULT_PROACTIVE_QUIET_ALLOW_TYPES],
+      },
+    };
+  }
+
+  private loadProactivePolicy(): ProactiveRuntimePolicy {
+    const base = this.defaultProactivePolicy();
+    try {
+      if (!fs.existsSync(this.proactivePolicyPath)) return base;
+      const raw = fs.readFileSync(this.proactivePolicyPath, 'utf-8');
+      const parsed = JSON.parse(raw) as ProactivePolicyPatch & {
+        updated_at?: string;
+      };
+      const merged = this.mergeProactivePolicy(base, parsed);
+      return {
+        ...merged,
+        updated_at: typeof parsed.updated_at === 'string'
+          ? parsed.updated_at
+          : merged.updated_at,
+      };
+    } catch {
+      return base;
+    }
+  }
+
+  private mergeProactivePolicy(
+    base: ProactiveRuntimePolicy,
+    patch: ProactivePolicyPatch,
+  ): ProactiveRuntimePolicy {
+    const cooldownPatch = patch.cooldown_hours_by_type ?? {};
+    const quietPatch = patch.quiet_hours ?? {};
+    const allowedTypes = this.normalizeAllowTypes(quietPatch.allow_types);
+    return {
+      cooldown_hours_by_type: {
+        emotion: this.normalizePositiveNumber(
+          cooldownPatch.emotion,
+          base.cooldown_hours_by_type.emotion ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.emotion,
+        ),
+        idle: this.normalizePositiveNumber(
+          cooldownPatch.idle,
+          base.cooldown_hours_by_type.idle ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.idle,
+        ),
+        night_checkin: this.normalizePositiveNumber(
+          cooldownPatch.night_checkin,
+          base.cooldown_hours_by_type.night_checkin
+          ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.night_checkin,
+        ),
+        commitment_due: this.normalizePositiveNumber(
+          cooldownPatch.commitment_due,
+          base.cooldown_hours_by_type.commitment_due
+          ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.commitment_due,
+        ),
+      },
+      quiet_hours: {
+        enabled: typeof quietPatch.enabled === 'boolean'
+          ? quietPatch.enabled
+          : base.quiet_hours.enabled,
+        start_hour: this.normalizeHour(
+          quietPatch.start_hour,
+          base.quiet_hours.start_hour,
+        ),
+        end_hour: this.normalizeHour(
+          quietPatch.end_hour,
+          base.quiet_hours.end_hour,
+        ),
+        urgent_confidence: this.clamp01(
+          quietPatch.urgent_confidence,
+          base.quiet_hours.urgent_confidence,
+        ),
+        allow_types: allowedTypes.length > 0 ? allowedTypes : base.quiet_hours.allow_types,
+      },
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  private writeProactivePolicy(policy: ProactiveRuntimePolicy): void {
+    try {
+      fs.writeFileSync(
+        this.proactivePolicyPath,
+        JSON.stringify(policy, null, 2),
+        'utf-8',
+      );
+    } catch {
+      // best-effort persistence
+    }
+  }
+
+  private normalizePositiveNumber(
+    value: unknown,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+    return parsed;
+  }
+
+  private normalizeHour(
+    value: unknown,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return ((Math.trunc(parsed) % 24) + 24) % 24;
+  }
+
+  private clamp01(
+    value: unknown,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(1, Math.max(0, parsed));
+  }
+
+  private normalizeAllowTypes(
+    raw: unknown,
+  ): ActiveProactiveTriggerType[] {
+    const allowed = new Set<ActiveProactiveTriggerType>([
+      'emotion',
+      'idle',
+      'night_checkin',
+      'commitment_due',
+    ]);
+    if (!Array.isArray(raw)) return [];
+    const sanitized: ActiveProactiveTriggerType[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      if (allowed.has(item as ActiveProactiveTriggerType)) {
+        sanitized.push(item as ActiveProactiveTriggerType);
+      }
+    }
+    return Array.from(new Set(sanitized));
+  }
+
   private readProactiveState(): {
-    last_trigger_at?: Partial<Record<Exclude<TriggerType, 'none'>, string>>;
+    last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
   } {
     try {
       if (!fs.existsSync(this.proactiveStatePath)) return {};
       const raw = fs.readFileSync(this.proactiveStatePath, 'utf-8');
       return JSON.parse(raw) as {
-        last_trigger_at?: Partial<Record<Exclude<TriggerType, 'none'>, string>>;
+        last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
       };
     } catch {
       return {};
@@ -595,7 +833,7 @@ export class AlanEngine {
   }
 
   private writeProactiveState(state: {
-    last_trigger_at?: Partial<Record<Exclude<TriggerType, 'none'>, string>>;
+    last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
   }): void {
     try {
       fs.writeFileSync(
@@ -694,33 +932,24 @@ export class AlanEngine {
   }
 
   private getTriggerCooldownHours(): Partial<
-    Record<Exclude<TriggerType, 'none'>, number>
+    Record<ActiveProactiveTriggerType, number>
   > {
-    const cooldowns: Partial<Record<Exclude<TriggerType, 'none'>, number>> = {};
-    if (typeof this.config.proactive_cooldown_emotion_hours === 'number') {
-      cooldowns.emotion = this.config.proactive_cooldown_emotion_hours;
-    }
-    if (typeof this.config.proactive_cooldown_idle_hours === 'number') {
-      cooldowns.idle = this.config.proactive_cooldown_idle_hours;
-    }
-    if (typeof this.config.proactive_cooldown_night_checkin_hours === 'number') {
-      cooldowns.night_checkin = this.config.proactive_cooldown_night_checkin_hours;
-    }
-    if (typeof this.config.proactive_cooldown_commitment_due_hours === 'number') {
-      cooldowns.commitment_due = this.config.proactive_cooldown_commitment_due_hours;
-    }
-    return cooldowns;
+    return this.proactivePolicy.cooldown_hours_by_type;
   }
 
   private getQuietHoursPolicy(): {
+    enabled: boolean;
     startHour?: number;
     endHour?: number;
     urgentConfidence?: number;
+    allowTypes?: ActiveProactiveTriggerType[];
   } {
     return {
-      startHour: this.config.proactive_quiet_hours_start,
-      endHour: this.config.proactive_quiet_hours_end,
-      urgentConfidence: this.config.proactive_quiet_hours_urgent_confidence,
+      enabled: this.proactivePolicy.quiet_hours.enabled,
+      startHour: this.proactivePolicy.quiet_hours.start_hour,
+      endHour: this.proactivePolicy.quiet_hours.end_hour,
+      urgentConfidence: this.proactivePolicy.quiet_hours.urgent_confidence,
+      allowTypes: this.proactivePolicy.quiet_hours.allow_types,
     };
   }
 

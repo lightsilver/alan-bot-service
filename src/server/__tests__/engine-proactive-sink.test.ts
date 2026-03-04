@@ -113,12 +113,40 @@ describe('AlanEngine proactive sink', () => {
       night_checkin: 10,
       commitment_due: 2.5,
     });
-    expect(internal.getQuietHoursPolicy()).toEqual({
+    expect(internal.getQuietHoursPolicy()).toMatchObject({
       startHour: 22,
       endHour: 6,
       urgentConfidence: 0.95,
     });
 
     engine.destroy();
+  });
+
+  it('persists proactive runtime policy and reloads from file', () => {
+    const engineA = new AlanEngine(
+      makeConfig(tmpDir),
+      { proactiveSink: { enqueue() {} } },
+    );
+
+    const updated = engineA.updateProactivePolicy({
+      cooldown_hours_by_type: { emotion: 1.2, idle: 6 },
+      quiet_hours: { enabled: false, start_hour: 22, end_hour: 6 },
+    });
+    expect(updated.cooldown_hours_by_type.emotion).toBe(1.2);
+    expect(updated.quiet_hours.enabled).toBe(false);
+
+    const policyPath = path.join(tmpDir, 'internal', 'proactive-policy.json');
+    expect(fs.existsSync(policyPath)).toBe(true);
+    engineA.destroy();
+
+    const engineB = new AlanEngine(
+      makeConfig(tmpDir),
+      { proactiveSink: { enqueue() {} } },
+    );
+    const info = engineB.getProactivePolicyInfo();
+    expect(info.file_exists).toBe(true);
+    expect(info.policy.cooldown_hours_by_type.emotion).toBe(1.2);
+    expect(info.policy.quiet_hours.enabled).toBe(false);
+    engineB.destroy();
   });
 });

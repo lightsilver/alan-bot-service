@@ -337,6 +337,52 @@ describe('api-v1 routes', () => {
     expect(mutePayload.ok).toBe(true);
   });
 
+  it('proxies proactive policy APIs through /api/v1/proactive/policy', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const getRes = await app.request('http://local/api/v1/proactive/policy');
+    const getPayload = await getRes.json() as Envelope<{
+      path: string;
+      file_exists: boolean;
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.policy.quiet_hours.enabled).toBe(true);
+
+    const setRes = await app.request('http://local/api/v1/proactive/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quiet_hours: { enabled: false },
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.policy.quiet_hours.enabled).toBe(false);
+
+    const resetRes = await app.request('http://local/api/v1/proactive/policy/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const resetPayload = await resetRes.json() as Envelope<{
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    }>;
+    expect(resetRes.status).toBe(200);
+    expect(resetPayload.ok).toBe(true);
+    expect(resetPayload.data.policy.quiet_hours.enabled).toBe(true);
+  });
+
   it('reloads memory extraction profile via api-v1 admin route', async () => {
     const app = createApiV1TestApp(engine);
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');

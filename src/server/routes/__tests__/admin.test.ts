@@ -46,6 +46,21 @@ function makeEngineStub(
   if (options?.resetPersistStats) {
     structuredMemoryStore.resetPersistStats = vi.fn(() => options.resetPersistStats);
   }
+  let proactivePolicyState = {
+    cooldown_hours_by_type: {
+      emotion: 4,
+      idle: 8,
+      night_checkin: 12,
+      commitment_due: 2,
+    },
+    quiet_hours: {
+      enabled: true,
+      start_hour: 23,
+      end_hour: 7,
+      urgent_confidence: 0.92,
+      allow_types: ['commitment_due'],
+    },
+  };
 
   return {
     config: {
@@ -61,6 +76,60 @@ function makeEngineStub(
     pipeline: {
       invalidateCardDataCache,
     },
+    getProactivePolicyInfo: vi.fn(() => ({
+      path: path.join(workspacePath, 'internal', 'proactive-policy.json'),
+      file_exists: false,
+      policy: proactivePolicyState,
+    })),
+    updateProactivePolicy: vi.fn((patch: {
+      cooldown_hours_by_type?: Record<string, number>;
+      quiet_hours?: {
+        enabled?: boolean;
+        start_hour?: number;
+        end_hour?: number;
+        urgent_confidence?: number;
+        allow_types?: string[];
+      };
+    }) => {
+      proactivePolicyState = {
+        ...proactivePolicyState,
+        ...(patch.cooldown_hours_by_type
+          ? {
+              cooldown_hours_by_type: {
+                ...proactivePolicyState.cooldown_hours_by_type,
+                ...patch.cooldown_hours_by_type,
+              },
+            }
+          : {}),
+        ...(patch.quiet_hours
+          ? {
+              quiet_hours: {
+                ...proactivePolicyState.quiet_hours,
+                ...patch.quiet_hours,
+              },
+            }
+          : {}),
+      };
+      return proactivePolicyState;
+    }),
+    resetProactivePolicy: vi.fn(() => {
+      proactivePolicyState = {
+        cooldown_hours_by_type: {
+          emotion: 4,
+          idle: 8,
+          night_checkin: 12,
+          commitment_due: 2,
+        },
+        quiet_hours: {
+          enabled: true,
+          start_hour: 23,
+          end_hour: 7,
+          urgent_confidence: 0.92,
+          allow_types: ['commitment_due'],
+        },
+      };
+      return proactivePolicyState;
+    }),
     emotionStore: new EmotionStateStore(),
     structuredMemoryStore,
     getMemoryExtractionProfileInfo: vi.fn(() => ({
@@ -501,6 +570,58 @@ describe('adminRoutes quick eval', () => {
     expect(body.status).toBe('ok');
     expect(body.reset).toBe(false);
     expect(body.persist_stats).toBeNull();
+  });
+
+  it('reads, updates, and resets proactive policy', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const getRes = await app.request('/admin/proactive/policy');
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json() as {
+      status: string;
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    };
+    expect(getBody.status).toBe('ok');
+    expect(getBody.policy.quiet_hours.enabled).toBe(true);
+
+    const postRes = await app.request('/admin/proactive/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cooldown_hours_by_type: { emotion: 1.5 },
+        quiet_hours: { enabled: false },
+      }),
+    });
+    expect(postRes.status).toBe(200);
+    const postBody = await postRes.json() as {
+      status: string;
+      policy: {
+        cooldown_hours_by_type: { emotion: number };
+        quiet_hours: { enabled: boolean };
+      };
+    };
+    expect(postBody.status).toBe('ok');
+    expect(postBody.policy.cooldown_hours_by_type.emotion).toBe(1.5);
+    expect(postBody.policy.quiet_hours.enabled).toBe(false);
+
+    const resetRes = await app.request('/admin/proactive/policy/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(resetRes.status).toBe(200);
+    const resetBody = await resetRes.json() as {
+      status: string;
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    };
+    expect(resetBody.status).toBe('ok');
+    expect(resetBody.policy.quiet_hours.enabled).toBe(true);
   });
 });
 

@@ -116,6 +116,20 @@ export function adminRoutes(engine: AlanEngine) {
     user_id?: string;
   };
 
+  type ProactivePolicyBody = {
+    cooldown_hours_by_type?: Partial<Record<
+      'emotion' | 'idle' | 'night_checkin' | 'commitment_due',
+      number
+    >>;
+    quiet_hours?: {
+      enabled?: boolean;
+      start_hour?: number;
+      end_hour?: number;
+      urgent_confidence?: number;
+      allow_types?: Array<'emotion' | 'idle' | 'night_checkin' | 'commitment_due'>;
+    };
+  };
+
   function resolveUserId(raw: string | undefined): string {
     if (!raw) return 'default';
     const normalized = raw.trim();
@@ -349,6 +363,47 @@ export function adminRoutes(engine: AlanEngine) {
       status: 'ok',
       reset: resetResult.reset,
       persist_stats: resetResult.persistStats,
+    });
+  });
+
+  app.get('/admin/proactive/policy', (c) => {
+    const info = engine.getProactivePolicyInfo();
+    return c.json({
+      status: 'ok',
+      ...info,
+    });
+  });
+
+  app.post('/admin/proactive/policy', async (c) => {
+    const body = await c.req.json<ProactivePolicyBody>().catch(() => null);
+    if (!body) {
+      return c.json({
+        status: 'error',
+        message: 'invalid JSON body',
+      }, 400);
+    }
+    if (!body.cooldown_hours_by_type && !body.quiet_hours) {
+      return c.json({
+        status: 'error',
+        message: 'cooldown_hours_by_type or quiet_hours is required',
+      }, 400);
+    }
+
+    const policy = engine.updateProactivePolicy({
+      cooldown_hours_by_type: body.cooldown_hours_by_type,
+      quiet_hours: body.quiet_hours,
+    });
+    return c.json({
+      status: 'ok',
+      policy,
+    });
+  });
+
+  app.post('/admin/proactive/policy/reset', (c) => {
+    const policy = engine.resetProactivePolicy();
+    return c.json({
+      status: 'ok',
+      policy,
     });
   });
 

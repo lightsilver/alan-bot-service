@@ -35,6 +35,7 @@ export interface TriggerEvaluation {
 }
 
 export interface QuietHoursPolicy {
+  enabled?: boolean;
   startHour?: number;
   endHour?: number;
   urgentConfidence?: number;
@@ -152,6 +153,7 @@ function applyQuietHours(
   if (candidate.suggestedAction !== 'message') return candidate;
 
   const quietPolicy = input.quietHours ?? {};
+  if (quietPolicy.enabled === false) return candidate;
   const startHour = quietPolicy.startHour ?? 23;
   const endHour = quietPolicy.endHour ?? 7;
   const urgentConfidence = quietPolicy.urgentConfidence ?? 0.92;
