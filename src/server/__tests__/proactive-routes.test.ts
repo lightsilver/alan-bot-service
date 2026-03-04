@@ -97,9 +97,15 @@ describe('ProactiveMessageStore', () => {
       content: 'I miss you',
       triggerReason: 'Longing=0.8 threshold',
       triggerType: 'emotion',
+      triggerConfidence: 0.84,
+      triggerRank: 1,
+      triggerMetadata: { trigger_rank: 1, quiet_hours_override: false },
     });
     expect(msg.triggerReason).toContain('Longing');
     expect(msg.triggerType).toBe('emotion');
+    expect(msg.triggerConfidence).toBe(0.84);
+    expect(msg.triggerRank).toBe(1);
+    expect(msg.triggerMetadata?.trigger_rank).toBe(1);
   });
 });
 

@@ -34,6 +34,13 @@ export interface TriggerEvaluation {
   candidates: TriggerCandidate[];
 }
 
+export interface QuietHoursPolicy {
+  startHour?: number;
+  endHour?: number;
+  urgentConfidence?: number;
+  allowTypes?: ActiveTriggerType[];
+}
+
 export interface TriggerInput {
   emotion: EmotionSnapshot;
   hoursSinceLastInteraction: number;
@@ -42,6 +49,7 @@ export interface TriggerInput {
   nowIso?: string;
   lastTriggerAtByType?: Partial<Record<ActiveTriggerType, string>>;
   cooldownHoursByType?: Partial<Record<ActiveTriggerType, number>>;
+  quietHours?: QuietHoursPolicy;
 }
 
 const DEFAULT_COOLDOWN_HOURS: Record<ActiveTriggerType, number> = {
@@ -72,6 +80,23 @@ function noneCandidate(): TriggerCandidate {
     reason: 'No proactive trigger fired',
     suggestedAction: 'wait',
   };
+}
+
+function normalizedHour(hour: number): number {
+  return ((Math.trunc(hour) % 24) + 24) % 24;
+}
+
+function isInQuietHours(
+  localHour: number,
+  startHour: number,
+  endHour: number,
+): boolean {
+  const hour = normalizedHour(localHour);
+  const start = normalizedHour(startHour);
+  const end = normalizedHour(endHour);
+  if (start === end) return true;
+  if (start < end) return hour >= start && hour < end;
+  return hour >= start || hour < end;
 }
 
 function applyCooldown(
@@ -109,10 +134,65 @@ function applyCooldown(
     reason: `${candidate.reason}; cooldown active (${remainingHours}h left)`,
     metadata: {
       ...(candidate.metadata ?? {}),
+      suppression_reason: 'cooldown',
+      cooldown_applied: true,
       cooled_down: true,
       cooldown_hours: cooldownHours,
       remaining_hours: remainingHours,
       last_trigger_at: lastTriggerAt,
+    },
+  };
+}
+
+function applyQuietHours(
+  candidate: TriggerCandidate,
+  input: TriggerInput,
+): TriggerCandidate {
+  if (!candidate.fired || candidate.type === 'none') return candidate;
+  if (candidate.suggestedAction !== 'message') return candidate;
+
+  const quietPolicy = input.quietHours ?? {};
+  const startHour = quietPolicy.startHour ?? 23;
+  const endHour = quietPolicy.endHour ?? 7;
+  const urgentConfidence = quietPolicy.urgentConfidence ?? 0.92;
+  const allowTypes = new Set<ActiveTriggerType>(
+    quietPolicy.allowTypes ?? ['commitment_due'],
+  );
+
+  if (!isInQuietHours(input.localHour, startHour, endHour)) return candidate;
+  if (allowTypes.has(candidate.type)) {
+    return {
+      ...candidate,
+      metadata: {
+        ...(candidate.metadata ?? {}),
+        quiet_hours_allowed: true,
+      },
+    };
+  }
+
+  if (candidate.confidence >= urgentConfidence) {
+    return {
+      ...candidate,
+      metadata: {
+        ...(candidate.metadata ?? {}),
+        quiet_hours_override: true,
+      },
+    };
+  }
+
+  return {
+    ...candidate,
+    fired: false,
+    suggestedAction: 'wait',
+    confidence: Math.min(candidate.confidence, 0.2),
+    reason: `${candidate.reason}; quiet hours active`,
+    metadata: {
+      ...(candidate.metadata ?? {}),
+      suppression_reason: 'quiet_hours',
+      quiet_hours_applied: true,
+      quiet_hours_start: startHour,
+      quiet_hours_end: endHour,
+      urgent_confidence: urgentConfidence,
     },
   };
 }
@@ -122,7 +202,7 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   const longing = clamp01(input.emotion.current.longing);
   const trust = clamp01(input.emotion.current.trust);
   const hours = Math.max(0, input.hoursSinceLastInteraction);
-  const localHour = ((Math.trunc(input.localHour) % 24) + 24) % 24;
+  const localHour = normalizedHour(input.localHour);
   const dueCommitments = input.dueCommitments ?? [];
 
   const emotionConfidence = clamp01((longing - 0.6) / 0.4 + (hours - 2) / 8);
@@ -169,8 +249,28 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   const cooledCandidates = candidates.map((candidate) =>
     applyCooldown(candidate, input),
   );
+  const moderatedCandidates = cooledCandidates.map((candidate) =>
+    applyQuietHours(candidate, input),
+  );
 
-  const fired = cooledCandidates
+  const ranked = [...moderatedCandidates].sort((a, b) => {
+    const priorityDiff = TRIGGER_PRIORITY[b.type] - TRIGGER_PRIORITY[a.type];
+    if (priorityDiff !== 0) return priorityDiff;
+    return b.confidence - a.confidence;
+  });
+  const rankByType = new Map<TriggerType, number>();
+  ranked.forEach((candidate, index) => {
+    rankByType.set(candidate.type, index + 1);
+  });
+  const rankedCandidates = moderatedCandidates.map((candidate) => ({
+    ...candidate,
+    metadata: {
+      ...(candidate.metadata ?? {}),
+      trigger_rank: rankByType.get(candidate.type),
+    },
+  }));
+
+  const fired = rankedCandidates
     .filter((c) => c.fired)
     .sort((a, b) => {
       const priorityDiff = TRIGGER_PRIORITY[b.type] - TRIGGER_PRIORITY[a.type];
@@ -180,6 +280,6 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
 
   return {
     winner: fired[0] ?? noneCandidate(),
-    candidates: cooledCandidates,
+    candidates: rankedCandidates,
   };
 }

@@ -101,4 +101,73 @@ describe('evaluateTriggers', () => {
     expect(result.winner.type).toBe('none');
     expect(result.winner.fired).toBe(false);
   });
+
+  it('suppresses non-urgent emotional trigger during quiet hours', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.82, trust: 0.6 }),
+      hoursSinceLastInteraction: 3,
+      localHour: 2,
+      dueCommitments: [],
+      quietHours: {
+        startHour: 23,
+        endHour: 7,
+        urgentConfidence: 0.92,
+      },
+    });
+    expect(result.winner.type).toBe('none');
+    const emotion = result.candidates.find((c) => c.type === 'emotion');
+    expect(emotion?.fired).toBe(false);
+    expect(emotion?.metadata?.suppression_reason).toBe('quiet_hours');
+  });
+
+  it('allows urgent emotional trigger during quiet hours', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 1, trust: 0.6 }),
+      hoursSinceLastInteraction: 12,
+      localHour: 2,
+      dueCommitments: [],
+      quietHours: {
+        startHour: 23,
+        endHour: 7,
+        urgentConfidence: 0.92,
+      },
+    });
+    expect(result.winner.type).toBe('emotion');
+    expect(result.winner.fired).toBe(true);
+    expect(result.winner.metadata?.quiet_hours_override).toBe(true);
+  });
+
+  it('respects cooldown override from input config', () => {
+    const nowIso = '2026-03-04T10:00:00.000Z';
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.9 }),
+      hoursSinceLastInteraction: 3,
+      localHour: 14,
+      dueCommitments: [],
+      nowIso,
+      cooldownHoursByType: {
+        emotion: 1,
+      },
+      lastTriggerAtByType: {
+        emotion: '2026-03-04T08:30:00.000Z',
+      },
+    });
+    expect(result.winner.type).toBe('emotion');
+    expect(result.winner.fired).toBe(true);
+  });
+
+  it('attaches trigger rank metadata by priority ordering', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.95, trust: 0.9 }),
+      hoursSinceLastInteraction: 8,
+      localHour: 14,
+      dueCommitments: [
+        { id: 3, content: '提醒用户喝水', due_at: '2026-03-03T09:00:00.000Z' },
+      ],
+    });
+    const commitment = result.candidates.find((c) => c.type === 'commitment_due');
+    const emotion = result.candidates.find((c) => c.type === 'emotion');
+    expect(commitment?.metadata?.trigger_rank).toBe(1);
+    expect(emotion?.metadata?.trigger_rank).toBeGreaterThan(1);
+  });
 });

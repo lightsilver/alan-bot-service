@@ -23,6 +23,13 @@ function envFloat(key: string, fallback: number): number {
   return v ? parseFloat(v) : fallback;
 }
 
+function envOptionalFloat(key: string): number | undefined {
+  const v = process.env[key];
+  if (!v) return undefined;
+  const parsed = parseFloat(v);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
 function resolveWorkspacePath(): string {
   const fromEnv = process.env.ALAN_WORKSPACE?.trim();
   if (fromEnv) return fromEnv;
@@ -84,5 +91,12 @@ export function loadConfig(): AlanConfig {
     parse_llm_api_key: process.env.ALAN_PARSE_LLM_API_KEY || undefined,
     parse_llm_model: env('ALAN_PARSE_LLM_MODEL', 'Pro/moonshotai/Kimi-K2.5'),
     debug_mode: env('ALAN_DEBUG_MODE', 'false') === 'true',
+    proactive_cooldown_emotion_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_EMOTION_HOURS'),
+    proactive_cooldown_idle_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_IDLE_HOURS'),
+    proactive_cooldown_night_checkin_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_NIGHT_CHECKIN_HOURS'),
+    proactive_cooldown_commitment_due_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_COMMITMENT_DUE_HOURS'),
+    proactive_quiet_hours_start: envOptionalFloat('ALAN_PROACTIVE_QUIET_HOURS_START'),
+    proactive_quiet_hours_end: envOptionalFloat('ALAN_PROACTIVE_QUIET_HOURS_END'),
+    proactive_quiet_hours_urgent_confidence: envOptionalFloat('ALAN_PROACTIVE_QUIET_HOURS_URGENT_CONFIDENCE'),
   };
 }

@@ -39,6 +39,9 @@ export interface ProactiveMessageSink {
     content: string;
     triggerReason?: string;
     triggerType?: string;
+    triggerConfidence?: number;
+    triggerRank?: number;
+    triggerMetadata?: Record<string, unknown>;
   }): unknown;
   setTyping?: (typing: boolean) => void;
 }
@@ -458,6 +461,8 @@ export class AlanEngine {
           dueCommitments,
           nowIso,
           lastTriggerAtByType: proactiveState.last_trigger_at,
+          cooldownHoursByType: this.getTriggerCooldownHours(),
+          quietHours: this.getQuietHoursPolicy(),
         });
 
         if (
@@ -475,6 +480,7 @@ export class AlanEngine {
                 proactive_trigger: triggerEval.winner.type,
                 proactive_reason: triggerEval.winner.reason,
                 proactive_confidence: triggerEval.winner.confidence,
+                proactive_trigger_rank: triggerEval.winner.metadata?.trigger_rank,
                 proactive_suggested_action: triggerEval.winner.suggestedAction,
                 proactive_metadata: triggerEval.winner.metadata,
               },
@@ -484,6 +490,11 @@ export class AlanEngine {
               this.pushProactiveMessage(result.reply, {
                 triggerReason: triggerEval.winner.reason,
                 triggerType: triggerEval.winner.type,
+                triggerConfidence: triggerEval.winner.confidence,
+                triggerRank: typeof triggerEval.winner.metadata?.trigger_rank === 'number'
+                  ? triggerEval.winner.metadata.trigger_rank
+                  : undefined,
+                triggerMetadata: triggerEval.winner.metadata,
               });
             }
 
@@ -652,6 +663,7 @@ export class AlanEngine {
         memory_pressure: 0,
         time_pressure: 0,
         event_importance: 0,
+        memory_pressure: 0,
         user_message_increment: 0,
       },
       fire_threshold: 0.6,
@@ -661,7 +673,13 @@ export class AlanEngine {
 
   pushProactiveMessage(
     content: string,
-    options?: { triggerReason?: string; triggerType?: string },
+    options?: {
+      triggerReason?: string;
+      triggerType?: string;
+      triggerConfidence?: number;
+      triggerRank?: number;
+      triggerMetadata?: Record<string, unknown>;
+    },
   ): void {
     if (!content.trim()) return;
     this.proactiveSink?.enqueue({
@@ -669,7 +687,41 @@ export class AlanEngine {
       content,
       triggerReason: options?.triggerReason,
       triggerType: options?.triggerType,
+      triggerConfidence: options?.triggerConfidence,
+      triggerRank: options?.triggerRank,
+      triggerMetadata: options?.triggerMetadata,
     });
+  }
+
+  private getTriggerCooldownHours(): Partial<
+    Record<Exclude<TriggerType, 'none'>, number>
+  > {
+    const cooldowns: Partial<Record<Exclude<TriggerType, 'none'>, number>> = {};
+    if (typeof this.config.proactive_cooldown_emotion_hours === 'number') {
+      cooldowns.emotion = this.config.proactive_cooldown_emotion_hours;
+    }
+    if (typeof this.config.proactive_cooldown_idle_hours === 'number') {
+      cooldowns.idle = this.config.proactive_cooldown_idle_hours;
+    }
+    if (typeof this.config.proactive_cooldown_night_checkin_hours === 'number') {
+      cooldowns.night_checkin = this.config.proactive_cooldown_night_checkin_hours;
+    }
+    if (typeof this.config.proactive_cooldown_commitment_due_hours === 'number') {
+      cooldowns.commitment_due = this.config.proactive_cooldown_commitment_due_hours;
+    }
+    return cooldowns;
+  }
+
+  private getQuietHoursPolicy(): {
+    startHour?: number;
+    endHour?: number;
+    urgentConfidence?: number;
+  } {
+    return {
+      startHour: this.config.proactive_quiet_hours_start,
+      endHour: this.config.proactive_quiet_hours_end,
+      urgentConfidence: this.config.proactive_quiet_hours_urgent_confidence,
+    };
   }
 
   private detectColdStart(): void {

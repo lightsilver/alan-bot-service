@@ -49,6 +49,9 @@ describe('AlanEngine proactive sink', () => {
       content: string;
       triggerReason?: string;
       triggerType?: string;
+      triggerConfidence?: number;
+      triggerRank?: number;
+      triggerMetadata?: Record<string, unknown>;
     }> = [];
     const engine = new AlanEngine(
       makeConfig(tmpDir),
@@ -64,12 +67,57 @@ describe('AlanEngine proactive sink', () => {
     engine.pushProactiveMessage('I missed you today.', {
       triggerReason: 'idle gap=8h',
       triggerType: 'idle',
+      triggerConfidence: 0.88,
+      triggerRank: 1,
+      triggerMetadata: { source: 'test' },
     });
 
     expect(queued).toHaveLength(1);
     expect(queued[0].characterId).toBe('engine-proactive-test');
     expect(queued[0].content).toContain('missed you');
     expect(queued[0].triggerType).toBe('idle');
+    expect(queued[0].triggerConfidence).toBe(0.88);
+    expect(queued[0].triggerRank).toBe(1);
+    expect(queued[0].triggerMetadata?.source).toBe('test');
+
+    engine.destroy();
+  });
+
+  it('maps proactive cooldown and quiet-hours config into trigger policy', () => {
+    const engine = new AlanEngine(
+      {
+        ...makeConfig(tmpDir),
+        proactive_cooldown_emotion_hours: 1.5,
+        proactive_cooldown_idle_hours: 7,
+        proactive_cooldown_night_checkin_hours: 10,
+        proactive_cooldown_commitment_due_hours: 2.5,
+        proactive_quiet_hours_start: 22,
+        proactive_quiet_hours_end: 6,
+        proactive_quiet_hours_urgent_confidence: 0.95,
+      },
+      { proactiveSink: { enqueue() {} } },
+    );
+
+    const internal = engine as unknown as {
+      getTriggerCooldownHours: () => Record<string, number>;
+      getQuietHoursPolicy: () => {
+        startHour?: number;
+        endHour?: number;
+        urgentConfidence?: number;
+      };
+    };
+
+    expect(internal.getTriggerCooldownHours()).toMatchObject({
+      emotion: 1.5,
+      idle: 7,
+      night_checkin: 10,
+      commitment_due: 2.5,
+    });
+    expect(internal.getQuietHoursPolicy()).toEqual({
+      startHour: 22,
+      endHour: 6,
+      urgentConfidence: 0.95,
+    });
 
     engine.destroy();
   });
