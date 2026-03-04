@@ -14,6 +14,7 @@
 
 import { Hono } from 'hono';
 import { randomUUID } from 'node:crypto';
+import { getCurrentTenantId } from '../tenant.js';
 
 // ─── Types ──────────────────────────────────────────────────────
 
@@ -45,12 +46,27 @@ export interface ProactiveStatus {
 // ─── In-Memory Store ────────────────────────────────────────────
 
 export class ProactiveMessageStore {
-  private messages: ProactiveMessage[] = [];
-  private _isTyping = false;
+  private tenantStates = new Map<string, {
+    messages: ProactiveMessage[];
+    isTyping: boolean;
+  }>();
   private maxMessages = 100;
+
+  private state() {
+    const tenantId = getCurrentTenantId();
+    const cached = this.tenantStates.get(tenantId);
+    if (cached) return cached;
+    const created = {
+      messages: [] as ProactiveMessage[],
+      isTyping: false,
+    };
+    this.tenantStates.set(tenantId, created);
+    return created;
+  }
 
   /** Enqueue a new proactive message */
   enqueue(msg: Omit<ProactiveMessage, 'id' | 'createdAt' | 'isRead' | 'isMuted'>): ProactiveMessage {
+    const state = this.state();
     const entry: ProactiveMessage = {
       id: randomUUID(),
       createdAt: new Date().toISOString(),
@@ -58,11 +74,11 @@ export class ProactiveMessageStore {
       isMuted: false,
       ...msg,
     };
-    this.messages.unshift(entry);
+    state.messages.unshift(entry);
 
     // Trim old messages
-    if (this.messages.length > this.maxMessages) {
-      this.messages = this.messages.slice(0, this.maxMessages);
+    if (state.messages.length > this.maxMessages) {
+      state.messages = state.messages.slice(0, this.maxMessages);
     }
 
     return entry;
@@ -70,7 +86,8 @@ export class ProactiveMessageStore {
 
   /** Get all messages, optionally filtered */
   list(opts?: { unreadOnly?: boolean; limit?: number }): ProactiveMessage[] {
-    let result = this.messages.filter(m => !m.isMuted);
+    const state = this.state();
+    let result = state.messages.filter(m => !m.isMuted);
     if (opts?.unreadOnly) {
       result = result.filter(m => !m.isRead);
     }
@@ -80,7 +97,7 @@ export class ProactiveMessageStore {
 
   /** Find a message by ID */
   get(id: string): ProactiveMessage | undefined {
-    return this.messages.find(m => m.id === id);
+    return this.state().messages.find(m => m.id === id);
   }
 
   /** Mark a message as read */
@@ -101,14 +118,15 @@ export class ProactiveMessageStore {
 
   /** Get unread count */
   unreadCount(): number {
-    return this.messages.filter(m => !m.isRead && !m.isMuted).length;
+    return this.state().messages.filter(m => !m.isRead && !m.isMuted).length;
   }
 
   /** Get status */
   status(): ProactiveStatus {
-    const lastMsg = this.messages[0];
+    const state = this.state();
+    const lastMsg = state.messages[0];
     return {
-      isTyping: this._isTyping,
+      isTyping: state.isTyping,
       lastMessageTime: lastMsg?.createdAt,
       unreadCount: this.unreadCount(),
     };
@@ -116,12 +134,12 @@ export class ProactiveMessageStore {
 
   /** Set typing state (called by engine during proactive generation) */
   setTyping(typing: boolean): void {
-    this._isTyping = typing;
+    this.state().isTyping = typing;
   }
 
   /** Get typing state */
   get isTyping(): boolean {
-    return this._isTyping;
+    return this.state().isTyping;
   }
 }
 

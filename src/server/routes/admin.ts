@@ -101,9 +101,14 @@ export function adminRoutes(engine: AlanEngine) {
 
       return c.json({
         status: 'ok',
+        trace_id: result.trace_id,
         decision: result.decision,
-        reply: result.reply ?? '',
+        action_types: result.actions.map((action) => action.type),
         actions: result.actions,
+        impulse: result.impulse,
+        emotion: result.emotion,
+        metrics: result.metrics,
+        reply: result.reply ?? null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

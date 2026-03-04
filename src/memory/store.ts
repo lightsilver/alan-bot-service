@@ -84,7 +84,11 @@ export class StructuredMemoryStore {
     }
 
     const commitmentDue = parseCommitmentDue(trimmed, now);
-    const profileCommitment = extractCommitmentFromProfile(trimmed, this.extractionProfile);
+    const profileCommitment = extractCommitmentFromProfile(
+      trimmed,
+      this.extractionProfile,
+      now,
+    );
     if (profileCommitment || looksLikeCommitment(trimmed)) {
       this.addCommitment(trimmed, {
         source,
@@ -564,6 +568,7 @@ function extractFactFromProfile(
 function extractCommitmentFromProfile(
   content: string,
   profile: MemoryExtractionProfile,
+  referenceNowIso: string,
 ): { dueAt: string | null } | null {
   let matched = false;
   for (const rule of profile.commitments ?? []) {
@@ -575,7 +580,7 @@ function extractCommitmentFromProfile(
     }
   }
   if (!matched) return null;
-  return { dueAt: parseCommitmentDue(content, new Date().toISOString()) };
+  return { dueAt: parseCommitmentDue(content, referenceNowIso) };
 }
 
 function extractAffectiveFromProfile(

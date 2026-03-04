@@ -1,0 +1,164 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { callLLM, callLLMStream } from '../adapter.js';
+
+function makeSSEBody(events: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const event of events) {
+        controller.enqueue(encoder.encode(event));
+      }
+      controller.close();
+    },
+  });
+}
+
+describe('llm adapter (openai path)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('converts openai tool_calls into anthropic-style tool_use blocks', async () => {
+    let receivedBody: Record<string, unknown> | null = null;
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      expect(req.url).toContain('/v1/chat/completions');
+      receivedBody = JSON.parse(await req.text()) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: 'ok',
+                tool_calls: [
+                  {
+                    function: {
+                      name: 'process_event',
+                      arguments: JSON.stringify({
+                        event_classification: { type: 'user_message', importance: 0.6 },
+                        emotional_interpretation: { joy: 0.1 },
+                        cognitive_projection: 'test',
+                        wi_expansion: [],
+                        impulse_narrative: 'n/a',
+                        memory_consolidation: { should_save: false, summary: '' },
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const result = await callLLM({
+      baseUrl: 'http://mock-openai.local',
+      apiKey: 'sk-test-123',
+      model: 'gpt-4o-mini',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 128,
+      tools: [
+        {
+          name: 'process_event',
+          description: 'Process event',
+          input_schema: { type: 'object', properties: {} },
+        },
+      ],
+      toolChoice: { type: 'auto' },
+    });
+
+    expect(result).not.toBeNull();
+    expect(receivedBody?.tool_choice).toBe('auto');
+    expect(Array.isArray(receivedBody?.tools)).toBe(true);
+    expect(result?.content[0]).toEqual({ type: 'text', text: 'ok' });
+    expect(result?.content[1]).toMatchObject({
+      type: 'tool_use',
+      name: 'process_event',
+    });
+  });
+
+  it('skips malformed openai tool_call arguments', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    function: {
+                      name: 'process_event',
+                      arguments: '{invalid json',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ));
+
+    const result = await callLLM({
+      baseUrl: 'http://mock-openai.local',
+      model: 'gpt-4o-mini',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 128,
+      tools: [
+        {
+          name: 'process_event',
+          description: 'Process event',
+          input_schema: { type: 'object', properties: {} },
+        },
+      ],
+      toolChoice: { type: 'auto' },
+    });
+
+    expect(result).not.toBeNull();
+    expect(result?.content).toEqual([]);
+  });
+
+  it('parses openai streaming SSE deltas and usage', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(
+        makeSSEBody([
+          'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+          'data: {"choices":[{"delta":{"content":" world"}}],"usage":{"prompt_tokens":11,"completion_tokens":3}}\n\n',
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+        ]),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      ));
+
+    const result = await callLLMStream({
+      baseUrl: 'http://mock-openai.local',
+      model: 'gpt-4o-mini',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 64,
+    });
+
+    const chunks: Array<{ type: string; text?: string; usage?: { input_tokens: number; output_tokens: number } }> = [];
+    for await (const chunk of result.stream) {
+      chunks.push(chunk);
+    }
+
+    const deltas = chunks.filter((chunk) => chunk.type === 'text_delta');
+    expect(deltas).toHaveLength(2);
+    expect(deltas.map((chunk) => chunk.text ?? '').join('')).toBe('Hello world');
+
+    const stop = chunks.find((chunk) => chunk.type === 'stop');
+    expect(stop).toBeDefined();
+    expect(stop?.usage).toEqual({ input_tokens: 11, output_tokens: 3 });
+    expect(result.text).toBe('Hello world');
+  });
+});

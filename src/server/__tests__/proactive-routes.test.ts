@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ProactiveMessageStore, proactiveRoutes } from '../routes/proactive.js';
+import { runWithTenant } from '../tenant.js';
 
 describe('ProactiveMessageStore', () => {
   let store: ProactiveMessageStore;
@@ -166,5 +167,42 @@ describe('proactiveRoutes (HTTP)', () => {
     const body = await res.json() as { ok: boolean; data: { isTyping: boolean; unreadCount: number } };
     expect(body.data.isTyping).toBe(true);
     expect(body.data.unreadCount).toBe(1);
+  });
+
+  it('isolates proactive messages by tenant context', async () => {
+    await runWithTenant('tenant-a', () =>
+      app.request('/proactive/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ characterId: 'char-a', content: 'from A' }),
+      }));
+
+    await runWithTenant('tenant-b', () =>
+      app.request('/proactive/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ characterId: 'char-b', content: 'from B' }),
+      }));
+
+    const listA = await runWithTenant('tenant-a', () =>
+      app.request('/proactive/messages'));
+    const bodyA = await listA.json() as {
+      ok: boolean;
+      data: { messages: Array<{ content: string }> };
+    };
+
+    const listB = await runWithTenant('tenant-b', () =>
+      app.request('/proactive/messages'));
+    const bodyB = await listB.json() as {
+      ok: boolean;
+      data: { messages: Array<{ content: string }> };
+    };
+
+    expect(bodyA.ok).toBe(true);
+    expect(bodyB.ok).toBe(true);
+    expect(bodyA.data.messages).toHaveLength(1);
+    expect(bodyB.data.messages).toHaveLength(1);
+    expect(bodyA.data.messages[0].content).toBe('from A');
+    expect(bodyB.data.messages[0].content).toBe('from B');
   });
 });

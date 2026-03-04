@@ -1,16 +1,14 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Hono } from 'hono';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Hono } from 'hono';
 import { AlanEngine } from '../server/engine.js';
-import { apiV1Routes } from '../server/routes/api-v1.js';
 import { ProactiveMessageStore } from '../server/routes/proactive.js';
-import type { AlanConfig } from '../types/actions.js';
-import {
-  DEFAULT_WI_ACTIVATION_THRESHOLD,
-  DEFAULT_WI_WEIGHTS,
-} from '../types/actions.js';
+import { createApiV1TestApp } from '../testkit/app-factory.js';
+import { createJsonContractRuns } from '../testkit/contract-runner.js';
+import { createTestAlanEngine } from '../testkit/engine-factory.js';
+import { createOpenAIFetchMock } from '../testkit/provider-mock.js';
+import { createTempWorkspace, removeTempWorkspace } from '../testkit/tmp-workspace.js';
 
 let tmpDir: string;
 let engine: AlanEngine;
@@ -96,80 +94,54 @@ async function uploadPreset(app: Hono, name: string): Promise<string> {
   return payload.data.preset.id;
 }
 
-function makeConfig(workspacePath: string): AlanConfig {
-  return {
-    port: 3099,
-    workspace_path: workspacePath,
-    system1_base_url: 'http://localhost:19991',
-    system2_base_url: 'http://localhost:19992',
-    system1_model: 'test-s1',
-    system2_model: 'test-s2',
-    embedding_url: '',
-    event_bus_url: '',
-    event_bus_key: '',
-    agent_id: 'api-v1-test-agent',
-    fire_threshold: 0.1,
-    user_message_increment: 0.1,
-    session_timeout_hours: 4,
-    wi_weights: DEFAULT_WI_WEIGHTS,
-    wi_activation_threshold: DEFAULT_WI_ACTIVATION_THRESHOLD,
-    s2_max_tokens: 300,
-    character_language: 'en',
-    debug_mode: true,
-  };
-}
-
-function makeApp(
-  target: AlanEngine,
-  proactiveStore?: ProactiveMessageStore,
-): Hono {
-  const app = new Hono();
-  app.route('/', apiV1Routes(target, proactiveStore));
-  return app;
-}
-
 describe('api-v1 routes', () => {
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alan-api-v1-'));
-    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
-    engine = new AlanEngine(makeConfig(tmpDir));
+    tmpDir = createTempWorkspace('alan-api-v1-');
+    engine = createTestAlanEngine({ workspacePath: tmpDir });
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     engine.destroy();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    removeTempWorkspace(tmpDir);
   });
 
-  it('returns health payload in envelope format', async () => {
-    const app = makeApp(engine);
-    const res = await app.request('http://local/api/v1/health');
-    const payload = await res.json() as Envelope<{
-      status: string;
-      uptime_s: number;
-    }>;
-
-    expect(res.status).toBe(200);
-    expect(payload.ok).toBe(true);
-    expect(payload.data.status).toBe('ok');
-    expect(typeof payload.data.uptime_s).toBe('number');
-  });
-
-  it('returns 400 for chat/messages when message is missing', async () => {
-    const app = makeApp(engine);
-    const res = await app.request('http://local/api/v1/chat/messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
-    });
-    const payload = await res.json() as Envelope<Record<string, unknown>>;
-
-    expect(res.status).toBe(400);
-    expect(payload.ok).toBe(false);
-    expect(payload.error?.code).toBe('BAD_REQUEST');
-  });
+  for (const testCase of createJsonContractRuns(
+    () => ({ app: createApiV1TestApp(engine) }),
+    [
+      {
+        name: 'returns health payload in envelope format',
+        request: ({ app }) => app.request('http://local/api/v1/health'),
+        assert: ({ response, payload }) => {
+          const body = payload as Envelope<{ status: string; uptime_s: number }>;
+          expect(response.status).toBe(200);
+          expect(body.ok).toBe(true);
+          expect(body.data.status).toBe('ok');
+          expect(typeof body.data.uptime_s).toBe('number');
+        },
+      },
+      {
+        name: 'returns 400 for chat/messages when message is missing',
+        request: ({ app }) =>
+          app.request('http://local/api/v1/chat/messages', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+        assert: ({ response, payload }) => {
+          const body = payload as Envelope<Record<string, unknown>>;
+          expect(response.status).toBe(400);
+          expect(body.ok).toBe(false);
+          expect(body.error?.code).toBe('BAD_REQUEST');
+        },
+      },
+    ],
+  )) {
+    it(testCase.name, testCase.run);
+  }
 
   it('streams chat messages via SSE', async () => {
-    const app = makeApp(engine);
+    const app = createApiV1TestApp(engine);
     const res = await app.request('http://local/api/v1/chat/messages/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -203,7 +175,7 @@ describe('api-v1 routes', () => {
   });
 
   it('returns 400 for chat/messages/stream when message is missing', async () => {
-    const app = makeApp(engine);
+    const app = createApiV1TestApp(engine);
     const res = await app.request('http://local/api/v1/chat/messages/stream', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -218,7 +190,7 @@ describe('api-v1 routes', () => {
 
   it('proxies proactive message APIs through /api/v1/proactive', async () => {
     const proactiveStore = new ProactiveMessageStore();
-    const app = makeApp(engine, proactiveStore);
+    const app = createApiV1TestApp(engine, proactiveStore);
 
     const createRes = await app.request('http://local/api/v1/proactive/messages', {
       method: 'POST',
@@ -265,7 +237,7 @@ describe('api-v1 routes', () => {
   });
 
   it('reloads memory extraction profile via api-v1 admin route', async () => {
-    const app = makeApp(engine);
+    const app = createApiV1TestApp(engine);
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
 
     fs.writeFileSync(profilePath, JSON.stringify({
@@ -297,7 +269,7 @@ describe('api-v1 routes', () => {
   });
 
   it('updates commitment status via api-v1 memory route', async () => {
-    const app = makeApp(engine);
+    const app = createApiV1TestApp(engine);
     engine.structuredMemoryStore.addCommitment('明天提醒我准备面试', {
       dueAt: '2026-03-03T08:00:00.000Z',
     });
@@ -336,7 +308,7 @@ describe('api-v1 routes', () => {
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
-    const app = makeApp(engine);
+    const app = createApiV1TestApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);
     const presetId = await uploadPreset(app, `preset-${Date.now()}`);
 
@@ -389,8 +361,227 @@ describe('api-v1 routes', () => {
     expect(enablePresetPayload.data.preset.enabled).toBe(true);
   });
 
+  it('parses provider config text via api-v1 models/parse route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/models/parse', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: 'curl --url https://api.siliconflow.cn/v1/chat/completions -H "Authorization: Bearer sk-test-1234567890" -d \'{"model":"Pro/moonshotai/Kimi-K2.5"}\'',
+      }),
+    });
+
+    const payload = await res.json() as Envelope<{
+      status: 'ok' | 'error';
+      base_url: string | null;
+      api_key: string | null;
+      model: string | null;
+      api_format: 'anthropic' | 'openai';
+      parser: 'heuristic';
+      warning?: string;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(payload.data.base_url).toBe('https://api.siliconflow.cn');
+    expect(payload.data.api_format).toBe('openai');
+    expect(payload.data.model).toBe('Pro/moonshotai/Kimi-K2.5');
+    expect(payload.data.api_key).toContain('sk-test');
+    expect(payload.data.parser).toBe('heuristic');
+  });
+
+  it('probes openai-compatible provider via api-v1 models/probe route', async () => {
+    vi.stubGlobal('fetch', createOpenAIFetchMock({
+      host: 'mock-openai.local',
+      models: ['gpt-4o-mini', 'gpt-4.1-nano'],
+      testReply: 'hi from probe',
+    }));
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/models/probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        base_url: 'http://mock-openai.local',
+        api_key: 'sk-probe-test',
+      }),
+    });
+
+    const payload = await res.json() as Envelope<{
+      status: 'ok' | 'error';
+      detected_format: 'openai' | 'anthropic' | 'unknown';
+      models?: string[];
+      test_reply?: string;
+      error?: string;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(payload.data.detected_format).toBe('openai');
+    expect(payload.data.models).toEqual(['gpt-4o-mini', 'gpt-4.1-nano']);
+    expect(payload.data.test_reply).toBe('hi from probe');
+  });
+
+  it('returns traces list and trace detail via api-v1 debug routes', async () => {
+    const app = createApiV1TestApp(engine);
+    const simulateRes = await app.request('http://local/api/v1/debug/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trigger: 'user_message',
+        content: 'trace test message',
+      }),
+    });
+    const simulatePayload = await simulateRes.json() as Envelope<{
+      status: 'ok';
+      trace_id: string;
+      decision: string;
+      action_types: string[];
+    }>;
+    expect(simulateRes.status).toBe(200);
+    expect(simulatePayload.ok).toBe(true);
+    expect(simulatePayload.data.status).toBe('ok');
+    expect(typeof simulatePayload.data.trace_id).toBe('string');
+    expect(Array.isArray(simulatePayload.data.action_types)).toBe(true);
+
+    const tracesRes = await app.request('http://local/api/v1/debug/traces?last=10');
+    const tracesPayload = await tracesRes.json() as Envelope<{
+      traces: Array<{ trace_id: string; event: { content: string } }>;
+      count: number;
+    }>;
+    expect(tracesRes.status).toBe(200);
+    expect(tracesPayload.ok).toBe(true);
+    expect(tracesPayload.data.count).toBeGreaterThanOrEqual(1);
+    expect(
+      tracesPayload.data.traces.some((trace) => trace.event.content === 'trace test message'),
+    ).toBe(true);
+
+    const traceId = simulatePayload.data.trace_id;
+    const detailRes = await app.request(`http://local/api/v1/debug/traces/${traceId}`);
+    const detailPayload = await detailRes.json() as Envelope<{
+      trace_id: string;
+      event: { content: string };
+    }>;
+    expect(detailRes.status).toBe(200);
+    expect(detailPayload.ok).toBe(true);
+    expect(detailPayload.data.trace_id).toBe(traceId);
+    expect(detailPayload.data.event.content).toBe('trace test message');
+  });
+
+  it('supports fault injection management via api-v1 debug routes', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const initialRes = await app.request('http://local/api/v1/debug/faults');
+    const initialPayload = await initialRes.json() as Envelope<{
+      enabled: boolean;
+      force_s1_degraded: boolean;
+      extra_latency_ms: number;
+      force_reply_text: string | null;
+    }>;
+    expect(initialRes.status).toBe(200);
+    expect(initialPayload.ok).toBe(true);
+    expect(initialPayload.data.enabled).toBe(false);
+
+    const updateRes = await app.request('http://local/api/v1/debug/faults', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: true,
+        force_s1_degraded: true,
+        extra_latency_ms: 20_000,
+        force_reply_text: '  forced text  ',
+      }),
+    });
+    const updatePayload = await updateRes.json() as Envelope<{
+      status: 'ok';
+      debug_mode: boolean;
+      faults: {
+        enabled: boolean;
+        force_s1_degraded: boolean;
+        extra_latency_ms: number;
+        force_reply_text: string | null;
+      };
+    }>;
+    expect(updateRes.status).toBe(200);
+    expect(updatePayload.ok).toBe(true);
+    expect(updatePayload.data.status).toBe('ok');
+    expect(updatePayload.data.debug_mode).toBe(true);
+    expect(updatePayload.data.faults.enabled).toBe(true);
+    expect(updatePayload.data.faults.force_s1_degraded).toBe(true);
+    expect(updatePayload.data.faults.extra_latency_ms).toBe(15000);
+    expect(updatePayload.data.faults.force_reply_text).toBe('forced text');
+
+    const presetsRes = await app.request('http://local/api/v1/debug/faults/presets');
+    const presetsPayload = await presetsRes.json() as Envelope<{
+      presets: Array<{ id: string }>;
+    }>;
+    expect(presetsRes.status).toBe(200);
+    expect(presetsPayload.ok).toBe(true);
+    expect(presetsPayload.data.presets.some((p) => p.id === 'canned-reply')).toBe(true);
+
+    const applyRes = await app.request(
+      'http://local/api/v1/debug/faults/presets/canned-reply',
+      { method: 'POST' },
+    );
+    const applyPayload = await applyRes.json() as Envelope<{
+      status: 'ok';
+      preset: { id: string };
+      faults: {
+        enabled: boolean;
+        force_decision: 'reply' | 'hesitate' | 'suppress' | null;
+        force_reply_text: string | null;
+      };
+    }>;
+    expect(applyRes.status).toBe(200);
+    expect(applyPayload.ok).toBe(true);
+    expect(applyPayload.data.status).toBe('ok');
+    expect(applyPayload.data.preset.id).toBe('canned-reply');
+    expect(applyPayload.data.faults.enabled).toBe(true);
+    expect(applyPayload.data.faults.force_decision).toBe('reply');
+    expect(applyPayload.data.faults.force_reply_text).toContain('FaultPreset');
+  });
+
+  it('returns wi explain validation errors with v1 envelope', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/wi/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('content is required');
+  });
+
+  it('exports debug bundle via api-v1 debug/export route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/debug/export?metrics_last=1&traces_last=1&sessions_limit=1&messages_limit=1',
+    );
+    const payload = await res.json() as Envelope<{
+      generated_at: string;
+      agent_id: string;
+      runtime: { uptime_s: number };
+      config: { api_keys_masked?: { parse_llm?: string } };
+      manifests: Record<string, unknown>;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(typeof payload.data.generated_at).toBe('string');
+    expect(payload.data.agent_id).toContain('api-v1-test-agent');
+    expect(typeof payload.data.runtime.uptime_s).toBe('number');
+    expect(payload.data.manifests).toHaveProperty('cards');
+    expect(payload.data.manifests).toHaveProperty('models');
+  });
+
   it('normalizes debug simulate server errors with v1 error envelope', async () => {
-    const app = makeApp(engine);
+    const app = createApiV1TestApp(engine);
     const originalRun = engine.run;
     (engine as { run: typeof engine.run }).run = async () => {
       throw new Error('forced simulate failure');

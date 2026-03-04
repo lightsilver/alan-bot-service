@@ -12,8 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { AlanEngine } from '../server/engine.js';
-import { Hono } from 'hono';
-import { apiV1Routes } from '../server/routes/api-v1.js';
+import { createApiV1TestApp } from '../testkit/app-factory.js';
 import type { AlanConfig } from '../types/actions.js';
 import { DEFAULT_WI_WEIGHTS, DEFAULT_WI_ACTIVATION_THRESHOLD } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
@@ -223,8 +222,7 @@ describe('F1: Long reply segmentation E2E', () => {
     installFetchMocks(reply);
 
     const engine = new AlanEngine(makeConfig(tmpDir));
-    const app = new Hono();
-    app.route('/', apiV1Routes(engine));
+    const app = createApiV1TestApp(engine);
 
     const res = await app.request('http://local/api/v1/chat/messages', {
       method: 'POST',
@@ -250,8 +248,7 @@ describe('F1: Long reply segmentation E2E', () => {
     installFetchMocks(reply);
 
     const engine = new AlanEngine(makeConfig(tmpDir));
-    const app = new Hono();
-    app.route('/', apiV1Routes(engine));
+    const app = createApiV1TestApp(engine);
 
     const res = await app.request('http://local/api/v1/chat/messages/stream', {
       method: 'POST',
@@ -447,8 +444,7 @@ describe('F2: Message merging E2E', () => {
     globalThis.fetch = mockFn as typeof fetch;
 
     const engine = new AlanEngine(makeConfig(tmpDir, { merge_window_ms: 0 }));
-    const app = new Hono();
-    app.route('/', apiV1Routes(engine));
+    const app = createApiV1TestApp(engine);
 
     // First request (HTTP, will process immediately)
     const r1 = app.request('http://local/api/v1/chat/messages', {
