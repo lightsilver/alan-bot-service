@@ -154,12 +154,121 @@ describe('runAlanSTComparison', () => {
 
     const manifest = JSON.parse(
       fs.readFileSync(bundle.files.manifest, 'utf-8'),
-    ) as { inputs: { secondary_thresholds: Record<string, number> } };
+    ) as {
+      inputs: {
+        primary_thresholds: Record<string, number>;
+        secondary_thresholds: Record<string, number>;
+      };
+    };
+    expect(manifest.inputs.primary_thresholds).toEqual({
+      felt_understood: 0,
+      continue_chat_intent: 0,
+      character_distinctiveness: 0,
+    });
     expect(manifest.inputs.secondary_thresholds).toEqual({
       memory_continuity_correctness: 0,
       proactive_timing_naturalness: -0.1,
       suppress_hesitate_realism: -0.1,
     });
+  });
+
+  it('applies custom primary thresholds to gate result', async () => {
+    const plan: TestPlan = {
+      cases: [
+        {
+          card_path: '/tmp/card.json',
+          card_name: 'CardP',
+          prompts: ['Hello'],
+          expected_language: 'en',
+        },
+      ],
+      config: {
+        parallel: 1,
+        timeout_ms: 1000,
+        target_url: 'http://localhost:7088',
+      },
+    };
+
+    mockRunTests
+      .mockResolvedValueOnce([
+        {
+          case_index: 0,
+          card_name: 'CardP',
+          card_path: '/tmp/card.json',
+          replies: [
+            {
+              prompt: 'Hi',
+              reply: 'I remember your name. How are you?',
+              latency_ms: 100,
+              tokens: { input: 10, output: 10 },
+            },
+          ],
+          success: true,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          case_index: 0,
+          card_name: 'CardP',
+          card_path: '/tmp/card.json',
+          replies: [
+            {
+              prompt: 'Hi',
+              reply: 'Hello.',
+              latency_ms: 100,
+              tokens: { input: 10, output: 10 },
+            },
+          ],
+          success: true,
+        },
+      ]);
+
+    mockRunCompanionEvaluation
+      .mockResolvedValueOnce([
+        {
+          case_index: 0,
+          card_name: 'CardP',
+          scores: {
+            perceived_understanding: 4,
+            reengagement_intent: 4,
+            relational_continuity: 4,
+            character_distinctiveness: 4,
+            non_intrusive_proactivity: 4,
+          },
+          overall: 4,
+          notes: '',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          case_index: 0,
+          card_name: 'CardP',
+          scores: {
+            perceived_understanding: 3.8,
+            reengagement_intent: 3.8,
+            relational_continuity: 3.8,
+            character_distinctiveness: 3.8,
+            non_intrusive_proactivity: 3.8,
+          },
+          overall: 3.8,
+          notes: '',
+        },
+      ]);
+
+    const bundle = await runAlanSTComparison({
+      plan,
+      outputRoot: tmpDir,
+      alanConfig: { baseUrl: 'http://localhost:7088' },
+      stConfig: { baseUrl: 'http://localhost:8000' },
+      judgeConfig: { llmBaseUrl: 'http://localhost:9000', consensusCount: 1 },
+      primaryThresholds: {
+        felt_understood: 0.5,
+        continue_chat_intent: 0.5,
+        character_distinctiveness: 0.5,
+      },
+    });
+
+    expect(bundle.comparison.primary_pass).toBe(false);
   });
 
   it('applies custom secondary thresholds to gate result', async () => {

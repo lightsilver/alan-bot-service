@@ -86,6 +86,9 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --st-url <st_api_url> \
   --companion-judge-url <judge_api_url> \
   --companion-judge-model <model> \
+  --primary-felt-understood-threshold 0 \
+  --primary-continue-chat-threshold 0 \
+  --primary-character-threshold 0 \
   --secondary-memory-threshold 0 \
   --secondary-proactive-threshold -0.1 \
   --secondary-hesitate-threshold -0.1
@@ -98,6 +101,9 @@ ALAN_URL=<alan_api_url> \
 ST_URL=<st_api_url> \
 COMPANION_JUDGE_URL=<judge_api_url> \
 JUDGE_MODEL=<model> \
+PRIMARY_FELT_UNDERSTOOD_THRESHOLD=0 \
+PRIMARY_CONTINUE_CHAT_THRESHOLD=0 \
+PRIMARY_CHARACTER_THRESHOLD=0 \
 SECONDARY_MEMORY_THRESHOLD=0 \
 SECONDARY_PROACTIVE_THRESHOLD=-0.1 \
 SECONDARY_HESITATE_THRESHOLD=-0.1 \
@@ -127,6 +133,12 @@ Secondary metrics (objective heuristics) now included in bundle comparison:
 1. `memory_continuity_correctness`
 2. `proactive_timing_naturalness`
 3. `suppress_hesitate_realism`
+
+Primary gate defaults are `0` on each delta axis (Alan-ST):
+
+1. `felt_understood`
+2. `continue_chat_intent`
+3. `character_distinctiveness`
 
 For quick smoke mode (`run-test --fast`), use a fixed seed to make card
 sampling deterministic:

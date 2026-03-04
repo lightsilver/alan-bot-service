@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runAlanSTComparison } from '../ab-eval.js';
 import {
+  DEFAULT_PRIMARY_DELTA_THRESHOLDS,
+  type PrimaryMetricThresholds,
+} from '../companion-summary.js';
+import {
   DEFAULT_SECONDARY_DELTA_THRESHOLDS,
   type SecondaryMetricThresholds,
 } from '../secondary-metrics.js';
@@ -37,6 +41,9 @@ function usageAndExit(): never {
       + '[--st-mode st-chat|openai-chat-completions] '
       + '[--st-model <model>] '
       + '[--st-key <key>] '
+      + '[--primary-felt-understood-threshold <n>] '
+      + '[--primary-continue-chat-threshold <n>] '
+      + '[--primary-character-threshold <n>] '
       + '[--secondary-memory-threshold <n>] '
       + '[--secondary-proactive-threshold <n>] '
       + '[--secondary-hesitate-threshold <n>] '
@@ -68,6 +75,7 @@ async function main() {
   const consensus = args['companion-consensus']
     ? parseInt(args['companion-consensus'], 10)
     : undefined;
+  const primaryThresholds = parsePrimaryThresholds(args);
   const secondaryThresholds = parseSecondaryThresholds(args);
 
   console.log('Running API-first Alan/ST comparison...');
@@ -94,6 +102,7 @@ async function main() {
     },
     parallel,
     timeoutMs,
+    primaryThresholds,
     secondaryThresholds,
   });
 
@@ -141,6 +150,25 @@ function parseSecondaryThresholds(
         args['secondary-hesitate-threshold'],
         DEFAULT_SECONDARY_DELTA_THRESHOLDS.suppress_hesitate_realism,
       ),
+  };
+}
+
+function parsePrimaryThresholds(
+  args: Record<string, string>,
+): PrimaryMetricThresholds {
+  return {
+    felt_understood: parseFloatOrFallback(
+      args['primary-felt-understood-threshold'],
+      DEFAULT_PRIMARY_DELTA_THRESHOLDS.felt_understood,
+    ),
+    continue_chat_intent: parseFloatOrFallback(
+      args['primary-continue-chat-threshold'],
+      DEFAULT_PRIMARY_DELTA_THRESHOLDS.continue_chat_intent,
+    ),
+    character_distinctiveness: parseFloatOrFallback(
+      args['primary-character-threshold'],
+      DEFAULT_PRIMARY_DELTA_THRESHOLDS.character_distinctiveness,
+    ),
   };
 }
 

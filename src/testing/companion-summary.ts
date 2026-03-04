@@ -40,6 +40,18 @@ export interface PrimaryCompanionMetrics {
   primary_overall: number;
 }
 
+export interface PrimaryMetricThresholds {
+  felt_understood: number;
+  continue_chat_intent: number;
+  character_distinctiveness: number;
+}
+
+export const DEFAULT_PRIMARY_DELTA_THRESHOLDS: PrimaryMetricThresholds = {
+  felt_understood: 0,
+  continue_chat_intent: 0,
+  character_distinctiveness: 0,
+};
+
 export interface PrimaryCompanionComparison {
   alan: PrimaryCompanionMetrics;
   st: PrimaryCompanionMetrics;

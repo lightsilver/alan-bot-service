@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { AlanClientConfig } from './alan-client.js';
 import {
   DEFAULT_COMPANION_DELTA_THRESHOLDS,
+  DEFAULT_PRIMARY_DELTA_THRESHOLDS,
   compareCompanionSummaries,
   comparePrimaryCompanionMetrics,
   summarizeCompanionVerdicts,
@@ -13,6 +14,7 @@ import {
   type CompanionSummary,
   type CompanionSummaryComparison,
   type PrimaryCompanionComparison,
+  type PrimaryMetricThresholds,
 } from './companion-summary.js';
 import type { CompanionJudgeConfig } from './companion-judge.js';
 import { runCompanionEvaluation, runTests } from './test-runner.js';
@@ -51,6 +53,7 @@ export interface ReproManifest {
     st_mode: string;
     judge_base_url: string;
     judge_model: string | null;
+    primary_thresholds: PrimaryMetricThresholds;
     companion_thresholds: CompanionDeltaThresholds;
     secondary_thresholds: SecondaryMetricThresholds;
   };
@@ -90,6 +93,7 @@ export interface AlanSTComparisonConfig {
   judgeConfig: CompanionJudgeConfig;
   parallel?: number;
   timeoutMs?: number;
+  primaryThresholds?: PrimaryMetricThresholds;
   thresholds?: CompanionDeltaThresholds;
   secondaryThresholds?: SecondaryMetricThresholds;
 }
@@ -100,6 +104,8 @@ export async function runAlanSTComparison(
   const now = new Date().toISOString();
   const parallel = config.parallel ?? config.plan.config.parallel ?? 1;
   const timeoutMs = config.timeoutMs ?? config.plan.config.timeout_ms ?? 60_000;
+  const primaryThresholds =
+    config.primaryThresholds ?? DEFAULT_PRIMARY_DELTA_THRESHOLDS;
   const companionThresholds =
     config.thresholds ?? DEFAULT_COMPANION_DELTA_THRESHOLDS;
   const secondaryThresholds =
@@ -130,6 +136,7 @@ export async function runAlanSTComparison(
       st_mode: config.stConfig.mode ?? 'st-chat',
       judge_base_url: config.judgeConfig.llmBaseUrl,
       judge_model: config.judgeConfig.llmModel ?? null,
+      primary_thresholds: primaryThresholds,
       companion_thresholds: companionThresholds,
       secondary_thresholds: secondaryThresholds,
     },
@@ -172,9 +179,12 @@ export async function runAlanSTComparison(
     secondaryThresholds,
   );
   const primaryPass = (
-    primaryComparison.delta_alan_minus_st.felt_understood >= 0
-    && primaryComparison.delta_alan_minus_st.continue_chat_intent >= 0
-    && primaryComparison.delta_alan_minus_st.character_distinctiveness >= 0
+    primaryComparison.delta_alan_minus_st.felt_understood
+      >= primaryThresholds.felt_understood
+    && primaryComparison.delta_alan_minus_st.continue_chat_intent
+      >= primaryThresholds.continue_chat_intent
+    && primaryComparison.delta_alan_minus_st.character_distinctiveness
+      >= primaryThresholds.character_distinctiveness
   );
 
   const outputFiles = writeBundleFiles(runDir, {
