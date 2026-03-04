@@ -111,6 +111,10 @@ export function adminRoutes(engine: AlanEngine) {
     secondary_goal_id?: string;
   };
 
+  type GoalMissionSwapBody = {
+    user_id?: string;
+  };
+
   function resolveUserId(raw: string | undefined): string {
     if (!raw) return 'default';
     const normalized = raw.trim();
@@ -423,6 +427,28 @@ export function adminRoutes(engine: AlanEngine) {
       status: 'ok',
       user_id: userId,
       ...state,
+    });
+  });
+
+  app.post('/admin/goals/mission/swap', async (c) => {
+    const body = await c.req.json<GoalMissionSwapBody>().catch(() => null);
+    const userId = resolveUserId(body?.user_id);
+    const result = engine.swapMissionGoals(userId);
+    if (!result.swapped) {
+      return c.json({
+        status: 'error',
+        message: 'active mission with secondary_goal_id is required to swap',
+        user_id: userId,
+        ...result.state,
+      }, 400);
+    }
+
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      swapped: true,
+      transition: result.transition,
+      ...result.state,
     });
   });
 

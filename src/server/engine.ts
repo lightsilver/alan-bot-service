@@ -223,6 +223,14 @@ export class AlanEngine {
       timestamp: enrichedEvent.timestamp,
       metadata: enrichedEvent.metadata,
     });
+    result.goal_runtime = {
+      user_id: goalUserId,
+      before: goalUpdate.before_active,
+      after: goalUpdate.active,
+      switched_to_baseline: goalUpdate.switched_to_baseline,
+      secondary_disabled: goalUpdate.secondary_disabled,
+      transition: goalUpdate.transition,
+    };
     if (goalUpdate.switched_to_baseline) {
       console.log(
         `[alan-engine] goal mission completed for user=${goalUserId}, switched to baseline`,
@@ -280,6 +288,10 @@ export class AlanEngine {
 
   clearMissionGoals(userId: string): import('../goals/runtime.js').GoalUserState {
     return this.goalRuntimeStore.clearMission(userId);
+  }
+
+  swapMissionGoals(userId: string): import('../goals/runtime.js').GoalSwapResult {
+    return this.goalRuntimeStore.swapMissionGoals(userId);
   }
 
   getMemoryExtractionProfileInfo(): {

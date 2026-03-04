@@ -188,6 +188,31 @@ describe('api-v1 routes', () => {
     expect(payload.error?.code).toBe('BAD_REQUEST');
   });
 
+  it('includes goal runtime metadata in chat response payload', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'goal-meta-user',
+      },
+      body: JSON.stringify({ message: 'goal runtime check' }),
+    });
+    const payload = await res.json() as Envelope<{
+      goal_runtime?: {
+        user_id: string;
+        before: { source: string; primary_goal_id: string };
+        after: { source: string; primary_goal_id: string };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.goal_runtime?.user_id).toBe('goal-meta-user');
+    expect(payload.data.goal_runtime?.before.source).toBeDefined();
+    expect(payload.data.goal_runtime?.after.primary_goal_id).toBeDefined();
+  });
+
   it('injects x-alan-client-id into chat metadata for per-user goal scope', async () => {
     const app = createApiV1TestApp(engine);
     let capturedMetadata: Record<string, unknown> | undefined;
@@ -516,10 +541,29 @@ describe('api-v1 routes', () => {
     const getRes = await app.request('http://local/api/v1/goals/state?user_id=u-goal');
     const getPayload = await getRes.json() as Envelope<{
       active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+      audit_log: Array<{ reason: string }>;
     }>;
     expect(getRes.status).toBe(200);
     expect(getPayload.ok).toBe(true);
     expect(getPayload.data.active.source).toBe('mission');
+    expect(getPayload.data.audit_log.some((entry) => entry.reason === 'mission_set')).toBe(true);
+
+    const swapRes = await app.request('http://local/api/v1/goals/mission/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'u-goal' }),
+    });
+    const swapPayload = await swapRes.json() as Envelope<{
+      swapped: boolean;
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+      transition?: { reason: string };
+    }>;
+    expect(swapRes.status).toBe(200);
+    expect(swapPayload.ok).toBe(true);
+    expect(swapPayload.data.swapped).toBe(true);
+    expect(swapPayload.data.active.primary_goal_id).toBe('upsell_gift');
+    expect(swapPayload.data.active.secondary_goal_id).toBe('pet_bonding');
+    expect(swapPayload.data.transition?.reason).toBe('mission_swapped');
 
     const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
       method: 'POST',
@@ -533,6 +577,14 @@ describe('api-v1 routes', () => {
     expect(clearPayload.ok).toBe(true);
     expect(clearPayload.data.active.source).toBe('baseline');
     expect(clearPayload.data.active.primary_goal_id).toBe('school_crush');
+
+    const postClearStateRes = await app.request('http://local/api/v1/goals/state?user_id=u-goal');
+    const postClearState = await postClearStateRes.json() as Envelope<{
+      last_audit?: { reason: string };
+    }>;
+    expect(postClearStateRes.status).toBe(200);
+    expect(postClearState.ok).toBe(true);
+    expect(postClearState.data.last_audit?.reason).toBe('mission_cleared');
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {

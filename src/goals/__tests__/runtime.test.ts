@@ -97,10 +97,14 @@ describe('GoalRuntimeStore', () => {
     });
 
     expect(r2.switched_to_baseline).toBe(true);
+    expect(r2.transition?.reason).toBe('primary_completed_switch_to_baseline');
+    expect(r2.transition?.details?.goal_id).toBe('pet_bonding');
 
     const state = store.getUserState('user-1');
     expect(state.active.source).toBe('baseline');
     expect(state.active.primary_goal_id).toBe('school_crush');
+    expect(state.last_audit?.reason).toBe('primary_completed_switch_to_baseline');
+    expect(state.audit_log.length).toBeGreaterThanOrEqual(2);
   });
 
   it('disables commercial secondary goal when purchase occurs within default 7-day window', () => {
@@ -128,5 +132,33 @@ describe('GoalRuntimeStore', () => {
     expect(state.active.secondary_goal_id).toBeUndefined();
     expect(state.progress.upsell_gift?.completed).toBe(true);
     expect(state.progress.upsell_gift?.confidence).toBeGreaterThanOrEqual(0.7);
+    expect(state.last_audit?.reason).toBe('secondary_completed_disabled');
+  });
+
+  it('swaps mission primary/secondary and writes audit log entry', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-3', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+
+    const swapped = store.swapMissionGoals('user-3');
+    expect(swapped.swapped).toBe(true);
+    expect(swapped.state.active.primary_goal_id).toBe('upsell_gift');
+    expect(swapped.state.active.secondary_goal_id).toBe('pet_bonding');
+    expect(swapped.transition?.reason).toBe('mission_swapped');
+
+    const state = store.getUserState('user-3');
+    expect(state.active.primary_goal_id).toBe('upsell_gift');
+    expect(state.active.secondary_goal_id).toBe('pet_bonding');
+    expect(state.last_audit?.reason).toBe('mission_swapped');
+  });
+
+  it('returns swapped=false when no mission secondary goal exists', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    const result = store.swapMissionGoals('user-4');
+
+    expect(result.swapped).toBe(false);
+    expect(result.state.active.source).toBe('baseline');
   });
 });

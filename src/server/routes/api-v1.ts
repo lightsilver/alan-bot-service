@@ -322,6 +322,7 @@ export function apiV1Routes(
           actions: result.actions,
           impulse: result.impulse,
           emotion: result.emotion,
+          goal_runtime: result.goal_runtime,
           metrics: result.metrics,
         },
       });
@@ -409,6 +410,7 @@ export function apiV1Routes(
             actions: result.actions,
             impulse: result.impulse,
             emotion: result.emotion,
+            goal_runtime: result.goal_runtime,
             metrics: result.metrics,
           }),
         });
@@ -468,6 +470,11 @@ export function apiV1Routes(
 
   app.post('/api/v1/goals/mission/clear', async (c) => {
     const res = await forward(adminApp, '/admin/goals/mission/clear', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/goals/mission/swap', async (c) => {
+    const res = await forward(adminApp, '/admin/goals/mission/swap', c, 'POST');
     return wrapForward(c, res);
   });
 

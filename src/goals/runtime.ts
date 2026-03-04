@@ -10,6 +10,25 @@ export interface GoalStack {
   secondary_goal_id?: string;
 }
 
+export type GoalAuditReason =
+  | 'mission_set'
+  | 'mission_cleared'
+  | 'mission_swapped'
+  | 'primary_completed_switch_to_baseline'
+  | 'secondary_completed_disabled';
+
+export interface GoalAuditEntry {
+  id: string;
+  timestamp: string;
+  user_id: string;
+  reason: GoalAuditReason;
+  trigger?: TriggerType;
+  event_name?: string;
+  before: GoalStack;
+  after: GoalStack;
+  details?: Record<string, unknown>;
+}
+
 export interface GoalCompletionEventCountRule {
   type: 'event_count';
   event: string;
@@ -61,6 +80,8 @@ export interface GoalUserState {
     secondary_goal_id?: string;
   };
   progress: Record<string, GoalProgress>;
+  audit_log: GoalAuditEntry[];
+  last_audit?: GoalAuditEntry;
 }
 
 interface GoalStateFile {
@@ -74,13 +95,22 @@ export interface GoalEvent {
 }
 
 export interface GoalApplyResult {
+  before_active: GoalStack;
   active: GoalStack;
   switched_to_baseline: boolean;
   secondary_disabled: boolean;
+  transition?: GoalAuditEntry;
+}
+
+export interface GoalSwapResult {
+  state: GoalUserState;
+  swapped: boolean;
+  transition?: GoalAuditEntry;
 }
 
 const DEFAULT_BASELINE_GOAL = 'user_delight';
 const DEFAULT_PURCHASE_WINDOW_DAYS = 7;
+const MAX_AUDIT_LOG_ENTRIES = 200;
 
 function asObject(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object') return {};
@@ -140,15 +170,30 @@ export class GoalRuntimeStore {
     const state = this.loadState();
     const entry = this.ensureUserState(userId, config, state);
 
-    entry.mission = {
+    const before = deepClone(entry.active);
+    const nextMission = {
       primary_goal_id: mission.primary_goal_id,
       secondary_goal_id: mission.secondary_goal_id,
     };
+    entry.mission = nextMission;
     entry.active = {
       source: 'mission',
       primary_goal_id: mission.primary_goal_id,
       secondary_goal_id: mission.secondary_goal_id,
     };
+    this.appendAuditEntry(
+      entry,
+      this.buildAuditEntry({
+        userId,
+        timestamp: new Date().toISOString(),
+        reason: 'mission_set',
+        before,
+        after: entry.active,
+        details: {
+          mission: nextMission,
+        },
+      }),
+    );
 
     this.saveState(state);
     return deepClone(entry);
@@ -159,12 +204,67 @@ export class GoalRuntimeStore {
     const state = this.loadState();
     const entry = this.ensureUserState(userId, config, state);
 
+    const before = deepClone(entry.active);
     const baseline = this.resolveBaselineStack(config);
     entry.mission = undefined;
     entry.active = baseline;
+    this.appendAuditEntry(
+      entry,
+      this.buildAuditEntry({
+        userId,
+        timestamp: new Date().toISOString(),
+        reason: 'mission_cleared',
+        before,
+        after: entry.active,
+      }),
+    );
 
     this.saveState(state);
     return deepClone(entry);
+  }
+
+  swapMissionGoals(userId: string): GoalSwapResult {
+    const config = this.loadConfig();
+    const state = this.loadState();
+    const entry = this.ensureUserState(userId, config, state);
+
+    if (
+      entry.active.source !== 'mission'
+      || !entry.active.secondary_goal_id
+    ) {
+      return {
+        state: deepClone(entry),
+        swapped: false,
+      };
+    }
+
+    const before = deepClone(entry.active);
+    const nextPrimary = entry.active.secondary_goal_id;
+    const nextSecondary = entry.active.primary_goal_id;
+
+    entry.active.primary_goal_id = nextPrimary;
+    entry.active.secondary_goal_id = nextSecondary;
+
+    if (entry.mission) {
+      entry.mission.primary_goal_id = nextPrimary;
+      entry.mission.secondary_goal_id = nextSecondary;
+    }
+
+    const transition = this.buildAuditEntry({
+      userId,
+      timestamp: new Date().toISOString(),
+      reason: 'mission_swapped',
+      before,
+      after: entry.active,
+    });
+    this.appendAuditEntry(entry, transition);
+    this.saveState(state);
+
+    return {
+      state: deepClone(entry),
+      swapped: true,
+      transition,
+    };
   }
 
   applyEvent(userId: string, event: GoalEvent): GoalApplyResult {
@@ -172,6 +272,7 @@ export class GoalRuntimeStore {
     const state = this.loadState();
     const entry = this.ensureUserState(userId, config, state);
 
+    const beforeActive = deepClone(entry.active);
     const eventName = this.resolveEventName(event);
     const purchaseAt = this.resolvePurchaseAt(event);
 
@@ -199,6 +300,7 @@ export class GoalRuntimeStore {
 
     let switchedToBaseline = false;
     let secondaryDisabled = false;
+    let transition: GoalAuditEntry | undefined;
 
     if (entry.active.source === 'mission') {
       const primaryAction = this.getOnCompleteAction(config, activePrimary);
@@ -207,6 +309,20 @@ export class GoalRuntimeStore {
         entry.mission = undefined;
         entry.active = baseline;
         switchedToBaseline = true;
+        transition = this.buildAuditEntry({
+          userId,
+          timestamp: event.timestamp,
+          reason: 'primary_completed_switch_to_baseline',
+          trigger: event.trigger,
+          eventName,
+          before: beforeActive,
+          after: entry.active,
+          details: {
+            goal_id: activePrimary,
+            confidence: primaryEval.confidence,
+            threshold: config.goals?.[activePrimary]?.confidence_threshold ?? 0.7,
+          },
+        });
       } else if (activeSecondary && secondaryEval) {
         const secondaryAction = this.getOnCompleteAction(config, activeSecondary);
         if (secondaryEval.completed && secondaryAction === 'disable_secondary') {
@@ -215,15 +331,35 @@ export class GoalRuntimeStore {
           }
           entry.active.secondary_goal_id = undefined;
           secondaryDisabled = true;
+          transition = this.buildAuditEntry({
+            userId,
+            timestamp: event.timestamp,
+            reason: 'secondary_completed_disabled',
+            trigger: event.trigger,
+            eventName,
+            before: beforeActive,
+            after: entry.active,
+            details: {
+              goal_id: activeSecondary,
+              confidence: secondaryEval.confidence,
+              threshold: config.goals?.[activeSecondary]?.confidence_threshold ?? 0.7,
+            },
+          });
         }
       }
     }
 
+    if (transition) {
+      this.appendAuditEntry(entry, transition);
+    }
+
     this.saveState(state);
     return {
+      before_active: beforeActive,
       active: deepClone(entry.active),
       switched_to_baseline: switchedToBaseline,
       secondary_disabled: secondaryDisabled,
+      transition: transition ? deepClone(transition) : undefined,
     };
   }
 
@@ -343,15 +479,40 @@ export class GoalRuntimeStore {
   ): GoalUserState {
     const id = userId.trim() || 'default';
     const existing = state.users[id];
-    if (existing) return existing;
+    if (existing) {
+      this.normalizeUserState(existing, config);
+      return existing;
+    }
 
     const baseline = this.resolveBaselineStack(config);
     const created: GoalUserState = {
       active: baseline,
       progress: {},
+      audit_log: [],
     };
     state.users[id] = created;
     return created;
+  }
+
+  private normalizeUserState(state: GoalUserState, config: GoalConfig): void {
+    if (!state.active || typeof state.active.primary_goal_id !== 'string') {
+      state.active = this.resolveBaselineStack(config);
+    }
+    if (state.active.source !== 'baseline' && state.active.source !== 'mission') {
+      state.active.source = 'baseline';
+    }
+    if (typeof state.active.secondary_goal_id !== 'string' || state.active.secondary_goal_id.trim().length === 0) {
+      state.active.secondary_goal_id = undefined;
+    }
+    if (!state.progress || typeof state.progress !== 'object') {
+      state.progress = {};
+    }
+    if (!Array.isArray(state.audit_log)) {
+      state.audit_log = [];
+    }
+    if (state.last_audit && typeof state.last_audit !== 'object') {
+      state.last_audit = undefined;
+    }
   }
 
   private resolveBaselineStack(config: GoalConfig): GoalStack {
@@ -404,5 +565,34 @@ export class GoalRuntimeStore {
 
   private saveState(state: GoalStateFile): void {
     fs.writeFileSync(this.statePath, JSON.stringify(state, null, 2), 'utf-8');
+  }
+
+  private buildAuditEntry(input: {
+    userId: string;
+    timestamp: string;
+    reason: GoalAuditReason;
+    before: GoalStack;
+    after: GoalStack;
+    trigger?: TriggerType;
+    eventName?: string;
+    details?: Record<string, unknown>;
+  }): GoalAuditEntry {
+    return {
+      id: `goal-audit-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+      timestamp: input.timestamp,
+      user_id: input.userId,
+      reason: input.reason,
+      trigger: input.trigger,
+      event_name: input.eventName,
+      before: deepClone(input.before),
+      after: deepClone(input.after),
+      details: input.details ? deepClone(input.details) : undefined,
+    };
+  }
+
+  private appendAuditEntry(state: GoalUserState, entry: GoalAuditEntry): void {
+    const nextLog = [...state.audit_log, entry];
+    state.audit_log = nextLog.slice(-MAX_AUDIT_LOG_ENTRIES);
+    state.last_audit = entry;
   }
 }
