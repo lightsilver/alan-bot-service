@@ -995,8 +995,19 @@ describe('api-v1 routes', () => {
 
   it('exports debug bundle via api-v1 debug/export route', async () => {
     const app = createApiV1TestApp(engine);
+    const setMissionRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'export-goal-user',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    expect(setMissionRes.status).toBe(200);
+
     const res = await app.request(
-      'http://local/api/v1/debug/export?metrics_last=1&traces_last=1&sessions_limit=1&messages_limit=1',
+      'http://local/api/v1/debug/export?metrics_last=1&traces_last=1&sessions_limit=1&messages_limit=1&goal_user_id=export-goal-user&goal_audit_limit=5',
     );
     const payload = await res.json() as Envelope<{
       generated_at: string;
@@ -1004,6 +1015,11 @@ describe('api-v1 routes', () => {
       runtime: { uptime_s: number };
       config: { api_keys_masked?: { parse_llm?: string } };
       manifests: Record<string, unknown>;
+      goals: {
+        user_id: string;
+        active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+        audit: Array<{ reason: string }>;
+      };
     }>;
 
     expect(res.status).toBe(200);
@@ -1013,6 +1029,23 @@ describe('api-v1 routes', () => {
     expect(typeof payload.data.runtime.uptime_s).toBe('number');
     expect(payload.data.manifests).toHaveProperty('cards');
     expect(payload.data.manifests).toHaveProperty('models');
+    expect(payload.data.goals.user_id).toBe('export-goal-user');
+    expect(payload.data.goals.active.source).toBe('mission');
+    expect(payload.data.goals.active.primary_goal_id).toBe('pet_bonding');
+    expect(payload.data.goals.audit[0]?.reason).toBe('mission_set');
+  });
+
+  it('returns validation error when debug export goal_audit_reason is invalid', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/debug/export?goal_audit_reason=invalid_reason',
+    );
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('goal_audit_reason is invalid');
   });
 
   it('normalizes debug simulate server errors with v1 error envelope', async () => {
