@@ -6,6 +6,7 @@ import type { TriggerType, Action, BehaviorDecision, CoordinatorMetrics, Deliver
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
 import type { System2StreamChunk } from './system2/types.js';
 import type { Segment } from '../action/adapters/message-splitter.js';
+import type { GoalAuditEntry, GoalStack } from '../goals/runtime.js';
 
 export interface CoordinatorEvent {
   trigger: TriggerType;
@@ -30,6 +31,15 @@ export interface ActionList {
   delivery_mode?: DeliveryMode;
   /** Number of user messages merged into this pipeline run (Feature 2) */
   merged_messages?: number;
+  /** Goal runtime transition summary for auditability */
+  goal_runtime?: {
+    user_id: string;
+    before: GoalStack;
+    after: GoalStack;
+    switched_to_baseline: boolean;
+    secondary_disabled: boolean;
+    transition?: GoalAuditEntry;
+  };
 }
 
 export interface PipelineContext {

@@ -225,3 +225,38 @@ Alan 作为情感陪伴引擎，需要支持可运营、可切换、可审计的
 1. M0：完成 A 版后端与最小 API。
 2. M1：接控制台 UI，完成运营可配置闭环。
 3. M2：评估是否升级到 B（SQLite 状态机）。
+
+---
+
+## 11. 运行排障：Mission 自愈（Self-heal）
+
+### 11.1 触发条件
+
+当用户状态是 `source=mission`，但 mission 引用的 goal 不合法时（例如：
+goal 不存在、被禁用、主辅相同），运行时会自动执行以下动作：
+
+1. 将 `active` 重置为 baseline。
+2. 清空 `mission` 覆盖。
+3. 追加审计记录，`reason=mission_invalid_reset_to_baseline`。
+
+### 11.2 触发时机（读取路径）
+
+以下读取路径会触发状态归一化与自愈检查：
+
+1. `GET /api/v1/goals/state`（内部 `/admin/goals/state`）。
+2. `GET /api/v1/goals/audit`（内部 `/admin/goals/audit`）。
+3. `GET /api/v1/debug/export`（读取 `goals.active` 与 `goals.audit` 时）。
+
+### 11.3 排障与审计定位
+
+1. 先看 `goals.active.source` 是否回到 `baseline`。
+2. 检查审计条目：
+   `reason=mission_invalid_reset_to_baseline`。
+3. 查看 `details.error`，确认具体非法原因（常见为 `unknown_goal`、主辅冲突等）。
+4. 若需快速导出定位，可使用：
+   `GET /api/v1/debug/export?goal_user_id=<user>&goal_audit_reason=mission_invalid_reset_to_baseline&goal_audit_limit=20`。
+
+### 11.4 运维建议
+
+1. 控制台下发 mission 前先做 goal id 存在性与启用态校验。
+2. 当审计中出现该 reason 时，优先修复配置源（`goals.json` 或控制台 mission payload），避免重复自愈抖动。

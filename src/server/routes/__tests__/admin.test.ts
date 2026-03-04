@@ -6,6 +6,7 @@ import { adminRoutes } from '../admin.js';
 import type { AlanEngine } from '../../engine.js';
 import { EmotionStateStore } from '../../../storage/emotion-state.js';
 import { makeEmotionState } from '../../../emotion/calculator.js';
+import type { GoalUserState, GoalSwapResult } from '../../../goals/runtime.js';
 
 function makeEngineStub(
   workspacePath: string,
@@ -20,7 +21,7 @@ function makeEngineStub(
     resetPersistStats?: Record<string, unknown>;
   },
 ) {
-  const run = vi.fn(async (event: { content: string }) => ({
+  const run = vi.fn(async (event: { content: string; metadata?: Record<string, unknown> }) => ({
     decision: 'reply',
     actions: [{ type: 'reply', content: `echo:${event.content}` }],
     reply: `echo:${event.content}`,
@@ -78,6 +79,87 @@ function makeEngineStub(
   };
 }
 
+function makeGoalState(
+  source: 'baseline' | 'mission',
+  primary: string,
+  secondary?: string,
+): GoalUserState {
+  return {
+    active: {
+      source,
+      primary_goal_id: primary,
+      secondary_goal_id: secondary,
+    },
+    mission: source === 'mission'
+      ? {
+          primary_goal_id: primary,
+          secondary_goal_id: secondary,
+        }
+      : undefined,
+    progress: {},
+    audit_log: [],
+  };
+}
+
+function makeGoalEngineStub(workspacePath: string) {
+  const getGoalState = vi.fn(() => makeGoalState('baseline', 'school_crush'));
+  const getGoalAudit = vi.fn(() => ([
+    {
+      id: 'audit-2',
+      timestamp: new Date('2026-03-04T12:10:00.000Z').toISOString(),
+      user_id: 'user-1',
+      reason: 'mission_swapped',
+      before: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      after: {
+        source: 'mission',
+        primary_goal_id: 'upsell_gift',
+        secondary_goal_id: 'pet_bonding',
+      },
+    },
+  ]));
+  const setMissionGoals = vi.fn(() => makeGoalState('mission', 'pet_bonding', 'upsell_gift'));
+  const clearMissionGoals = vi.fn(() => makeGoalState('baseline', 'school_crush'));
+  const swapMissionGoals = vi.fn<(...args: [string]) => GoalSwapResult>(() => ({
+    state: makeGoalState('mission', 'upsell_gift', 'pet_bonding'),
+    swapped: true,
+    transition: {
+      id: 'audit-1',
+      timestamp: new Date('2026-03-04T12:00:00.000Z').toISOString(),
+      user_id: 'user-1',
+      reason: 'mission_swapped',
+      before: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      after: {
+        source: 'mission',
+        primary_goal_id: 'upsell_gift',
+        secondary_goal_id: 'pet_bonding',
+      },
+    },
+  }));
+
+  return {
+    ...makeEngineStub(workspacePath),
+    getGoalAudit,
+    getGoalState,
+    setMissionGoals,
+    clearMissionGoals,
+    swapMissionGoals,
+  } as unknown as AlanEngine & {
+    getGoalAudit: typeof getGoalAudit;
+    getGoalState: typeof getGoalState;
+    setMissionGoals: typeof setMissionGoals;
+    clearMissionGoals: typeof clearMissionGoals;
+    swapMissionGoals: typeof swapMissionGoals;
+  };
+}
+
 describe('adminRoutes quick eval', () => {
   const tempDirs: string[] = [];
 
@@ -128,6 +210,29 @@ describe('adminRoutes quick eval', () => {
     expect(body.alan.replies[0].reply).toBe('echo:hello');
     expect(body.st).toBeNull();
     expect(engine.run.mock.calls.length).toBe(2);
+    expect(engine.run.mock.calls[0]?.[0]?.metadata?.client_id).toBe('admin-eval:quick');
+    expect(engine.run.mock.calls[1]?.[0]?.metadata?.client_id).toBe('admin-eval:quick');
+  });
+
+  it('injects x-alan-client-id into /admin/simulate metadata', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/simulate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'admin-client-7',
+      },
+      body: JSON.stringify({
+        content: 'hello simulate',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    expect(engine.run.mock.calls[0]?.[0]?.metadata?.client_id).toBe('admin-client-7');
   });
 
   it('runs batch eval and writes report file', async () => {
@@ -396,5 +501,140 @@ describe('adminRoutes quick eval', () => {
     expect(body.status).toBe('ok');
     expect(body.reset).toBe(false);
     expect(body.persist_stats).toBeNull();
+  });
+});
+
+describe('adminRoutes goals', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function mkTemp(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alan-admin-goals-'));
+    tempDirs.push(dir);
+    fs.mkdirSync(path.join(dir, 'internal'), { recursive: true });
+    return dir;
+  }
+
+  it('sets, swaps, and clears mission goals via admin routes', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const setRes = await app.request('/admin/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-1',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    expect(setRes.status).toBe(200);
+    expect(engine.setMissionGoals).toHaveBeenCalledWith('user-1', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+
+    const swapRes = await app.request('/admin/goals/mission/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'user-1' }),
+    });
+    expect(swapRes.status).toBe(200);
+    const swapBody = await swapRes.json() as {
+      status: string;
+      swapped: boolean;
+      transition?: { reason: string };
+      active: { primary_goal_id: string; secondary_goal_id?: string };
+    };
+    expect(swapBody.status).toBe('ok');
+    expect(swapBody.swapped).toBe(true);
+    expect(swapBody.transition?.reason).toBe('mission_swapped');
+    expect(swapBody.active.primary_goal_id).toBe('upsell_gift');
+    expect(swapBody.active.secondary_goal_id).toBe('pet_bonding');
+    expect(engine.swapMissionGoals).toHaveBeenCalledWith('user-1');
+
+    const clearRes = await app.request('/admin/goals/mission/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'user-1' }),
+    });
+    expect(clearRes.status).toBe(200);
+    expect(engine.clearMissionGoals).toHaveBeenCalledWith('user-1');
+
+    const auditRes = await app.request('/admin/goals/audit?user_id=user-1&limit=10&reason=mission_swapped');
+    expect(auditRes.status).toBe(200);
+    const auditBody = await auditRes.json() as {
+      status: string;
+      count: number;
+      audit: Array<{ reason: string }>;
+    };
+    expect(auditBody.status).toBe('ok');
+    expect(auditBody.count).toBe(1);
+    expect(auditBody.audit[0]?.reason).toBe('mission_swapped');
+    expect(engine.getGoalAudit).toHaveBeenCalledWith('user-1', {
+      limit: 10,
+      reason: 'mission_swapped',
+    });
+  });
+
+  it('returns 400 when mission primary and secondary are identical', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-1',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'pet_bonding',
+      }),
+    });
+    const body = await res.json() as { status: string; message: string };
+
+    expect(res.status).toBe(400);
+    expect(body.status).toBe('error');
+    expect(body.message).toContain('secondary_goal_id must differ');
+    expect(engine.setMissionGoals).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 when runtime rejects mission goal ids', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    engine.setMissionGoals.mockImplementation(() => {
+      throw new Error('primary_goal_id "unknown_goal" is not defined in goals config');
+    });
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-1',
+        primary_goal_id: 'unknown_goal',
+      }),
+    });
+    const body = await res.json() as { status: string; message: string };
+
+    expect(res.status).toBe(400);
+    expect(body.status).toBe('error');
+    expect(body.message).toContain('unknown_goal');
+  });
+
+  it('returns 400 when audit reason query is invalid', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/goals/audit?reason=unknown_reason');
+    expect(res.status).toBe(400);
+    expect(engine.getGoalAudit).not.toHaveBeenCalled();
   });
 });

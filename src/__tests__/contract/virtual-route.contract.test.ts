@@ -53,7 +53,7 @@ describe('virtual route contract sample', () => {
     [
       {
         name: 'GET /api/v1/virtual/ping returns stable envelope',
-        request: ({ app }) => app.request('http://local/api/v1/virtual/ping'),
+        request: async ({ app }) => await app.request('http://local/api/v1/virtual/ping'),
         assert: ({ response, payload }) => {
           const body = payload as Envelope<{ status: string; source: string }>;
           expect(response.status).toBe(200);
@@ -64,8 +64,8 @@ describe('virtual route contract sample', () => {
       },
       {
         name: 'POST /api/v1/virtual/ping validates request payload',
-        request: ({ app }) =>
-          app.request('http://local/api/v1/virtual/ping', {
+        request: async ({ app }) =>
+          await app.request('http://local/api/v1/virtual/ping', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({}),
@@ -79,8 +79,8 @@ describe('virtual route contract sample', () => {
       },
       {
         name: 'POST /api/v1/virtual/ping echoes message on success',
-        request: ({ app }) =>
-          app.request('http://local/api/v1/virtual/ping', {
+        request: async ({ app }) =>
+          await app.request('http://local/api/v1/virtual/ping', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: 'hello contract' }),
@@ -97,4 +97,3 @@ describe('virtual route contract sample', () => {
     it(testCase.name, testCase.run);
   }
 });
-

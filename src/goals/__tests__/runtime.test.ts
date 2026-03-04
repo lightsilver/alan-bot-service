@@ -58,6 +58,13 @@ function seedConfig(workspacePath: string): void {
           ],
           on_complete: { action: 'disable_secondary' },
         },
+        retired_goal: {
+          id: 'retired_goal',
+          enabled: false,
+          confidence_threshold: 0.7,
+          completion: [],
+          on_complete: { action: 'none' },
+        },
       },
     }, null, 2),
     'utf-8',
@@ -97,10 +104,14 @@ describe('GoalRuntimeStore', () => {
     });
 
     expect(r2.switched_to_baseline).toBe(true);
+    expect(r2.transition?.reason).toBe('primary_completed_switch_to_baseline');
+    expect(r2.transition?.details?.goal_id).toBe('pet_bonding');
 
     const state = store.getUserState('user-1');
     expect(state.active.source).toBe('baseline');
     expect(state.active.primary_goal_id).toBe('school_crush');
+    expect(state.last_audit?.reason).toBe('primary_completed_switch_to_baseline');
+    expect(state.audit_log.length).toBeGreaterThanOrEqual(2);
   });
 
   it('disables commercial secondary goal when purchase occurs within default 7-day window', () => {
@@ -128,5 +139,111 @@ describe('GoalRuntimeStore', () => {
     expect(state.active.secondary_goal_id).toBeUndefined();
     expect(state.progress.upsell_gift?.completed).toBe(true);
     expect(state.progress.upsell_gift?.confidence).toBeGreaterThanOrEqual(0.7);
+    expect(state.last_audit?.reason).toBe('secondary_completed_disabled');
+  });
+
+  it('swaps mission primary/secondary and writes audit log entry', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-3', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+
+    const swapped = store.swapMissionGoals('user-3');
+    expect(swapped.swapped).toBe(true);
+    expect(swapped.state.active.primary_goal_id).toBe('upsell_gift');
+    expect(swapped.state.active.secondary_goal_id).toBe('pet_bonding');
+    expect(swapped.transition?.reason).toBe('mission_swapped');
+
+    const state = store.getUserState('user-3');
+    expect(state.active.primary_goal_id).toBe('upsell_gift');
+    expect(state.active.secondary_goal_id).toBe('pet_bonding');
+    expect(state.last_audit?.reason).toBe('mission_swapped');
+  });
+
+  it('returns swapped=false when no mission secondary goal exists', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    const result = store.swapMissionGoals('user-4');
+
+    expect(result.swapped).toBe(false);
+    expect(result.state.active.source).toBe('baseline');
+  });
+
+  it('returns filtered and latest-first audit records with limit', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-5', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+    store.swapMissionGoals('user-5');
+    store.clearMission('user-5');
+
+    const filtered = store.getUserAudit('user-5', {
+      reason: 'mission_swapped',
+      limit: 5,
+    });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.reason).toBe('mission_swapped');
+
+    const limited = store.getUserAudit('user-5', { limit: 2 });
+    expect(limited).toHaveLength(2);
+    // latest-first: clear happens after swap
+    expect(limited[0]?.reason).toBe('mission_cleared');
+  });
+
+  it('rejects mission set when goal id is not defined in config', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    expect(() => store.setMission('user-6', {
+      primary_goal_id: 'unknown_goal',
+      secondary_goal_id: 'upsell_gift',
+    })).toThrow('primary_goal_id "unknown_goal" is not defined in goals config');
+  });
+
+  it('rejects mission set when goal id is disabled in config', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    expect(() => store.setMission('user-7', {
+      primary_goal_id: 'retired_goal',
+      secondary_goal_id: 'upsell_gift',
+    })).toThrow('primary_goal_id "retired_goal" is disabled');
+  });
+
+  it('self-heals invalid mission state to baseline and records audit', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals-state.json'),
+      JSON.stringify({
+        users: {
+          'user-invalid': {
+            active: {
+              source: 'mission',
+              primary_goal_id: 'unknown_goal',
+              secondary_goal_id: 'upsell_gift',
+            },
+            mission: {
+              primary_goal_id: 'unknown_goal',
+              secondary_goal_id: 'upsell_gift',
+            },
+            progress: {},
+            audit_log: [],
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const store = new GoalRuntimeStore(tmpDir);
+    const state = store.getUserState('user-invalid');
+
+    expect(state.active.source).toBe('baseline');
+    expect(state.active.primary_goal_id).toBe('school_crush');
+    expect(state.mission).toBeUndefined();
+    expect(state.last_audit?.reason).toBe('mission_invalid_reset_to_baseline');
+    expect(String(state.last_audit?.details?.error ?? '')).toContain('unknown_goal');
+
+    const audit = store.getUserAudit('user-invalid', {
+      reason: 'mission_invalid_reset_to_baseline',
+      limit: 5,
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.reason).toBe('mission_invalid_reset_to_baseline');
   });
 });

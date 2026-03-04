@@ -10,6 +10,7 @@ import type { AlanEngine } from '../engine.js';
 import type { TriggerType } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
 import type { EmotionDimension } from '../../types/index.js';
+import type { GoalAuditReason } from '../../goals/runtime.js';
 
 interface QuickEvalRequest {
   prompts?: string[];
@@ -111,6 +112,10 @@ export function adminRoutes(engine: AlanEngine) {
     secondary_goal_id?: string;
   };
 
+  type GoalMissionSwapBody = {
+    user_id?: string;
+  };
+
   function resolveUserId(raw: string | undefined): string {
     if (!raw) return 'default';
     const normalized = raw.trim();
@@ -122,6 +127,27 @@ export function adminRoutes(engine: AlanEngine) {
     return Number.isFinite(limitRaw)
       ? Math.min(Math.max(Math.floor(limitRaw), 0), 200)
       : fallback;
+  }
+
+  function attachClientIdMetadata(
+    req: Request,
+    metadata: Record<string, unknown> | undefined,
+  ): Record<string, unknown> | undefined {
+    const clientId = req.headers.get('x-alan-client-id')?.trim();
+    if (!clientId) return metadata;
+    return {
+      ...(metadata ?? {}),
+      client_id: clientId,
+    };
+  }
+
+  function isGoalAuditReason(value: string | undefined): value is GoalAuditReason {
+    return value === 'mission_set'
+      || value === 'mission_cleared'
+      || value === 'mission_swapped'
+      || value === 'mission_invalid_reset_to_baseline'
+      || value === 'primary_completed_switch_to_baseline'
+      || value === 'secondary_completed_disabled';
   }
 
   app.post('/admin/reimport', async (c) => {
@@ -201,7 +227,7 @@ export function adminRoutes(engine: AlanEngine) {
         trigger: body.trigger ?? 'user_message',
         content: body.content,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: body.metadata,
+        metadata: attachClientIdMetadata(c.req.raw, body.metadata),
       });
 
       return c.json({
@@ -212,6 +238,7 @@ export function adminRoutes(engine: AlanEngine) {
         actions: result.actions,
         impulse: result.impulse,
         emotion: result.emotion,
+        goal_runtime: result.goal_runtime,
         metrics: result.metrics,
         reply: result.reply ?? null,
       });
@@ -390,6 +417,35 @@ export function adminRoutes(engine: AlanEngine) {
     });
   });
 
+  app.get('/admin/goals/audit', (c) => {
+    const userId = resolveUserId(c.req.query('user_id'));
+    const limitRaw = Number.parseInt(c.req.query('limit') ?? '20', 10);
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(200, limitRaw))
+      : 20;
+    const reasonRaw = c.req.query('reason')?.trim();
+    if (reasonRaw && !isGoalAuditReason(reasonRaw)) {
+      return c.json({
+        status: 'error',
+        message: 'reason is invalid',
+      }, 400);
+    }
+
+    const reason = reasonRaw && isGoalAuditReason(reasonRaw)
+      ? reasonRaw
+      : undefined;
+    const audit = engine.getGoalAudit(userId, {
+      limit,
+      reason,
+    });
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      count: audit.length,
+      audit,
+    });
+  });
+
   app.post('/admin/goals/mission', async (c) => {
     const body = await c.req.json<GoalMissionBody>().catch(() => null);
     const userId = resolveUserId(body?.user_id);
@@ -402,17 +458,34 @@ export function adminRoutes(engine: AlanEngine) {
         message: 'primary_goal_id is required',
       }, 400);
     }
+    if (secondaryGoalId && secondaryGoalId === primaryGoalId) {
+      return c.json({
+        status: 'error',
+        message: 'secondary_goal_id must differ from primary_goal_id',
+      }, 400);
+    }
 
-    const state = engine.setMissionGoals(userId, {
-      primary_goal_id: primaryGoalId,
-      secondary_goal_id: secondaryGoalId || undefined,
-    });
+    try {
+      const state = engine.setMissionGoals(userId, {
+        primary_goal_id: primaryGoalId,
+        secondary_goal_id: secondaryGoalId || undefined,
+      });
 
-    return c.json({
-      status: 'ok',
-      user_id: userId,
-      ...state,
-    });
+      return c.json({
+        status: 'ok',
+        user_id: userId,
+        ...state,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const isValidationError = message.includes('goal_id')
+        || message.includes('primary_goal_id')
+        || message.includes('secondary_goal_id');
+      return c.json({
+        status: 'error',
+        message,
+      }, isValidationError ? 400 : 500);
+    }
   });
 
   app.post('/admin/goals/mission/clear', async (c) => {
@@ -423,6 +496,28 @@ export function adminRoutes(engine: AlanEngine) {
       status: 'ok',
       user_id: userId,
       ...state,
+    });
+  });
+
+  app.post('/admin/goals/mission/swap', async (c) => {
+    const body = await c.req.json<GoalMissionSwapBody>().catch(() => null);
+    const userId = resolveUserId(body?.user_id);
+    const result = engine.swapMissionGoals(userId);
+    if (!result.swapped) {
+      return c.json({
+        status: 'error',
+        message: 'active mission with secondary_goal_id is required to swap',
+        user_id: userId,
+        ...result.state,
+      }, 400);
+    }
+
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      swapped: true,
+      transition: result.transition,
+      ...result.state,
     });
   });
 
@@ -652,6 +747,9 @@ async function runEvalCase(
       trigger: 'user_message',
       content: prompt,
       timestamp: new Date().toISOString(),
+      metadata: {
+        client_id: `admin-eval:${evalCase.id}`,
+      },
     });
     alanReplies.push({
       prompt,

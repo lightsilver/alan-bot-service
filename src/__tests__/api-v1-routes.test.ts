@@ -111,7 +111,7 @@ describe('api-v1 routes', () => {
     [
       {
         name: 'returns health payload in envelope format',
-        request: ({ app }) => app.request('http://local/api/v1/health'),
+        request: async ({ app }) => await app.request('http://local/api/v1/health'),
         assert: ({ response, payload }) => {
           const body = payload as Envelope<{ status: string; uptime_s: number }>;
           expect(response.status).toBe(200);
@@ -122,8 +122,8 @@ describe('api-v1 routes', () => {
       },
       {
         name: 'returns 400 for chat/messages when message is missing',
-        request: ({ app }) =>
-          app.request('http://local/api/v1/chat/messages', {
+        request: async ({ app }) =>
+          await app.request('http://local/api/v1/chat/messages', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({}),
@@ -186,6 +186,31 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(400);
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
+  });
+
+  it('includes goal runtime metadata in chat response payload', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'goal-meta-user',
+      },
+      body: JSON.stringify({ message: 'goal runtime check' }),
+    });
+    const payload = await res.json() as Envelope<{
+      goal_runtime?: {
+        user_id: string;
+        before: { source: string; primary_goal_id: string };
+        after: { source: string; primary_goal_id: string };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.goal_runtime?.user_id).toBe('goal-meta-user');
+    expect(payload.data.goal_runtime?.before.source).toBeDefined();
+    expect(payload.data.goal_runtime?.after.primary_goal_id).toBeDefined();
   });
 
   it('injects x-alan-client-id into chat metadata for per-user goal scope', async () => {
@@ -516,10 +541,29 @@ describe('api-v1 routes', () => {
     const getRes = await app.request('http://local/api/v1/goals/state?user_id=u-goal');
     const getPayload = await getRes.json() as Envelope<{
       active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+      audit_log: Array<{ reason: string }>;
     }>;
     expect(getRes.status).toBe(200);
     expect(getPayload.ok).toBe(true);
     expect(getPayload.data.active.source).toBe('mission');
+    expect(getPayload.data.audit_log.some((entry) => entry.reason === 'mission_set')).toBe(true);
+
+    const swapRes = await app.request('http://local/api/v1/goals/mission/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'u-goal' }),
+    });
+    const swapPayload = await swapRes.json() as Envelope<{
+      swapped: boolean;
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+      transition?: { reason: string };
+    }>;
+    expect(swapRes.status).toBe(200);
+    expect(swapPayload.ok).toBe(true);
+    expect(swapPayload.data.swapped).toBe(true);
+    expect(swapPayload.data.active.primary_goal_id).toBe('upsell_gift');
+    expect(swapPayload.data.active.secondary_goal_id).toBe('pet_bonding');
+    expect(swapPayload.data.transition?.reason).toBe('mission_swapped');
 
     const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
       method: 'POST',
@@ -533,6 +577,206 @@ describe('api-v1 routes', () => {
     expect(clearPayload.ok).toBe(true);
     expect(clearPayload.data.active.source).toBe('baseline');
     expect(clearPayload.data.active.primary_goal_id).toBe('school_crush');
+
+    const postClearStateRes = await app.request('http://local/api/v1/goals/state?user_id=u-goal');
+    const postClearState = await postClearStateRes.json() as Envelope<{
+      last_audit?: { reason: string };
+    }>;
+    expect(postClearStateRes.status).toBe(200);
+    expect(postClearState.ok).toBe(true);
+    expect(postClearState.data.last_audit?.reason).toBe('mission_cleared');
+  });
+
+  it('returns 400 when mission primary and secondary goals are identical', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'u-goal',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'pet_bonding',
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('secondary_goal_id must differ');
+  });
+
+  it('returns 400 when mission goal id is not defined in config', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'u-goal',
+        primary_goal_id: 'unknown_goal',
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('not defined in goals config');
+  });
+
+  it('uses x-alan-client-id as default goal user scope for goal APIs', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'header-user-77',
+      },
+      body: JSON.stringify({
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      user_id: string;
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.user_id).toBe('header-user-77');
+    expect(setPayload.data.active.source).toBe('mission');
+
+    const getRes = await app.request('http://local/api/v1/goals/state', {
+      headers: {
+        'x-alan-client-id': 'header-user-77',
+      },
+    });
+    const getPayload = await getRes.json() as Envelope<{
+      user_id: string;
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.user_id).toBe('header-user-77');
+    expect(getPayload.data.active.primary_goal_id).toBe('pet_bonding');
+
+    const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'header-user-77',
+      },
+      body: JSON.stringify({}),
+    });
+    const clearPayload = await clearRes.json() as Envelope<{
+      user_id: string;
+      active: { source: string; primary_goal_id: string };
+    }>;
+    expect(clearRes.status).toBe(200);
+    expect(clearPayload.ok).toBe(true);
+    expect(clearPayload.data.user_id).toBe('header-user-77');
+    expect(clearPayload.data.active.source).toBe('baseline');
+    expect(clearPayload.data.active.primary_goal_id).toBe('school_crush');
+  });
+
+  it('returns goal audit records via api-v1 with header-scoped user fallback', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'audit-user-88',
+      },
+      body: JSON.stringify({
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    expect(setRes.status).toBe(200);
+
+    const auditRes = await app.request(
+      'http://local/api/v1/goals/audit?reason=mission_set&limit=5',
+      {
+        headers: {
+          'x-alan-client-id': 'audit-user-88',
+        },
+      },
+    );
+    const auditPayload = await auditRes.json() as Envelope<{
+      user_id: string;
+      count: number;
+      audit: Array<{ reason: string; user_id: string }>;
+    }>;
+    expect(auditRes.status).toBe(200);
+    expect(auditPayload.ok).toBe(true);
+    expect(auditPayload.data.user_id).toBe('audit-user-88');
+    expect(auditPayload.data.count).toBeGreaterThanOrEqual(1);
+    expect(auditPayload.data.audit[0]?.reason).toBe('mission_set');
+    expect(auditPayload.data.audit[0]?.user_id).toBe('audit-user-88');
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
@@ -788,8 +1032,50 @@ describe('api-v1 routes', () => {
 
   it('exports debug bundle via api-v1 debug/export route', async () => {
     const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+    const setMissionRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'export-goal-user',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    expect(setMissionRes.status).toBe(200);
+
     const res = await app.request(
-      'http://local/api/v1/debug/export?metrics_last=1&traces_last=1&sessions_limit=1&messages_limit=1',
+      'http://local/api/v1/debug/export?metrics_last=1&traces_last=1&sessions_limit=1&messages_limit=1&goal_user_id=export-goal-user&goal_audit_limit=5',
     );
     const payload = await res.json() as Envelope<{
       generated_at: string;
@@ -797,6 +1083,11 @@ describe('api-v1 routes', () => {
       runtime: { uptime_s: number };
       config: { api_keys_masked?: { parse_llm?: string } };
       manifests: Record<string, unknown>;
+      goals: {
+        user_id: string;
+        active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+        audit: Array<{ reason: string }>;
+      };
     }>;
 
     expect(res.status).toBe(200);
@@ -806,6 +1097,82 @@ describe('api-v1 routes', () => {
     expect(typeof payload.data.runtime.uptime_s).toBe('number');
     expect(payload.data.manifests).toHaveProperty('cards');
     expect(payload.data.manifests).toHaveProperty('models');
+    expect(payload.data.goals.user_id).toBe('export-goal-user');
+    expect(payload.data.goals.active.source).toBe('mission');
+    expect(payload.data.goals.active.primary_goal_id).toBe('pet_bonding');
+    expect(payload.data.goals.audit[0]?.reason).toBe('mission_set');
+  });
+
+  it('filters mission self-heal audit reason in debug export goal bundle', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals-state.json'),
+      JSON.stringify({
+        users: {
+          'invalid-goal-user': {
+            active: {
+              source: 'mission',
+              primary_goal_id: 'unknown_goal',
+            },
+            mission: {
+              primary_goal_id: 'unknown_goal',
+            },
+            progress: {},
+            audit_log: [],
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const res = await app.request(
+      'http://local/api/v1/debug/export?goal_user_id=invalid-goal-user&goal_audit_reason=mission_invalid_reset_to_baseline&goal_audit_limit=5',
+    );
+    const payload = await res.json() as Envelope<{
+      goals: {
+        active: { source: string; primary_goal_id: string };
+        audit: Array<{ reason: string; details?: { error?: string } }>;
+        audit_count: number;
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.goals.active.source).toBe('baseline');
+    expect(payload.data.goals.active.primary_goal_id).toBe('school_crush');
+    expect(payload.data.goals.audit_count).toBe(1);
+    expect(payload.data.goals.audit[0]?.reason).toBe('mission_invalid_reset_to_baseline');
+    expect(payload.data.goals.audit[0]?.details?.error).toContain('unknown_goal');
+  });
+
+  it('returns validation error when debug export goal_audit_reason is invalid', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/debug/export?goal_audit_reason=invalid_reason',
+    );
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('goal_audit_reason is invalid');
   });
 
   it('normalizes debug simulate server errors with v1 error envelope', async () => {

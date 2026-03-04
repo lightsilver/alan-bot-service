@@ -13,6 +13,7 @@ import { combineSignals } from '../../wi-engine/combiner.js';
 import type { SignalScores } from '../../wi-engine/combiner.js';
 import { activateEntries } from '../../wi-engine/activation.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
+import type { GoalAuditReason } from '../../goals/runtime.js';
 
 function asInt(value: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -40,6 +41,15 @@ function maskSecret(value: string | undefined): string | undefined {
   if (!value) return undefined;
   if (value.length <= 8) return '***';
   return `${value.slice(0, 4)}***${value.slice(-4)}`;
+}
+
+function isGoalAuditReason(value: string | undefined): value is GoalAuditReason {
+  return value === 'mission_set'
+    || value === 'mission_cleared'
+    || value === 'mission_swapped'
+    || value === 'mission_invalid_reset_to_baseline'
+    || value === 'primary_completed_switch_to_baseline'
+    || value === 'secondary_completed_disabled';
 }
 
 interface FaultPreset {
@@ -438,6 +448,23 @@ export function debugRoutes(engine: AlanEngine) {
       const tracesLast = asInt(c.req.query('traces_last'), 50, 1, 500);
       const sessionsLimit = asInt(c.req.query('sessions_limit'), 20, 1, 200);
       const messagesLimit = asInt(c.req.query('messages_limit'), 200, 1, 2000);
+      const goalAuditLimit = asInt(c.req.query('goal_audit_limit'), 20, 1, 200);
+      const goalUserIdRaw = c.req.query('goal_user_id')?.trim();
+      const goalUserId = goalUserIdRaw && goalUserIdRaw.length > 0
+        ? goalUserIdRaw
+        : 'default';
+      const goalAuditReasonRaw = c.req.query('goal_audit_reason')?.trim();
+      if (goalAuditReasonRaw && !isGoalAuditReason(goalAuditReasonRaw)) {
+        return c.json({ error: 'goal_audit_reason is invalid' }, 400);
+      }
+      const goalAuditReason = goalAuditReasonRaw && isGoalAuditReason(goalAuditReasonRaw)
+        ? goalAuditReasonRaw
+        : undefined;
+      const goalState = engine.getGoalState(goalUserId);
+      const goalAudit = engine.getGoalAudit(goalUserId, {
+        limit: goalAuditLimit,
+        reason: goalAuditReason,
+      });
 
       const cardManifestPath = path.join(wsPath, 'internal', 'cards', 'manifest.json');
       const worldbookManifestPath = path.join(wsPath, 'internal', 'worldbooks', 'manifest.json');
@@ -479,6 +506,15 @@ export function debugRoutes(engine: AlanEngine) {
         runtime: {
           uptime_s: Math.floor(process.uptime()),
           now: new Date().toISOString(),
+        },
+        goals: {
+          user_id: goalUserId,
+          active: goalState.active,
+          mission: goalState.mission,
+          progress: goalState.progress,
+          last_audit: goalState.last_audit ?? null,
+          audit: goalAudit,
+          audit_count: goalAudit.length,
         },
         state: {
           emotion: engine.emotionStore.read(wsPath),
