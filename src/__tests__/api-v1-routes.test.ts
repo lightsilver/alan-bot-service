@@ -587,6 +587,93 @@ describe('api-v1 routes', () => {
     expect(postClearState.data.last_audit?.reason).toBe('mission_cleared');
   });
 
+  it('uses x-alan-client-id as default goal user scope for goal APIs', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'header-user-77',
+      },
+      body: JSON.stringify({
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      user_id: string;
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.user_id).toBe('header-user-77');
+    expect(setPayload.data.active.source).toBe('mission');
+
+    const getRes = await app.request('http://local/api/v1/goals/state', {
+      headers: {
+        'x-alan-client-id': 'header-user-77',
+      },
+    });
+    const getPayload = await getRes.json() as Envelope<{
+      user_id: string;
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.user_id).toBe('header-user-77');
+    expect(getPayload.data.active.primary_goal_id).toBe('pet_bonding');
+
+    const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'header-user-77',
+      },
+      body: JSON.stringify({}),
+    });
+    const clearPayload = await clearRes.json() as Envelope<{
+      user_id: string;
+      active: { source: string; primary_goal_id: string };
+    }>;
+    expect(clearRes.status).toBe(200);
+    expect(clearPayload.ok).toBe(true);
+    expect(clearPayload.data.user_id).toBe('header-user-77');
+    expect(clearPayload.data.active.source).toBe('baseline');
+    expect(clearPayload.data.active.primary_goal_id).toBe('school_crush');
+  });
+
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
     const app = createApiV1TestApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);

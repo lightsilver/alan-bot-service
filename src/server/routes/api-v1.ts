@@ -104,6 +104,16 @@ type ChatMessageBody = {
   metadata?: Record<string, unknown>;
 };
 
+type GoalMissionBody = {
+  user_id?: string;
+  primary_goal_id?: string;
+  secondary_goal_id?: string;
+};
+
+type GoalUserBody = {
+  user_id?: string;
+};
+
 function attachClientIdMetadata(
   req: Request,
   metadata: Record<string, unknown> | undefined,
@@ -114,6 +124,16 @@ function attachClientIdMetadata(
     ...(metadata ?? {}),
     client_id: clientId,
   };
+}
+
+function resolveClientUserId(
+  req: Request,
+  explicitUserId?: string,
+): string | undefined {
+  const explicit = explicitUserId?.trim();
+  if (explicit) return explicit;
+  const clientId = req.headers.get('x-alan-client-id')?.trim();
+  return clientId || undefined;
 }
 
 export function apiV1Routes(
@@ -458,23 +478,50 @@ export function apiV1Routes(
 
   // ---- Goals ----
   app.get('/api/v1/goals/state', async (c) => {
-    const search = new URL(c.req.raw.url).search;
+    const reqUrl = new URL(c.req.raw.url);
+    const queryUserId = reqUrl.searchParams.get('user_id') ?? undefined;
+    const resolvedUserId = resolveClientUserId(c.req.raw, queryUserId);
+    const search = resolvedUserId
+      ? `?user_id=${encodeURIComponent(resolvedUserId)}`
+      : reqUrl.search;
     const res = await forward(adminApp, `/admin/goals/state${search}`, c, 'GET');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/goals/mission', async (c) => {
-    const res = await forward(adminApp, '/admin/goals/mission', c, 'POST');
+    const body = await c.req.json<GoalMissionBody>().catch(() => ({} as GoalMissionBody));
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const requestBody: GoalMissionBody = {
+      ...body,
+      user_id: resolvedUserId,
+    };
+    const res = await adminApp.request(new Request('http://internal/admin/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestBody),
+    }));
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/goals/mission/clear', async (c) => {
-    const res = await forward(adminApp, '/admin/goals/mission/clear', c, 'POST');
+    const body = await c.req.json<GoalUserBody>().catch(() => ({} as GoalUserBody));
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const res = await adminApp.request(new Request('http://internal/admin/goals/mission/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: resolvedUserId }),
+    }));
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/goals/mission/swap', async (c) => {
-    const res = await forward(adminApp, '/admin/goals/mission/swap', c, 'POST');
+    const body = await c.req.json<GoalUserBody>().catch(() => ({} as GoalUserBody));
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const res = await adminApp.request(new Request('http://internal/admin/goals/mission/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: resolvedUserId }),
+    }));
     return wrapForward(c, res);
   });
 
