@@ -2,6 +2,7 @@
   "required_status_checks": {
     "strict": true,
     "contexts": [
+      "E2E / eval-harness-exit-codes",
       "E2E / backend-e2e",
       "E2E / dashboard-e2e"
     ]

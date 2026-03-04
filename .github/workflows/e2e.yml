@@ -11,6 +11,31 @@ permissions:
   contents: read
 
 jobs:
+  eval-harness-exit-codes:
+    name: eval-harness-exit-codes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify eval harness gate exit codes
+        run: npm run test:companion:exit-codes
+
+      - name: Label eval harness failure
+        if: failure()
+        run: echo "::error title=behavior-regression::Eval harness gate exit-code checks failed."
+
   backend-e2e:
     name: backend-e2e
     runs-on: ubuntu-latest
