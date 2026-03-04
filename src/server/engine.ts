@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { AlanConfig } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
@@ -53,6 +54,7 @@ interface AlanEngineOptions {
 type ActiveProactiveTriggerType = Exclude<TriggerType, 'none'>;
 
 export interface ProactiveRuntimePolicy {
+  template_id?: string;
   cooldown_hours_by_type: Partial<Record<ActiveProactiveTriggerType, number>>;
   quiet_hours: {
     enabled: boolean;
@@ -65,9 +67,27 @@ export interface ProactiveRuntimePolicy {
 }
 
 type ProactivePolicyPatch = {
+  template_id?: string;
   cooldown_hours_by_type?: Partial<Record<ActiveProactiveTriggerType, number>>;
   quiet_hours?: Partial<ProactiveRuntimePolicy['quiet_hours']>;
 };
+
+export interface ProactivePolicyTemplate {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface ProactivePolicyAuditEntry {
+  id: string;
+  timestamp: string;
+  action: 'update' | 'reset' | 'apply_template';
+  template_id?: string;
+  actor?: string;
+  reason?: string;
+  patch?: ProactivePolicyPatch;
+  policy: ProactiveRuntimePolicy;
+}
 
 const DEFAULT_PROACTIVE_COOLDOWN_HOURS: Record<ActiveProactiveTriggerType, number> = {
   emotion: 4,
@@ -78,6 +98,77 @@ const DEFAULT_PROACTIVE_COOLDOWN_HOURS: Record<ActiveProactiveTriggerType, numbe
 
 const DEFAULT_PROACTIVE_QUIET_ALLOW_TYPES: ActiveProactiveTriggerType[] = [
   'commitment_due',
+];
+
+const PROACTIVE_POLICY_TEMPLATES: Array<{
+  id: string;
+  label: string;
+  description: string;
+  patch: ProactivePolicyPatch;
+}> = [
+  {
+    id: 'companion_default',
+    label: 'Companion Default',
+    description: 'Balanced companion pacing with low night disturbance.',
+    patch: {
+      template_id: 'companion_default',
+      cooldown_hours_by_type: {
+        emotion: 4,
+        idle: 8,
+        night_checkin: 12,
+        commitment_due: 2,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+    },
+  },
+  {
+    id: 'quiet_mode',
+    label: 'Quiet Mode',
+    description: 'Prioritize non-interruption and conservative outreach windows.',
+    patch: {
+      template_id: 'quiet_mode',
+      cooldown_hours_by_type: {
+        emotion: 6,
+        idle: 12,
+        night_checkin: 18,
+        commitment_due: 4,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 22,
+        end_hour: 8,
+        urgent_confidence: 0.97,
+        allow_types: ['commitment_due'],
+      },
+    },
+  },
+  {
+    id: 'reengage_mode',
+    label: 'Reengage Mode',
+    description: 'Increase re-engagement pace while keeping safety guardrails.',
+    patch: {
+      template_id: 'reengage_mode',
+      cooldown_hours_by_type: {
+        emotion: 2,
+        idle: 4,
+        night_checkin: 8,
+        commitment_due: 1.5,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.85,
+        allow_types: ['commitment_due', 'emotion'],
+      },
+    },
+  },
 ];
 
 export class AlanEngine {
@@ -99,6 +190,7 @@ export class AlanEngine {
   private readonly lifeLoopStatePath: string;
   private readonly proactiveStatePath: string;
   private readonly proactivePolicyPath: string;
+  private readonly proactivePolicyAuditPath: string;
   private readonly memoryExtractionProfilePath: string;
   private proactivePolicy: ProactiveRuntimePolicy;
 
@@ -120,6 +212,11 @@ export class AlanEngine {
       config.workspace_path,
       'internal',
       'proactive-policy.json',
+    );
+    this.proactivePolicyAuditPath = path.join(
+      config.workspace_path,
+      'internal',
+      'proactive-policy-audit.jsonl',
     );
     this.memoryExtractionProfilePath = path.join(
       config.workspace_path,
@@ -419,21 +516,86 @@ export class AlanEngine {
     };
   }
 
-  updateProactivePolicy(patch: ProactivePolicyPatch): ProactiveRuntimePolicy {
-    this.proactivePolicy = this.mergeProactivePolicy(this.proactivePolicy, patch);
+  listProactivePolicyTemplates(): ProactivePolicyTemplate[] {
+    return PROACTIVE_POLICY_TEMPLATES.map((template) => ({
+      id: template.id,
+      label: template.label,
+      description: template.description,
+    }));
+  }
+
+  applyProactivePolicyTemplate(
+    templateId: string,
+    metadata?: { actor?: string; reason?: string },
+  ): ProactiveRuntimePolicy | null {
+    const template = PROACTIVE_POLICY_TEMPLATES.find((item) => item.id === templateId);
+    if (!template) return null;
+    this.proactivePolicy = this.mergeProactivePolicy(
+      this.defaultProactivePolicy(),
+      template.patch,
+    );
     this.writeProactivePolicy(this.proactivePolicy);
+    this.writeProactivePolicyAudit({
+      action: 'apply_template',
+      template_id: template.id,
+      actor: metadata?.actor,
+      reason: metadata?.reason,
+      patch: template.patch,
+      policy: this.proactivePolicy,
+    });
     return this.proactivePolicy;
   }
 
-  resetProactivePolicy(): ProactiveRuntimePolicy {
-    this.proactivePolicy = this.defaultProactivePolicy();
+  getProactivePolicyAudit(limit = 20): ProactivePolicyAuditEntry[] {
+    const safeLimit = Number.isFinite(limit)
+      ? Math.min(Math.max(Math.trunc(limit), 1), 200)
+      : 20;
     try {
-      if (fs.existsSync(this.proactivePolicyPath)) {
-        fs.unlinkSync(this.proactivePolicyPath);
+      if (!fs.existsSync(this.proactivePolicyAuditPath)) return [];
+      const raw = fs.readFileSync(this.proactivePolicyAuditPath, 'utf-8').trim();
+      if (!raw) return [];
+      const lines = raw.split('\n');
+      const records: ProactivePolicyAuditEntry[] = [];
+      for (let i = lines.length - 1; i >= 0 && records.length < safeLimit; i--) {
+        try {
+          records.push(JSON.parse(lines[i]) as ProactivePolicyAuditEntry);
+        } catch {
+          // ignore malformed jsonl lines
+        }
       }
+      return records;
     } catch {
-      // best-effort cleanup
+      return [];
     }
+  }
+
+  updateProactivePolicy(
+    patch: ProactivePolicyPatch,
+    metadata?: { actor?: string; reason?: string },
+  ): ProactiveRuntimePolicy {
+    this.proactivePolicy = this.mergeProactivePolicy(this.proactivePolicy, patch);
+    this.writeProactivePolicy(this.proactivePolicy);
+    this.writeProactivePolicyAudit({
+      action: 'update',
+      template_id: this.proactivePolicy.template_id,
+      actor: metadata?.actor,
+      reason: metadata?.reason,
+      patch,
+      policy: this.proactivePolicy,
+    });
+    return this.proactivePolicy;
+  }
+
+  resetProactivePolicy(metadata?: { actor?: string; reason?: string }): ProactiveRuntimePolicy {
+    this.proactivePolicy = this.defaultProactivePolicy();
+    this.writeProactivePolicy(this.proactivePolicy);
+    this.writeProactivePolicyAudit({
+      action: 'reset',
+      template_id: this.proactivePolicy.template_id,
+      actor: metadata?.actor,
+      reason: metadata?.reason,
+      policy: this.proactivePolicy,
+    });
     return this.proactivePolicy;
   }
 
@@ -675,6 +837,7 @@ export class AlanEngine {
     };
 
     return {
+      template_id: 'companion_default',
       cooldown_hours_by_type,
       quiet_hours: {
         enabled: true,
@@ -717,6 +880,9 @@ export class AlanEngine {
     const quietPatch = patch.quiet_hours ?? {};
     const allowedTypes = this.normalizeAllowTypes(quietPatch.allow_types);
     return {
+      template_id: typeof patch.template_id === 'string'
+        ? patch.template_id
+        : base.template_id,
       cooldown_hours_by_type: {
         emotion: this.normalizePositiveNumber(
           cooldownPatch.emotion,
@@ -768,6 +934,25 @@ export class AlanEngine {
       );
     } catch {
       // best-effort persistence
+    }
+  }
+
+  private writeProactivePolicyAudit(
+    entry: Omit<ProactivePolicyAuditEntry, 'id' | 'timestamp'>,
+  ): void {
+    const record: ProactivePolicyAuditEntry = {
+      id: randomUUID(),
+      timestamp: new Date().toISOString(),
+      ...entry,
+    };
+    try {
+      fs.appendFileSync(
+        this.proactivePolicyAuditPath,
+        `${JSON.stringify(record)}\n`,
+        'utf-8',
+      );
+    } catch {
+      // best-effort audit persistence
     }
   }
 

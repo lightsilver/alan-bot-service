@@ -128,6 +128,13 @@ export function adminRoutes(engine: AlanEngine) {
       urgent_confidence?: number;
       allow_types?: Array<'emotion' | 'idle' | 'night_checkin' | 'commitment_due'>;
     };
+    actor?: string;
+    reason?: string;
+  };
+
+  type ProactiveTemplateApplyBody = {
+    actor?: string;
+    reason?: string;
   };
 
   function resolveUserId(raw: string | undefined): string {
@@ -392,6 +399,9 @@ export function adminRoutes(engine: AlanEngine) {
     const policy = engine.updateProactivePolicy({
       cooldown_hours_by_type: body.cooldown_hours_by_type,
       quiet_hours: body.quiet_hours,
+    }, {
+      actor: body.actor,
+      reason: body.reason,
     });
     return c.json({
       status: 'ok',
@@ -399,11 +409,60 @@ export function adminRoutes(engine: AlanEngine) {
     });
   });
 
-  app.post('/admin/proactive/policy/reset', (c) => {
-    const policy = engine.resetProactivePolicy();
+  app.post('/admin/proactive/policy/reset', async (c) => {
+    const body = await c.req.json<{ actor?: string; reason?: string }>().catch(
+      () => ({}) as { actor?: string; reason?: string },
+    );
+    const policy = engine.resetProactivePolicy({
+      actor: body.actor,
+      reason: body.reason,
+    });
     return c.json({
       status: 'ok',
       policy,
+    });
+  });
+
+  app.get('/admin/proactive/policy/templates', (c) => {
+    const templates = engine.listProactivePolicyTemplates();
+    return c.json({
+      status: 'ok',
+      templates,
+    });
+  });
+
+  app.post('/admin/proactive/policy/templates/:id/apply', async (c) => {
+    const templateId = c.req.param('id');
+    const body = await c.req.json<ProactiveTemplateApplyBody>().catch(
+      () => ({}) as ProactiveTemplateApplyBody,
+    );
+    const policy = engine.applyProactivePolicyTemplate(templateId, {
+      actor: body.actor,
+      reason: body.reason,
+    });
+    if (!policy) {
+      return c.json({
+        status: 'error',
+        message: 'template not found',
+      }, 404);
+    }
+    return c.json({
+      status: 'ok',
+      template_id: templateId,
+      policy,
+    });
+  });
+
+  app.get('/admin/proactive/policy/audit', (c) => {
+    const limitRaw = Number(c.req.query('limit') ?? '20');
+    const limit = Number.isFinite(limitRaw)
+      ? Math.min(Math.max(Math.floor(limitRaw), 1), 200)
+      : 20;
+    const entries = engine.getProactivePolicyAudit(limit);
+    return c.json({
+      status: 'ok',
+      entries,
+      total: entries.length,
     });
   });
 

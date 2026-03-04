@@ -383,6 +383,50 @@ describe('api-v1 routes', () => {
     expect(resetPayload.data.policy.quiet_hours.enabled).toBe(true);
   });
 
+  it('proxies proactive policy templates and audit APIs', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const templatesRes = await app.request('http://local/api/v1/proactive/policy/templates');
+    const templatesPayload = await templatesRes.json() as Envelope<{
+      templates: Array<{ id: string }>;
+    }>;
+    expect(templatesRes.status).toBe(200);
+    expect(templatesPayload.ok).toBe(true);
+    expect(templatesPayload.data.templates.length).toBeGreaterThan(0);
+
+    const applyRes = await app.request(
+      'http://local/api/v1/proactive/policy/templates/quiet_mode/apply',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actor: 'ops',
+          reason: 'qa-check',
+        }),
+      },
+    );
+    const applyPayload = await applyRes.json() as Envelope<{
+      template_id: string;
+      policy: {
+        template_id?: string;
+      };
+    }>;
+    expect(applyRes.status).toBe(200);
+    expect(applyPayload.ok).toBe(true);
+    expect(applyPayload.data.template_id).toBe('quiet_mode');
+    expect(applyPayload.data.policy.template_id).toBe('quiet_mode');
+
+    const auditRes = await app.request('http://local/api/v1/proactive/policy/audit?limit=5');
+    const auditPayload = await auditRes.json() as Envelope<{
+      entries: Array<{ template_id?: string; actor?: string }>;
+    }>;
+    expect(auditRes.status).toBe(200);
+    expect(auditPayload.ok).toBe(true);
+    expect(auditPayload.data.entries.length).toBeGreaterThan(0);
+    expect(auditPayload.data.entries[0]?.template_id).toBe('quiet_mode');
+    expect(auditPayload.data.entries[0]?.actor).toBe('ops');
+  });
+
   it('reloads memory extraction profile via api-v1 admin route', async () => {
     const app = createApiV1TestApp(engine);
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');

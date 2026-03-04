@@ -149,4 +149,33 @@ describe('AlanEngine proactive sink', () => {
     expect(info.policy.quiet_hours.enabled).toBe(false);
     engineB.destroy();
   });
+
+  it('applies policy template and records audit log', () => {
+    const engine = new AlanEngine(
+      makeConfig(tmpDir),
+      { proactiveSink: { enqueue() {} } },
+    );
+
+    const templates = engine.listProactivePolicyTemplates();
+    expect(templates.length).toBeGreaterThan(0);
+
+    const applied = engine.applyProactivePolicyTemplate(
+      'quiet_mode',
+      { actor: 'ops', reason: 'night experiment' },
+    );
+    expect(applied).not.toBeNull();
+    if (!applied) {
+      engine.destroy();
+      throw new Error('quiet_mode template should exist');
+    }
+    expect(applied.template_id).toBe('quiet_mode');
+
+    const audit = engine.getProactivePolicyAudit(10);
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit[0].action).toBe('apply_template');
+    expect(audit[0].template_id).toBe('quiet_mode');
+    expect(audit[0].actor).toBe('ops');
+
+    engine.destroy();
+  });
 });
