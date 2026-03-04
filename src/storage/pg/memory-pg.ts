@@ -30,6 +30,8 @@ export class StructuredMemoryPgStore {
   private readonly structured: StructuredMemoryStore;
   private readonly preloadLimit: number;
   private persistQueue: Promise<void> = Promise.resolve();
+  private pgStructuredTablesReady = false;
+  private lastPersistedSnapshot: StructuredMemorySnapshot | null = null;
 
   constructor(
     private readonly workspaceKey: string,
@@ -276,6 +278,9 @@ export class StructuredMemoryPgStore {
   }
 
   private async ensurePgStructuredTables(): Promise<void> {
+    if (this.pgStructuredTablesReady) {
+      return;
+    }
     await query(`
       CREATE TABLE IF NOT EXISTS alan_memory_facts (
         workspace_key TEXT NOT NULL,
@@ -330,6 +335,7 @@ export class StructuredMemoryPgStore {
         PRIMARY KEY (workspace_key, id)
       )
     `);
+    this.pgStructuredTablesReady = true;
   }
 
   private async loadFromPgStructuredTables(): Promise<boolean> {
@@ -413,22 +419,31 @@ export class StructuredMemoryPgStore {
       insertCommitment.run(commitment);
     }
 
+    this.lastPersistedSnapshot = readLocalSnapshot(this.db);
     return true;
   }
 
   private async persistSnapshotToPg(): Promise<void> {
+    await this.ensurePgStructuredTables();
     const snapshot = readLocalSnapshot(this.db);
+    const previous = this.lastPersistedSnapshot ?? emptySnapshot();
 
-    await query('DELETE FROM alan_memory_facts WHERE workspace_key = $1', [this.workspaceKey]);
-    await query('DELETE FROM alan_memory_episodes WHERE workspace_key = $1', [this.workspaceKey]);
-    await query('DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1', [this.workspaceKey]);
-    await query('DELETE FROM alan_memory_commitments WHERE workspace_key = $1', [this.workspaceKey]);
-
+    const previousFacts = mapById(previous.facts);
+    const currentFacts = mapById(snapshot.facts);
     for (const fact of snapshot.facts) {
+      const prev = previousFacts.get(fact.id);
+      if (prev && sameFact(prev, fact)) continue;
       await query(
         `INSERT INTO alan_memory_facts (
           workspace_key, id, key, value, confidence, source, updated_at, expires_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ON CONFLICT (workspace_key, id) DO UPDATE SET
+          key = excluded.key,
+          value = excluded.value,
+          confidence = excluded.confidence,
+          source = excluded.source,
+          updated_at = excluded.updated_at,
+          expires_at = excluded.expires_at`,
         [
           this.workspaceKey,
           fact.id,
@@ -441,11 +456,30 @@ export class StructuredMemoryPgStore {
         ],
       );
     }
+    for (const prev of previous.facts) {
+      if (currentFacts.has(prev.id)) continue;
+      await query(
+        'DELETE FROM alan_memory_facts WHERE workspace_key = $1 AND id = $2',
+        [this.workspaceKey, prev.id],
+      );
+    }
+
+    const previousEpisodes = mapById(previous.episodes);
+    const currentEpisodes = mapById(snapshot.episodes);
     for (const episode of snapshot.episodes) {
+      const prev = previousEpisodes.get(episode.id);
+      if (prev && sameEpisode(prev, episode)) continue;
       await query(
         `INSERT INTO alan_memory_episodes (
           workspace_key, id, summary, salience, tags, created_at, last_recalled_at, source
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ON CONFLICT (workspace_key, id) DO UPDATE SET
+          summary = excluded.summary,
+          salience = excluded.salience,
+          tags = excluded.tags,
+          created_at = excluded.created_at,
+          last_recalled_at = excluded.last_recalled_at,
+          source = excluded.source`,
         [
           this.workspaceKey,
           episode.id,
@@ -458,11 +492,30 @@ export class StructuredMemoryPgStore {
         ],
       );
     }
+    for (const prev of previous.episodes) {
+      if (currentEpisodes.has(prev.id)) continue;
+      await query(
+        'DELETE FROM alan_memory_episodes WHERE workspace_key = $1 AND id = $2',
+        [this.workspaceKey, prev.id],
+      );
+    }
+
+    const previousAffective = mapById(previous.affective);
+    const currentAffective = mapById(snapshot.affective);
     for (const item of snapshot.affective) {
+      const prev = previousAffective.get(item.id);
+      if (prev && sameAffective(prev, item)) continue;
       await query(
         `INSERT INTO alan_memory_affective_traces (
           workspace_key, id, emotion, valence, intensity, summary, created_at, source
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        ON CONFLICT (workspace_key, id) DO UPDATE SET
+          emotion = excluded.emotion,
+          valence = excluded.valence,
+          intensity = excluded.intensity,
+          summary = excluded.summary,
+          created_at = excluded.created_at,
+          source = excluded.source`,
         [
           this.workspaceKey,
           item.id,
@@ -475,11 +528,31 @@ export class StructuredMemoryPgStore {
         ],
       );
     }
+    for (const prev of previous.affective) {
+      if (currentAffective.has(prev.id)) continue;
+      await query(
+        'DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2',
+        [this.workspaceKey, prev.id],
+      );
+    }
+
+    const previousCommitments = mapById(previous.commitments);
+    const currentCommitments = mapById(snapshot.commitments);
     for (const commitment of snapshot.commitments) {
+      const prev = previousCommitments.get(commitment.id);
+      if (prev && sameCommitment(prev, commitment)) continue;
       await query(
         `INSERT INTO alan_memory_commitments (
           workspace_key, id, content, due_at, status, created_at, completed_at, source, last_reminded_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (workspace_key, id) DO UPDATE SET
+          content = excluded.content,
+          due_at = excluded.due_at,
+          status = excluded.status,
+          created_at = excluded.created_at,
+          completed_at = excluded.completed_at,
+          source = excluded.source,
+          last_reminded_at = excluded.last_reminded_at`,
         [
           this.workspaceKey,
           commitment.id,
@@ -493,6 +566,15 @@ export class StructuredMemoryPgStore {
         ],
       );
     }
+    for (const prev of previous.commitments) {
+      if (currentCommitments.has(prev.id)) continue;
+      await query(
+        'DELETE FROM alan_memory_commitments WHERE workspace_key = $1 AND id = $2',
+        [this.workspaceKey, prev.id],
+      );
+    }
+
+    this.lastPersistedSnapshot = cloneSnapshot(snapshot);
   }
 }
 
@@ -599,4 +681,78 @@ function readLocalSnapshot(db: Database.Database): StructuredMemorySnapshot {
     affective,
     commitments,
   };
+}
+
+function emptySnapshot(): StructuredMemorySnapshot {
+  return {
+    facts: [],
+    episodes: [],
+    affective: [],
+    commitments: [],
+  };
+}
+
+function cloneSnapshot(snapshot: StructuredMemorySnapshot): StructuredMemorySnapshot {
+  return {
+    facts: snapshot.facts.map((item) => ({ ...item })),
+    episodes: snapshot.episodes.map((item) => ({
+      ...item,
+      tags: [...item.tags],
+    })),
+    affective: snapshot.affective.map((item) => ({ ...item })),
+    commitments: snapshot.commitments.map((item) => ({ ...item })),
+  };
+}
+
+function mapById<T extends { id: number }>(rows: T[]): Map<number, T> {
+  const mapped = new Map<number, T>();
+  for (const row of rows) {
+    mapped.set(row.id, row);
+  }
+  return mapped;
+}
+
+function sameFact(a: FactMemory, b: FactMemory): boolean {
+  return a.key === b.key
+    && a.value === b.value
+    && a.confidence === b.confidence
+    && a.source === b.source
+    && a.updated_at === b.updated_at
+    && a.expires_at === b.expires_at;
+}
+
+function sameEpisode(a: EpisodeMemory, b: EpisodeMemory): boolean {
+  return a.summary === b.summary
+    && a.salience === b.salience
+    && a.created_at === b.created_at
+    && a.last_recalled_at === b.last_recalled_at
+    && a.source === b.source
+    && sameStringArray(a.tags, b.tags);
+}
+
+function sameAffective(a: AffectiveTraceMemory, b: AffectiveTraceMemory): boolean {
+  return a.emotion === b.emotion
+    && a.valence === b.valence
+    && a.intensity === b.intensity
+    && a.summary === b.summary
+    && a.created_at === b.created_at
+    && a.source === b.source;
+}
+
+function sameCommitment(a: CommitmentMemory, b: CommitmentMemory): boolean {
+  return a.content === b.content
+    && a.due_at === b.due_at
+    && a.status === b.status
+    && a.created_at === b.created_at
+    && a.completed_at === b.completed_at
+    && a.source === b.source
+    && a.last_reminded_at === b.last_reminded_at;
+}
+
+function sameStringArray(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }

@@ -93,16 +93,6 @@ const {
           }));
       }
 
-      if (text.includes('INSERT INTO alan_memory')) {
-        rows.push({
-          id: `row-${rows.length + 1}`,
-          workspace_key: String(params?.[0] ?? ''),
-          content: String(params?.[1] ?? ''),
-          created_at: String(params?.[2] ?? new Date().toISOString()),
-        });
-        return [];
-      }
-
       if (text.includes('SELECT id, key, value, confidence, source, updated_at, expires_at')
         && text.includes('FROM alan_memory_facts')) {
         const workspaceKey = String(params?.[0] ?? '');
@@ -135,11 +125,31 @@ const {
           .map((row) => ({ ...row }));
       }
 
+      if (text.includes('DELETE FROM alan_memory_facts WHERE workspace_key = $1 AND id = $2')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        const id = Number(params?.[1] ?? 0);
+        for (let i = factRows.length - 1; i >= 0; i--) {
+          if (factRows[i].workspace_key === workspaceKey && factRows[i].id === id) {
+            factRows.splice(i, 1);
+          }
+        }
+        return [];
+      }
       if (text.includes('DELETE FROM alan_memory_facts WHERE workspace_key = $1')) {
         const workspaceKey = String(params?.[0] ?? '');
         for (let i = facts.length - 1; i >= 0; i--) {
           if (facts[i].workspace_key === workspaceKey) {
             facts.splice(i, 1);
+          }
+        }
+        return [];
+      }
+      if (text.includes('DELETE FROM alan_memory_episodes WHERE workspace_key = $1 AND id = $2')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        const id = Number(params?.[1] ?? 0);
+        for (let i = episodeRows.length - 1; i >= 0; i--) {
+          if (episodeRows[i].workspace_key === workspaceKey && episodeRows[i].id === id) {
+            episodeRows.splice(i, 1);
           }
         }
         return [];
@@ -153,11 +163,31 @@ const {
         }
         return [];
       }
+      if (text.includes('DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        const id = Number(params?.[1] ?? 0);
+        for (let i = affectiveRows.length - 1; i >= 0; i--) {
+          if (affectiveRows[i].workspace_key === workspaceKey && affectiveRows[i].id === id) {
+            affectiveRows.splice(i, 1);
+          }
+        }
+        return [];
+      }
       if (text.includes('DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1')) {
         const workspaceKey = String(params?.[0] ?? '');
         for (let i = affective.length - 1; i >= 0; i--) {
           if (affective[i].workspace_key === workspaceKey) {
             affective.splice(i, 1);
+          }
+        }
+        return [];
+      }
+      if (text.includes('DELETE FROM alan_memory_commitments WHERE workspace_key = $1 AND id = $2')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        const id = Number(params?.[1] ?? 0);
+        for (let i = commitmentRows.length - 1; i >= 0; i--) {
+          if (commitmentRows[i].workspace_key === workspaceKey && commitmentRows[i].id === id) {
+            commitmentRows.splice(i, 1);
           }
         }
         return [];
@@ -173,7 +203,7 @@ const {
       }
 
       if (text.includes('INSERT INTO alan_memory_facts')) {
-        facts.push({
+        const row = {
           workspace_key: String(params?.[0] ?? ''),
           id: Number(params?.[1] ?? 0),
           key: String(params?.[2] ?? ''),
@@ -182,12 +212,20 @@ const {
           source: (params?.[5] as string | null) ?? null,
           updated_at: String(params?.[6] ?? ''),
           expires_at: (params?.[7] as string | null) ?? null,
-        });
+        };
+        const idx = facts.findIndex(
+          (item) => item.workspace_key === row.workspace_key && item.id === row.id,
+        );
+        if (idx >= 0) {
+          facts[idx] = row;
+        } else {
+          facts.push(row);
+        }
         return [];
       }
 
       if (text.includes('INSERT INTO alan_memory_episodes')) {
-        episodes.push({
+        const row = {
           workspace_key: String(params?.[0] ?? ''),
           id: Number(params?.[1] ?? 0),
           summary: String(params?.[2] ?? ''),
@@ -196,12 +234,20 @@ const {
           created_at: String(params?.[5] ?? ''),
           last_recalled_at: (params?.[6] as string | null) ?? null,
           source: (params?.[7] as string | null) ?? null,
-        });
+        };
+        const idx = episodes.findIndex(
+          (item) => item.workspace_key === row.workspace_key && item.id === row.id,
+        );
+        if (idx >= 0) {
+          episodes[idx] = row;
+        } else {
+          episodes.push(row);
+        }
         return [];
       }
 
       if (text.includes('INSERT INTO alan_memory_affective_traces')) {
-        affective.push({
+        const row = {
           workspace_key: String(params?.[0] ?? ''),
           id: Number(params?.[1] ?? 0),
           emotion: String(params?.[2] ?? ''),
@@ -210,12 +256,20 @@ const {
           summary: String(params?.[5] ?? ''),
           created_at: String(params?.[6] ?? ''),
           source: (params?.[7] as string | null) ?? null,
-        });
+        };
+        const idx = affective.findIndex(
+          (item) => item.workspace_key === row.workspace_key && item.id === row.id,
+        );
+        if (idx >= 0) {
+          affective[idx] = row;
+        } else {
+          affective.push(row);
+        }
         return [];
       }
 
       if (text.includes('INSERT INTO alan_memory_commitments')) {
-        commitments.push({
+        const row = {
           workspace_key: String(params?.[0] ?? ''),
           id: Number(params?.[1] ?? 0),
           content: String(params?.[2] ?? ''),
@@ -225,6 +279,24 @@ const {
           completed_at: (params?.[6] as string | null) ?? null,
           source: (params?.[7] as string | null) ?? null,
           last_reminded_at: (params?.[8] as string | null) ?? null,
+        };
+        const idx = commitments.findIndex(
+          (item) => item.workspace_key === row.workspace_key && item.id === row.id,
+        );
+        if (idx >= 0) {
+          commitments[idx] = row;
+        } else {
+          commitments.push(row);
+        }
+        return [];
+      }
+
+      if (/INSERT INTO alan_memory\s*\(/.test(text)) {
+        rows.push({
+          id: `row-${rows.length + 1}`,
+          workspace_key: String(params?.[0] ?? ''),
+          content: String(params?.[1] ?? ''),
+          created_at: String(params?.[2] ?? new Date().toISOString()),
         });
         return [];
       }
@@ -358,5 +430,10 @@ describe('StructuredMemoryPgStore', () => {
     expect(
       queryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO alan_memory_facts')),
     ).toBe(true);
+    expect(
+      queryMock.mock.calls.some(
+        (call) => String(call[0]).trim() === 'DELETE FROM alan_memory_facts WHERE workspace_key = $1',
+      ),
+    ).toBe(false);
   });
 });
