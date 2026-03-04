@@ -559,8 +559,12 @@ describe('StructuredMemoryPgStore', () => {
     expect(persisted?.value).toBe('C');
 
     const stats = store.getPersistStats();
+    expect(stats.flushAttempts).toBeGreaterThanOrEqual(1);
+    expect(stats.flushSuccesses).toBeGreaterThanOrEqual(1);
     expect(stats.flushRuns).toBeGreaterThanOrEqual(1);
     expect(stats.flushRuns).toBeLessThanOrEqual(2);
+    expect(stats.flushRuns).toBe(stats.flushSuccesses);
+    expect(stats.flushAttempts).toBeGreaterThanOrEqual(stats.flushSuccesses);
     expect(stats.factsUpserts).toBeGreaterThanOrEqual(1);
   });
 
@@ -615,7 +619,10 @@ describe('StructuredMemoryPgStore', () => {
     expect(hasStructuredInsert).toBe(false);
 
     const stats = store.getPersistStats();
+    expect(stats.flushAttempts).toBeGreaterThanOrEqual(1);
+    expect(stats.flushSuccesses).toBeGreaterThanOrEqual(1);
     expect(stats.flushRuns).toBeGreaterThanOrEqual(1);
+    expect(stats.flushRuns).toBe(stats.flushSuccesses);
     expect(stats.noOpSkips).toBeGreaterThanOrEqual(1);
     expect(stats.factsUpserts).toBe(0);
     expect(stats.episodesUpserts).toBe(0);
@@ -637,7 +644,11 @@ describe('StructuredMemoryPgStore', () => {
     }
 
     const stats = store.getPersistStats();
+    expect(stats.flushAttempts).toBeGreaterThanOrEqual(1);
+    expect(stats.flushSuccesses).toBe(0);
+    expect(stats.flushRuns).toBe(0);
     expect(stats.flushErrors).toBeGreaterThanOrEqual(1);
+    expect(stats.flushAttempts).toBeGreaterThanOrEqual(stats.flushErrors);
     expect(stats.lastErrorAt).not.toBeNull();
     expect(stats.lastErrorMessage).toContain('forced persist failure');
   });

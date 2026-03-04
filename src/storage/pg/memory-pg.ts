@@ -26,6 +26,12 @@ interface StructuredMemoryPgStoreOptions {
 }
 
 export interface StructuredMemoryPgPersistStats {
+  flushAttempts: number;
+  flushSuccesses: number;
+  /**
+   * Backward-compatible alias of `flushSuccesses`.
+   * Prefer reading `flushSuccesses` in new code.
+   */
   flushRuns: number;
   noOpSkips: number;
   flushErrors: number;
@@ -62,6 +68,8 @@ export class StructuredMemoryPgStore {
   private pgStructuredTablesReady = false;
   private lastPersistedSnapshot: StructuredMemorySnapshot | null = null;
   private readonly persistStats: StructuredMemoryPgPersistStats = {
+    flushAttempts: 0,
+    flushSuccesses: 0,
     flushRuns: 0,
     noOpSkips: 0,
     flushErrors: 0,
@@ -342,8 +350,11 @@ export class StructuredMemoryPgStore {
   private async runPersistLoop(): Promise<void> {
     while (this.persistPending) {
       this.persistPending = false;
+      this.persistStats.flushAttempts += 1;
       try {
         const summary = await this.persistSnapshotToPg();
+        this.persistStats.flushSuccesses += 1;
+        // Keep old field for compatibility with existing callers.
         this.persistStats.flushRuns += 1;
         if (summary.noOp) {
           this.persistStats.noOpSkips += 1;
