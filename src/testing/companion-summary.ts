@@ -58,6 +58,11 @@ export interface PrimaryCompanionComparison {
   delta_alan_minus_st: PrimaryCompanionMetrics;
 }
 
+export interface PrimaryGateResult {
+  pass: boolean;
+  failed_axes: Array<keyof PrimaryMetricThresholds>;
+}
+
 export function summarizeCompanionVerdicts(
   verdicts: CompanionVerdict[],
 ): CompanionSummary {
@@ -125,6 +130,27 @@ export function comparePrimaryCompanionMetrics(
       ),
       primary_overall: round2(alan.primary_overall - st.primary_overall),
     },
+  };
+}
+
+export function passesPrimaryGate(
+  comparison: PrimaryCompanionComparison,
+  thresholds: PrimaryMetricThresholds = DEFAULT_PRIMARY_DELTA_THRESHOLDS,
+): PrimaryGateResult {
+  const failed_axes: Array<keyof PrimaryMetricThresholds> = [];
+  const d = comparison.delta_alan_minus_st;
+  if (d.felt_understood < thresholds.felt_understood) {
+    failed_axes.push('felt_understood');
+  }
+  if (d.continue_chat_intent < thresholds.continue_chat_intent) {
+    failed_axes.push('continue_chat_intent');
+  }
+  if (d.character_distinctiveness < thresholds.character_distinctiveness) {
+    failed_axes.push('character_distinctiveness');
+  }
+  return {
+    pass: failed_axes.length === 0,
+    failed_axes,
   };
 }
 

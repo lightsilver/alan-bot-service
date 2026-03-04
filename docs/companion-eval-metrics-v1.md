@@ -107,6 +107,7 @@ PRIMARY_CHARACTER_THRESHOLD=0 \
 SECONDARY_MEMORY_THRESHOLD=0 \
 SECONDARY_PROACTIVE_THRESHOLD=-0.1 \
 SECONDARY_HESITATE_THRESHOLD=-0.1 \
+FAIL_ON_GATE=1 \
 bash scripts/eval-harness-smoke.sh
 ```
 
@@ -127,6 +128,11 @@ This command writes a reproducible bundle:
 3. `alan/st results + companion verdicts + summaries`
 4. `comparison.json`
 5. `summary.md`
+
+`comparison.json` now includes both:
+
+1. `primary_failed_axes`
+2. `secondary_failed_axes`
 
 Secondary metrics (objective heuristics) now included in bundle comparison:
 

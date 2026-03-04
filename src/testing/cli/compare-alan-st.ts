@@ -113,6 +113,11 @@ async function main() {
   console.log(`- character_distinctiveness: ${d.character_distinctiveness}`);
   console.log(`- primary_overall: ${d.primary_overall}`);
   console.log(`- primary_pass: ${bundle.comparison.primary_pass}`);
+  if (bundle.comparison.primary_failed_axes.length > 0) {
+    console.log(
+      `- primary_failed_axes: ${bundle.comparison.primary_failed_axes.join(', ')}`,
+    );
+  }
 
   const s = bundle.comparison.secondary.delta_alan_minus_st;
   console.log('\nSecondary deltas (Alan - ST):');

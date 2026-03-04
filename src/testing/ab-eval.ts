@@ -9,6 +9,7 @@ import {
   DEFAULT_PRIMARY_DELTA_THRESHOLDS,
   compareCompanionSummaries,
   comparePrimaryCompanionMetrics,
+  passesPrimaryGate,
   summarizeCompanionVerdicts,
   type CompanionDeltaThresholds,
   type CompanionSummary,
@@ -76,6 +77,7 @@ export interface AlanSTComparisonBundle {
   comparison: {
     primary: PrimaryCompanionComparison;
     primary_pass: boolean;
+    primary_failed_axes: Array<keyof PrimaryMetricThresholds>;
     full: CompanionSummaryComparison;
     secondary: SecondaryMetricsComparison;
     secondary_pass: boolean;
@@ -178,14 +180,8 @@ export async function runAlanSTComparison(
     secondaryComparison,
     secondaryThresholds,
   );
-  const primaryPass = (
-    primaryComparison.delta_alan_minus_st.felt_understood
-      >= primaryThresholds.felt_understood
-    && primaryComparison.delta_alan_minus_st.continue_chat_intent
-      >= primaryThresholds.continue_chat_intent
-    && primaryComparison.delta_alan_minus_st.character_distinctiveness
-      >= primaryThresholds.character_distinctiveness
-  );
+  const primaryGate = passesPrimaryGate(primaryComparison, primaryThresholds);
+  const primaryPass = primaryGate.pass;
 
   const outputFiles = writeBundleFiles(runDir, {
     manifest,
@@ -203,6 +199,7 @@ export async function runAlanSTComparison(
     secondaryComparison,
     secondaryPass: secondaryGate.pass,
     secondaryFailedAxes: secondaryGate.failed_axes,
+    primaryFailedAxes: primaryGate.failed_axes,
     primaryPass,
   });
 
@@ -227,6 +224,7 @@ export async function runAlanSTComparison(
     comparison: {
       primary: primaryComparison,
       primary_pass: primaryPass,
+      primary_failed_axes: primaryGate.failed_axes,
       full: fullComparison,
       secondary: secondaryComparison,
       secondary_pass: secondaryGate.pass,
@@ -254,6 +252,7 @@ function writeBundleFiles(
     secondaryComparison: SecondaryMetricsComparison;
     secondaryPass: boolean;
     secondaryFailedAxes: Array<keyof SecondaryMetricThresholds>;
+    primaryFailedAxes: Array<keyof PrimaryMetricThresholds>;
     primaryPass: boolean;
   },
 ): Record<string, string> {
@@ -295,6 +294,7 @@ function writeBundleFiles(
   files.comparison = writeJson(runDir, 'comparison.json', {
     primary: data.primaryComparison,
     primary_pass: data.primaryPass,
+    primary_failed_axes: data.primaryFailedAxes,
     full: data.fullComparison,
     secondary: data.secondaryComparison,
     secondary_pass: data.secondaryPass,
@@ -304,6 +304,7 @@ function writeBundleFiles(
     runId: data.manifest.run_id,
     primaryComparison: data.primaryComparison,
     primaryPass: data.primaryPass,
+    primaryFailedAxes: data.primaryFailedAxes,
     fullComparison: data.fullComparison,
     secondaryComparison: data.secondaryComparison,
     secondaryPass: data.secondaryPass,
@@ -324,6 +325,7 @@ function writeMarkdown(
     runId: string;
     primaryComparison: PrimaryCompanionComparison;
     primaryPass: boolean;
+    primaryFailedAxes: Array<keyof PrimaryMetricThresholds>;
     fullComparison: CompanionSummaryComparison;
     secondaryComparison: SecondaryMetricsComparison;
     secondaryPass: boolean;
@@ -341,6 +343,7 @@ function writeMarkdown(
     `- character_distinctiveness (Alan-ST): ${data.primaryComparison.delta_alan_minus_st.character_distinctiveness}`,
     `- primary_overall (Alan-ST): ${data.primaryComparison.delta_alan_minus_st.primary_overall}`,
     `- primary_pass: ${data.primaryPass}`,
+    `- primary_failed_axes: ${data.primaryFailedAxes.join(', ') || '(none)'}`,
     '',
     '## Full Companion Gate',
     '',

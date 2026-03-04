@@ -148,8 +148,13 @@ describe('runAlanSTComparison', () => {
 
     const comparison = JSON.parse(
       fs.readFileSync(bundle.files.comparison, 'utf-8'),
-    ) as { primary_pass: boolean; secondary: Record<string, unknown> };
+    ) as {
+      primary_pass: boolean;
+      primary_failed_axes: string[];
+      secondary: Record<string, unknown>;
+    };
     expect(comparison.primary_pass).toBe(true);
+    expect(comparison.primary_failed_axes).toEqual([]);
     expect(comparison.secondary).toBeTruthy();
 
     const manifest = JSON.parse(
@@ -269,6 +274,11 @@ describe('runAlanSTComparison', () => {
     });
 
     expect(bundle.comparison.primary_pass).toBe(false);
+    expect(bundle.comparison.primary_failed_axes).toEqual([
+      'felt_understood',
+      'continue_chat_intent',
+      'character_distinctiveness',
+    ]);
   });
 
   it('applies custom secondary thresholds to gate result', async () => {

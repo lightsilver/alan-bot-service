@@ -35,6 +35,7 @@ PROMPT_3="${PROMPT_3:-}"
 
 EVAL_PLAN="${EVAL_PLAN:-}"
 DRY_RUN="${DRY_RUN:-0}"
+FAIL_ON_GATE="${FAIL_ON_GATE:-0}"
 
 if [[ -z "${ALAN_URL}" || -z "${ST_URL}" || -z "${COMPANION_JUDGE_URL}" ]]; then
   cat >&2 <<'EOF'
@@ -53,6 +54,7 @@ Optional:
   CARD_NAME, EXPECTED_LANGUAGE, PROMPT_1, PROMPT_2, PROMPT_3
   EVAL_PLAN (if provided, script will not auto-generate one)
   DRY_RUN=1 (print command and exit)
+  FAIL_ON_GATE=1 (exit non-zero when primary/secondary gate fails)
 EOF
   exit 2
 fi
@@ -151,6 +153,21 @@ fi
 LATEST_RUN="$(ls -1dt "${OUTPUT_DIR}"/ab-* 2>/dev/null | head -n 1 || true)"
 if [[ -n "${LATEST_RUN}" ]]; then
   echo "[smoke] latest run: ${LATEST_RUN}"
+fi
+
+if [[ "${FAIL_ON_GATE}" == "1" && -n "${LATEST_RUN}" ]]; then
+  cmp_json="${LATEST_RUN}/comparison.json"
+  if [[ -f "${cmp_json}" ]]; then
+    primary_pass="$(jq -r '.primary_pass' "${cmp_json}")"
+    secondary_pass="$(jq -r '.secondary_pass' "${cmp_json}")"
+    if [[ "${primary_pass}" != "true" || "${secondary_pass}" != "true" ]]; then
+      echo "[smoke] gate failed: primary_pass=${primary_pass}, secondary_pass=${secondary_pass}" >&2
+      if [[ "${cleanup_plan}" == "1" ]]; then
+        rm -f "${EVAL_PLAN}"
+      fi
+      exit 3
+    fi
+  fi
 fi
 
 if [[ "${cleanup_plan}" == "1" ]]; then
