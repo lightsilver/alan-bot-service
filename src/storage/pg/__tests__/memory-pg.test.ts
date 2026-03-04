@@ -227,8 +227,12 @@ const {
       }
 
       if (text.includes('INSERT INTO alan_memory_facts')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        if (workspaceKey === 'ws-error') {
+          throw new Error('forced persist failure');
+        }
         const row = {
-          workspace_key: String(params?.[0] ?? ''),
+          workspace_key: workspaceKey,
           id: Number(params?.[1] ?? 0),
           key: String(params?.[2] ?? ''),
           value: String(params?.[3] ?? ''),
@@ -617,5 +621,24 @@ describe('StructuredMemoryPgStore', () => {
     expect(stats.episodesUpserts).toBe(0);
     expect(stats.affectiveUpserts).toBe(0);
     expect(stats.commitmentsUpserts).toBe(0);
+  });
+
+  it('records persist errors in stats for failed PG sync runs', async () => {
+    const store = new StructuredMemoryPgStore('ws-error');
+    await store.preload();
+    queryMock.mockClear();
+
+    store.upsertFact('user.name', 'Failure', {
+      updatedAt: '2026-03-03T10:00:00.000Z',
+      source: 'error-test',
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+
+    const stats = store.getPersistStats();
+    expect(stats.flushErrors).toBeGreaterThanOrEqual(1);
+    expect(stats.lastErrorAt).not.toBeNull();
+    expect(stats.lastErrorMessage).toContain('forced persist failure');
   });
 });

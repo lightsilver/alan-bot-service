@@ -28,6 +28,9 @@ interface StructuredMemoryPgStoreOptions {
 export interface StructuredMemoryPgPersistStats {
   flushRuns: number;
   noOpSkips: number;
+  flushErrors: number;
+  lastErrorAt: string | null;
+  lastErrorMessage: string | null;
   factsUpserts: number;
   factsDeletes: number;
   episodesUpserts: number;
@@ -61,6 +64,9 @@ export class StructuredMemoryPgStore {
   private readonly persistStats: StructuredMemoryPgPersistStats = {
     flushRuns: 0,
     noOpSkips: 0,
+    flushErrors: 0,
+    lastErrorAt: null,
+    lastErrorMessage: null,
     factsUpserts: 0,
     factsDeletes: 0,
     episodesUpserts: 0,
@@ -352,6 +358,9 @@ export class StructuredMemoryPgStore {
         this.persistStats.commitmentsUpserts += summary.commitmentsUpserts;
         this.persistStats.commitmentsDeletes += summary.commitmentsDeletes;
       } catch (err) {
+        this.persistStats.flushErrors += 1;
+        this.persistStats.lastErrorAt = new Date().toISOString();
+        this.persistStats.lastErrorMessage = errorMessage(err);
         console.error('[pg-memory] persist snapshot error:', err);
       }
     }
@@ -993,4 +1002,11 @@ function maxIsoTimestamp(...values: Array<string | null | undefined>): string | 
     }
   }
   return best;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) {
+    return err.message;
+  }
+  return String(err);
 }
