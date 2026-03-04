@@ -19,6 +19,18 @@ function generateId(): string {
   return MSG_ID_PREFIX + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+function attachClientIdMetadata(
+  req: Request,
+  metadata: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const clientId = req.headers.get('x-alan-client-id')?.trim();
+  if (!clientId) return metadata;
+  return {
+    ...(metadata ?? {}),
+    client_id: clientId,
+  };
+}
+
 export function anthropicRoutes(engine: AlanEngine) {
   const app = new Hono();
 
@@ -37,7 +49,10 @@ export function anthropicRoutes(engine: AlanEngine) {
         trigger: 'user_message',
         content: userText,
         timestamp: new Date().toISOString(),
-        metadata: extraction.fallback ? { extraction_fallback: true } : undefined,
+        metadata: attachClientIdMetadata(
+          c.req.raw,
+          extraction.fallback ? { extraction_fallback: true } : undefined,
+        ),
       });
     } catch (err) {
       console.error('[anthropic] engine.run() failed:', err);

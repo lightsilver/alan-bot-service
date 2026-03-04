@@ -216,6 +216,7 @@ export function adminRoutes(engine: AlanEngine) {
         actions: result.actions,
         impulse: result.impulse,
         emotion: result.emotion,
+        goal_runtime: result.goal_runtime,
         metrics: result.metrics,
         reply: result.reply ?? null,
       });
