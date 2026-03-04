@@ -65,6 +65,13 @@ export function adminRoutes(engine: AlanEngine) {
     return normalized.length > 0 ? normalized : 'default';
   }
 
+  function clampMemoryLimit(raw: string | undefined, fallback: number): number {
+    const limitRaw = Number(raw ?? String(fallback));
+    return Number.isFinite(limitRaw)
+      ? Math.min(Math.max(Math.floor(limitRaw), 0), 200)
+      : fallback;
+  }
+
   app.post('/admin/reimport', async (c) => {
     const body = await c.req.json<{ card_path?: string }>().catch(() => ({} as { card_path?: string }));
     const cardPath = body.card_path;
@@ -217,16 +224,33 @@ export function adminRoutes(engine: AlanEngine) {
     });
   });
 
+  app.get('/admin/memory/snapshot', (c) => {
+    const factLimit = clampMemoryLimit(c.req.query('fact_limit'), 6);
+    const episodeLimit = clampMemoryLimit(c.req.query('episode_limit'), 4);
+    const affectiveLimit = clampMemoryLimit(c.req.query('affective_limit'), 3);
+    const commitmentLimit = clampMemoryLimit(c.req.query('commitment_limit'), 3);
+
+    const snapshot = engine.structuredMemoryStore.getStructuredSnapshot({
+      factLimit,
+      episodeLimit,
+      affectiveLimit,
+      commitmentLimit,
+      markEpisodeRecalled: false,
+    });
+
+    return c.json({
+      status: 'ok',
+      ...snapshot,
+    });
+  });
+
   app.get('/admin/commitments', (c) => {
     const rawStatus = c.req.query('status');
     const status: CommitmentMemory['status'] | 'all' =
       rawStatus === 'open' || rawStatus === 'done' || rawStatus === 'cancelled'
         ? rawStatus
         : 'all';
-    const limitRaw = Number(c.req.query('limit') ?? '50');
-    const limit = Number.isFinite(limitRaw)
-      ? Math.min(Math.max(Math.floor(limitRaw), 1), 200)
-      : 50;
+    const limit = Math.max(clampMemoryLimit(c.req.query('limit'), 50), 1);
     const commitments = engine.structuredMemoryStore.listCommitments({
       status,
       limit,

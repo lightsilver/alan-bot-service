@@ -8,6 +8,7 @@ import type {
   MemoryExtractionProfile,
   MemoryRegexRule,
   PromptMemoryContextOptions,
+  StructuredMemorySnapshot,
 } from './types.js';
 
 type IngestOptions = {
@@ -26,7 +27,9 @@ export class StructuredMemoryStore {
     private readonly db: Database.Database,
     options?: StructuredMemoryStoreOptions,
   ) {
-    this.extractionProfile = options?.extractionProfile ?? DEFAULT_EXTRACTION_PROFILE;
+    this.extractionProfile = sanitizeProfile(
+      options?.extractionProfile ?? DEFAULT_EXTRACTION_PROFILE,
+    );
   }
 
   setExtractionProfile(profile: MemoryExtractionProfile): void {
@@ -40,6 +43,7 @@ export class StructuredMemoryStore {
   getExtractionProfile(): MemoryExtractionProfile {
     return {
       facts: copyRules(this.extractionProfile.facts),
+      episodes: copyRules(this.extractionProfile.episodes),
       commitments: copyRules(this.extractionProfile.commitments),
       affective: copyRules(this.extractionProfile.affective),
     };
@@ -67,19 +71,22 @@ export class StructuredMemoryStore {
       return;
     }
 
+    const episode = extractEpisodeFromProfile(trimmed, this.extractionProfile);
     this.addEpisode(trimmed, {
       source,
       createdAt: now,
-      salience: 0.55,
-      tags: ['conversation'],
+      salience: episode?.salience ?? 0.55,
+      tags: mergeTags(['conversation'], episode?.tags),
     });
 
-    const fact = extractFactFromProfile(trimmed, this.extractionProfile) ?? extractFact(trimmed);
+    const profileFact = extractFactFromProfile(trimmed, this.extractionProfile, now);
+    const fact = profileFact ?? extractFact(trimmed);
     if (fact) {
       this.upsertFact(fact.key, fact.value, {
         source,
         updatedAt: now,
         confidence: 0.72,
+        expiresAt: profileFact?.expiresAt ?? null,
       });
     }
 
@@ -363,45 +370,130 @@ export class StructuredMemoryStore {
     return this.getCommitmentById(candidate.id);
   }
 
-  getPromptContext(options?: PromptMemoryContextOptions): string {
-    const factLimit = options?.factLimit ?? 6;
-    const episodeLimit = options?.episodeLimit ?? 4;
-    const affectiveLimit = options?.affectiveLimit ?? 3;
-    const commitmentLimit = options?.commitmentLimit ?? 3;
-
-    const now = new Date().toISOString();
-    const facts = this.db.prepare(`
+  listFacts(options?: {
+    limit?: number;
+    includeExpired?: boolean;
+    nowIso?: string;
+  }): FactMemory[] {
+    const limit = normalizeLimit(options?.limit, 200, 6);
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    if (options?.includeExpired) {
+      return this.db.prepare(`
+        SELECT id, key, value, confidence, source, updated_at, expires_at
+        FROM companion_facts
+        ORDER BY confidence DESC, updated_at DESC
+        LIMIT @limit
+      `).all({ limit }) as FactMemory[];
+    }
+    return this.db.prepare(`
       SELECT id, key, value, confidence, source, updated_at, expires_at
       FROM companion_facts
       WHERE expires_at IS NULL OR expires_at > @now
       ORDER BY confidence DESC, updated_at DESC
       LIMIT @limit
-    `).all({ now, limit: factLimit }) as FactMemory[];
+    `).all({
+      now: nowIso,
+      limit,
+    }) as FactMemory[];
+  }
 
-    const episodes = this.db.prepare(`
+  listEpisodes(options?: {
+    limit?: number;
+    markRecalled?: boolean;
+    recalledAt?: string;
+  }): EpisodeMemory[] {
+    const limit = normalizeLimit(options?.limit, 200, 4);
+    const rows = this.db.prepare(`
       SELECT id, summary, salience, tags, created_at, last_recalled_at, source
       FROM companion_episodes
       ORDER BY salience DESC, created_at DESC
       LIMIT @limit
-    `).all({ limit: episodeLimit }) as Array<EpisodeMemory & { tags: string }>;
+    `).all({ limit }) as Array<{
+      id: number;
+      summary: string;
+      salience: number;
+      tags: string | null;
+      created_at: string;
+      last_recalled_at: string | null;
+      source: string | null;
+    }>;
+    const episodes: EpisodeMemory[] = rows.map((row) => ({
+      ...row,
+      tags: parseTags(row.tags),
+    }));
 
-    const affective = this.db.prepare(`
+    if (options?.markRecalled && episodes.length > 0) {
+      const recalledAt = options.recalledAt ?? new Date().toISOString();
+      const markStmt = this.db.prepare(`
+        UPDATE companion_episodes
+        SET last_recalled_at = @recalled_at
+        WHERE id = @id
+      `);
+      for (const episode of episodes) {
+        markStmt.run({ id: episode.id, recalled_at: recalledAt });
+        episode.last_recalled_at = recalledAt;
+      }
+    }
+
+    return episodes;
+  }
+
+  listAffectiveTraces(options?: {
+    limit?: number;
+  }): AffectiveTraceMemory[] {
+    const limit = normalizeLimit(options?.limit, 200, 3);
+    return this.db.prepare(`
       SELECT id, emotion, valence, intensity, summary, created_at, source
       FROM companion_affective_traces
       ORDER BY created_at DESC
       LIMIT @limit
-    `).all({ limit: affectiveLimit }) as AffectiveTraceMemory[];
+    `).all({ limit }) as AffectiveTraceMemory[];
+  }
 
-    const commitments = this.db.prepare(`
-      SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
-      FROM companion_commitments
-      WHERE status = 'open'
-      ORDER BY
-        CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
-        due_at ASC,
-        created_at DESC
-      LIMIT @limit
-    `).all({ limit: commitmentLimit }) as CommitmentMemory[];
+  getStructuredSnapshot(options?: {
+    factLimit?: number;
+    episodeLimit?: number;
+    affectiveLimit?: number;
+    commitmentLimit?: number;
+    includeExpiredFacts?: boolean;
+    markEpisodeRecalled?: boolean;
+    nowIso?: string;
+  }): StructuredMemorySnapshot {
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    const facts = this.listFacts({
+      limit: options?.factLimit,
+      includeExpired: options?.includeExpiredFacts,
+      nowIso,
+    });
+    const episodes = this.listEpisodes({
+      limit: options?.episodeLimit,
+      markRecalled: options?.markEpisodeRecalled,
+      recalledAt: nowIso,
+    });
+    const affective = this.listAffectiveTraces({
+      limit: options?.affectiveLimit,
+    });
+    const commitments = this.listCommitments({
+      status: 'open',
+      limit: normalizeLimit(options?.commitmentLimit, 200, 3),
+    });
+    return {
+      facts,
+      episodes,
+      affective,
+      commitments,
+    };
+  }
+
+  getPromptContext(options?: PromptMemoryContextOptions): string {
+    const snapshot = this.getStructuredSnapshot({
+      factLimit: options?.factLimit,
+      episodeLimit: options?.episodeLimit,
+      affectiveLimit: options?.affectiveLimit,
+      commitmentLimit: options?.commitmentLimit,
+      markEpisodeRecalled: true,
+    });
+    const { facts, episodes, affective, commitments } = snapshot;
 
     if (
       facts.length === 0
@@ -424,7 +516,7 @@ export class StructuredMemoryStore {
     if (episodes.length > 0) {
       sections.push('### Shared Episodes');
       for (const episode of episodes) {
-        const tags = parseTags(episode.tags);
+        const tags = episode.tags;
         const tagPart = tags.length > 0 ? ` [${tags.join(', ')}]` : '';
         sections.push(`- ${episode.summary}${tagPart}`);
       }
@@ -512,6 +604,7 @@ const DEFAULT_EXTRACTION_PROFILE: MemoryExtractionProfile = {
 function sanitizeProfile(profile: MemoryExtractionProfile): MemoryExtractionProfile {
   return {
     facts: sanitizeRules(profile.facts),
+    episodes: sanitizeRules(profile.episodes),
     commitments: sanitizeRules(profile.commitments),
     affective: sanitizeRules(profile.affective),
   };
@@ -529,6 +622,12 @@ function sanitizeRules(rules: MemoryRegexRule[] | undefined): MemoryRegexRule[] 
       emotion: typeof rule.emotion === 'string' ? rule.emotion : undefined,
       intensity: typeof rule.intensity === 'number' ? rule.intensity : undefined,
       valence: typeof rule.valence === 'number' ? rule.valence : undefined,
+      priority: typeof rule.priority === 'number' ? rule.priority : undefined,
+      ttlHours: typeof rule.ttlHours === 'number' ? rule.ttlHours : undefined,
+      salience: typeof rule.salience === 'number' ? rule.salience : undefined,
+      tags: Array.isArray(rule.tags)
+        ? rule.tags.filter((tag): tag is string => typeof tag === 'string' && tag.trim().length > 0)
+        : undefined,
     }));
 }
 
@@ -549,7 +648,16 @@ function compileRule(rule: MemoryRegexRule): RegExp | null {
 function extractFactFromProfile(
   content: string,
   profile: MemoryExtractionProfile,
-): { key: string; value: string } | null {
+  referenceNowIso: string,
+): { key: string; value: string; expiresAt?: string | null } | null {
+  let best: {
+    key: string;
+    value: string;
+    priority: number;
+    matchedChars: number;
+    ttlHours?: number;
+  } | null = null;
+
   for (const rule of profile.facts ?? []) {
     const regex = compileRule(rule);
     if (!regex) continue;
@@ -558,11 +666,80 @@ function extractFactFromProfile(
     const key = rule.key ?? 'fact';
     const group = rule.valueGroup ?? 1;
     const value = (match[group] ?? '').trim();
-    if (value) {
-      return { key, value };
+    if (!value) continue;
+    const candidate = {
+      key,
+      value,
+      priority: rule.priority ?? 0,
+      matchedChars: (match[0] ?? '').length,
+      ttlHours: rule.ttlHours,
+    };
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+    if (candidate.priority > best.priority) {
+      best = candidate;
+      continue;
+    }
+    if (
+      candidate.priority === best.priority
+      && candidate.matchedChars > best.matchedChars
+    ) {
+      best = candidate;
     }
   }
-  return null;
+
+  if (!best) return null;
+  return {
+    key: best.key,
+    value: best.value,
+    expiresAt: calculateExpiresAt(best.ttlHours, referenceNowIso),
+  };
+}
+
+function extractEpisodeFromProfile(
+  content: string,
+  profile: MemoryExtractionProfile,
+): { salience?: number; tags?: string[] } | null {
+  let best: {
+    salience?: number;
+    tags?: string[];
+    priority: number;
+    matchedChars: number;
+  } | null = null;
+  for (const rule of profile.episodes ?? []) {
+    const regex = compileRule(rule);
+    if (!regex) continue;
+    const match = content.match(regex);
+    if (!match) continue;
+    const candidate = {
+      salience: clamp(rule.salience ?? 0.65, 0, 1),
+      tags: rule.tags,
+      priority: rule.priority ?? 0,
+      matchedChars: (match[0] ?? '').length,
+    };
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+    if (candidate.priority > best.priority) {
+      best = candidate;
+      continue;
+    }
+    if (
+      candidate.priority === best.priority
+      && candidate.matchedChars > best.matchedChars
+    ) {
+      best = candidate;
+    }
+  }
+  return best
+    ? {
+        salience: best.salience,
+        tags: best.tags,
+      }
+    : null;
 }
 
 function extractCommitmentFromProfile(
@@ -570,13 +747,29 @@ function extractCommitmentFromProfile(
   profile: MemoryExtractionProfile,
   referenceNowIso: string,
 ): { dueAt: string | null } | null {
-  let matched = false;
+  let matched: { priority: number; matchedChars: number } | null = null;
   for (const rule of profile.commitments ?? []) {
     const regex = compileRule(rule);
     if (!regex) continue;
-    if (regex.test(content)) {
-      matched = true;
-      break;
+    const found = content.match(regex);
+    if (!found) continue;
+    const candidate = {
+      priority: rule.priority ?? 0,
+      matchedChars: (found[0] ?? '').length,
+    };
+    if (!matched) {
+      matched = candidate;
+      continue;
+    }
+    if (candidate.priority > matched.priority) {
+      matched = candidate;
+      continue;
+    }
+    if (
+      candidate.priority === matched.priority
+      && candidate.matchedChars > matched.matchedChars
+    ) {
+      matched = candidate;
     }
   }
   if (!matched) return null;
@@ -587,18 +780,47 @@ function extractAffectiveFromProfile(
   content: string,
   profile: MemoryExtractionProfile,
 ): { emotion: string; summary: string; intensity: number; valence: number } | null {
+  let best: {
+    emotion: string;
+    intensity: number;
+    valence: number;
+    priority: number;
+    matchedChars: number;
+  } | null = null;
   for (const rule of profile.affective ?? []) {
     const regex = compileRule(rule);
     if (!regex) continue;
-    if (!regex.test(content)) continue;
-    return {
+    const found = content.match(regex);
+    if (!found) continue;
+    const candidate = {
       emotion: rule.emotion ?? 'mixed',
-      summary: content,
       intensity: clamp(rule.intensity ?? 0.6, 0, 1),
       valence: clamp(rule.valence ?? 0, -1, 1),
+      priority: rule.priority ?? 0,
+      matchedChars: (found[0] ?? '').length,
     };
+    if (!best) {
+      best = candidate;
+      continue;
+    }
+    if (candidate.priority > best.priority) {
+      best = candidate;
+      continue;
+    }
+    if (
+      candidate.priority === best.priority
+      && candidate.matchedChars > best.matchedChars
+    ) {
+      best = candidate;
+    }
   }
-  return null;
+  if (!best) return null;
+  return {
+    emotion: best.emotion,
+    summary: content,
+    intensity: best.intensity,
+    valence: best.valence,
+  };
 }
 
 function parseTaggedMemory(
@@ -639,9 +861,46 @@ function splitTags(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
+function mergeTags(...groups: Array<string[] | undefined>): string[] {
+  const seen = new Set<string>();
+  for (const group of groups) {
+    for (const tag of group ?? []) {
+      const normalized = tag.trim();
+      if (!normalized) continue;
+      seen.add(normalized);
+    }
+  }
+  return Array.from(seen);
+}
+
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.max(min, Math.min(max, value));
+}
+
+function normalizeLimit(
+  value: number | undefined,
+  max: number,
+  fallback: number,
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  const normalized = Math.floor(value ?? fallback);
+  return Math.min(Math.max(normalized, 0), max);
+}
+
+function calculateExpiresAt(
+  ttlHours: number | undefined,
+  referenceNowIso: string,
+): string | null {
+  const hours = ttlHours ?? 0;
+  if (!Number.isFinite(hours) || hours <= 0) {
+    return null;
+  }
+  const baseMs = new Date(referenceNowIso).getTime();
+  if (!Number.isFinite(baseMs)) {
+    return null;
+  }
+  return new Date(baseMs + hours * 3_600_000).toISOString();
 }
 
 function extractFact(content: string): { key: string; value: string } | null {

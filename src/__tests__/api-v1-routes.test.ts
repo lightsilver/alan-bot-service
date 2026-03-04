@@ -382,6 +382,36 @@ describe('api-v1 routes', () => {
     expect(openAfterPayload.data.commitments.some((c) => c.id === targetId)).toBe(false);
   });
 
+  it('returns four-layer structured memory snapshot via api-v1 memory route', async () => {
+    const app = createApiV1TestApp(engine);
+    engine.structuredMemoryStore.ingest('用户叫小林。', {
+      timestamp: '2026-03-03T08:00:00.000Z',
+    });
+    engine.structuredMemoryStore.ingest('我今天很开心。', {
+      timestamp: '2026-03-03T08:10:00.000Z',
+    });
+    engine.structuredMemoryStore.ingest('记得今晚提醒我喝水。', {
+      timestamp: '2026-03-03T08:20:00.000Z',
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/memory/snapshot?fact_limit=5&episode_limit=5&affective_limit=5&commitment_limit=5',
+    );
+    const payload = await res.json() as Envelope<{
+      facts: Array<{ key: string; value: string }>;
+      episodes: Array<{ summary: string }>;
+      affective: Array<{ emotion: string; summary: string }>;
+      commitments: Array<{ content: string; status: string }>;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.facts.some((fact) => fact.key === 'user.name')).toBe(true);
+    expect(payload.data.episodes.length).toBeGreaterThan(0);
+    expect(payload.data.affective.some((item) => item.emotion === 'joy')).toBe(true);
+    expect(payload.data.commitments.some((item) => item.status === 'open')).toBe(true);
+  });
+
   it('sets and clears per-user mission goals via api-v1', async () => {
     const app = createApiV1TestApp(engine);
     fs.writeFileSync(

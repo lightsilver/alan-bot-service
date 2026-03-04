@@ -7,4 +7,5 @@ export type {
   MemoryExtractionProfile,
   MemoryRegexRule,
   PromptMemoryContextOptions,
+  StructuredMemorySnapshot,
 } from './types.js';
