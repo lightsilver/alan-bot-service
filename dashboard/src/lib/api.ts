@@ -24,6 +24,7 @@ import type {
   ProactiveStatus,
   ProactiveMessage,
   GoalConfig,
+  GoalConfigValidationResult,
   GoalRuntimeState,
   MemoryCommitment,
   MemoryExtractionProfile,
@@ -306,6 +307,16 @@ export async function updateGoalConfig(data: {
   config: GoalConfig;
 }> {
   return v1('/api/v1/goals/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function validateGoalConfig(data: {
+  config: GoalConfig;
+}): Promise<GoalConfigValidationResult> {
+  return v1('/api/v1/goals/config/validate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),

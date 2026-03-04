@@ -429,6 +429,12 @@ export interface GoalConfig {
   goals?: Record<string, GoalDefinition>;
 }
 
+export interface GoalConfigValidationResult {
+  path: string;
+  config: GoalConfig;
+  warnings: string[];
+}
+
 export interface MemoryCommitment {
   id: number;
   content: string;

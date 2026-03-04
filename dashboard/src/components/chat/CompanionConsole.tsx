@@ -15,6 +15,7 @@ import {
   setGoalMission,
   setMemoryCommitmentStatus,
   updateGoalConfig,
+  validateGoalConfig,
 } from '@/lib/api';
 import type {
   GoalConfig,
@@ -82,6 +83,73 @@ function buildGoalPromptPreview(
   return lines.join('\n');
 }
 
+function buildGoalTemplate(kind: 'companion' | 'commercial' | 'therapy'): GoalConfig {
+  if (kind === 'commercial') {
+    return {
+      purchase_window_days: 7,
+      baseline: {
+        primary_goal_id: 'companion_delight',
+      },
+      goals: {
+        companion_delight: {
+          id: 'companion_delight',
+          enabled: true,
+          prompt_guidance: {
+            en: 'Make the user feel understood before any business intent.',
+          },
+          completion: [],
+          on_complete: { action: 'none' },
+        },
+        gift_upsell_soft: {
+          id: 'gift_upsell_soft',
+          enabled: true,
+          prompt_guidance: {
+            en: 'Mention optional gifts only when emotional timing is natural and never push.',
+          },
+          completion: [{ type: 'purchase_within_days', days: 7 }],
+          on_complete: { action: 'disable_secondary' },
+        },
+      },
+    };
+  }
+  if (kind === 'therapy') {
+    return {
+      purchase_window_days: 7,
+      baseline: {
+        primary_goal_id: 'therapy_rehab_support',
+      },
+      goals: {
+        therapy_rehab_support: {
+          id: 'therapy_rehab_support',
+          enabled: true,
+          prompt_guidance: {
+            en: 'Use calm concrete encouragement and focus on tiny achievable steps.',
+          },
+          completion: [{ type: 'event_count', event: 'rehab_step_done', min_count: 5 }],
+          on_complete: { action: 'switch_to_baseline' },
+        },
+      },
+    };
+  }
+  return {
+    purchase_window_days: 7,
+    baseline: {
+      primary_goal_id: 'companion_delight',
+    },
+    goals: {
+      companion_delight: {
+        id: 'companion_delight',
+        enabled: true,
+        prompt_guidance: {
+          en: 'Keep companionship-first tone and prioritize emotional resonance.',
+        },
+        completion: [],
+        on_complete: { action: 'none' },
+      },
+    },
+  };
+}
+
 export function CompanionConsole() {
   const [status, setStatus] = useState<ProactiveStatus | null>(null);
   const [goalState, setGoalState] = useState<GoalRuntimeState | null>(null);
@@ -98,6 +166,7 @@ export function CompanionConsole() {
   } | null>(null);
   const [goalConfigText, setGoalConfigText] = useState('');
   const [goalConfigDirty, setGoalConfigDirty] = useState(false);
+  const [goalConfigWarnings, setGoalConfigWarnings] = useState<string[]>([]);
   const [primaryGoalId, setPrimaryGoalId] = useState('');
   const [secondaryGoalId, setSecondaryGoalId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -126,6 +195,9 @@ export function CompanionConsole() {
       setGoalConfig(goalConfigData);
       if (!goalConfigDirty) {
         setGoalConfigText(JSON.stringify(goalConfigData.config, null, 2));
+      }
+      if (!goalConfigDirty) {
+        setGoalConfigWarnings([]);
       }
       setError(null);
     } catch (err) {
@@ -256,6 +328,7 @@ export function CompanionConsole() {
       setGoalConfig(data);
       setGoalConfigText(JSON.stringify(data.config, null, 2));
       setGoalConfigDirty(false);
+      setGoalConfigWarnings([]);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reload goals config');
@@ -279,6 +352,7 @@ export function CompanionConsole() {
       setGoalConfig(data);
       setGoalConfigText(JSON.stringify(data.config, null, 2));
       setGoalConfigDirty(false);
+      setGoalConfigWarnings([]);
       await load(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save goals config');
@@ -286,6 +360,37 @@ export function CompanionConsole() {
       setBusy(null);
     }
   }, [goalConfigText, load]);
+
+  const handleValidateGoalConfig = useCallback(async () => {
+    let parsed: GoalConfig;
+    try {
+      parsed = JSON.parse(goalConfigText) as GoalConfig;
+    } catch {
+      setError('Goals config JSON is invalid');
+      return;
+    }
+
+    setBusy('goals:validate-config');
+    try {
+      const validated = await validateGoalConfig({ config: parsed });
+      setGoalConfigText(JSON.stringify(validated.config, null, 2));
+      setGoalConfigDirty(true);
+      setGoalConfigWarnings(validated.warnings ?? []);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to validate goals config');
+    } finally {
+      setBusy(null);
+    }
+  }, [goalConfigText]);
+
+  const handleApplyTemplate = useCallback((kind: 'companion' | 'commercial' | 'therapy') => {
+    const template = buildGoalTemplate(kind);
+    setGoalConfigText(JSON.stringify(template, null, 2));
+    setGoalConfigDirty(true);
+    setGoalConfigWarnings([]);
+    setError(null);
+  }, []);
 
   if (loading) {
     return (
@@ -404,12 +509,47 @@ export function CompanionConsole() {
           onChange={(event) => {
             setGoalConfigText(event.target.value);
             setGoalConfigDirty(true);
+            setGoalConfigWarnings([]);
           }}
           placeholder="Paste goals.json here..."
           className="min-h-32 w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)] font-mono"
           disabled={busy !== null}
         />
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => handleApplyTemplate('companion')}
+            disabled={busy !== null}
+          >
+            Template: companion
+          </button>
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => handleApplyTemplate('commercial')}
+            disabled={busy !== null}
+          >
+            Template: commercial
+          </button>
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => handleApplyTemplate('therapy')}
+            disabled={busy !== null}
+          >
+            Template: therapy
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => void handleValidateGoalConfig()}
+            disabled={busy !== null}
+          >
+            Validate config
+          </button>
           <button
             type="button"
             className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
@@ -427,6 +567,13 @@ export function CompanionConsole() {
             Reload goal config
           </button>
         </div>
+        {goalConfigWarnings.length > 0 && (
+          <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-2 text-[11px] text-amber-200 space-y-1">
+            {goalConfigWarnings.map((warn, idx) => (
+              <div key={`goal-config-warn-${idx}`}>- {warn}</div>
+            ))}
+          </div>
+        )}
         <div className="text-[11px] text-[var(--text-muted)]">
           Active goal prompt preview (to S2 system prompt):
         </div>

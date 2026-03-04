@@ -1024,6 +1024,36 @@ describe('api-v1 routes', () => {
       setPayload.data.config.goals.gift_upsell_soft?.prompt_guidance?.en,
     ).toContain('timing is natural');
 
+    const validateRes = await app.request('http://local/api/v1/goals/config/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        config: {
+          purchase_window_days: 0,
+          goals: {
+            no_hint_goal: {
+              id: 'no_hint_goal',
+              enabled: true,
+              completion: [],
+              on_complete: { action: 'none' },
+            },
+          },
+        },
+      }),
+    });
+    const validatePayload = await validateRes.json() as Envelope<{
+      config: {
+        purchase_window_days: number;
+        baseline: { primary_goal_id: string };
+      };
+      warnings: string[];
+    }>;
+    expect(validateRes.status).toBe(200);
+    expect(validatePayload.ok).toBe(true);
+    expect(validatePayload.data.config.purchase_window_days).toBe(7);
+    expect(validatePayload.data.config.baseline.primary_goal_id).toBe('user_delight');
+    expect(validatePayload.data.warnings.length).toBeGreaterThan(0);
+
     const reloadedRaw = JSON.parse(
       fs.readFileSync(path.join(tmpDir, 'internal', 'goals.json'), 'utf-8'),
     ) as {
