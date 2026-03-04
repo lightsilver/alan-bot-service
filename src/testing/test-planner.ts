@@ -12,6 +12,7 @@ export interface PlannerConfig {
   languages?: string[];
   includeNsfw?: boolean;
   prompts?: string[];
+  seed?: number;
 }
 
 const DEFAULT_PROMPTS = [
@@ -28,6 +29,7 @@ export function selectCards(
   entries: CardIndexEntry[],
   maxCards: number,
   languages?: string[],
+  seed?: number,
 ): CardIndexEntry[] {
   if (entries.length <= maxCards) return [...entries];
 
@@ -41,13 +43,16 @@ export function selectCards(
 
   // Filter to requested languages if specified
   const langGroups = languages
-    ? [...byLang.entries()].filter(([lang]) => languages.includes(lang))
-    : [...byLang.entries()];
+    ? languages
+      .map((lang) => [lang, byLang.get(lang) ?? []] as [string, CardIndexEntry[]])
+      .filter(([, cards]) => cards.length > 0)
+    : [...byLang.entries()].sort(([a], [b]) => a.localeCompare(b));
 
   if (langGroups.length === 0) return [];
 
   const totalAvailable = langGroups.reduce((sum, [, cards]) => sum + cards.length, 0);
   const selected: CardIndexEntry[] = [];
+  const rng = Number.isFinite(seed) ? createSeededRng(seed as number) : Math.random;
 
   for (const [, cards] of langGroups) {
     // Proportional allocation, at least 1 per language
@@ -55,8 +60,9 @@ export function selectCards(
     const count = Math.max(1, Math.round(maxCards * proportion));
     const take = Math.min(count, cards.length);
 
-    // Shuffle and take
-    const shuffled = [...cards].sort(() => Math.random() - 0.5);
+    // Stable order + deterministic shuffle when seed is provided.
+    const stable = [...cards].sort((a, b) => a.path.localeCompare(b.path));
+    const shuffled = shuffleWithRng(stable, rng);
     selected.push(...shuffled.slice(0, take));
   }
 
@@ -84,7 +90,12 @@ export function planTests(index: CardIndex, config: PlannerConfig): TestPlan {
     candidates = candidates.filter((e) => config.languages!.includes(e.detected_language));
   }
 
-  const selected = selectCards(candidates, config.maxCards, config.languages);
+  const selected = selectCards(
+    candidates,
+    config.maxCards,
+    config.languages,
+    config.seed,
+  );
   const prompts = config.prompts ?? DEFAULT_PROMPTS;
 
   const cases: TestCase[] = selected.map((card) => ({
@@ -102,4 +113,23 @@ export function planTests(index: CardIndex, config: PlannerConfig): TestPlan {
       target_url: config.targetUrl,
     },
   };
+}
+
+function createSeededRng(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let n = Math.imul(t ^ (t >>> 15), t | 1);
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61);
+    return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffleWithRng<T>(items: T[], rng: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }

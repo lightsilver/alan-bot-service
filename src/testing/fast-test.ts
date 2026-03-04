@@ -11,6 +11,7 @@ export interface FastTestConfig {
   cardIndex: CardIndex;
   alanConfig: AlanClientConfig;
   cardCount?: number;
+  seed?: number;
 }
 
 export interface FastTestResult {
@@ -30,6 +31,7 @@ export async function runFastTest(config: FastTestConfig): Promise<FastTestResul
     targetUrl: config.alanConfig.baseUrl,
     parallel: 1,
     prompts: ['Hello!'],
+    seed: config.seed,
   });
 
   const results = await runTests(plan, {

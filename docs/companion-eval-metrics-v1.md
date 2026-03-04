@@ -96,6 +96,13 @@ This command writes a reproducible bundle:
 4. `comparison.json`
 5. `summary.md`
 
+For quick smoke mode (`run-test --fast`), use a fixed seed to make card
+sampling deterministic:
+
+```bash
+npx tsx src/testing/cli/run-test.ts --fast --seed 20260304 --report
+```
+
 ## Success Threshold (v1 recommendation)
 
 Compared to baseline branch:

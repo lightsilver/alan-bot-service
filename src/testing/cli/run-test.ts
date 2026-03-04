@@ -38,6 +38,7 @@ async function main() {
   const stApiKey = args['st-key'] as string | undefined;
   const outputDir = (args.output as string) ?? 'test-reports';
   const parallel = args.parallel ? parseInt(args.parallel as string, 10) : 1;
+  const seed = args.seed ? parseInt(args.seed as string, 10) : undefined;
   const companionJudgeUrl = args['companion-judge-url'] as string | undefined;
   const companionJudgeModel = args['companion-judge-model'] as string | undefined;
   const companionJudgeKey = args['companion-judge-key'] as string | undefined;
@@ -66,6 +67,7 @@ async function main() {
       cardIndex,
       alanConfig: { baseUrl: url },
       cardCount: 5,
+      seed,
     });
 
     console.log(`\nResults: ${result.passed}/${result.total} passed (${result.duration_ms}ms)`);
@@ -79,7 +81,13 @@ async function main() {
         {
           results: result.results,
           timestamp: new Date().toISOString(),
-          config: { mode: 'fast', url, target: 'alan', cardCount: 5 },
+          config: {
+            mode: 'fast',
+            url,
+            target: 'alan',
+            cardCount: 5,
+            seed: seed ?? null,
+          },
         },
         outputDir,
       );
@@ -161,6 +169,7 @@ async function main() {
         config: {
           plan: planPath,
           parallel,
+          seed: seed ?? null,
           target,
           url,
           st_url: stUrl,
