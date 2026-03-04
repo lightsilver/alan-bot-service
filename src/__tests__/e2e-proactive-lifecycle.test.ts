@@ -243,6 +243,29 @@ describe('Proactive scheduler lifecycle E2E', () => {
     engine.destroy();
   });
 
+  it('cold-start idle window keeps scheduling without emotion_state.md', async () => {
+    vi.useFakeTimers();
+
+    // Simulate first boot before cold-start pipeline writes emotion_state.md.
+    fs.rmSync(path.join(tmpDir, 'emotion_state.md'), { force: true });
+
+    const { heartbeatCalls } = installMocks({ socialEvents: [] });
+    const engine = new AlanEngine(makeConfig(tmpDir));
+    const scheduler = (engine as unknown as { proactiveScheduler: { lastScheduledMs: number } }).proactiveScheduler;
+
+    const firstInterval = scheduler.lastScheduledMs;
+    await vi.advanceTimersByTimeAsync(firstInterval + 1);
+    expect(heartbeatCalls.length).toBeGreaterThanOrEqual(1);
+
+    const secondInterval = scheduler.lastScheduledMs;
+    await vi.advanceTimersByTimeAsync(secondInterval + 1);
+
+    // Even without emotion_state on disk, scheduler must not stall after first tick.
+    expect(heartbeatCalls.length).toBeGreaterThanOrEqual(2);
+
+    engine.destroy();
+  });
+
   it('idle tick runs pipeline when proactive trigger fires', async () => {
     vi.useFakeTimers();
 

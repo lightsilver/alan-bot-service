@@ -423,101 +423,96 @@ export class AlanEngine {
 
       // No social events this tick: evaluate proactive triggers from time + emotion + memory.
       if (!ranPipeline) {
-        const emotionState = this.emotionStore.read(this.config.workspace_path);
-        if (emotionState) {
-          const now = new Date();
-          const nowIso = now.toISOString();
-          const lastInteraction = new Date(emotionState.last_interaction);
-          const hoursSinceLastInteraction = Math.max(
-            0,
-            (now.getTime() - lastInteraction.getTime()) / 3_600_000,
-          );
-          const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
-          const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const emotionState = this.getSchedulingEmotionSnapshot(nowIso);
+        const lastInteraction = new Date(emotionState.last_interaction);
+        const hoursSinceLastInteraction = Math.max(
+          0,
+          (now.getTime() - lastInteraction.getTime()) / 3_600_000,
+        );
+        const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
+        const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
 
-          const dueCommitments = this.structuredMemoryStore
-            .getDueCommitmentsForReminder(nowIso, 5, 6)
-            .map((item) => ({
-              id: item.id,
-              content: item.content,
-              due_at: item.due_at,
-            }));
+        const dueCommitments = this.structuredMemoryStore
+          .getDueCommitmentsForReminder(nowIso, 5, 6)
+          .map((item) => ({
+            id: item.id,
+            content: item.content,
+            due_at: item.due_at,
+          }));
 
-          const triggerEval = evaluateTriggers({
-            emotion: emotionState,
-            hoursSinceLastInteraction,
-            localHour,
-            dueCommitments,
-          });
+        const triggerEval = evaluateTriggers({
+          emotion: emotionState,
+          hoursSinceLastInteraction,
+          localHour,
+          dueCommitments,
+        });
 
-          if (
-            triggerEval.winner.fired
-            && triggerEval.winner.suggestedAction === 'message'
-          ) {
-            ranPipeline = true;
-            this.proactiveSink?.setTyping?.(true);
-            try {
-              const result = await this.run({
-                trigger: 'heartbeat',
-                content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
-                timestamp: nowIso,
-                metadata: {
-                  proactive_trigger: triggerEval.winner.type,
-                  proactive_reason: triggerEval.winner.reason,
-                  proactive_confidence: triggerEval.winner.confidence,
-                  proactive_suggested_action: triggerEval.winner.suggestedAction,
-                  proactive_metadata: triggerEval.winner.metadata,
-                },
-              });
-
-              if (result.reply) {
-                this.pushProactiveMessage(result.reply, {
-                  triggerReason: triggerEval.winner.reason,
-                  triggerType: triggerEval.winner.type,
-                });
-              }
-
-              const commitmentId = triggerEval.winner.metadata?.commitment_id;
-              if (typeof commitmentId === 'number') {
-                this.structuredMemoryStore.markCommitmentReminded(
-                  commitmentId,
-                  nowIso,
-                );
-              }
-            } finally {
-              this.proactiveSink?.setTyping?.(false);
-            }
-          } else {
-            const state = this.readLifeLoopState();
-            const lifeEvent = maybeGenerateLifeEvent({
-              nowIso,
-              localHour,
-              hoursSinceLastInteraction,
-              lastEventAt: state.last_event_at,
+        if (
+          triggerEval.winner.fired
+          && triggerEval.winner.suggestedAction === 'message'
+        ) {
+          ranPipeline = true;
+          this.proactiveSink?.setTyping?.(true);
+          try {
+            const result = await this.run({
+              trigger: 'heartbeat',
+              content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
+              timestamp: nowIso,
+              metadata: {
+                proactive_trigger: triggerEval.winner.type,
+                proactive_reason: triggerEval.winner.reason,
+                proactive_confidence: triggerEval.winner.confidence,
+                proactive_suggested_action: triggerEval.winner.suggestedAction,
+                proactive_metadata: triggerEval.winner.metadata,
+              },
             });
-            if (lifeEvent) {
-              this.structuredMemoryStore.addEpisode(lifeEvent.content, {
-                salience: 0.45,
-                tags: lifeEvent.tags,
-                source: 'life_loop',
-                createdAt: nowIso,
+
+            if (result.reply) {
+              this.pushProactiveMessage(result.reply, {
+                triggerReason: triggerEval.winner.reason,
+                triggerType: triggerEval.winner.type,
               });
-              this.writeLifeLoopState({ last_event_at: nowIso });
             }
+
+            const commitmentId = triggerEval.winner.metadata?.commitment_id;
+            if (typeof commitmentId === 'number') {
+              this.structuredMemoryStore.markCommitmentReminded(
+                commitmentId,
+                nowIso,
+              );
+            }
+          } finally {
+            this.proactiveSink?.setTyping?.(false);
+          }
+        } else {
+          const state = this.readLifeLoopState();
+          const lifeEvent = maybeGenerateLifeEvent({
+            nowIso,
+            localHour,
+            hoursSinceLastInteraction,
+            lastEventAt: state.last_event_at,
+          });
+          if (lifeEvent) {
+            this.structuredMemoryStore.addEpisode(lifeEvent.content, {
+              salience: 0.45,
+              tags: lifeEvent.tags,
+              source: 'life_loop',
+              createdAt: nowIso,
+            });
+            this.writeLifeLoopState({ last_event_at: nowIso });
           }
         }
       }
 
       // If this tick did not run the pipeline, we still need to schedule the next tick.
       if (!ranPipeline) {
-        const emotionState = this.emotionStore.read(this.config.workspace_path);
-        if (emotionState) {
-          this.proactiveScheduler?.reschedule(
-            this.makeNeutralImpulse(),
-            emotionState,
-            'suppress',
-          );
-        }
+        this.proactiveScheduler?.reschedule(
+          this.makeNeutralImpulse(),
+          this.getSchedulingEmotionSnapshot(new Date().toISOString()),
+          'suppress',
+        );
       }
     };
 
@@ -552,6 +547,29 @@ export class AlanEngine {
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
+  }
+
+  private getSchedulingEmotionSnapshot(
+    nowIso: string,
+  ): import('../types/index.js').EmotionSnapshot {
+    const snapshot = this.emotionStore.read(this.config.workspace_path);
+    if (snapshot) return snapshot;
+
+    const baseline = makeEmotionState(0.5);
+    return {
+      current: baseline,
+      baseline,
+      suppression: {
+        count: 0,
+        consecutive_hesitate: 0,
+        accumulated: 0,
+        last_suppress: null,
+      },
+      memory_pools: { attachment_pool: 0, stress_pool: 0 },
+      custom_state: {},
+      last_interaction: nowIso,
+      session_start: nowIso,
+    };
   }
 
   private readLifeLoopState(): { last_event_at?: string } {
