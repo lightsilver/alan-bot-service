@@ -132,6 +132,8 @@ export interface AssemblyParams {
   socialContext?: string;
   /** Structured companion memory snapshot for L3 injection */
   memoryContext?: string;
+  /** Active goal/mission context for L3 injection */
+  goalContext?: string;
 }
 
 interface AnthropicMessage {
@@ -225,6 +227,7 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
   const l3Parts = [
     qualityBlock,
     params.reinforcement,
+    params.goalContext,
     params.memoryContext,
     params.impulseMd,
     framedNarrative,

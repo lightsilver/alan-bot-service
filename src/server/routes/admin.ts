@@ -10,7 +10,7 @@ import type { AlanEngine } from '../engine.js';
 import type { TriggerType } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
 import type { EmotionDimension } from '../../types/index.js';
-import type { GoalAuditReason } from '../../goals/runtime.js';
+import type { GoalAuditReason, GoalConfig } from '../../goals/runtime.js';
 
 interface QuickEvalRequest {
   prompts?: string[];
@@ -116,6 +116,47 @@ export function adminRoutes(engine: AlanEngine) {
     user_id?: string;
   };
 
+  type GoalConfigBody = {
+    config?: GoalConfig;
+  };
+
+  type ProactivePolicyBody = {
+    cooldown_hours_by_type?: Partial<Record<
+      'emotion' | 'idle' | 'night_checkin' | 'commitment_due',
+      number
+    >>;
+    quiet_hours?: {
+      enabled?: boolean;
+      start_hour?: number;
+      end_hour?: number;
+      urgent_confidence?: number;
+      allow_types?: Array<'emotion' | 'idle' | 'night_checkin' | 'commitment_due'>;
+    };
+    actor?: string;
+    reason?: string;
+  };
+
+  type ProactiveTemplateApplyBody = {
+    actor?: string;
+    reason?: string;
+  };
+
+  type ProactiveEvaluateBody = {
+    now_iso?: string;
+    local_hour?: number;
+    hours_since_last_interaction?: number;
+    goal_user_id?: string;
+    due_commitments?: Array<{
+      id: number;
+      content: string;
+      due_at: string | null;
+    }>;
+    emotion_override?: Partial<Record<
+      'joy' | 'sadness' | 'anger' | 'anxiety' | 'longing' | 'trust',
+      number
+    >>;
+  };
+
   function resolveUserId(raw: string | undefined): string {
     if (!raw) return 'default';
     const normalized = raw.trim();
@@ -148,6 +189,198 @@ export function adminRoutes(engine: AlanEngine) {
       || value === 'mission_invalid_reset_to_baseline'
       || value === 'primary_completed_switch_to_baseline'
       || value === 'secondary_completed_disabled';
+  }
+
+  function parseOptionalNumber(raw: string | undefined): number | undefined {
+    if (typeof raw !== 'string' || raw.trim().length === 0) return undefined;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+
+  function buildEvaluateInputFromQuery(
+    getQuery: (name: string) => string | undefined,
+  ): ProactiveEvaluateBody {
+    const input: ProactiveEvaluateBody = {};
+    const nowIso = getQuery('now_iso');
+    if (typeof nowIso === 'string' && nowIso.trim().length > 0) {
+      input.now_iso = nowIso.trim();
+    }
+    const goalUserId = getQuery('goal_user_id');
+    if (typeof goalUserId === 'string' && goalUserId.trim().length > 0) {
+      input.goal_user_id = goalUserId.trim();
+    }
+
+    const localHour = parseOptionalNumber(getQuery('local_hour'));
+    if (typeof localHour === 'number') {
+      input.local_hour = localHour;
+    }
+
+    const hoursSinceLastInteraction = parseOptionalNumber(
+      getQuery('hours_since_last_interaction'),
+    );
+    if (typeof hoursSinceLastInteraction === 'number') {
+      input.hours_since_last_interaction = hoursSinceLastInteraction;
+    }
+
+    const emotionKeys = [
+      'joy',
+      'sadness',
+      'anger',
+      'anxiety',
+      'longing',
+      'trust',
+    ] as const;
+    const emotionOverride: NonNullable<ProactiveEvaluateBody['emotion_override']> = {};
+    for (const key of emotionKeys) {
+      const value = parseOptionalNumber(getQuery(`emotion_${key}`));
+      if (typeof value === 'number') {
+        emotionOverride[key] = value;
+      }
+    }
+    if (Object.keys(emotionOverride).length > 0) {
+      input.emotion_override = emotionOverride;
+    }
+
+    return input;
+  }
+
+  const goalsConfigPath = path.join(ws, 'internal', 'goals.json');
+
+  function asObject(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return value as Record<string, unknown>;
+  }
+
+  function normalizeGoalConfigResult(raw: unknown): {
+    config: GoalConfig;
+    warnings: string[];
+  } {
+    const warnings: string[] = [];
+    const obj = asObject(raw);
+    const baselineRaw = asObject(obj.baseline);
+    const goalsRaw = asObject(obj.goals);
+
+    const hasBaselinePrimary = typeof baselineRaw.primary_goal_id === 'string'
+      && baselineRaw.primary_goal_id.trim().length > 0;
+    const baselinePrimary = hasBaselinePrimary
+      ? String(baselineRaw.primary_goal_id).trim()
+      : 'user_delight';
+    if (!hasBaselinePrimary) {
+      warnings.push('baseline.primary_goal_id missing; fallback to "user_delight".');
+    }
+
+    const baselineSecondary = typeof baselineRaw.secondary_goal_id === 'string'
+      && baselineRaw.secondary_goal_id.trim().length > 0
+      ? baselineRaw.secondary_goal_id.trim()
+      : undefined;
+
+    const normalizedGoals: Record<string, Record<string, unknown>> = {};
+    if (Object.keys(goalsRaw).length === 0) {
+      warnings.push('goals is empty; runtime will only use baseline defaults.');
+    }
+    for (const [goalId, value] of Object.entries(goalsRaw)) {
+      const def = asObject(value);
+      const id = typeof def.id === 'string' && def.id.trim().length > 0
+        ? def.id.trim()
+        : goalId;
+
+      const next: Record<string, unknown> = {
+        ...def,
+        id,
+      };
+
+      const promptGuidance = def.prompt_guidance;
+      if (typeof promptGuidance === 'string') {
+        const normalized = promptGuidance.trim();
+        next.prompt_guidance = normalized;
+        if (normalized.length > 280) {
+          warnings.push(
+            `goal "${id}" prompt_guidance is long (${normalized.length}); runtime trims to 280 chars.`,
+          );
+        }
+      } else if (promptGuidance && typeof promptGuidance === 'object') {
+        const guideObj = asObject(promptGuidance);
+        const normalizedGuidance: Record<string, string> = {};
+        for (const key of ['default', 'zh', 'en', 'ja'] as const) {
+          const val = guideObj[key];
+          if (typeof val === 'string' && val.trim().length > 0) {
+            const normalized = val.trim();
+            normalizedGuidance[key] = normalized;
+            if (normalized.length > 280) {
+              warnings.push(
+                `goal "${id}" prompt_guidance.${key} is long (${normalized.length}); runtime trims to 280 chars.`,
+              );
+            }
+          }
+        }
+        if (Object.keys(normalizedGuidance).length > 0) {
+          next.prompt_guidance = normalizedGuidance;
+        } else {
+          delete next.prompt_guidance;
+          warnings.push(
+            `goal "${id}" prompt_guidance object has no valid keys (default/zh/en/ja); ignored.`,
+          );
+        }
+      } else {
+        delete next.prompt_guidance;
+        warnings.push(`goal "${id}" has no prompt_guidance; only mode-level guidance will apply.`);
+      }
+
+      normalizedGoals[id] = next;
+    }
+
+    const purchaseWindow = typeof obj.purchase_window_days === 'number'
+      && Number.isFinite(obj.purchase_window_days)
+      && obj.purchase_window_days > 0
+      ? obj.purchase_window_days
+      : 7;
+    if (purchaseWindow !== obj.purchase_window_days) {
+      warnings.push('purchase_window_days invalid; fallback to 7.');
+    }
+
+    return {
+      config: {
+        purchase_window_days: purchaseWindow,
+        baseline: {
+          primary_goal_id: baselinePrimary,
+          secondary_goal_id: baselineSecondary,
+        },
+        goals: normalizedGoals as unknown as GoalConfig['goals'],
+      },
+      warnings: Array.from(new Set(warnings)),
+    };
+  }
+
+  function normalizeGoalConfig(raw: unknown): GoalConfig {
+    return normalizeGoalConfigResult(raw).config;
+  }
+
+  function readGoalConfigFile(): {
+    path: string;
+    file_exists: boolean;
+    config: GoalConfig;
+  } {
+    try {
+      if (!fs.existsSync(goalsConfigPath)) {
+        return {
+          path: goalsConfigPath,
+          file_exists: false,
+          config: normalizeGoalConfig({}),
+        };
+      }
+      const raw = JSON.parse(fs.readFileSync(goalsConfigPath, 'utf-8')) as unknown;
+      return {
+        path: goalsConfigPath,
+        file_exists: true,
+        config: normalizeGoalConfig(raw),
+      };
+    } catch {
+      return {
+        path: goalsConfigPath,
+        file_exists: true,
+        config: normalizeGoalConfig({}),
+      };
+    }
   }
 
   app.post('/admin/reimport', async (c) => {
@@ -352,6 +585,119 @@ export function adminRoutes(engine: AlanEngine) {
     });
   });
 
+  app.get('/admin/proactive/policy', (c) => {
+    const info = engine.getProactivePolicyInfo();
+    return c.json({
+      status: 'ok',
+      ...info,
+    });
+  });
+
+  app.post('/admin/proactive/policy', async (c) => {
+    const body = await c.req.json<ProactivePolicyBody>().catch(() => null);
+    if (!body) {
+      return c.json({
+        status: 'error',
+        message: 'invalid JSON body',
+      }, 400);
+    }
+    if (!body.cooldown_hours_by_type && !body.quiet_hours) {
+      return c.json({
+        status: 'error',
+        message: 'cooldown_hours_by_type or quiet_hours is required',
+      }, 400);
+    }
+
+    const policy = engine.updateProactivePolicy({
+      cooldown_hours_by_type: body.cooldown_hours_by_type,
+      quiet_hours: body.quiet_hours,
+    }, {
+      actor: body.actor,
+      reason: body.reason,
+    });
+    return c.json({
+      status: 'ok',
+      policy,
+    });
+  });
+
+  app.post('/admin/proactive/policy/reset', async (c) => {
+    const body = await c.req.json<{ actor?: string; reason?: string }>().catch(
+      () => ({}) as { actor?: string; reason?: string },
+    );
+    const policy = engine.resetProactivePolicy({
+      actor: body.actor,
+      reason: body.reason,
+    });
+    return c.json({
+      status: 'ok',
+      policy,
+    });
+  });
+
+  app.get('/admin/proactive/policy/templates', (c) => {
+    const templates = engine.listProactivePolicyTemplates();
+    return c.json({
+      status: 'ok',
+      templates,
+    });
+  });
+
+  app.post('/admin/proactive/policy/templates/:id/apply', async (c) => {
+    const templateId = c.req.param('id');
+    const body = await c.req.json<ProactiveTemplateApplyBody>().catch(
+      () => ({}) as ProactiveTemplateApplyBody,
+    );
+    const policy = engine.applyProactivePolicyTemplate(templateId, {
+      actor: body.actor,
+      reason: body.reason,
+    });
+    if (!policy) {
+      return c.json({
+        status: 'error',
+        message: 'template not found',
+      }, 404);
+    }
+    return c.json({
+      status: 'ok',
+      template_id: templateId,
+      policy,
+    });
+  });
+
+  app.get('/admin/proactive/policy/audit', (c) => {
+    const limitRaw = Number(c.req.query('limit') ?? '20');
+    const limit = Number.isFinite(limitRaw)
+      ? Math.min(Math.max(Math.floor(limitRaw), 1), 200)
+      : 20;
+    const entries = engine.getProactivePolicyAudit(limit);
+    return c.json({
+      status: 'ok',
+      entries,
+      total: entries.length,
+    });
+  });
+
+  app.post('/admin/proactive/evaluate', async (c) => {
+    const body = await c.req.json<ProactiveEvaluateBody>().catch(
+      () => ({}) as ProactiveEvaluateBody,
+    );
+    const result = engine.evaluateProactiveNow(body);
+    return c.json({
+      status: 'ok',
+      ...result,
+    });
+  });
+
+  app.get('/admin/proactive/evaluate', (c) => {
+    const input = buildEvaluateInputFromQuery((name) => c.req.query(name));
+    const result = engine.evaluateProactiveNow(input);
+    return c.json({
+      status: 'ok',
+      ...result,
+    });
+  });
+
   app.get('/admin/commitments', (c) => {
     const rawStatus = c.req.query('status');
     const status: CommitmentMemory['status'] | 'all' =
@@ -518,6 +864,64 @@ export function adminRoutes(engine: AlanEngine) {
       swapped: true,
       transition: result.transition,
       ...result.state,
+    });
+  });
+
+  app.get('/admin/goals/config', (c) => {
+    const result = readGoalConfigFile();
+    return c.json({
+      status: 'ok',
+      ...result,
+    });
+  });
+
+  app.post('/admin/goals/config/validate', async (c) => {
+    const body = await c.req.json<GoalConfigBody | GoalConfig>().catch(() => null);
+    if (!body) {
+      return c.json({
+        status: 'error',
+        message: 'invalid JSON body',
+      }, 400);
+    }
+
+    const rawConfig = asObject(body).config ?? body;
+    const validated = normalizeGoalConfigResult(rawConfig);
+    return c.json({
+      status: 'ok',
+      path: goalsConfigPath,
+      config: validated.config,
+      warnings: validated.warnings,
+    });
+  });
+
+  app.post('/admin/goals/config', async (c) => {
+    const body = await c.req.json<GoalConfigBody | GoalConfig>().catch(() => null);
+    if (!body) {
+      return c.json({
+        status: 'error',
+        message: 'invalid JSON body',
+      }, 400);
+    }
+
+    const rawConfig = asObject(body).config ?? body;
+    const config = normalizeGoalConfig(rawConfig);
+
+    try {
+      fs.mkdirSync(path.dirname(goalsConfigPath), { recursive: true });
+      fs.writeFileSync(goalsConfigPath, JSON.stringify(config, null, 2), 'utf-8');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({
+        status: 'error',
+        message: `failed to write goals config: ${message}`,
+      }, 500);
+    }
+
+    return c.json({
+      status: 'ok',
+      path: goalsConfigPath,
+      file_exists: true,
+      config,
     });
   });
 

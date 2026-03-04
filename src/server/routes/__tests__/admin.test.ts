@@ -46,6 +46,41 @@ function makeEngineStub(
   if (options?.resetPersistStats) {
     structuredMemoryStore.resetPersistStats = vi.fn(() => options.resetPersistStats);
   }
+  let proactivePolicyState = {
+    cooldown_hours_by_type: {
+      emotion: 4,
+      idle: 8,
+      night_checkin: 12,
+      commitment_due: 2,
+    },
+    quiet_hours: {
+      enabled: true,
+      start_hour: 23,
+      end_hour: 7,
+      urgent_confidence: 0.92,
+      allow_types: ['commitment_due'],
+    },
+  };
+  const proactiveTemplates = [
+    {
+      id: 'companion_default',
+      label: 'Companion Default',
+      description: 'Balanced companion pacing',
+    },
+    {
+      id: 'quiet_mode',
+      label: 'Quiet Mode',
+      description: 'Lower disturbance profile',
+    },
+  ];
+  const proactiveAudit: Array<{
+    id: string;
+    timestamp: string;
+    action: string;
+    template_id?: string;
+    actor?: string;
+    reason?: string;
+  }> = [];
 
   return {
     config: {
@@ -61,6 +96,125 @@ function makeEngineStub(
     pipeline: {
       invalidateCardDataCache,
     },
+    getProactivePolicyInfo: vi.fn(() => ({
+      path: path.join(workspacePath, 'internal', 'proactive-policy.json'),
+      file_exists: false,
+      policy: proactivePolicyState,
+    })),
+    updateProactivePolicy: vi.fn((patch: {
+      cooldown_hours_by_type?: Record<string, number>;
+      quiet_hours?: {
+        enabled?: boolean;
+        start_hour?: number;
+        end_hour?: number;
+        urgent_confidence?: number;
+        allow_types?: string[];
+      };
+    }) => {
+      proactivePolicyState = {
+        ...proactivePolicyState,
+        ...(patch.cooldown_hours_by_type
+          ? {
+              cooldown_hours_by_type: {
+                ...proactivePolicyState.cooldown_hours_by_type,
+                ...patch.cooldown_hours_by_type,
+              },
+            }
+          : {}),
+        ...(patch.quiet_hours
+          ? {
+              quiet_hours: {
+                ...proactivePolicyState.quiet_hours,
+                ...patch.quiet_hours,
+              },
+            }
+          : {}),
+      };
+      return proactivePolicyState;
+    }),
+    resetProactivePolicy: vi.fn(() => {
+      proactivePolicyState = {
+        cooldown_hours_by_type: {
+          emotion: 4,
+          idle: 8,
+          night_checkin: 12,
+          commitment_due: 2,
+        },
+        quiet_hours: {
+          enabled: true,
+          start_hour: 23,
+          end_hour: 7,
+          urgent_confidence: 0.92,
+          allow_types: ['commitment_due'],
+        },
+      };
+      return proactivePolicyState;
+    }),
+    listProactivePolicyTemplates: vi.fn(() => proactiveTemplates),
+    applyProactivePolicyTemplate: vi.fn((templateId: string, metadata?: {
+      actor?: string;
+      reason?: string;
+    }) => {
+      if (templateId === 'quiet_mode') {
+        proactivePolicyState = {
+          ...proactivePolicyState,
+          quiet_hours: {
+            ...proactivePolicyState.quiet_hours,
+            enabled: true,
+            start_hour: 22,
+            end_hour: 8,
+            urgent_confidence: 0.97,
+            allow_types: ['commitment_due'],
+          },
+        };
+      }
+      proactiveAudit.unshift({
+        id: `audit-${proactiveAudit.length + 1}`,
+        timestamp: new Date().toISOString(),
+        action: 'apply_template',
+        template_id: templateId,
+        actor: metadata?.actor,
+        reason: metadata?.reason,
+      });
+      return proactivePolicyState;
+    }),
+    getProactivePolicyAudit: vi.fn((limit = 20) => proactiveAudit.slice(0, limit)),
+    evaluateProactiveNow: vi.fn(() => ({
+      now_iso: '2026-03-05T02:00:00.000Z',
+      local_hour: 2,
+      hours_since_last_interaction: 4,
+      due_commitments_count: 0,
+      winner: {
+        type: 'idle',
+        fired: true,
+        confidence: 0.78,
+        reason: 'idle gap=4h',
+        suggestedAction: 'message',
+      },
+      candidates: [
+        {
+          type: 'idle',
+          fired: true,
+          confidence: 0.78,
+          reason: 'idle gap=4h',
+          suggestedAction: 'message',
+        },
+      ],
+      suppression_summary: {
+        total_suppressed: 0,
+        by_reason: {},
+        top_reason: null,
+      },
+      goal_context: {
+        user_id: 'default',
+        source: 'baseline',
+        primary_goal_id: 'user_delight',
+        secondary_goal_id: undefined,
+        priority_bias_by_type: {},
+        suppress_types: [],
+      },
+      policy: proactivePolicyState,
+    })),
     emotionStore: new EmotionStateStore(),
     structuredMemoryStore,
     getMemoryExtractionProfileInfo: vi.fn(() => ({
@@ -501,6 +655,150 @@ describe('adminRoutes quick eval', () => {
     expect(body.status).toBe('ok');
     expect(body.reset).toBe(false);
     expect(body.persist_stats).toBeNull();
+  });
+
+  it('reads, updates, and resets proactive policy', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const getRes = await app.request('/admin/proactive/policy');
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json() as {
+      status: string;
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    };
+    expect(getBody.status).toBe('ok');
+    expect(getBody.policy.quiet_hours.enabled).toBe(true);
+
+    const postRes = await app.request('/admin/proactive/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cooldown_hours_by_type: { emotion: 1.5 },
+        quiet_hours: { enabled: false },
+      }),
+    });
+    expect(postRes.status).toBe(200);
+    const postBody = await postRes.json() as {
+      status: string;
+      policy: {
+        cooldown_hours_by_type: { emotion: number };
+        quiet_hours: { enabled: boolean };
+      };
+    };
+    expect(postBody.status).toBe('ok');
+    expect(postBody.policy.cooldown_hours_by_type.emotion).toBe(1.5);
+    expect(postBody.policy.quiet_hours.enabled).toBe(false);
+
+    const resetRes = await app.request('/admin/proactive/policy/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(resetRes.status).toBe(200);
+    const resetBody = await resetRes.json() as {
+      status: string;
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    };
+    expect(resetBody.status).toBe('ok');
+    expect(resetBody.policy.quiet_hours.enabled).toBe(true);
+  });
+
+  it('lists templates, applies template, and reads proactive policy audit', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const listRes = await app.request('/admin/proactive/policy/templates');
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json() as {
+      status: string;
+      templates: Array<{ id: string }>;
+    };
+    expect(listBody.status).toBe('ok');
+    expect(listBody.templates.some((t) => t.id === 'quiet_mode')).toBe(true);
+
+    const applyRes = await app.request('/admin/proactive/policy/templates/quiet_mode/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        actor: 'ops',
+        reason: 'night safety',
+      }),
+    });
+    expect(applyRes.status).toBe(200);
+    const applyBody = await applyRes.json() as {
+      status: string;
+      template_id: string;
+      policy: {
+        quiet_hours: { start_hour: number };
+      };
+    };
+    expect(applyBody.status).toBe('ok');
+    expect(applyBody.template_id).toBe('quiet_mode');
+    expect(applyBody.policy.quiet_hours.start_hour).toBe(22);
+
+    const auditRes = await app.request('/admin/proactive/policy/audit?limit=5');
+    expect(auditRes.status).toBe(200);
+    const auditBody = await auditRes.json() as {
+      status: string;
+      entries: Array<{ template_id?: string; actor?: string }>;
+    };
+    expect(auditBody.status).toBe('ok');
+    expect(auditBody.entries[0]?.template_id).toBe('quiet_mode');
+    expect(auditBody.entries[0]?.actor).toBe('ops');
+  });
+
+  it('evaluates proactive trigger candidates via admin endpoint', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/proactive/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        now_iso: '2026-03-05T02:00:00.000Z',
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+    };
+    expect(body.status).toBe('ok');
+    expect(typeof body.winner.type).toBe('string');
+    expect(body.candidates.length).toBeGreaterThan(0);
+  });
+
+  it('evaluates proactive trigger candidates via admin GET endpoint', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request(
+      '/admin/proactive/evaluate?local_hour=2&hours_since_last_interaction=4&emotion_longing=0.82',
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
+    };
+    expect(body.status).toBe('ok');
+    expect(typeof body.winner.type).toBe('string');
+    expect(body.candidates.length).toBeGreaterThan(0);
+    expect(typeof body.suppression_summary.total_suppressed).toBe('number');
   });
 });
 

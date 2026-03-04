@@ -654,6 +654,109 @@ describe('Integration: full pipeline end-to-end', () => {
     }
   });
 
+  it('injects goal context into assembled system prompt from event metadata', async () => {
+    const s2Mock = mockSystem2Fetch('Goal-aware reply.');
+    try {
+      const config = makeConfig(tmpDir);
+      config.fire_threshold = 0.5;
+
+      fs.writeFileSync(
+        path.join(tmpDir, 'internal', 'card-data.json'),
+        JSON.stringify({
+          system_prompt: 'You are Alin.',
+          post_history_instructions: 'Stay in character.',
+          mes_example: '',
+          character_name: 'Alin',
+          detected_language: 'en',
+        }),
+      );
+
+      const pipeline = new Pipeline(config);
+      const event: CoordinatorEvent = {
+        trigger: 'heartbeat',
+        content: '[ProactiveTrigger:emotion] longing=0.92',
+        timestamp: new Date().toISOString(),
+        metadata: {
+          goal_source: 'mission',
+          goal_primary: 'user_delight',
+          goal_secondary: 'upsell_gift',
+          goal_primary_hint: 'Prioritize feeling understood before any conversion nudge.',
+          goal_secondary_hint: 'Only suggest gifts when emotional timing is natural.',
+        },
+      };
+
+      const result = await pipeline.run(event);
+      expect(result.decision).toBe('reply');
+      expect(result.reply).toBe('Goal-aware reply.');
+
+      const s2Call = s2Mock.mockFn.mock.calls.find(
+        (call: unknown[]) => {
+          const url = typeof call[0] === 'string' ? call[0] : '';
+          return url.includes('localhost:9998');
+        },
+      );
+      expect(s2Call).toBeDefined();
+      const body = JSON.parse((s2Call![1] as RequestInit).body as string);
+      expect(body.system).toContain('Active Goal Context');
+      expect(body.system).toContain('primary_goal: user_delight');
+      expect(body.system).toContain('secondary_goal: upsell_gift');
+      expect(body.system).toContain('primary_hint: Prioritize feeling understood');
+      expect(body.system).toContain('secondary_hint: Only suggest gifts');
+      expect(body.system).toContain('Mission mode: you may be a bit more proactive');
+      expect(body.system).toContain('do not break trust');
+    } finally {
+      s2Mock.restore();
+    }
+  });
+
+  it('injects baseline goal guidance when metadata source is baseline', async () => {
+    const s2Mock = mockSystem2Fetch('Baseline-aware reply.');
+    try {
+      const config = makeConfig(tmpDir);
+      config.fire_threshold = 0.5;
+
+      fs.writeFileSync(
+        path.join(tmpDir, 'internal', 'card-data.json'),
+        JSON.stringify({
+          system_prompt: 'You are Alin.',
+          post_history_instructions: 'Stay in character.',
+          mes_example: '',
+          character_name: 'Alin',
+          detected_language: 'en',
+        }),
+      );
+
+      const pipeline = new Pipeline(config);
+      const event: CoordinatorEvent = {
+        trigger: 'heartbeat',
+        content: '[ProactiveTrigger:idle] hours_since_last_interaction=16.0',
+        timestamp: new Date().toISOString(),
+        metadata: {
+          goal_source: 'baseline',
+          goal_primary: 'user_delight',
+        },
+      };
+
+      const result = await pipeline.run(event);
+      expect(result.decision).toBe('reply');
+      expect(result.reply).toBe('Baseline-aware reply.');
+
+      const s2Call = s2Mock.mockFn.mock.calls.find(
+        (call: unknown[]) => {
+          const url = typeof call[0] === 'string' ? call[0] : '';
+          return url.includes('localhost:9998');
+        },
+      );
+      expect(s2Call).toBeDefined();
+      const body = JSON.parse((s2Call![1] as RequestInit).body as string);
+      expect(body.system).toContain('source: baseline');
+      expect(body.system).toContain('Baseline mode: companion trust and emotional resonance come first');
+      expect(body.system).toContain('avoid transactional nudges');
+    } finally {
+      s2Mock.restore();
+    }
+  });
+
   it('applies custom_deltas into custom_state and projects to base emotions', async () => {
     const originalFetch = globalThis.fetch;
     const mockFn = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {

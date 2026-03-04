@@ -532,6 +532,10 @@ export class Pipeline {
       }
 
       const memoryContext = this.structuredMemoryStore?.getPromptContext();
+      const goalContext = buildGoalContextFromMetadata(
+        event.metadata,
+        this.config.character_language,
+      );
 
       const assembled = assemble({
         systemPrompt: cardData?.system_prompt ?? '',
@@ -575,6 +579,7 @@ export class Pipeline {
         guardText: guardResult?.text,
         bannedWordText,
         reinforcement,
+        goalContext,
         socialContext,
         memoryContext,
       });
@@ -768,6 +773,106 @@ function readFileOr(filePath: string, fallback: string): string {
   } catch {
     return fallback;
   }
+}
+
+function buildGoalContextFromMetadata(
+  metadata: Record<string, unknown> | undefined,
+  language: AlanConfig['character_language'],
+): string | undefined {
+  const source = typeof metadata?.goal_source === 'string'
+    ? metadata.goal_source
+    : undefined;
+  const primary = typeof metadata?.goal_primary === 'string'
+    ? metadata.goal_primary
+    : undefined;
+  if (!source && !primary) return undefined;
+
+  const secondary = typeof metadata?.goal_secondary === 'string'
+    ? metadata.goal_secondary
+    : undefined;
+  const primaryHint = typeof metadata?.goal_primary_hint === 'string'
+    ? metadata.goal_primary_hint.trim()
+    : '';
+  const secondaryHint = typeof metadata?.goal_secondary_hint === 'string'
+    ? metadata.goal_secondary_hint.trim()
+    : '';
+  const normalizedSource = source === 'mission' || source === 'baseline'
+    ? source
+    : 'unknown';
+  const lang = language ?? 'en';
+  const templates: Record<'zh' | 'en' | 'ja', {
+    title: string;
+    source: string;
+    primary: string;
+    secondary: string;
+    primaryHint: string;
+    secondaryHint: string;
+    guidanceCommon: string;
+    guidanceMission: string;
+    guidanceBaseline: string;
+    guidanceFallback: string;
+  }> = {
+    zh: {
+      title: '## 当前目标上下文',
+      source: '来源',
+      primary: '主目标',
+      secondary: '辅目标',
+      primaryHint: '主目标潜在动机',
+      secondaryHint: '辅目标潜在动机',
+      guidanceCommon: '指导：优先满足主目标，辅目标只能温和辅助。',
+      guidanceMission: 'Mission模式：允许稍微更主动推进目标，但不得破坏信任或陪伴感。',
+      guidanceBaseline: 'Baseline模式：陪伴信任与情绪共鸣优先，避免交易导向的推动。',
+      guidanceFallback: '状态未知：保持稳健陪伴风格，避免目标表达过强。',
+    },
+    en: {
+      title: '## Active Goal Context',
+      source: 'source',
+      primary: 'primary_goal',
+      secondary: 'secondary_goal',
+      primaryHint: 'primary_hint',
+      secondaryHint: 'secondary_hint',
+      guidanceCommon: 'Guidance: prioritize primary goal; keep secondary subtle and non-intrusive.',
+      guidanceMission: 'Mission mode: you may be a bit more proactive, but do not break trust or companion tone.',
+      guidanceBaseline: 'Baseline mode: companion trust and emotional resonance come first; avoid transactional nudges.',
+      guidanceFallback: 'Unknown mode: stay conservative and companionship-first.',
+    },
+    ja: {
+      title: '## 現在の目標コンテキスト',
+      source: 'ソース',
+      primary: '主目標',
+      secondary: '副目標',
+      primaryHint: '主目標の潜在動機',
+      secondaryHint: '副目標の潜在動機',
+      guidanceCommon: '指針: 主目標を優先し、副目標は控えめに補助する。',
+      guidanceMission: 'Missionモード: やや積極的に目標へ寄せてもよいが、信頼と伴走感を損なわないこと。',
+      guidanceBaseline: 'Baselineモード: 信頼と感情的な寄り添いを最優先し、取引的な誘導は避ける。',
+      guidanceFallback: 'モード不明: 保守的に、伴走重視で振る舞う。',
+    },
+  };
+  const tmpl = templates[lang] ?? templates.en;
+  const lines = [
+    tmpl.title,
+    `- ${tmpl.source}: ${source ?? 'unknown'}`,
+    `- ${tmpl.primary}: ${primary ?? 'unknown'}`,
+  ];
+  if (secondary && secondary.length > 0) {
+    lines.push(`- ${tmpl.secondary}: ${secondary}`);
+  }
+  if (primaryHint.length > 0) {
+    lines.push(`- ${tmpl.primaryHint}: ${primaryHint}`);
+  }
+  if (secondaryHint.length > 0) {
+    lines.push(`- ${tmpl.secondaryHint}: ${secondaryHint}`);
+  }
+  lines.push(`- ${tmpl.guidanceCommon}`);
+  if (normalizedSource === 'mission') {
+    lines.push(`- ${tmpl.guidanceMission}`);
+  } else if (normalizedSource === 'baseline') {
+    lines.push(`- ${tmpl.guidanceBaseline}`);
+  } else {
+    lines.push(`- ${tmpl.guidanceFallback}`);
+  }
+  return lines.join('\n');
 }
 
 function sleep(ms: number): Promise<void> {

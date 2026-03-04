@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import type { AlanConfig } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
@@ -26,11 +27,17 @@ import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './routes/models.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
 import { evaluateTriggers } from '../proactive/triggers.js';
+import type {
+  TriggerType,
+  MemoryCommitmentSignal,
+  TriggerEvaluation,
+} from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
 import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
+import type { EmotionSnapshot } from '../types/index.js';
 
 export interface ProactiveMessageSink {
   enqueue(msg: {
@@ -38,6 +45,17 @@ export interface ProactiveMessageSink {
     content: string;
     triggerReason?: string;
     triggerType?: string;
+    triggerConfidence?: number;
+    triggerRank?: number;
+    triggerMetadata?: Record<string, unknown>;
+    goalContext?: {
+      userId: string;
+      source: 'baseline' | 'mission';
+      primaryGoalId: string;
+      secondaryGoalId?: string;
+      primaryPromptHint?: string;
+      secondaryPromptHint?: string;
+    };
   }): unknown;
   setTyping?: (typing: boolean) => void;
 }
@@ -45,6 +63,160 @@ export interface ProactiveMessageSink {
 interface AlanEngineOptions {
   proactiveSink?: ProactiveMessageSink;
 }
+
+type ActiveProactiveTriggerType = Exclude<TriggerType, 'none'>;
+
+export interface ProactiveRuntimePolicy {
+  template_id?: string;
+  cooldown_hours_by_type: Partial<Record<ActiveProactiveTriggerType, number>>;
+  quiet_hours: {
+    enabled: boolean;
+    start_hour: number;
+    end_hour: number;
+    urgent_confidence: number;
+    allow_types: ActiveProactiveTriggerType[];
+  };
+  updated_at?: string;
+}
+
+export interface ProactiveEvaluateInput {
+  now_iso?: string;
+  local_hour?: number;
+  hours_since_last_interaction?: number;
+  due_commitments?: MemoryCommitmentSignal[];
+  emotion_override?: Partial<EmotionSnapshot['current']>;
+  goal_user_id?: string;
+}
+
+export interface ProactiveEvaluateResult {
+  now_iso: string;
+  local_hour: number;
+  hours_since_last_interaction: number;
+  due_commitments_count: number;
+  winner: TriggerEvaluation['winner'];
+  candidates: TriggerEvaluation['candidates'];
+  suppression_summary: {
+    total_suppressed: number;
+    by_reason: Record<string, number>;
+    top_reason: string | null;
+  };
+  goal_context: {
+    user_id: string;
+    source: 'baseline' | 'mission';
+    primary_goal_id: string;
+    secondary_goal_id?: string;
+    primary_prompt_hint?: string;
+    secondary_prompt_hint?: string;
+    priority_bias_by_type: Partial<Record<ActiveProactiveTriggerType, number>>;
+    suppress_types: ActiveProactiveTriggerType[];
+  };
+  policy: ProactiveRuntimePolicy;
+}
+
+type ProactivePolicyPatch = {
+  template_id?: string;
+  cooldown_hours_by_type?: Partial<Record<ActiveProactiveTriggerType, number>>;
+  quiet_hours?: Partial<ProactiveRuntimePolicy['quiet_hours']>;
+};
+
+export interface ProactivePolicyTemplate {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface ProactivePolicyAuditEntry {
+  id: string;
+  timestamp: string;
+  action: 'update' | 'reset' | 'apply_template';
+  template_id?: string;
+  actor?: string;
+  reason?: string;
+  patch?: ProactivePolicyPatch;
+  policy: ProactiveRuntimePolicy;
+}
+
+const DEFAULT_PROACTIVE_COOLDOWN_HOURS: Record<ActiveProactiveTriggerType, number> = {
+  emotion: 4,
+  idle: 8,
+  night_checkin: 12,
+  commitment_due: 2,
+};
+
+const DEFAULT_PROACTIVE_QUIET_ALLOW_TYPES: ActiveProactiveTriggerType[] = [
+  'commitment_due',
+];
+
+const PROACTIVE_POLICY_TEMPLATES: Array<{
+  id: string;
+  label: string;
+  description: string;
+  patch: ProactivePolicyPatch;
+}> = [
+  {
+    id: 'companion_default',
+    label: 'Companion Default',
+    description: 'Balanced companion pacing with low night disturbance.',
+    patch: {
+      template_id: 'companion_default',
+      cooldown_hours_by_type: {
+        emotion: 4,
+        idle: 8,
+        night_checkin: 12,
+        commitment_due: 2,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+    },
+  },
+  {
+    id: 'quiet_mode',
+    label: 'Quiet Mode',
+    description: 'Prioritize non-interruption and conservative outreach windows.',
+    patch: {
+      template_id: 'quiet_mode',
+      cooldown_hours_by_type: {
+        emotion: 6,
+        idle: 12,
+        night_checkin: 18,
+        commitment_due: 4,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 22,
+        end_hour: 8,
+        urgent_confidence: 0.97,
+        allow_types: ['commitment_due'],
+      },
+    },
+  },
+  {
+    id: 'reengage_mode',
+    label: 'Reengage Mode',
+    description: 'Increase re-engagement pace while keeping safety guardrails.',
+    patch: {
+      template_id: 'reengage_mode',
+      cooldown_hours_by_type: {
+        emotion: 2,
+        idle: 4,
+        night_checkin: 8,
+        commitment_due: 1.5,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.85,
+        allow_types: ['commitment_due', 'emotion'],
+      },
+    },
+  },
+];
 
 export class AlanEngine {
   readonly pipeline: Pipeline;
@@ -63,7 +235,11 @@ export class AlanEngine {
   private proactiveScheduler?: ProactiveScheduler;
   private readonly proactiveSink?: ProactiveMessageSink;
   private readonly lifeLoopStatePath: string;
+  private readonly proactiveStatePath: string;
+  private readonly proactivePolicyPath: string;
+  private readonly proactivePolicyAuditPath: string;
   private readonly memoryExtractionProfilePath: string;
+  private proactivePolicy: ProactiveRuntimePolicy;
 
   constructor(readonly config: AlanConfig, options: AlanEngineOptions = {}) {
     // Ensure workspace internal dir exists
@@ -74,11 +250,27 @@ export class AlanEngine {
       'internal',
       'life-loop-state.json',
     );
+    this.proactiveStatePath = path.join(
+      config.workspace_path,
+      'internal',
+      'proactive-state.json',
+    );
+    this.proactivePolicyPath = path.join(
+      config.workspace_path,
+      'internal',
+      'proactive-policy.json',
+    );
+    this.proactivePolicyAuditPath = path.join(
+      config.workspace_path,
+      'internal',
+      'proactive-policy-audit.jsonl',
+    );
     this.memoryExtractionProfilePath = path.join(
       config.workspace_path,
       'internal',
       'memory-extraction.json',
     );
+    this.proactivePolicy = this.loadProactivePolicy();
 
     // Storage
     const db = initDatabase(config.workspace_path);
@@ -147,15 +339,20 @@ export class AlanEngine {
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
     const goalUserId = resolveGoalUserId(event.metadata);
-    const goalStateBefore = this.goalRuntimeStore.getUserState(goalUserId);
+    const goalStateBefore = this.goalRuntimeStore.getActiveProactiveInfluence(
+      goalUserId,
+      this.config.character_language ?? 'en',
+    );
     const enrichedEvent: CoordinatorEvent = {
       ...event,
       metadata: {
         ...(event.metadata ?? {}),
         goal_user_id: goalUserId,
-        goal_primary: goalStateBefore.active.primary_goal_id,
-        goal_secondary: goalStateBefore.active.secondary_goal_id,
-        goal_source: goalStateBefore.active.source,
+        goal_primary: goalStateBefore.primary_goal_id,
+        goal_secondary: goalStateBefore.secondary_goal_id,
+        goal_source: goalStateBefore.source,
+        goal_primary_hint: goalStateBefore.primary_prompt_hint,
+        goal_secondary_hint: goalStateBefore.secondary_prompt_hint,
       },
     };
 
@@ -359,6 +556,169 @@ export class AlanEngine {
     };
   }
 
+  getProactivePolicyInfo(): {
+    path: string;
+    file_exists: boolean;
+    policy: ProactiveRuntimePolicy;
+  } {
+    return {
+      path: this.proactivePolicyPath,
+      file_exists: fs.existsSync(this.proactivePolicyPath),
+      policy: this.proactivePolicy,
+    };
+  }
+
+  listProactivePolicyTemplates(): ProactivePolicyTemplate[] {
+    return PROACTIVE_POLICY_TEMPLATES.map((template) => ({
+      id: template.id,
+      label: template.label,
+      description: template.description,
+    }));
+  }
+
+  applyProactivePolicyTemplate(
+    templateId: string,
+    metadata?: { actor?: string; reason?: string },
+  ): ProactiveRuntimePolicy | null {
+    const template = PROACTIVE_POLICY_TEMPLATES.find((item) => item.id === templateId);
+    if (!template) return null;
+    this.proactivePolicy = this.mergeProactivePolicy(
+      this.defaultProactivePolicy(),
+      template.patch,
+    );
+    this.writeProactivePolicy(this.proactivePolicy);
+    this.writeProactivePolicyAudit({
+      action: 'apply_template',
+      template_id: template.id,
+      actor: metadata?.actor,
+      reason: metadata?.reason,
+      patch: template.patch,
+      policy: this.proactivePolicy,
+    });
+    return this.proactivePolicy;
+  }
+
+  getProactivePolicyAudit(limit = 20): ProactivePolicyAuditEntry[] {
+    const safeLimit = Number.isFinite(limit)
+      ? Math.min(Math.max(Math.trunc(limit), 1), 200)
+      : 20;
+    try {
+      if (!fs.existsSync(this.proactivePolicyAuditPath)) return [];
+      const raw = fs.readFileSync(this.proactivePolicyAuditPath, 'utf-8').trim();
+      if (!raw) return [];
+      const lines = raw.split('\n');
+      const records: ProactivePolicyAuditEntry[] = [];
+      for (let i = lines.length - 1; i >= 0 && records.length < safeLimit; i--) {
+        try {
+          records.push(JSON.parse(lines[i]) as ProactivePolicyAuditEntry);
+        } catch {
+          // ignore malformed jsonl lines
+        }
+      }
+      return records;
+    } catch {
+      return [];
+    }
+  }
+
+  evaluateProactiveNow(
+    input: ProactiveEvaluateInput = {},
+  ): ProactiveEvaluateResult {
+    const now = this.resolveNow(input.now_iso);
+    const nowIso = now.toISOString();
+    const emotion = this.buildEvaluationEmotion(nowIso, input.emotion_override);
+    const hoursSinceLastInteraction = this.resolveHoursSinceLastInteraction(
+      now,
+      emotion,
+      input.hours_since_last_interaction,
+    );
+    const localHour = this.resolveLocalHour(now, input.local_hour);
+    const dueCommitments = input.due_commitments
+      ?? this.structuredMemoryStore
+        .getDueCommitmentsForReminder(nowIso, 5, 6)
+        .map((item) => ({
+          id: item.id,
+          content: item.content,
+          due_at: item.due_at,
+        }));
+    const goalUserId = typeof input.goal_user_id === 'string'
+      && input.goal_user_id.trim().length > 0
+      ? input.goal_user_id.trim()
+      : 'default';
+    const goalInfluence = this.goalRuntimeStore.getActiveProactiveInfluence(
+      goalUserId,
+      this.config.character_language ?? 'en',
+    );
+    const proactiveState = this.readProactiveState();
+
+    const triggerEval = evaluateTriggers({
+      emotion,
+      hoursSinceLastInteraction,
+      localHour,
+      dueCommitments,
+      nowIso,
+      lastTriggerAtByType: proactiveState.last_trigger_at,
+      cooldownHoursByType: this.getTriggerCooldownHours(),
+      quietHours: this.getQuietHoursPolicy(),
+      priorityBiasByType: goalInfluence.priority_bias_by_type,
+      suppressedTypes: goalInfluence.suppress_types,
+    });
+    const suppressionSummary = this.buildSuppressionSummary(
+      triggerEval.candidates,
+    );
+
+    return {
+      now_iso: nowIso,
+      local_hour: localHour,
+      hours_since_last_interaction: hoursSinceLastInteraction,
+      due_commitments_count: dueCommitments.length,
+      winner: triggerEval.winner,
+      candidates: triggerEval.candidates,
+      suppression_summary: suppressionSummary,
+      goal_context: {
+        user_id: goalInfluence.user_id,
+        source: goalInfluence.source,
+        primary_goal_id: goalInfluence.primary_goal_id,
+        secondary_goal_id: goalInfluence.secondary_goal_id,
+        primary_prompt_hint: goalInfluence.primary_prompt_hint,
+        secondary_prompt_hint: goalInfluence.secondary_prompt_hint,
+        priority_bias_by_type: goalInfluence.priority_bias_by_type,
+        suppress_types: goalInfluence.suppress_types,
+      },
+      policy: this.proactivePolicy,
+    };
+  }
+
+  updateProactivePolicy(
+    patch: ProactivePolicyPatch,
+    metadata?: { actor?: string; reason?: string },
+  ): ProactiveRuntimePolicy {
+    this.proactivePolicy = this.mergeProactivePolicy(this.proactivePolicy, patch);
+    this.writeProactivePolicy(this.proactivePolicy);
+    this.writeProactivePolicyAudit({
+      action: 'update',
+      template_id: this.proactivePolicy.template_id,
+      actor: metadata?.actor,
+      reason: metadata?.reason,
+      patch,
+      policy: this.proactivePolicy,
+    });
+    return this.proactivePolicy;
+  }
+
+  resetProactivePolicy(metadata?: { actor?: string; reason?: string }): ProactiveRuntimePolicy {
+    this.proactivePolicy = this.defaultProactivePolicy();
+    this.writeProactivePolicy(this.proactivePolicy);
+    this.writeProactivePolicyAudit({
+      action: 'reset',
+      template_id: this.proactivePolicy.template_id,
+      actor: metadata?.actor,
+      reason: metadata?.reason,
+      policy: this.proactivePolicy,
+    });
+    return this.proactivePolicy;
+  }
+
   destroy(): void {
     if (this.archiveTimer) clearInterval(this.archiveTimer);
     this.proactiveScheduler?.destroy();
@@ -423,101 +783,127 @@ export class AlanEngine {
 
       // No social events this tick: evaluate proactive triggers from time + emotion + memory.
       if (!ranPipeline) {
-        const emotionState = this.emotionStore.read(this.config.workspace_path);
-        if (emotionState) {
-          const now = new Date();
-          const nowIso = now.toISOString();
-          const lastInteraction = new Date(emotionState.last_interaction);
-          const hoursSinceLastInteraction = Math.max(
-            0,
-            (now.getTime() - lastInteraction.getTime()) / 3_600_000,
-          );
-          const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
-          const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const emotionState = this.getSchedulingEmotionSnapshot(nowIso);
+        const lastInteraction = new Date(emotionState.last_interaction);
+        const hoursSinceLastInteraction = Math.max(
+          0,
+          (now.getTime() - lastInteraction.getTime()) / 3_600_000,
+        );
+        const timezoneOffset = this.config.proactive_timezone_offset_hours
+          ?? -(now.getTimezoneOffset() / 60);
+        const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
+        const proactiveState = this.readProactiveState();
 
-          const dueCommitments = this.structuredMemoryStore
-            .getDueCommitmentsForReminder(nowIso, 5, 6)
-            .map((item) => ({
-              id: item.id,
-              content: item.content,
-              due_at: item.due_at,
-            }));
+        const dueCommitments = this.structuredMemoryStore
+          .getDueCommitmentsForReminder(nowIso, 5, 6)
+          .map((item) => ({
+            id: item.id,
+            content: item.content,
+            due_at: item.due_at,
+          }));
+        const triggerEval = this.evaluateProactiveNow({
+          now_iso: nowIso,
+          local_hour: localHour,
+          hours_since_last_interaction: hoursSinceLastInteraction,
+          due_commitments: dueCommitments,
+        });
 
-          const triggerEval = evaluateTriggers({
-            emotion: emotionState,
-            hoursSinceLastInteraction,
-            localHour,
-            dueCommitments,
-          });
+        if (
+          triggerEval.winner.fired
+          && triggerEval.winner.suggestedAction === 'message'
+        ) {
+          ranPipeline = true;
+          this.proactiveSink?.setTyping?.(true);
+          try {
+            const result = await this.run({
+              trigger: 'heartbeat',
+              content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
+              timestamp: nowIso,
+              metadata: {
+                client_id: triggerEval.goal_context.user_id,
+                proactive_trigger: triggerEval.winner.type,
+                proactive_reason: triggerEval.winner.reason,
+                proactive_confidence: triggerEval.winner.confidence,
+                proactive_trigger_rank: triggerEval.winner.metadata?.trigger_rank,
+                proactive_suggested_action: triggerEval.winner.suggestedAction,
+                proactive_metadata: triggerEval.winner.metadata,
+                goal_user_id: triggerEval.goal_context.user_id,
+                goal_primary: triggerEval.goal_context.primary_goal_id,
+                goal_secondary: triggerEval.goal_context.secondary_goal_id,
+                goal_source: triggerEval.goal_context.source,
+                goal_primary_hint: triggerEval.goal_context.primary_prompt_hint,
+                goal_secondary_hint: triggerEval.goal_context.secondary_prompt_hint,
+              },
+            });
 
-          if (
-            triggerEval.winner.fired
-            && triggerEval.winner.suggestedAction === 'message'
-          ) {
-            ranPipeline = true;
-            this.proactiveSink?.setTyping?.(true);
-            try {
-              const result = await this.run({
-                trigger: 'heartbeat',
-                content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
-                timestamp: nowIso,
-                metadata: {
-                  proactive_trigger: triggerEval.winner.type,
-                  proactive_reason: triggerEval.winner.reason,
-                  proactive_confidence: triggerEval.winner.confidence,
-                  proactive_suggested_action: triggerEval.winner.suggestedAction,
-                  proactive_metadata: triggerEval.winner.metadata,
+            if (result.reply) {
+              this.pushProactiveMessage(result.reply, {
+                triggerReason: triggerEval.winner.reason,
+                triggerType: triggerEval.winner.type,
+                triggerConfidence: triggerEval.winner.confidence,
+                triggerRank: typeof triggerEval.winner.metadata?.trigger_rank === 'number'
+                  ? triggerEval.winner.metadata.trigger_rank
+                  : undefined,
+                triggerMetadata: triggerEval.winner.metadata,
+                goalContext: {
+                  userId: triggerEval.goal_context.user_id,
+                  source: triggerEval.goal_context.source,
+                  primaryGoalId: triggerEval.goal_context.primary_goal_id,
+                  secondaryGoalId: triggerEval.goal_context.secondary_goal_id,
+                  primaryPromptHint: triggerEval.goal_context.primary_prompt_hint,
+                  secondaryPromptHint: triggerEval.goal_context.secondary_prompt_hint,
                 },
               });
-
-              if (result.reply) {
-                this.pushProactiveMessage(result.reply, {
-                  triggerReason: triggerEval.winner.reason,
-                  triggerType: triggerEval.winner.type,
-                });
-              }
-
-              const commitmentId = triggerEval.winner.metadata?.commitment_id;
-              if (typeof commitmentId === 'number') {
-                this.structuredMemoryStore.markCommitmentReminded(
-                  commitmentId,
-                  nowIso,
-                );
-              }
-            } finally {
-              this.proactiveSink?.setTyping?.(false);
             }
-          } else {
-            const state = this.readLifeLoopState();
-            const lifeEvent = maybeGenerateLifeEvent({
-              nowIso,
-              localHour,
-              hoursSinceLastInteraction,
-              lastEventAt: state.last_event_at,
-            });
-            if (lifeEvent) {
-              this.structuredMemoryStore.addEpisode(lifeEvent.content, {
-                salience: 0.45,
-                tags: lifeEvent.tags,
-                source: 'life_loop',
-                createdAt: nowIso,
+
+            const commitmentId = triggerEval.winner.metadata?.commitment_id;
+            if (typeof commitmentId === 'number') {
+              this.structuredMemoryStore.markCommitmentReminded(
+                commitmentId,
+                nowIso,
+              );
+            }
+
+            if (triggerEval.winner.type !== 'none') {
+              this.writeProactiveState({
+                last_trigger_at: {
+                  ...(proactiveState.last_trigger_at ?? {}),
+                  [triggerEval.winner.type]: nowIso,
+                },
               });
-              this.writeLifeLoopState({ last_event_at: nowIso });
             }
+          } finally {
+            this.proactiveSink?.setTyping?.(false);
+          }
+        } else {
+          const state = this.readLifeLoopState();
+          const lifeEvent = maybeGenerateLifeEvent({
+            nowIso,
+            localHour,
+            hoursSinceLastInteraction,
+            lastEventAt: state.last_event_at,
+          });
+          if (lifeEvent) {
+            this.structuredMemoryStore.addEpisode(lifeEvent.content, {
+              salience: 0.45,
+              tags: lifeEvent.tags,
+              source: 'life_loop',
+              createdAt: nowIso,
+            });
+            this.writeLifeLoopState({ last_event_at: nowIso });
           }
         }
       }
 
       // If this tick did not run the pipeline, we still need to schedule the next tick.
       if (!ranPipeline) {
-        const emotionState = this.emotionStore.read(this.config.workspace_path);
-        if (emotionState) {
-          this.proactiveScheduler?.reschedule(
-            this.makeNeutralImpulse(),
-            emotionState,
-            'suppress',
-          );
-        }
+        this.proactiveScheduler?.reschedule(
+          this.makeNeutralImpulse(),
+          this.getSchedulingEmotionSnapshot(new Date().toISOString()),
+          'suppress',
+        );
       }
     };
 
@@ -552,6 +938,333 @@ export class AlanEngine {
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
+  }
+
+  private resolveNow(nowIso?: string): Date {
+    if (!nowIso) return new Date();
+    const parsed = new Date(nowIso);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+    return new Date();
+  }
+
+  private buildEvaluationEmotion(
+    nowIso: string,
+    override?: Partial<EmotionSnapshot['current']>,
+  ): EmotionSnapshot {
+    const base = this.getSchedulingEmotionSnapshot(nowIso);
+    if (!override || Object.keys(override).length === 0) return base;
+    return {
+      ...base,
+      current: {
+        ...base.current,
+        joy: this.clamp01(override.joy, base.current.joy),
+        sadness: this.clamp01(override.sadness, base.current.sadness),
+        anger: this.clamp01(override.anger, base.current.anger),
+        anxiety: this.clamp01(override.anxiety, base.current.anxiety),
+        longing: this.clamp01(override.longing, base.current.longing),
+        trust: this.clamp01(override.trust, base.current.trust),
+      },
+    };
+  }
+
+  private resolveHoursSinceLastInteraction(
+    now: Date,
+    emotion: EmotionSnapshot,
+    overrideHours?: number,
+  ): number {
+    if (typeof overrideHours === 'number' && Number.isFinite(overrideHours)) {
+      return Math.max(0, overrideHours);
+    }
+    const lastInteraction = new Date(emotion.last_interaction);
+    return Math.max(
+      0,
+      (now.getTime() - lastInteraction.getTime()) / 3_600_000,
+    );
+  }
+
+  private buildSuppressionSummary(
+    candidates: TriggerEvaluation['candidates'],
+  ): ProactiveEvaluateResult['suppression_summary'] {
+    const byReason: Record<string, number> = {};
+    let totalSuppressed = 0;
+
+    for (const candidate of candidates) {
+      if (candidate.fired) continue;
+      const suppressionReason = candidate.metadata?.suppression_reason;
+      if (typeof suppressionReason !== 'string' || suppressionReason.length === 0) {
+        continue;
+      }
+      totalSuppressed += 1;
+      byReason[suppressionReason] = (byReason[suppressionReason] ?? 0) + 1;
+    }
+
+    let topReason: string | null = null;
+    let topCount = 0;
+    for (const [reason, count] of Object.entries(byReason)) {
+      if (count > topCount) {
+        topReason = reason;
+        topCount = count;
+      }
+    }
+
+    return {
+      total_suppressed: totalSuppressed,
+      by_reason: byReason,
+      top_reason: topReason,
+    };
+  }
+
+  private resolveLocalHour(now: Date, overrideLocalHour?: number): number {
+    if (typeof overrideLocalHour === 'number' && Number.isFinite(overrideLocalHour)) {
+      return this.normalizeHour(overrideLocalHour, 12);
+    }
+    const timezoneOffset = this.config.proactive_timezone_offset_hours
+      ?? -(now.getTimezoneOffset() / 60);
+    return this.normalizeHour(now.getUTCHours() + timezoneOffset, now.getUTCHours());
+  }
+
+  private defaultProactivePolicy(): ProactiveRuntimePolicy {
+    const configuredCooldowns: Partial<Record<ActiveProactiveTriggerType, number>> = {
+      emotion: this.config.proactive_cooldown_emotion_hours,
+      idle: this.config.proactive_cooldown_idle_hours,
+      night_checkin: this.config.proactive_cooldown_night_checkin_hours,
+      commitment_due: this.config.proactive_cooldown_commitment_due_hours,
+    };
+    const cooldown_hours_by_type: Partial<Record<ActiveProactiveTriggerType, number>> = {
+      emotion: this.normalizePositiveNumber(
+        configuredCooldowns.emotion,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.emotion,
+      ),
+      idle: this.normalizePositiveNumber(
+        configuredCooldowns.idle,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.idle,
+      ),
+      night_checkin: this.normalizePositiveNumber(
+        configuredCooldowns.night_checkin,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.night_checkin,
+      ),
+      commitment_due: this.normalizePositiveNumber(
+        configuredCooldowns.commitment_due,
+        DEFAULT_PROACTIVE_COOLDOWN_HOURS.commitment_due,
+      ),
+    };
+
+    return {
+      template_id: 'companion_default',
+      cooldown_hours_by_type,
+      quiet_hours: {
+        enabled: true,
+        start_hour: this.normalizeHour(this.config.proactive_quiet_hours_start, 23),
+        end_hour: this.normalizeHour(this.config.proactive_quiet_hours_end, 7),
+        urgent_confidence: this.clamp01(
+          this.config.proactive_quiet_hours_urgent_confidence,
+          0.92,
+        ),
+        allow_types: [...DEFAULT_PROACTIVE_QUIET_ALLOW_TYPES],
+      },
+    };
+  }
+
+  private loadProactivePolicy(): ProactiveRuntimePolicy {
+    const base = this.defaultProactivePolicy();
+    try {
+      if (!fs.existsSync(this.proactivePolicyPath)) return base;
+      const raw = fs.readFileSync(this.proactivePolicyPath, 'utf-8');
+      const parsed = JSON.parse(raw) as ProactivePolicyPatch & {
+        updated_at?: string;
+      };
+      const merged = this.mergeProactivePolicy(base, parsed);
+      return {
+        ...merged,
+        updated_at: typeof parsed.updated_at === 'string'
+          ? parsed.updated_at
+          : merged.updated_at,
+      };
+    } catch {
+      return base;
+    }
+  }
+
+  private mergeProactivePolicy(
+    base: ProactiveRuntimePolicy,
+    patch: ProactivePolicyPatch,
+  ): ProactiveRuntimePolicy {
+    const cooldownPatch = patch.cooldown_hours_by_type ?? {};
+    const quietPatch = patch.quiet_hours ?? {};
+    const allowedTypes = this.normalizeAllowTypes(quietPatch.allow_types);
+    return {
+      template_id: typeof patch.template_id === 'string'
+        ? patch.template_id
+        : base.template_id,
+      cooldown_hours_by_type: {
+        emotion: this.normalizePositiveNumber(
+          cooldownPatch.emotion,
+          base.cooldown_hours_by_type.emotion ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.emotion,
+        ),
+        idle: this.normalizePositiveNumber(
+          cooldownPatch.idle,
+          base.cooldown_hours_by_type.idle ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.idle,
+        ),
+        night_checkin: this.normalizePositiveNumber(
+          cooldownPatch.night_checkin,
+          base.cooldown_hours_by_type.night_checkin
+          ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.night_checkin,
+        ),
+        commitment_due: this.normalizePositiveNumber(
+          cooldownPatch.commitment_due,
+          base.cooldown_hours_by_type.commitment_due
+          ?? DEFAULT_PROACTIVE_COOLDOWN_HOURS.commitment_due,
+        ),
+      },
+      quiet_hours: {
+        enabled: typeof quietPatch.enabled === 'boolean'
+          ? quietPatch.enabled
+          : base.quiet_hours.enabled,
+        start_hour: this.normalizeHour(
+          quietPatch.start_hour,
+          base.quiet_hours.start_hour,
+        ),
+        end_hour: this.normalizeHour(
+          quietPatch.end_hour,
+          base.quiet_hours.end_hour,
+        ),
+        urgent_confidence: this.clamp01(
+          quietPatch.urgent_confidence,
+          base.quiet_hours.urgent_confidence,
+        ),
+        allow_types: allowedTypes.length > 0 ? allowedTypes : base.quiet_hours.allow_types,
+      },
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  private writeProactivePolicy(policy: ProactiveRuntimePolicy): void {
+    try {
+      fs.writeFileSync(
+        this.proactivePolicyPath,
+        JSON.stringify(policy, null, 2),
+        'utf-8',
+      );
+    } catch {
+      // best-effort persistence
+    }
+  }
+
+  private writeProactivePolicyAudit(
+    entry: Omit<ProactivePolicyAuditEntry, 'id' | 'timestamp'>,
+  ): void {
+    const record: ProactivePolicyAuditEntry = {
+      id: randomUUID(),
+      timestamp: new Date().toISOString(),
+      ...entry,
+    };
+    try {
+      fs.appendFileSync(
+        this.proactivePolicyAuditPath,
+        `${JSON.stringify(record)}\n`,
+        'utf-8',
+      );
+    } catch {
+      // best-effort audit persistence
+    }
+  }
+
+  private normalizePositiveNumber(
+    value: unknown,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+    return parsed;
+  }
+
+  private normalizeHour(
+    value: unknown,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return ((Math.trunc(parsed) % 24) + 24) % 24;
+  }
+
+  private clamp01(
+    value: unknown,
+    fallback: number,
+  ): number {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(1, Math.max(0, parsed));
+  }
+
+  private normalizeAllowTypes(
+    raw: unknown,
+  ): ActiveProactiveTriggerType[] {
+    const allowed = new Set<ActiveProactiveTriggerType>([
+      'emotion',
+      'idle',
+      'night_checkin',
+      'commitment_due',
+    ]);
+    if (!Array.isArray(raw)) return [];
+    const sanitized: ActiveProactiveTriggerType[] = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') continue;
+      if (allowed.has(item as ActiveProactiveTriggerType)) {
+        sanitized.push(item as ActiveProactiveTriggerType);
+      }
+    }
+    return Array.from(new Set(sanitized));
+  }
+
+  private readProactiveState(): {
+    last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
+  } {
+    try {
+      if (!fs.existsSync(this.proactiveStatePath)) return {};
+      const raw = fs.readFileSync(this.proactiveStatePath, 'utf-8');
+      return JSON.parse(raw) as {
+        last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  private writeProactiveState(state: {
+    last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
+  }): void {
+    try {
+      fs.writeFileSync(
+        this.proactiveStatePath,
+        JSON.stringify(state, null, 2),
+        'utf-8',
+      );
+    } catch {
+      // best-effort persistence
+    }
+  }
+
+  private getSchedulingEmotionSnapshot(
+    nowIso: string,
+  ): import('../types/index.js').EmotionSnapshot {
+    const snapshot = this.emotionStore.read(this.config.workspace_path);
+    if (snapshot) return snapshot;
+
+    const baseline = makeEmotionState(0.5);
+    return {
+      current: baseline,
+      baseline,
+      suppression: {
+        count: 0,
+        consecutive_hesitate: 0,
+        accumulated: 0,
+        last_suppress: null,
+      },
+      memory_pools: { attachment_pool: 0, stress_pool: 0 },
+      custom_state: {},
+      last_interaction: nowIso,
+      session_start: nowIso,
+    };
   }
 
   private readLifeLoopState(): { last_event_at?: string } {
@@ -595,7 +1308,21 @@ export class AlanEngine {
 
   pushProactiveMessage(
     content: string,
-    options?: { triggerReason?: string; triggerType?: string },
+    options?: {
+      triggerReason?: string;
+      triggerType?: string;
+      triggerConfidence?: number;
+      triggerRank?: number;
+      triggerMetadata?: Record<string, unknown>;
+      goalContext?: {
+        userId: string;
+        source: 'baseline' | 'mission';
+        primaryGoalId: string;
+        secondaryGoalId?: string;
+        primaryPromptHint?: string;
+        secondaryPromptHint?: string;
+      };
+    },
   ): void {
     if (!content.trim()) return;
     this.proactiveSink?.enqueue({
@@ -603,7 +1330,33 @@ export class AlanEngine {
       content,
       triggerReason: options?.triggerReason,
       triggerType: options?.triggerType,
+      triggerConfidence: options?.triggerConfidence,
+      triggerRank: options?.triggerRank,
+      triggerMetadata: options?.triggerMetadata,
+      goalContext: options?.goalContext,
     });
+  }
+
+  private getTriggerCooldownHours(): Partial<
+    Record<ActiveProactiveTriggerType, number>
+  > {
+    return this.proactivePolicy.cooldown_hours_by_type;
+  }
+
+  private getQuietHoursPolicy(): {
+    enabled: boolean;
+    startHour?: number;
+    endHour?: number;
+    urgentConfidence?: number;
+    allowTypes?: ActiveProactiveTriggerType[];
+  } {
+    return {
+      enabled: this.proactivePolicy.quiet_hours.enabled,
+      startHour: this.proactivePolicy.quiet_hours.start_hour,
+      endHour: this.proactivePolicy.quiet_hours.end_hour,
+      urgentConfidence: this.proactivePolicy.quiet_hours.urgent_confidence,
+      allowTypes: this.proactivePolicy.quiet_hours.allow_types,
+    };
   }
 
   private detectColdStart(): void {

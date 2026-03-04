@@ -1,0 +1,104 @@
+{
+  "purchase_window_days": 7,
+  "baseline": {
+    "primary_goal_id": "companion_delight",
+    "secondary_goal_id": "pet_safety_hint"
+  },
+  "goals": {
+    "companion_delight": {
+      "id": "companion_delight",
+      "enabled": true,
+      "confidence_threshold": 0.7,
+      "prompt_guidance": {
+        "en": "Make the user feel understood first. Keep a warm and natural companion tone.",
+        "zh": "先让用户感到被理解，再推进对话，保持自然陪伴感。",
+        "ja": "まず理解されている実感を与え、自然な寄り添いのトーンを保つ。"
+      },
+      "proactive": {
+        "priority_bias_by_type": {
+          "emotion": 0.6,
+          "idle": 0.4
+        }
+      },
+      "completion": [],
+      "on_complete": {
+        "action": "none"
+      }
+    },
+    "gift_upsell_soft": {
+      "id": "gift_upsell_soft",
+      "enabled": true,
+      "confidence_threshold": 0.7,
+      "prompt_guidance": {
+        "en": "If timing is emotionally natural, softly mention optional gifts with zero pressure.",
+        "zh": "仅在情绪时机自然时，轻描淡写提及可选礼物，禁止施压。"
+      },
+      "proactive": {
+        "priority_bias_by_type": {
+          "idle": 0.8
+        },
+        "suppress_types": [
+          "night_checkin"
+        ]
+      },
+      "completion": [
+        {
+          "type": "purchase_within_days",
+          "days": 7
+        }
+      ],
+      "on_complete": {
+        "action": "disable_secondary"
+      }
+    },
+    "pet_safety_hint": {
+      "id": "pet_safety_hint",
+      "enabled": true,
+      "confidence_threshold": 0.7,
+      "prompt_guidance": {
+        "default": "Continuously reinforce gentle, safe behavior around pets without being preachy."
+      },
+      "proactive": {
+        "priority_bias_by_type": {
+          "emotion": 0.3,
+          "commitment_due": 0.5
+        }
+      },
+      "completion": [
+        {
+          "type": "event_count",
+          "event": "pet_positive_interaction",
+          "min_count": 3
+        }
+      ],
+      "on_complete": {
+        "action": "switch_to_baseline"
+      }
+    },
+    "therapy_rehab_support": {
+      "id": "therapy_rehab_support",
+      "enabled": false,
+      "confidence_threshold": 0.75,
+      "prompt_guidance": {
+        "en": "Use calm, concrete encouragement. Focus on tiny achievable steps and consistency.",
+        "zh": "使用平静、具体的鼓励，聚焦微小可完成步骤和持续性。"
+      },
+      "proactive": {
+        "priority_bias_by_type": {
+          "commitment_due": 1.0,
+          "emotion": 0.4
+        }
+      },
+      "completion": [
+        {
+          "type": "event_count",
+          "event": "rehab_step_done",
+          "min_count": 5
+        }
+      ],
+      "on_complete": {
+        "action": "switch_to_baseline"
+      }
+    }
+  }
+}

@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GoalRuntimeStore } from '../runtime.js';
+import { GoalRuntimeStore, resolveGoalUserId } from '../runtime.js';
 
 let tmpDir: string;
 
 function seedConfig(workspacePath: string): void {
   const internal = path.join(workspacePath, 'internal');
+  const longHint = 'l'.repeat(400);
   fs.mkdirSync(internal, { recursive: true });
 
   fs.writeFileSync(
@@ -38,6 +39,15 @@ function seedConfig(workspacePath: string): void {
           id: 'pet_bonding',
           enabled: true,
           confidence_threshold: 0.7,
+          prompt_guidance: {
+            en: 'Encourage kind pet interaction with gentle practical suggestions.',
+            zh: '温和引导用户与宠物建立日常互动。',
+          },
+          proactive: {
+            priority_bias_by_type: {
+              emotion: 1.5,
+            },
+          },
           completion: [
             {
               type: 'event_count',
@@ -51,6 +61,15 @@ function seedConfig(workspacePath: string): void {
           id: 'upsell_gift',
           enabled: true,
           confidence_threshold: 0.7,
+          prompt_guidance: {
+            en: 'If appropriate, softly surface optional virtual gifts without pressure.',
+          },
+          proactive: {
+            priority_bias_by_type: {
+              idle: 0.8,
+            },
+            suppress_types: ['night_checkin'],
+          },
           completion: [
             {
               type: 'purchase_within_days',
@@ -62,6 +81,24 @@ function seedConfig(workspacePath: string): void {
           id: 'retired_goal',
           enabled: false,
           confidence_threshold: 0.7,
+          completion: [],
+          on_complete: { action: 'none' },
+        },
+        default_only_goal: {
+          id: 'default_only_goal',
+          enabled: true,
+          confidence_threshold: 0.7,
+          prompt_guidance: {
+            default: 'Use companionship-first framing in every proactive message.',
+          },
+          completion: [],
+          on_complete: { action: 'none' },
+        },
+        long_hint_goal: {
+          id: 'long_hint_goal',
+          enabled: true,
+          confidence_threshold: 0.7,
+          prompt_guidance: longHint,
           completion: [],
           on_complete: { action: 'none' },
         },
@@ -245,5 +282,61 @@ describe('GoalRuntimeStore', () => {
     });
     expect(audit).toHaveLength(1);
     expect(audit[0]?.reason).toBe('mission_invalid_reset_to_baseline');
+  });
+
+  it('builds active proactive influence from primary and secondary goals', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-3', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+
+    const influence = store.getActiveProactiveInfluence('user-3', 'en');
+    expect(influence.user_id).toBe('user-3');
+    expect(influence.source).toBe('mission');
+    expect(influence.primary_goal_id).toBe('pet_bonding');
+    expect(influence.secondary_goal_id).toBe('upsell_gift');
+    expect(influence.primary_prompt_hint).toContain('kind pet interaction');
+    expect(influence.secondary_prompt_hint).toContain('virtual gifts');
+    expect(influence.priority_bias_by_type.emotion).toBe(1.5);
+    expect(influence.priority_bias_by_type.idle).toBe(0.4);
+    expect(influence.suppress_types).toContain('night_checkin');
+  });
+
+  it('resolves prompt guidance by configured language', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-4', {
+      primary_goal_id: 'pet_bonding',
+    });
+
+    const zhInfluence = store.getActiveProactiveInfluence('user-4', 'zh');
+    expect(zhInfluence.primary_prompt_hint).toBe('温和引导用户与宠物建立日常互动。');
+  });
+
+  it('falls back to default prompt guidance and truncates long hints', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-5', {
+      primary_goal_id: 'default_only_goal',
+      secondary_goal_id: 'long_hint_goal',
+    });
+
+    const influence = store.getActiveProactiveInfluence('user-5', 'ja');
+    expect(influence.primary_prompt_hint).toBe(
+      'Use companionship-first framing in every proactive message.',
+    );
+    expect(influence.secondary_prompt_hint).toBeDefined();
+    expect(influence.secondary_prompt_hint?.length).toBe(280);
+    expect(influence.secondary_prompt_hint).toBe('l'.repeat(280));
+  });
+
+  it('resolveGoalUserId prefers client_id and falls back to goal_user_id', () => {
+    expect(resolveGoalUserId({
+      client_id: 'client-007',
+      goal_user_id: 'goal-fallback',
+    })).toBe('client-007');
+    expect(resolveGoalUserId({
+      goal_user_id: 'goal-only',
+    })).toBe('goal-only');
+    expect(resolveGoalUserId({})).toBe('default');
   });
 });

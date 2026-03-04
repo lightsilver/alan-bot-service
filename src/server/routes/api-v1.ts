@@ -476,6 +476,49 @@ export function apiV1Routes(
     return wrapForwardFlattenEnvelope(c, res);
   });
 
+  app.get('/api/v1/proactive/policy', async (c) => {
+    const res = await forward(adminApp, '/admin/proactive/policy', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/proactive/policy', async (c) => {
+    const res = await forward(adminApp, '/admin/proactive/policy', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/proactive/policy/reset', async (c) => {
+    const res = await forward(adminApp, '/admin/proactive/policy/reset', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/proactive/policy/templates', async (c) => {
+    const res = await forward(adminApp, '/admin/proactive/policy/templates', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/proactive/policy/templates/:id/apply', async (c) => {
+    const id = c.req.param('id');
+    const res = await forward(adminApp, `/admin/proactive/policy/templates/${id}/apply`, c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/proactive/policy/audit', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(adminApp, `/admin/proactive/policy/audit${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/proactive/evaluate', async (c) => {
+    const res = await forward(adminApp, '/admin/proactive/evaluate', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/proactive/evaluate', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(adminApp, `/admin/proactive/evaluate${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
   // ---- Goals ----
   app.get('/api/v1/goals/state', async (c) => {
     const reqUrl = new URL(c.req.raw.url);
@@ -539,6 +582,21 @@ export function apiV1Routes(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: resolvedUserId }),
     }));
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/goals/config', async (c) => {
+    const res = await forward(adminApp, '/admin/goals/config', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/goals/config', async (c) => {
+    const res = await forward(adminApp, '/admin/goals/config', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/goals/config/validate', async (c) => {
+    const res = await forward(adminApp, '/admin/goals/config/validate', c, 'POST');
     return wrapForward(c, res);
   });
 

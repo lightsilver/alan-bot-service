@@ -114,4 +114,13 @@ describe('assembler quality block', () => {
     expect(result.system).toContain('Companion Memory Snapshot');
     expect(result.system).toContain('用户喜欢爵士乐');
   });
+
+  it('injects goal context into system prompt', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      goalContext: '## 当前目标上下文\n- 主目标: user_delight',
+    }));
+    expect(result.system).toContain('当前目标上下文');
+    expect(result.system).toContain('user_delight');
+  });
 });

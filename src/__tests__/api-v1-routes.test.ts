@@ -300,19 +300,35 @@ describe('api-v1 routes', () => {
         characterId: 'char-1',
         content: 'I miss you.',
         triggerType: 'emotion',
+        goalContext: {
+          userId: 'client-abc',
+          source: 'mission',
+          primaryGoalId: 'user_delight',
+        },
       }),
     });
-    const createPayload = await createRes.json() as Envelope<{ id: string }>;
+    const createPayload = await createRes.json() as Envelope<{
+      id: string;
+      goalContext?: { userId?: string };
+    }>;
     expect(createRes.status).toBe(201);
     expect(createPayload.ok).toBe(true);
     const messageId = createPayload.data.id;
     expect(typeof messageId).toBe('string');
+    expect(createPayload.data.goalContext?.userId).toBe('client-abc');
 
     const listRes = await app.request('http://local/api/v1/proactive/messages?unread=true');
-    const listPayload = await listRes.json() as Envelope<{ messages: Array<{ id: string }> }>;
+    const listPayload = await listRes.json() as Envelope<{
+      messages: Array<{
+        id: string;
+        goalContext?: { userId?: string };
+      }>;
+    }>;
     expect(listRes.status).toBe(200);
     expect(listPayload.ok).toBe(true);
     expect(listPayload.data.messages.some((m) => m.id === messageId)).toBe(true);
+    const createdMessage = listPayload.data.messages.find((m) => m.id === messageId);
+    expect(createdMessage?.goalContext?.userId).toBe('client-abc');
 
     const statusRes = await app.request('http://local/api/v1/proactive/status');
     const statusPayload = await statusRes.json() as Envelope<{ unreadCount: number }>;
@@ -335,6 +351,152 @@ describe('api-v1 routes', () => {
     const mutePayload = await muteRes.json() as Envelope<Record<string, never>>;
     expect(muteRes.status).toBe(200);
     expect(mutePayload.ok).toBe(true);
+  });
+
+  it('proxies proactive policy APIs through /api/v1/proactive/policy', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const getRes = await app.request('http://local/api/v1/proactive/policy');
+    const getPayload = await getRes.json() as Envelope<{
+      path: string;
+      file_exists: boolean;
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.policy.quiet_hours.enabled).toBe(true);
+
+    const setRes = await app.request('http://local/api/v1/proactive/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        quiet_hours: { enabled: false },
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.policy.quiet_hours.enabled).toBe(false);
+
+    const resetRes = await app.request('http://local/api/v1/proactive/policy/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const resetPayload = await resetRes.json() as Envelope<{
+      policy: {
+        quiet_hours: { enabled: boolean };
+      };
+    }>;
+    expect(resetRes.status).toBe(200);
+    expect(resetPayload.ok).toBe(true);
+    expect(resetPayload.data.policy.quiet_hours.enabled).toBe(true);
+  });
+
+  it('proxies proactive policy templates and audit APIs', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const templatesRes = await app.request('http://local/api/v1/proactive/policy/templates');
+    const templatesPayload = await templatesRes.json() as Envelope<{
+      templates: Array<{ id: string }>;
+    }>;
+    expect(templatesRes.status).toBe(200);
+    expect(templatesPayload.ok).toBe(true);
+    expect(templatesPayload.data.templates.length).toBeGreaterThan(0);
+
+    const applyRes = await app.request(
+      'http://local/api/v1/proactive/policy/templates/quiet_mode/apply',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actor: 'ops',
+          reason: 'qa-check',
+        }),
+      },
+    );
+    const applyPayload = await applyRes.json() as Envelope<{
+      template_id: string;
+      policy: {
+        template_id?: string;
+      };
+    }>;
+    expect(applyRes.status).toBe(200);
+    expect(applyPayload.ok).toBe(true);
+    expect(applyPayload.data.template_id).toBe('quiet_mode');
+    expect(applyPayload.data.policy.template_id).toBe('quiet_mode');
+
+    const auditRes = await app.request('http://local/api/v1/proactive/policy/audit?limit=5');
+    const auditPayload = await auditRes.json() as Envelope<{
+      entries: Array<{ template_id?: string; actor?: string }>;
+    }>;
+    expect(auditRes.status).toBe(200);
+    expect(auditPayload.ok).toBe(true);
+    expect(auditPayload.data.entries.length).toBeGreaterThan(0);
+    expect(auditPayload.data.entries[0]?.template_id).toBe('quiet_mode');
+    expect(auditPayload.data.entries[0]?.actor).toBe('ops');
+  });
+
+  it('proxies proactive trigger evaluation API', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/proactive/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        now_iso: '2026-03-05T02:00:00.000Z',
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
+      goal_context: {
+        user_id: string;
+      };
+    }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(typeof payload.data.winner.type).toBe('string');
+    expect(payload.data.candidates.length).toBeGreaterThan(0);
+    expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
+    expect(typeof payload.data.goal_context.user_id).toBe('string');
+  });
+
+  it('proxies proactive trigger evaluation GET API', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/proactive/evaluate?local_hour=2&hours_since_last_interaction=4&emotion_longing=0.8&goal_user_id=user-get-1',
+    );
+    const payload = await res.json() as Envelope<{
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
+      goal_context: {
+        user_id: string;
+      };
+    }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(typeof payload.data.winner.type).toBe('string');
+    expect(payload.data.candidates.length).toBeGreaterThan(0);
+    expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
+    expect(payload.data.goal_context.user_id).toBe('user-get-1');
   });
 
   it('reloads memory extraction profile via api-v1 admin route', async () => {
@@ -777,6 +939,129 @@ describe('api-v1 routes', () => {
     expect(auditPayload.data.count).toBeGreaterThanOrEqual(1);
     expect(auditPayload.data.audit[0]?.reason).toBe('mission_set');
     expect(auditPayload.data.audit[0]?.user_id).toBe('audit-user-88');
+  });
+
+  it('gets and updates goals config via api-v1 routes', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'companion_delight' },
+        goals: {
+          companion_delight: {
+            id: 'companion_delight',
+            enabled: true,
+            prompt_guidance: {
+              en: 'Keep companionship-first tone.',
+            },
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const getRes = await app.request('http://local/api/v1/goals/config');
+    const getPayload = await getRes.json() as Envelope<{
+      file_exists: boolean;
+      config: {
+        baseline: { primary_goal_id: string };
+        goals: Record<string, {
+          prompt_guidance?: { en?: string };
+        }>;
+      };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.file_exists).toBe(true);
+    expect(getPayload.data.config.baseline.primary_goal_id).toBe('companion_delight');
+    expect(
+      getPayload.data.config.goals.companion_delight?.prompt_guidance?.en,
+    ).toContain('companionship-first');
+
+    const setRes = await app.request('http://local/api/v1/goals/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        config: {
+          purchase_window_days: 7,
+          baseline: { primary_goal_id: 'companion_delight' },
+          goals: {
+            companion_delight: {
+              id: 'companion_delight',
+              enabled: true,
+              prompt_guidance: {
+                en: 'Make the user feel understood before any suggestion.',
+              },
+              completion: [],
+              on_complete: { action: 'none' },
+            },
+            gift_upsell_soft: {
+              id: 'gift_upsell_soft',
+              enabled: true,
+              prompt_guidance: {
+                en: 'Only mention gifts when timing is natural.',
+              },
+              completion: [],
+              on_complete: { action: 'disable_secondary' },
+            },
+          },
+        },
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      config: {
+        goals: Record<string, {
+          prompt_guidance?: { en?: string };
+        }>;
+      };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(
+      setPayload.data.config.goals.gift_upsell_soft?.prompt_guidance?.en,
+    ).toContain('timing is natural');
+
+    const validateRes = await app.request('http://local/api/v1/goals/config/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        config: {
+          purchase_window_days: 0,
+          goals: {
+            no_hint_goal: {
+              id: 'no_hint_goal',
+              enabled: true,
+              completion: [],
+              on_complete: { action: 'none' },
+            },
+          },
+        },
+      }),
+    });
+    const validatePayload = await validateRes.json() as Envelope<{
+      config: {
+        purchase_window_days: number;
+        baseline: { primary_goal_id: string };
+      };
+      warnings: string[];
+    }>;
+    expect(validateRes.status).toBe(200);
+    expect(validatePayload.ok).toBe(true);
+    expect(validatePayload.data.config.purchase_window_days).toBe(7);
+    expect(validatePayload.data.config.baseline.primary_goal_id).toBe('user_delight');
+    expect(validatePayload.data.warnings.length).toBeGreaterThan(0);
+
+    const reloadedRaw = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, 'internal', 'goals.json'), 'utf-8'),
+    ) as {
+      goals: Record<string, { prompt_guidance?: { en?: string } }>;
+    };
+    expect(
+      reloadedRaw.goals.companion_delight?.prompt_guidance?.en,
+    ).toContain('feel understood');
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {

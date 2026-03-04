@@ -224,4 +224,18 @@ export interface AlanConfig {
   proactive_min_minutes?: number;
   /** Proactive scheduler: maximum interval in minutes (default 480) */
   proactive_max_minutes?: number;
+  /** Trigger cooldown override: emotion trigger cooldown hours */
+  proactive_cooldown_emotion_hours?: number;
+  /** Trigger cooldown override: idle trigger cooldown hours */
+  proactive_cooldown_idle_hours?: number;
+  /** Trigger cooldown override: night_checkin trigger cooldown hours */
+  proactive_cooldown_night_checkin_hours?: number;
+  /** Trigger cooldown override: commitment_due trigger cooldown hours */
+  proactive_cooldown_commitment_due_hours?: number;
+  /** Quiet hours policy start (0-23, default 23) */
+  proactive_quiet_hours_start?: number;
+  /** Quiet hours policy end (0-23, default 7) */
+  proactive_quiet_hours_end?: number;
+  /** Quiet-hours urgent confidence threshold (default 0.92) */
+  proactive_quiet_hours_urgent_confidence?: number;
 }

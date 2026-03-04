@@ -32,6 +32,21 @@ export interface ProactiveMessage {
   triggerReason?: string;
   /** Suggested action type from trigger evaluation */
   triggerType?: string;
+  /** Trigger confidence score used by proactive evaluator */
+  triggerConfidence?: number;
+  /** Trigger rank in current evaluation cycle (1 = highest) */
+  triggerRank?: number;
+  /** Extra trigger metadata for analytics/debugging */
+  triggerMetadata?: Record<string, unknown>;
+  /** Goal context that influenced this proactive message */
+  goalContext?: {
+    userId: string;
+    source: 'baseline' | 'mission';
+    primaryGoalId: string;
+    secondaryGoalId?: string;
+    primaryPromptHint?: string;
+    secondaryPromptHint?: string;
+  };
 }
 
 export interface ProactiveStatus {
@@ -186,6 +201,17 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
       content: string;
       triggerReason?: string;
       triggerType?: string;
+      triggerConfidence?: number;
+      triggerRank?: number;
+      triggerMetadata?: Record<string, unknown>;
+      goalContext?: {
+        userId: string;
+        source: 'baseline' | 'mission';
+        primaryGoalId: string;
+        secondaryGoalId?: string;
+        primaryPromptHint?: string;
+        secondaryPromptHint?: string;
+      };
     }>().catch(() => null);
 
     if (!body?.characterId || !body?.content) {
@@ -200,6 +226,10 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
       content: body.content,
       triggerReason: body.triggerReason,
       triggerType: body.triggerType,
+      triggerConfidence: body.triggerConfidence,
+      triggerRank: body.triggerRank,
+      triggerMetadata: body.triggerMetadata,
+      goalContext: body.goalContext,
     });
 
     return c.json({ ok: true, data: msg }, 201);
