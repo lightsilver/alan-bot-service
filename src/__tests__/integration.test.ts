@@ -680,6 +680,8 @@ describe('Integration: full pipeline end-to-end', () => {
           goal_source: 'mission',
           goal_primary: 'user_delight',
           goal_secondary: 'upsell_gift',
+          goal_primary_hint: 'Prioritize feeling understood before any conversion nudge.',
+          goal_secondary_hint: 'Only suggest gifts when emotional timing is natural.',
         },
       };
 
@@ -698,6 +700,8 @@ describe('Integration: full pipeline end-to-end', () => {
       expect(body.system).toContain('Active Goal Context');
       expect(body.system).toContain('primary_goal: user_delight');
       expect(body.system).toContain('secondary_goal: upsell_gift');
+      expect(body.system).toContain('primary_hint: Prioritize feeling understood');
+      expect(body.system).toContain('secondary_hint: Only suggest gifts');
       expect(body.system).toContain('Mission mode: you may be a bit more proactive');
       expect(body.system).toContain('do not break trust');
     } finally {

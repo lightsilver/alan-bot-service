@@ -59,6 +59,13 @@ export interface GoalProactivePolicy {
   suppress_types?: ProactiveGoalTriggerType[];
 }
 
+export interface GoalPromptGuidance {
+  default?: string;
+  zh?: string;
+  en?: string;
+  ja?: string;
+}
+
 export interface GoalDefinition {
   id: string;
   enabled?: boolean;
@@ -66,6 +73,7 @@ export interface GoalDefinition {
   completion?: GoalCompletionRule[];
   on_complete?: GoalOnComplete;
   proactive?: GoalProactivePolicy;
+  prompt_guidance?: string | GoalPromptGuidance;
 }
 
 export interface GoalConfig {
@@ -130,6 +138,8 @@ export interface ActiveGoalProactiveInfluence {
   source: GoalSource;
   primary_goal_id: string;
   secondary_goal_id?: string;
+  primary_prompt_hint?: string;
+  secondary_prompt_hint?: string;
   priority_bias_by_type: Partial<Record<ProactiveGoalTriggerType, number>>;
   suppress_types: ProactiveGoalTriggerType[];
 }
@@ -327,7 +337,10 @@ export class GoalRuntimeStore {
     };
   }
 
-  getActiveProactiveInfluence(userId: string): ActiveGoalProactiveInfluence {
+  getActiveProactiveInfluence(
+    userId: string,
+    language: 'zh' | 'en' | 'ja' = 'en',
+  ): ActiveGoalProactiveInfluence {
     const config = this.loadConfig();
     const state = this.loadState();
     const entry = this.ensureUserState(userId, config, state);
@@ -373,6 +386,8 @@ export class GoalRuntimeStore {
       source: entry.active.source,
       primary_goal_id: entry.active.primary_goal_id,
       secondary_goal_id: entry.active.secondary_goal_id,
+      primary_prompt_hint: this.resolvePromptGuidance(primaryDef, language),
+      secondary_prompt_hint: this.resolvePromptGuidance(secondaryDef, language),
       priority_bias_by_type: biasByType,
       suppress_types: Array.from(suppressSet),
     };
@@ -492,6 +507,21 @@ export class GoalRuntimeStore {
   private clampProactiveBias(value: number): number {
     if (!Number.isFinite(value)) return 0;
     return Math.min(3, Math.max(-3, value));
+  }
+
+  private resolvePromptGuidance(
+    def: GoalDefinition | undefined,
+    language: 'zh' | 'en' | 'ja',
+  ): string | undefined {
+    if (!def || def.enabled === false) return undefined;
+    const raw = def.prompt_guidance;
+    const text = typeof raw === 'string'
+      ? raw
+      : raw?.[language] ?? raw?.default ?? raw?.en;
+    if (typeof text !== 'string') return undefined;
+    const normalized = text.trim();
+    if (normalized.length === 0) return undefined;
+    return normalized.slice(0, 280);
   }
 
   private resolvePurchaseAt(event: GoalEvent): string | undefined {

@@ -44,6 +44,8 @@ export interface ProactiveMessage {
     source: 'baseline' | 'mission';
     primaryGoalId: string;
     secondaryGoalId?: string;
+    primaryPromptHint?: string;
+    secondaryPromptHint?: string;
   };
 }
 
@@ -207,6 +209,8 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
         source: 'baseline' | 'mission';
         primaryGoalId: string;
         secondaryGoalId?: string;
+        primaryPromptHint?: string;
+        secondaryPromptHint?: string;
       };
     }>().catch(() => null);
 

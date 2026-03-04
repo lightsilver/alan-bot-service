@@ -790,6 +790,12 @@ function buildGoalContextFromMetadata(
   const secondary = typeof metadata?.goal_secondary === 'string'
     ? metadata.goal_secondary
     : undefined;
+  const primaryHint = typeof metadata?.goal_primary_hint === 'string'
+    ? metadata.goal_primary_hint.trim()
+    : '';
+  const secondaryHint = typeof metadata?.goal_secondary_hint === 'string'
+    ? metadata.goal_secondary_hint.trim()
+    : '';
   const normalizedSource = source === 'mission' || source === 'baseline'
     ? source
     : 'unknown';
@@ -799,6 +805,8 @@ function buildGoalContextFromMetadata(
     source: string;
     primary: string;
     secondary: string;
+    primaryHint: string;
+    secondaryHint: string;
     guidanceCommon: string;
     guidanceMission: string;
     guidanceBaseline: string;
@@ -809,6 +817,8 @@ function buildGoalContextFromMetadata(
       source: '来源',
       primary: '主目标',
       secondary: '辅目标',
+      primaryHint: '主目标潜在动机',
+      secondaryHint: '辅目标潜在动机',
       guidanceCommon: '指导：优先满足主目标，辅目标只能温和辅助。',
       guidanceMission: 'Mission模式：允许稍微更主动推进目标，但不得破坏信任或陪伴感。',
       guidanceBaseline: 'Baseline模式：陪伴信任与情绪共鸣优先，避免交易导向的推动。',
@@ -819,6 +829,8 @@ function buildGoalContextFromMetadata(
       source: 'source',
       primary: 'primary_goal',
       secondary: 'secondary_goal',
+      primaryHint: 'primary_hint',
+      secondaryHint: 'secondary_hint',
       guidanceCommon: 'Guidance: prioritize primary goal; keep secondary subtle and non-intrusive.',
       guidanceMission: 'Mission mode: you may be a bit more proactive, but do not break trust or companion tone.',
       guidanceBaseline: 'Baseline mode: companion trust and emotional resonance come first; avoid transactional nudges.',
@@ -829,6 +841,8 @@ function buildGoalContextFromMetadata(
       source: 'ソース',
       primary: '主目標',
       secondary: '副目標',
+      primaryHint: '主目標の潜在動機',
+      secondaryHint: '副目標の潜在動機',
       guidanceCommon: '指針: 主目標を優先し、副目標は控えめに補助する。',
       guidanceMission: 'Missionモード: やや積極的に目標へ寄せてもよいが、信頼と伴走感を損なわないこと。',
       guidanceBaseline: 'Baselineモード: 信頼と感情的な寄り添いを最優先し、取引的な誘導は避ける。',
@@ -843,6 +857,12 @@ function buildGoalContextFromMetadata(
   ];
   if (secondary && secondary.length > 0) {
     lines.push(`- ${tmpl.secondary}: ${secondary}`);
+  }
+  if (primaryHint.length > 0) {
+    lines.push(`- ${tmpl.primaryHint}: ${primaryHint}`);
+  }
+  if (secondaryHint.length > 0) {
+    lines.push(`- ${tmpl.secondaryHint}: ${secondaryHint}`);
   }
   lines.push(`- ${tmpl.guidanceCommon}`);
   if (normalizedSource === 'mission') {

@@ -38,6 +38,10 @@ function seedConfig(workspacePath: string): void {
           id: 'pet_bonding',
           enabled: true,
           confidence_threshold: 0.7,
+          prompt_guidance: {
+            en: 'Encourage kind pet interaction with gentle practical suggestions.',
+            zh: '温和引导用户与宠物建立日常互动。',
+          },
           proactive: {
             priority_bias_by_type: {
               emotion: 1.5,
@@ -56,6 +60,9 @@ function seedConfig(workspacePath: string): void {
           id: 'upsell_gift',
           enabled: true,
           confidence_threshold: 0.7,
+          prompt_guidance: {
+            en: 'If appropriate, softly surface optional virtual gifts without pressure.',
+          },
           proactive: {
             priority_bias_by_type: {
               idle: 0.8,
@@ -265,14 +272,26 @@ describe('GoalRuntimeStore', () => {
       secondary_goal_id: 'upsell_gift',
     });
 
-    const influence = store.getActiveProactiveInfluence('user-3');
+    const influence = store.getActiveProactiveInfluence('user-3', 'en');
     expect(influence.user_id).toBe('user-3');
     expect(influence.source).toBe('mission');
     expect(influence.primary_goal_id).toBe('pet_bonding');
     expect(influence.secondary_goal_id).toBe('upsell_gift');
+    expect(influence.primary_prompt_hint).toContain('kind pet interaction');
+    expect(influence.secondary_prompt_hint).toContain('virtual gifts');
     expect(influence.priority_bias_by_type.emotion).toBe(1.5);
     expect(influence.priority_bias_by_type.idle).toBe(0.4);
     expect(influence.suppress_types).toContain('night_checkin');
+  });
+
+  it('resolves prompt guidance by configured language', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-4', {
+      primary_goal_id: 'pet_bonding',
+    });
+
+    const zhInfluence = store.getActiveProactiveInfluence('user-4', 'zh');
+    expect(zhInfluence.primary_prompt_hint).toBe('温和引导用户与宠物建立日常互动。');
   });
 
   it('resolveGoalUserId prefers client_id and falls back to goal_user_id', () => {

@@ -53,6 +53,8 @@ export interface ProactiveMessageSink {
       source: 'baseline' | 'mission';
       primaryGoalId: string;
       secondaryGoalId?: string;
+      primaryPromptHint?: string;
+      secondaryPromptHint?: string;
     };
   }): unknown;
   setTyping?: (typing: boolean) => void;
@@ -103,6 +105,8 @@ export interface ProactiveEvaluateResult {
     source: 'baseline' | 'mission';
     primary_goal_id: string;
     secondary_goal_id?: string;
+    primary_prompt_hint?: string;
+    secondary_prompt_hint?: string;
     priority_bias_by_type: Partial<Record<ActiveProactiveTriggerType, number>>;
     suppress_types: ActiveProactiveTriggerType[];
   };
@@ -335,15 +339,20 @@ export class AlanEngine {
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
     const goalUserId = resolveGoalUserId(event.metadata);
-    const goalStateBefore = this.goalRuntimeStore.getUserState(goalUserId);
+    const goalStateBefore = this.goalRuntimeStore.getActiveProactiveInfluence(
+      goalUserId,
+      this.config.character_language ?? 'en',
+    );
     const enrichedEvent: CoordinatorEvent = {
       ...event,
       metadata: {
         ...(event.metadata ?? {}),
         goal_user_id: goalUserId,
-        goal_primary: goalStateBefore.active.primary_goal_id,
-        goal_secondary: goalStateBefore.active.secondary_goal_id,
-        goal_source: goalStateBefore.active.source,
+        goal_primary: goalStateBefore.primary_goal_id,
+        goal_secondary: goalStateBefore.secondary_goal_id,
+        goal_source: goalStateBefore.source,
+        goal_primary_hint: goalStateBefore.primary_prompt_hint,
+        goal_secondary_hint: goalStateBefore.secondary_prompt_hint,
       },
     };
 
@@ -638,6 +647,7 @@ export class AlanEngine {
       : 'default';
     const goalInfluence = this.goalRuntimeStore.getActiveProactiveInfluence(
       goalUserId,
+      this.config.character_language ?? 'en',
     );
     const proactiveState = this.readProactiveState();
 
@@ -670,6 +680,8 @@ export class AlanEngine {
         source: goalInfluence.source,
         primary_goal_id: goalInfluence.primary_goal_id,
         secondary_goal_id: goalInfluence.secondary_goal_id,
+        primary_prompt_hint: goalInfluence.primary_prompt_hint,
+        secondary_prompt_hint: goalInfluence.secondary_prompt_hint,
         priority_bias_by_type: goalInfluence.priority_bias_by_type,
         suppress_types: goalInfluence.suppress_types,
       },
@@ -821,6 +833,8 @@ export class AlanEngine {
                 goal_primary: triggerEval.goal_context.primary_goal_id,
                 goal_secondary: triggerEval.goal_context.secondary_goal_id,
                 goal_source: triggerEval.goal_context.source,
+                goal_primary_hint: triggerEval.goal_context.primary_prompt_hint,
+                goal_secondary_hint: triggerEval.goal_context.secondary_prompt_hint,
               },
             });
 
@@ -838,6 +852,8 @@ export class AlanEngine {
                   source: triggerEval.goal_context.source,
                   primaryGoalId: triggerEval.goal_context.primary_goal_id,
                   secondaryGoalId: triggerEval.goal_context.secondary_goal_id,
+                  primaryPromptHint: triggerEval.goal_context.primary_prompt_hint,
+                  secondaryPromptHint: triggerEval.goal_context.secondary_prompt_hint,
                 },
               });
             }
@@ -1304,6 +1320,8 @@ export class AlanEngine {
         source: 'baseline' | 'mission';
         primaryGoalId: string;
         secondaryGoalId?: string;
+        primaryPromptHint?: string;
+        secondaryPromptHint?: string;
       };
     },
   ): void {

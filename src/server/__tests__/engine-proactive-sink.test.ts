@@ -57,6 +57,9 @@ function seedGoalConfig(workspacePath: string): void {
           id: 'mission_focus_emotion',
           enabled: true,
           confidence_threshold: 0.7,
+          prompt_guidance: {
+            en: 'Lead with emotional reassurance and gentle momentum.',
+          },
           proactive: {
             priority_bias_by_type: {
               emotion: 2,
@@ -314,6 +317,7 @@ describe('AlanEngine proactive sink', () => {
 
     expect(result.goal_context.user_id).toBe('user-42');
     expect(result.goal_context.primary_goal_id).toBe('mission_focus_emotion');
+    expect(result.goal_context.primary_prompt_hint).toContain('emotional reassurance');
     expect(result.goal_context.suppress_types).toContain('commitment_due');
     expect(result.winner.type).toBe('emotion');
     expect(result.suppression_summary.by_reason.goal_policy).toBeGreaterThan(0);
