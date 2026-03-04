@@ -21,6 +21,7 @@
     "test:companion:ab": "tsx src/testing/cli/compare-alan-st.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
+    "typecheck:eval-harness": "tsc --noEmit --project tsconfig.eval-harness.json",
     "mock:llm": "node test-workspace/mock-llm-server.js",
     "verify:r1": "npm run typecheck && npm run test:r1"
   },
