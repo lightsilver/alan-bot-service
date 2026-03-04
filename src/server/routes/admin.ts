@@ -455,6 +455,12 @@ export function adminRoutes(engine: AlanEngine) {
         message: 'primary_goal_id is required',
       }, 400);
     }
+    if (secondaryGoalId && secondaryGoalId === primaryGoalId) {
+      return c.json({
+        status: 'error',
+        message: 'secondary_goal_id must differ from primary_goal_id',
+      }, 400);
+    }
 
     const state = engine.setMissionGoals(userId, {
       primary_goal_id: primaryGoalId,

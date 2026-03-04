@@ -587,6 +587,25 @@ describe('api-v1 routes', () => {
     expect(postClearState.data.last_audit?.reason).toBe('mission_cleared');
   });
 
+  it('returns 400 when mission primary and secondary goals are identical', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'u-goal',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'pet_bonding',
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('secondary_goal_id must differ');
+  });
+
   it('uses x-alan-client-id as default goal user scope for goal APIs', async () => {
     const app = createApiV1TestApp(engine);
     fs.writeFileSync(

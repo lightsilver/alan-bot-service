@@ -583,6 +583,28 @@ describe('adminRoutes goals', () => {
     });
   });
 
+  it('returns 400 when mission primary and secondary are identical', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-1',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'pet_bonding',
+      }),
+    });
+    const body = await res.json() as { status: string; message: string };
+
+    expect(res.status).toBe(400);
+    expect(body.status).toBe('error');
+    expect(body.message).toContain('secondary_goal_id must differ');
+    expect(engine.setMissionGoals).not.toHaveBeenCalled();
+  });
+
   it('returns 400 when audit reason query is invalid', async () => {
     const ws = mkTemp();
     const engine = makeGoalEngineStub(ws);
