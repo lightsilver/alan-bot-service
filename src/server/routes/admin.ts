@@ -55,6 +55,13 @@ function supportsPersistStats(store: unknown): store is PersistStatsProvider {
   return typeof (store as PersistStatsProvider).getPersistStats === 'function';
 }
 
+function readPersistStatsOrNull(store: unknown): unknown {
+  if (!supportsPersistStats(store)) {
+    return null;
+  }
+  return store.getPersistStats();
+}
+
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
   const ws = engine.config.workspace_path;
@@ -266,14 +273,19 @@ export function adminRoutes(engine: AlanEngine) {
       });
     }
 
-    const persistStats = supportsPersistStats(engine.structuredMemoryStore)
-      ? engine.structuredMemoryStore.getPersistStats()
-      : null;
+    const persistStats = readPersistStatsOrNull(engine.structuredMemoryStore);
 
     return c.json({
       status: 'ok',
       ...snapshot,
       persist_stats: persistStats,
+    });
+  });
+
+  app.get('/admin/memory/persist-stats', (c) => {
+    return c.json({
+      status: 'ok',
+      persist_stats: readPersistStatsOrNull(engine.structuredMemoryStore),
     });
   });
 

@@ -304,4 +304,38 @@ describe('adminRoutes quick eval', () => {
     expect(body.persist_stats.noOpSkips).toBe(1);
     expect(body.persist_stats.factsUpserts).toBe(5);
   });
+
+  it('returns memory persist stats endpoint payload', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws, {
+      persistStats: {
+        flushRuns: 2,
+        noOpSkips: 0,
+      },
+    }));
+
+    const res = await app.request('/admin/memory/persist-stats');
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      persist_stats: { flushRuns: number; noOpSkips: number };
+    };
+    expect(body.status).toBe('ok');
+    expect(body.persist_stats.flushRuns).toBe(2);
+    expect(body.persist_stats.noOpSkips).toBe(0);
+  });
+
+  it('returns null memory persist stats when store does not support it', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const res = await app.request('/admin/memory/persist-stats');
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      persist_stats: null;
+    };
+    expect(body.status).toBe('ok');
+    expect(body.persist_stats).toBeNull();
+  });
 });
