@@ -27,7 +27,8 @@ regression checks.
 
 Companion nightly baseline reuse:
 
-- Workflow tries to fetch the latest `nightly-companion-baseline` artifact.
+- Workflow tries to fetch `nightly-companion-baseline` from the latest
+  successful `Nightly Regression` run on `main`.
 - If artifact contains `suite.summary.json`, it is reused as `BASELINE_SUMMARY`.
 - If no valid artifact exists, nightly job auto-generates a baseline and continues.
 - Current run always uploads next baseline under `nightly-companion-baseline`

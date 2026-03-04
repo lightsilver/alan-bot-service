@@ -168,30 +168,57 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const artifacts = await github.paginate(
-              github.rest.actions.listArtifactsForRepo,
-              { owner, repo, per_page: 100 }
+            const workflowRuns = await github.paginate(
+              github.rest.actions.listWorkflowRuns,
+              {
+                owner,
+                repo,
+                workflow_id: context.workflow,
+                branch: 'main',
+                status: 'completed',
+                per_page: 100,
+              },
             );
 
-            const baselineArtifacts = artifacts
-              .filter((artifact) => (
-                artifact.name === 'nightly-companion-baseline' && !artifact.expired
-              ))
-              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            for (const run of workflowRuns) {
+              if (run.id === context.runId) {
+                continue;
+              }
+              if (run.conclusion !== 'success') {
+                continue;
+              }
 
-            if (baselineArtifacts.length === 0) {
-              core.info('No reusable nightly companion baseline artifact found.');
-              core.setOutput('found', 'false');
+              const artifacts = await github.paginate(
+                github.rest.actions.listWorkflowRunArtifacts,
+                {
+                  owner,
+                  repo,
+                  run_id: run.id,
+                  per_page: 100,
+                },
+              );
+
+              const baseline = artifacts.find((artifact) => (
+                artifact.name === 'nightly-companion-baseline' && !artifact.expired
+              ));
+              if (!baseline) {
+                continue;
+              }
+
+              core.info(
+                `Using baseline artifact id=${baseline.id}, run_id=${run.id}, run_head_sha=${run.head_sha}`
+              );
+              core.setOutput('found', 'true');
+              core.setOutput('artifact_id', String(baseline.id));
+              core.setOutput('artifact_created_at', baseline.created_at);
+              core.setOutput('source_run_id', String(run.id));
+              core.setOutput('source_branch', run.head_branch || 'main');
+              core.setOutput('source_sha', run.head_sha);
               return;
             }
 
-            const baseline = baselineArtifacts[0];
-            core.info(
-              `Using baseline artifact id=${baseline.id}, created_at=${baseline.created_at}`
-            );
-            core.setOutput('found', 'true');
-            core.setOutput('artifact_id', String(baseline.id));
-            core.setOutput('artifact_created_at', baseline.created_at);
+            core.info('No reusable nightly companion baseline artifact found from successful main nightly runs.');
+            core.setOutput('found', 'false');
 
       - name: Download latest companion baseline artifact
         if: steps.baseline-meta.outputs.found == 'true'
@@ -212,6 +239,7 @@ jobs:
           if [ -f /tmp/nightly-companion-baseline/suite.summary.json ]; then
             echo "BASELINE_SUMMARY=/tmp/nightly-companion-baseline/suite.summary.json" >> "$GITHUB_ENV"
             echo "Reused baseline summary from artifact ${BASELINE_ARTIFACT_ID}."
+            echo "Baseline source run=${{ steps.baseline-meta.outputs.source_run_id }} sha=${{ steps.baseline-meta.outputs.source_sha }} branch=${{ steps.baseline-meta.outputs.source_branch }} created_at=${{ steps.baseline-meta.outputs.artifact_created_at }}"
           else
             echo "Baseline artifact downloaded but suite.summary.json is missing; fallback to generated baseline."
           fi

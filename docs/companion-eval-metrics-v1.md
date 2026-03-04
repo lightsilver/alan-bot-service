@@ -217,7 +217,7 @@ Baseline comparison default regression thresholds:
 
 Nightly baseline persistence behavior (`npm run test:companion:nightly`):
 
-1. If `BASELINE_SUMMARY` points to an existing `suite.summary.json`, nightly comparison reuses it as the baseline.
+1. In CI, workflow first attempts to reuse baseline artifact from the latest successful nightly run on `main`.
 2. If `BASELINE_SUMMARY` is missing/invalid, script falls back to generating a baseline suite in the same run.
 3. Each run writes `test-reports/nightly-companion/baseline-next/suite.summary.json` for the next nightly cycle.
 4. If present, `suite.manifest.json` is copied alongside `suite.summary.json` for reproducibility trace.
