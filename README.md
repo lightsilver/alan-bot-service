@@ -67,6 +67,12 @@ Core engine + Debug Console API v1 are implemented and wired end-to-end.
 System 1/2 use real upstream LLM adapters with degrade fallback paths.
 Social/event-bus integration is optional and enabled when `ALAN_EVENT_BUS_URL` is configured.
 
+## Goal Prompt Guidance Templates
+
+To configure per-goal proactive motivation hints (`prompt_guidance`), see:
+- `docs/internal/goals.prompt-guidance.template.json`
+- `docs/internal/goals.prompt-guidance.md`
+
 ## Debug Tenant Isolation
 
 - Internal APIs (`/api/v1/*`) support lightweight tenant isolation.

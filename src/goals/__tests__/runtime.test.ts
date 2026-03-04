@@ -8,6 +8,7 @@ let tmpDir: string;
 
 function seedConfig(workspacePath: string): void {
   const internal = path.join(workspacePath, 'internal');
+  const longHint = 'l'.repeat(400);
   fs.mkdirSync(internal, { recursive: true });
 
   fs.writeFileSync(
@@ -80,6 +81,24 @@ function seedConfig(workspacePath: string): void {
           id: 'retired_goal',
           enabled: false,
           confidence_threshold: 0.7,
+          completion: [],
+          on_complete: { action: 'none' },
+        },
+        default_only_goal: {
+          id: 'default_only_goal',
+          enabled: true,
+          confidence_threshold: 0.7,
+          prompt_guidance: {
+            default: 'Use companionship-first framing in every proactive message.',
+          },
+          completion: [],
+          on_complete: { action: 'none' },
+        },
+        long_hint_goal: {
+          id: 'long_hint_goal',
+          enabled: true,
+          confidence_threshold: 0.7,
+          prompt_guidance: longHint,
           completion: [],
           on_complete: { action: 'none' },
         },
@@ -292,6 +311,22 @@ describe('GoalRuntimeStore', () => {
 
     const zhInfluence = store.getActiveProactiveInfluence('user-4', 'zh');
     expect(zhInfluence.primary_prompt_hint).toBe('温和引导用户与宠物建立日常互动。');
+  });
+
+  it('falls back to default prompt guidance and truncates long hints', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-5', {
+      primary_goal_id: 'default_only_goal',
+      secondary_goal_id: 'long_hint_goal',
+    });
+
+    const influence = store.getActiveProactiveInfluence('user-5', 'ja');
+    expect(influence.primary_prompt_hint).toBe(
+      'Use companionship-first framing in every proactive message.',
+    );
+    expect(influence.secondary_prompt_hint).toBeDefined();
+    expect(influence.secondary_prompt_hint?.length).toBe(280);
+    expect(influence.secondary_prompt_hint).toBe('l'.repeat(280));
   });
 
   it('resolveGoalUserId prefers client_id and falls back to goal_user_id', () => {
