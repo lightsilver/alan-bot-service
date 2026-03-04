@@ -159,27 +159,41 @@ function guidanceToComparableString(
   return JSON.stringify(guidance);
 }
 
+interface GoalConfigDiffGroups {
+  baseline: string[];
+  goalSet: string[];
+  promptGuidance: string[];
+}
+
+function makeEmptyGoalConfigDiffGroups(): GoalConfigDiffGroups {
+  return {
+    baseline: [],
+    goalSet: [],
+    promptGuidance: [],
+  };
+}
+
 function summarizeGoalConfigDiff(
   before: GoalConfig,
   after: GoalConfig,
-): string[] {
-  const lines: string[] = [];
+): GoalConfigDiffGroups {
+  const diff = makeEmptyGoalConfigDiffGroups();
   const beforeWindow = before.purchase_window_days ?? 7;
   const afterWindow = after.purchase_window_days ?? 7;
   if (beforeWindow !== afterWindow) {
-    lines.push(`purchase_window_days: ${beforeWindow} -> ${afterWindow}`);
+    diff.baseline.push(`purchase_window_days: ${beforeWindow} -> ${afterWindow}`);
   }
 
   const beforePrimary = before.baseline?.primary_goal_id ?? 'user_delight';
   const afterPrimary = after.baseline?.primary_goal_id ?? 'user_delight';
   if (beforePrimary !== afterPrimary) {
-    lines.push(`baseline.primary_goal_id: ${beforePrimary} -> ${afterPrimary}`);
+    diff.baseline.push(`baseline.primary_goal_id: ${beforePrimary} -> ${afterPrimary}`);
   }
 
   const beforeSecondary = before.baseline?.secondary_goal_id ?? '';
   const afterSecondary = after.baseline?.secondary_goal_id ?? '';
   if (beforeSecondary !== afterSecondary) {
-    lines.push(
+    diff.baseline.push(
       `baseline.secondary_goal_id: ${beforeSecondary || '(empty)'} -> ${afterSecondary || '(empty)'}`,
     );
   }
@@ -191,12 +205,12 @@ function summarizeGoalConfigDiff(
 
   for (const id of Object.keys(afterGoals)) {
     if (!beforeIds.has(id)) {
-      lines.push(`goal added: ${id}`);
+      diff.goalSet.push(`goal added: ${id}`);
     }
   }
   for (const id of Object.keys(beforeGoals)) {
     if (!afterIds.has(id)) {
-      lines.push(`goal removed: ${id}`);
+      diff.goalSet.push(`goal removed: ${id}`);
     }
   }
 
@@ -205,11 +219,11 @@ function summarizeGoalConfigDiff(
     const beforeGuidance = guidanceToComparableString(beforeGoals[id].prompt_guidance);
     const afterGuidance = guidanceToComparableString(afterGoals[id].prompt_guidance);
     if (beforeGuidance !== afterGuidance) {
-      lines.push(`goal "${id}" prompt_guidance normalized/changed`);
+      diff.promptGuidance.push(`goal "${id}" prompt_guidance normalized/changed`);
     }
   }
 
-  return lines;
+  return diff;
 }
 
 export function CompanionConsole() {
@@ -231,8 +245,8 @@ export function CompanionConsole() {
   const [goalConfigWarnings, setGoalConfigWarnings] = useState<string[]>([]);
   const [goalConfigValidation, setGoalConfigValidation] =
     useState<GoalConfigValidationResult | null>(null);
-  const [goalConfigDiffSummary, setGoalConfigDiffSummary] = useState<string[]>(
-    [],
+  const [goalConfigDiffSummary, setGoalConfigDiffSummary] = useState<GoalConfigDiffGroups>(
+    makeEmptyGoalConfigDiffGroups(),
   );
   const [highlightValidationPanel, setHighlightValidationPanel] = useState(false);
   const validationPanelRef = useRef<HTMLDivElement | null>(null);
@@ -269,7 +283,7 @@ export function CompanionConsole() {
       if (!goalConfigDirty) {
         setGoalConfigWarnings([]);
         setGoalConfigValidation(null);
-        setGoalConfigDiffSummary([]);
+        setGoalConfigDiffSummary(makeEmptyGoalConfigDiffGroups());
       }
       setError(null);
     } catch (err) {
@@ -410,7 +424,7 @@ export function CompanionConsole() {
       setGoalConfigDirty(false);
       setGoalConfigWarnings([]);
       setGoalConfigValidation(null);
-      setGoalConfigDiffSummary([]);
+      setGoalConfigDiffSummary(makeEmptyGoalConfigDiffGroups());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reload goals config');
@@ -436,7 +450,7 @@ export function CompanionConsole() {
       setGoalConfigDirty(false);
       setGoalConfigWarnings([]);
       setGoalConfigValidation(null);
-      setGoalConfigDiffSummary([]);
+      setGoalConfigDiffSummary(makeEmptyGoalConfigDiffGroups());
       await load(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save goals config');
@@ -474,7 +488,7 @@ export function CompanionConsole() {
     setGoalConfigDirty(true);
     setGoalConfigWarnings([]);
     setGoalConfigValidation(null);
-    setGoalConfigDiffSummary([]);
+    setGoalConfigDiffSummary(makeEmptyGoalConfigDiffGroups());
     setError(null);
   }, []);
 
@@ -617,7 +631,7 @@ export function CompanionConsole() {
             setGoalConfigDirty(true);
             setGoalConfigWarnings([]);
             setGoalConfigValidation(null);
-            setGoalConfigDiffSummary([]);
+            setGoalConfigDiffSummary(makeEmptyGoalConfigDiffGroups());
           }}
           placeholder="Paste goals.json here..."
           className="min-h-32 w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)] font-mono"
@@ -700,11 +714,38 @@ export function CompanionConsole() {
             }`}
           >
             <div className="text-[var(--text)]">Validation diff summary:</div>
-            {goalConfigDiffSummary.length === 0
+            {goalConfigDiffSummary.baseline.length === 0
+              && goalConfigDiffSummary.goalSet.length === 0
+              && goalConfigDiffSummary.promptGuidance.length === 0
               ? <div>- No normalization differences</div>
-              : goalConfigDiffSummary.map((line, idx) => (
-                  <div key={`goal-config-diff-${idx}`}>- {line}</div>
-                ))}
+              : (
+                  <div className="space-y-2">
+                    {goalConfigDiffSummary.baseline.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[var(--text)]">Baseline</div>
+                        {goalConfigDiffSummary.baseline.map((line, idx) => (
+                          <div key={`goal-config-diff-baseline-${idx}`}>- {line}</div>
+                        ))}
+                      </div>
+                    )}
+                    {goalConfigDiffSummary.goalSet.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[var(--text)]">Goal Set</div>
+                        {goalConfigDiffSummary.goalSet.map((line, idx) => (
+                          <div key={`goal-config-diff-goalset-${idx}`}>- {line}</div>
+                        ))}
+                      </div>
+                    )}
+                    {goalConfigDiffSummary.promptGuidance.length > 0 && (
+                      <div className="space-y-1">
+                        <div className="text-[var(--text)]">Prompt Guidance</div>
+                        {goalConfigDiffSummary.promptGuidance.map((line, idx) => (
+                          <div key={`goal-config-diff-guidance-${idx}`}>- {line}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
           </div>
         )}
         <div className="text-[11px] text-[var(--text-muted)]">
