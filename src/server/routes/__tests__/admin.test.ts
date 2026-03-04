@@ -1,0 +1,236 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { adminRoutes } from '../admin.js';
+import type { AlanEngine } from '../../engine.js';
+import { EmotionStateStore } from '../../../storage/emotion-state.js';
+import { makeEmotionState } from '../../../emotion/calculator.js';
+
+function makeEngineStub(workspacePath: string) {
+  const run = vi.fn(async (event: { content: string }) => ({
+    decision: 'reply',
+    actions: [{ type: 'reply', content: `echo:${event.content}` }],
+    reply: `echo:${event.content}`,
+  }));
+  const invalidateCardDataCache = vi.fn();
+
+  return {
+    config: {
+      agent_id: 'test-agent',
+      character_language: 'en',
+      workspace_path: workspacePath,
+      embedding_url: '',
+    },
+    run,
+    chatHistory: {
+      archive: vi.fn(() => 0),
+    },
+    pipeline: {
+      invalidateCardDataCache,
+    },
+    emotionStore: new EmotionStateStore(),
+  } as unknown as AlanEngine & {
+    run: typeof run;
+    pipeline: { invalidateCardDataCache: ReturnType<typeof vi.fn> };
+  };
+}
+
+describe('adminRoutes quick eval', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  function mkTemp(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alan-admin-routes-'));
+    tempDirs.push(dir);
+    fs.mkdirSync(path.join(dir, 'internal'), { recursive: true });
+    return dir;
+  }
+
+  it('returns 400 when prompts missing', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+    const res = await app.request('/admin/eval/quick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('runs alan quick eval with prompts', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+    const res = await app.request('/admin/eval/quick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompts: ['hello', 'how are you'],
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      alan: { replies: Array<{ prompt: string; reply: string }> };
+      st: null;
+    };
+    expect(body.status).toBe('ok');
+    expect(body.alan.replies).toHaveLength(2);
+    expect(body.alan.replies[0].reply).toBe('echo:hello');
+    expect(body.st).toBeNull();
+    expect(engine.run.mock.calls.length).toBe(2);
+  });
+
+  it('runs batch eval and writes report file', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const res = await app.request('/admin/eval/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cases: [
+          { id: 'c1', prompts: ['hello'] },
+          { id: 'c2', prompts: ['world'] },
+        ],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { report_id: string };
+    expect(body.report_id).toBeDefined();
+
+    const reportPath = path.join(ws, 'internal', 'eval-reports', `${body.report_id}.json`);
+    expect(fs.existsSync(reportPath)).toBe(true);
+
+    const listRes = await app.request('/admin/eval/reports');
+    expect(listRes.status).toBe(200);
+    const listBody = await listRes.json() as {
+      reports: Array<{ report_id: string; case_count: number }>;
+    };
+    expect(listBody.reports.length).toBeGreaterThan(0);
+    expect(listBody.reports[0].report_id).toBe(body.report_id);
+    expect(listBody.reports[0].case_count).toBe(2);
+
+    const detailRes = await app.request(`/admin/eval/reports/${body.report_id}`);
+    expect(detailRes.status).toBe(200);
+    const detailBody = await detailRes.json() as {
+      report_id: string;
+      case_count: number;
+    };
+    expect(detailBody.report_id).toBe(body.report_id);
+    expect(detailBody.case_count).toBe(2);
+  });
+
+  it('supports save_report=false in batch eval', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const res = await app.request('/admin/eval/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cases: [{ prompts: ['hello'] }],
+        save_report: false,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as { report_id: string };
+    expect(body.report_id).toBeDefined();
+
+    const reportsDir = path.join(ws, 'internal', 'eval-reports');
+    expect(fs.existsSync(reportsDir)).toBe(false);
+  });
+
+  it('reads and updates custom emotion config', async () => {
+    const ws = mkTemp();
+    fs.writeFileSync(
+      path.join(ws, 'internal', 'card-data.json'),
+      JSON.stringify({
+        character_name: 'Test',
+        behavioral_engine: {
+          schema_version: '1.0',
+          custom_emotions: {
+            hello_kitty: { range: [0, 1], baseline: 0.2 },
+          },
+        },
+      }),
+      'utf-8',
+    );
+    const store = new EmotionStateStore();
+    const now = new Date().toISOString();
+    store.write(ws, {
+      current: makeEmotionState(0.5),
+      baseline: makeEmotionState(0.5),
+      suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+      memory_pools: { attachment_pool: 0, stress_pool: 0 },
+      custom_state: { hello_kitty: 0.3 },
+      last_interaction: now,
+      session_start: now,
+    });
+
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const getRes = await app.request('/admin/custom-emotions');
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json() as {
+      status: string;
+      custom_emotions: Record<string, unknown>;
+      current_state: Record<string, number>;
+    };
+    expect(getBody.status).toBe('ok');
+    expect(getBody.custom_emotions.hello_kitty).toBeDefined();
+    expect(getBody.current_state.hello_kitty).toBe(0.3);
+
+    const postRes = await app.request('/admin/custom-emotions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        custom_emotions: {
+          focus_mode: {
+            range: [0, 1],
+            baseline: 0.4,
+            projection: { joy: -0.2, anger: 0.8 },
+          },
+        },
+        profile_gains: {
+          focus_mode: 1.3,
+        },
+      }),
+    });
+    expect(postRes.status).toBe(200);
+    expect(engine.pipeline.invalidateCardDataCache).toHaveBeenCalledTimes(1);
+
+    const cardData = JSON.parse(
+      fs.readFileSync(path.join(ws, 'internal', 'card-data.json'), 'utf-8'),
+    ) as {
+      behavioral_engine: { custom_emotions: Record<string, unknown> };
+    };
+    expect(cardData.behavioral_engine.custom_emotions.focus_mode).toBeDefined();
+
+    const profile = JSON.parse(
+      fs.readFileSync(path.join(ws, 'internal', 'custom-emotion-profile.json'), 'utf-8'),
+    ) as {
+      emotions: Record<string, { delta_gain: number }>;
+    };
+    expect(profile.emotions.focus_mode.delta_gain).toBe(1.3);
+
+    const getAfterRes = await app.request('/admin/custom-emotions');
+    expect(getAfterRes.status).toBe(200);
+    const getAfterBody = await getAfterRes.json() as {
+      custom_emotions: Record<string, { baseline: number }>;
+      current_state: Record<string, number>;
+      profile: { emotions: Record<string, { delta_gain: number }> };
+    };
+    expect(getAfterBody.custom_emotions.focus_mode.baseline).toBe(0.4);
+    expect(getAfterBody.current_state.focus_mode).toBe(0.4);
+    expect(getAfterBody.profile.emotions.focus_mode.delta_gain).toBe(1.3);
+  });
+});

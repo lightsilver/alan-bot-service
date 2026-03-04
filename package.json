@@ -7,14 +7,18 @@
     "build": "tsc",
     "dev": "tsx watch src/server/index.ts",
     "start": "node dist/server/index.js",
+    "social:dev": "tsx watch src/social/main.ts",
+    "social:start": "node dist/social/main.js",
     "test": "vitest run",
     "test:e2e": "vitest run src/__tests__/integration.test.ts src/__tests__/e2e-card-flow.test.ts",
     "test:e2e:watch": "vitest src/__tests__/integration.test.ts src/__tests__/e2e-card-flow.test.ts",
+    "test:r1": "vitest run src/server/routes/__tests__/admin.test.ts src/custom-emotion/__tests__/profile-store.test.ts src/social/__tests__/server-hardening.test.ts",
     "test:watch": "vitest",
     "test:companion:compare": "tsx src/testing/cli/compare-companion.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
-    "mock:llm": "node test-workspace/mock-llm-server.js"
+    "mock:llm": "node test-workspace/mock-llm-server.js",
+    "verify:r1": "npm run typecheck && npm run test:r1"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",

@@ -106,6 +106,11 @@ export interface EmotionState {
 export interface EmotionSnapshot {
   current: EmotionState;
   baseline: EmotionState;
+  memory_pools?: {
+    attachment_pool: number;
+    stress_pool: number;
+  };
+  custom_state?: Record<string, number>;
   suppression: {
     count: number;
     consecutive_hesitate: number;
@@ -138,6 +143,13 @@ export interface DebugState {
   card: {
     character_name: string;
     detected_language: string;
+    behavioral_engine?: {
+      custom_emotions?: Record<string, {
+        range: [number, number];
+        baseline: number;
+        projection?: Partial<EmotionState>;
+      }>;
+    };
   } | null;
   preset: {
     source_name: string;
@@ -408,4 +420,30 @@ export interface MemoryExtractionProfile {
   facts?: MemoryExtractionRule[];
   commitments?: MemoryExtractionRule[];
   affective?: MemoryExtractionRule[];
+}
+
+export interface CustomEmotionConfigItem {
+  range: [number, number];
+  baseline: number;
+  projection?: Partial<EmotionState>;
+}
+
+export interface CustomEmotionProfileEntry {
+  delta_gain: number;
+  samples: number;
+  updated_at: string;
+  projection_bias?: Partial<EmotionState>;
+}
+
+export interface CustomEmotionProfile {
+  version: number;
+  updated_at: string;
+  emotions: Record<string, CustomEmotionProfileEntry>;
+}
+
+export interface CustomEmotionConfigResponse {
+  status: string;
+  custom_emotions: Record<string, CustomEmotionConfigItem>;
+  profile: CustomEmotionProfile;
+  current_state: Record<string, number>;
 }

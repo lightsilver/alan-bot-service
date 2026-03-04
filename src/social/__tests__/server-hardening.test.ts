@@ -187,4 +187,37 @@ describe('Agent Reference Constraints', () => {
     const body = (await res.json()) as { error: string };
     expect(body.error).toContain('retired');
   });
+
+  it('supports compatibility heartbeat/events/posts endpoints', async () => {
+    const { app } = createSocialServer({ dbPath: ':memory:' });
+
+    await app.request('/agents/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'alice', name: 'Alice' }),
+    });
+
+    const hb = await app.request('/agents/alice/heartbeat', { method: 'POST' });
+    expect(hb.status).toBe(200);
+
+    await app.request('/events/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_agent: 'alice',
+        target_agent: null,
+        type: 'social_post',
+        payload: { content: 'hello', mood: 'happy' },
+      }),
+    });
+
+    const posts = await app.request('/posts?agent_id=alice&limit=5');
+    expect(posts.status).toBe(200);
+    const postBody = (await posts.json()) as Array<{ content: string; mood: string }>;
+    expect(postBody[0].content).toBe('hello');
+    expect(postBody[0].mood).toBe('happy');
+
+    const events = await app.request('/agents/alice/events?limit=10');
+    expect(events.status).toBe(200);
+  });
 });

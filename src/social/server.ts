@@ -60,6 +60,13 @@ export function createSocialServer(opts: SocialServerOptions | string = {}) {
       payload: Record<string, unknown>;
     }>();
     try {
+      if (body.type === 'social_post') {
+        const content = String(body.payload.content ?? '');
+        const mood = String(body.payload.mood ?? 'neutral');
+        if (content.trim().length > 0) {
+          platform.createPost(body.source_agent, content, mood);
+        }
+      }
       const event = eventBus.publish({
         source_agent: body.source_agent,
         target_agent: body.target_agent ?? null,
@@ -97,6 +104,13 @@ export function createSocialServer(opts: SocialServerOptions | string = {}) {
     return c.json({ ok: true });
   });
 
+  // Compatibility alias used by Alan engine runtime.
+  app.post('/agents/:id/heartbeat', (c) => {
+    const id = c.req.param('id');
+    registry.heartbeat(id);
+    return c.json({ ok: true });
+  });
+
   app.get('/agents', (c) => {
     return c.json(registry.getAllAgents());
   });
@@ -107,12 +121,32 @@ export function createSocialServer(opts: SocialServerOptions | string = {}) {
     return c.json(agent);
   });
 
+  // Compatibility alias used by Alan engine runtime.
+  app.get('/agents/:id/events', (c) => {
+    const id = c.req.param('id');
+    const limit = parseInt(c.req.query('limit') ?? '10', 10);
+    return c.json(eventBus.poll(id).slice(0, Math.max(1, Math.min(limit, 100))));
+  });
+
   // --- Social Platform ---
 
   app.get('/social/posts', (c) => {
     const agentId = c.req.query('agent_id');
     const limit = parseInt(c.req.query('limit') ?? '50', 10);
     const posts = platform.getPosts(limit, agentId);
+    return c.json(posts);
+  });
+
+  // Compatibility alias used by pipeline socialContext fetch.
+  app.get('/posts', (c) => {
+    const agentId = c.req.query('agent_id');
+    const limit = parseInt(c.req.query('limit') ?? '5', 10);
+    const posts = platform.getPosts(limit, agentId).map((p) => ({
+      agent_id: p.agent_id,
+      content: p.content,
+      mood: p.mood,
+      created_at: p.created_at,
+    }));
     return c.json(posts);
   });
 

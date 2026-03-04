@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { MessageSquare, Upload, Cpu, FlaskConical } from 'lucide-react';
+import { MessageSquare, Upload, Cpu, FlaskConical, SlidersHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const NAV = [
@@ -10,6 +10,7 @@ const NAV = [
   { href: '/import', label: 'Import', icon: Upload },
   { href: '/models', label: 'Models', icon: Cpu },
   { href: '/debug', label: 'Debug', icon: FlaskConical },
+  { href: '/custom', label: 'Custom', icon: SlidersHorizontal },
 ];
 
 export function Sidebar() {

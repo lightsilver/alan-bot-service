@@ -26,6 +26,8 @@ import type {
   GoalRuntimeState,
   MemoryCommitment,
   MemoryExtractionProfile,
+  CustomEmotionConfigResponse,
+  CustomEmotionConfigItem,
 } from './types';
 
 const BASE = '';  // Same-origin via rewrites
@@ -194,6 +196,23 @@ export async function enableWorldbook(id: string): Promise<void> {
 
 export async function disableWorldbook(id: string): Promise<void> {
   await v1(`/api/v1/worldbooks/${id}/disable`, { method: 'POST' });
+}
+
+// ── Custom Emotions ──
+
+export async function getCustomEmotions(): Promise<CustomEmotionConfigResponse> {
+  return v1('/api/v1/custom-emotions');
+}
+
+export async function updateCustomEmotions(data: {
+  custom_emotions: Record<string, CustomEmotionConfigItem>;
+  profile_gains?: Record<string, number>;
+}): Promise<{ status: string; updated: number }> {
+  return v1('/api/v1/custom-emotions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
 }
 
 // ── Chat ──

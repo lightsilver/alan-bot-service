@@ -17,6 +17,7 @@ export interface CardData {
   mes_example: string;
   character_name: string;
   detected_language: string;
+  behavioral_engine?: BehavioralEngineConfig;
   output_style?: 'default' | 'casual';
   character_book_meta?: {
     name?: string;
@@ -137,6 +138,7 @@ export function persistCardData(
     mes_example: card.mes_example || '',
     character_name: card.name,
     detected_language: detectedLanguage,
+    behavioral_engine: card.extensions?.behavioral_engine,
     character_book_meta: card.character_book ? {
       name: card.character_book.name,
       description: card.character_book.description,

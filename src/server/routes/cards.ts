@@ -150,6 +150,7 @@ export function cardRoutes(engine: AlanEngine) {
 
       // Run Import LLM to generate SOUL.md and IMPULSE.md (single invocation)
       const llmResult = await callImportLLM(engine.config, ws).catch(() => null);
+      engine.pipeline.invalidateCardDataCache();
 
       // Build emotion baseline from card + LLM (G1/G7)
       const baseline = buildEmotionBaseline(
@@ -375,6 +376,7 @@ export function cardRoutes(engine: AlanEngine) {
       });
 
       const llmResult = await callImportLLM(engine.config, ws).catch(() => null);
+      engine.pipeline.invalidateCardDataCache();
 
       // Build baseline and reset state (G1/G7)
       const baseline = buildEmotionBaseline(

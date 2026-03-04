@@ -1,12 +1,45 @@
 import { Hono } from 'hono';
+import fs from 'node:fs';
+import path from 'node:path';
 import { importCard } from '../../card-import/index.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
+import { sendMessage as sendSTMessage } from '../../testing/st-client.js';
+import { Judge } from '../../testing/judge.js';
+import { readCustomEmotionProfile, writeCustomEmotionProfile, ensureEmotionProfileEntry, clampGain } from '../../custom-emotion/profile-store.js';
 import type { AlanEngine } from '../engine.js';
 import type { TriggerType } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
+import type { EmotionDimension } from '../../types/index.js';
+
+interface QuickEvalRequest {
+  prompts?: string[];
+  st?: { base_url?: string; api_key?: string; character_name?: string };
+  judge?: {
+    base_url?: string;
+    model?: string;
+    api_key?: string;
+    character_name?: string;
+    character_description?: string;
+    expected_language?: string;
+    consensus?: number;
+  };
+}
+
+interface EvalCaseRequest {
+  id?: string;
+  prompts: string[];
+}
+
+interface BatchEvalRequest {
+  cases?: EvalCaseRequest[];
+  st?: QuickEvalRequest['st'];
+  judge?: QuickEvalRequest['judge'];
+  save_report?: boolean;
+}
 
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
+  const ws = engine.config.workspace_path;
 
   type SimulateBody = {
     trigger?: TriggerType;
@@ -51,6 +84,7 @@ export function adminRoutes(engine: AlanEngine) {
           ? { baseUrl: config.embedding_url }
           : undefined,
       });
+      engine.pipeline.invalidateCardDataCache();
 
       // 2. Run Import LLM to regenerate IMPULSE.md and SOUL.md
       const llmResult = await callImportLLM(config, workspacePath);
@@ -121,6 +155,45 @@ export function adminRoutes(engine: AlanEngine) {
         emotion: result.emotion,
         metrics: result.metrics,
         reply: result.reply ?? null,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.post('/admin/eval/quick', async (c) => {
+    const body = await c.req.json<QuickEvalRequest>().catch(() => ({} as QuickEvalRequest));
+
+    const prompts = (body.prompts ?? []).filter((p: string) => p.trim().length > 0);
+    if (prompts.length === 0) {
+      return c.json({ status: 'error', message: 'prompts is required and must be non-empty' }, 400);
+    }
+
+    try {
+      const quickCase = await runEvalCase(engine, {
+        id: 'quick',
+        prompts,
+      }, body.st, body.judge);
+
+      const alanScores = quickCase.alan.judge_scores;
+      const stScores = quickCase.st?.judge_scores;
+
+      return c.json({
+        status: 'ok',
+        prompts: prompts.length,
+        alan: {
+          replies: quickCase.alan.replies,
+          avg_latency_ms: average(quickCase.alan.replies.map((r) => r.latency_ms)),
+          avg_judge_score: avg(alanScores),
+        },
+        st: quickCase.st
+          ? {
+              replies: quickCase.st.replies,
+              avg_latency_ms: average(quickCase.st.replies.map((r) => r.latency_ms)),
+              avg_judge_score: avg(stScores),
+            }
+          : null,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -248,5 +321,341 @@ export function adminRoutes(engine: AlanEngine) {
     });
   });
 
+  app.post('/admin/eval/batch', async (c) => {
+    const body = await c.req.json<BatchEvalRequest>().catch(() => ({} as BatchEvalRequest));
+    const cases = (body.cases ?? []).map((item, idx) => ({
+      id: item.id ?? `case-${idx + 1}`,
+      prompts: (item.prompts ?? []).filter((p) => typeof p === 'string' && p.trim().length > 0),
+    })).filter((item) => item.prompts.length > 0);
+    if (cases.length === 0) {
+      return c.json({ status: 'error', message: 'cases is required and each case needs non-empty prompts' }, 400);
+    }
+
+    try {
+      const results: Awaited<ReturnType<typeof runEvalCase>>[] = [];
+      for (const evalCase of cases) {
+        results.push(await runEvalCase(engine, evalCase, body.st, body.judge));
+      }
+
+      const report = {
+        report_id: `eval-${Date.now()}`,
+        created_at: new Date().toISOString(),
+        case_count: results.length,
+        cases: results,
+        summary: {
+          alan_avg_latency_ms: average(results.flatMap((r) => r.alan.replies.map((x) => x.latency_ms))),
+          alan_avg_judge_score: average(results.flatMap((r) => r.alan.judge_scores ?? [])),
+          st_avg_latency_ms: average(results.flatMap((r) => r.st?.replies.map((x) => x.latency_ms) ?? [])),
+          st_avg_judge_score: average(results.flatMap((r) => r.st?.judge_scores ?? [])),
+        },
+      };
+
+      if (body.save_report !== false) {
+        const reportsDir = path.join(ws, 'internal', 'eval-reports');
+        fs.mkdirSync(reportsDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(reportsDir, `${report.report_id}.json`),
+          JSON.stringify(report, null, 2),
+          'utf-8',
+        );
+      }
+
+      return c.json({ status: 'ok', ...report });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.get('/admin/eval/reports', async (c) => {
+    try {
+      const reportsDir = path.join(ws, 'internal', 'eval-reports');
+      if (!fs.existsSync(reportsDir)) return c.json({ reports: [] });
+      const reports = fs.readdirSync(reportsDir)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => path.join(reportsDir, f))
+        .map((filePath) => {
+          const data = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as {
+            report_id: string;
+            created_at: string;
+            case_count: number;
+            summary?: Record<string, number | undefined>;
+          };
+          return {
+            report_id: data.report_id,
+            created_at: data.created_at,
+            case_count: data.case_count,
+            summary: data.summary ?? {},
+          };
+        })
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return c.json({ reports });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.get('/admin/eval/reports/:id', async (c) => {
+    try {
+      const id = c.req.param('id');
+      const reportPath = path.join(ws, 'internal', 'eval-reports', `${id}.json`);
+      if (!fs.existsSync(reportPath)) {
+        return c.json({ status: 'error', message: 'report not found' }, 404);
+      }
+      return c.json(JSON.parse(fs.readFileSync(reportPath, 'utf-8')));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.get('/admin/custom-emotions', (c) => {
+    const cardDataPath = path.join(ws, 'internal', 'card-data.json');
+    if (!fs.existsSync(cardDataPath)) {
+      return c.json({ status: 'error', message: 'card-data.json not found' }, 404);
+    }
+    try {
+      const cardData = JSON.parse(fs.readFileSync(cardDataPath, 'utf-8')) as {
+        behavioral_engine?: {
+          custom_emotions?: Record<string, unknown>;
+        };
+      };
+      const snapshot = engine.emotionStore.read(ws);
+      const profile = readCustomEmotionProfile(ws);
+      return c.json({
+        status: 'ok',
+        custom_emotions: cardData.behavioral_engine?.custom_emotions ?? {},
+        profile,
+        current_state: snapshot?.custom_state ?? {},
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.post('/admin/custom-emotions', async (c) => {
+    const body = await c.req.json<{
+      custom_emotions?: Record<string, {
+        range: [number, number];
+        baseline: number;
+        projection?: Partial<Record<EmotionDimension, number>>;
+      }>;
+      profile_gains?: Record<string, number | string>;
+    }>().catch(() => ({} as {
+      custom_emotions?: Record<string, {
+        range: [number, number];
+        baseline: number;
+        projection?: Partial<Record<EmotionDimension, number>>;
+      }>;
+      profile_gains?: Record<string, number | string>;
+    }));
+
+    const cardDataPath = path.join(ws, 'internal', 'card-data.json');
+    if (!fs.existsSync(cardDataPath)) {
+      return c.json({ status: 'error', message: 'card-data.json not found' }, 404);
+    }
+
+    try {
+      const cardData = JSON.parse(fs.readFileSync(cardDataPath, 'utf-8')) as {
+        behavioral_engine?: {
+          schema_version?: string;
+          custom_emotions?: Record<string, unknown>;
+        };
+      };
+      const incoming = body.custom_emotions ?? {};
+      const sanitizedCustom = sanitizeCustomEmotionConfig(incoming);
+
+      cardData.behavioral_engine = {
+        ...(cardData.behavioral_engine ?? { schema_version: '1.0' }),
+        schema_version: cardData.behavioral_engine?.schema_version ?? '1.0',
+        custom_emotions: sanitizedCustom,
+      };
+      fs.writeFileSync(cardDataPath, JSON.stringify(cardData, null, 2), 'utf-8');
+
+      const snapshot = engine.emotionStore.read(ws);
+      if (snapshot) {
+        const nextState: Record<string, number> = {};
+        for (const [name, cfg] of Object.entries(sanitizedCustom)) {
+          const prev = snapshot.custom_state?.[name];
+          nextState[name] = typeof prev === 'number' ? prev : cfg.baseline;
+        }
+        snapshot.custom_state = nextState;
+        engine.emotionStore.write(ws, snapshot);
+      }
+
+      const profile = readCustomEmotionProfile(ws);
+      for (const [name, gain] of Object.entries(body.profile_gains ?? {})) {
+        if (!sanitizedCustom[name]) continue;
+        const gainNum = Number(gain);
+        if (!Number.isFinite(gainNum)) continue;
+        const entry = ensureEmotionProfileEntry(profile, name);
+        entry.delta_gain = clampGain(gainNum);
+        entry.updated_at = new Date().toISOString();
+      }
+      profile.updated_at = new Date().toISOString();
+      writeCustomEmotionProfile(ws, profile);
+
+      engine.pipeline.invalidateCardDataCache();
+
+      return c.json({
+        status: 'ok',
+        updated: Object.keys(sanitizedCustom).length,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
   return app;
+}
+
+function average(values: number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  return Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3));
+}
+
+function avg(values: number[] | undefined): number | undefined {
+  return values && values.length > 0
+    ? Number((values.reduce((a, b) => a + b, 0) / values.length).toFixed(3))
+    : undefined;
+}
+
+async function runEvalCase(
+  engine: AlanEngine,
+  evalCase: { id: string; prompts: string[] },
+  st: QuickEvalRequest['st'],
+  judgeCfg: QuickEvalRequest['judge'],
+): Promise<{
+  case_id: string;
+  prompts: string[];
+  alan: {
+    replies: Array<{ prompt: string; reply: string; latency_ms: number }>;
+    judge_scores?: number[];
+  };
+  st: {
+    replies: Array<{ prompt: string; reply: string; latency_ms: number }>;
+    judge_scores?: number[];
+  } | null;
+}> {
+  const alanReplies: Array<{ prompt: string; reply: string; latency_ms: number }> = [];
+  for (const prompt of evalCase.prompts) {
+    const start = Date.now();
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: prompt,
+      timestamp: new Date().toISOString(),
+    });
+    alanReplies.push({
+      prompt,
+      reply: result.reply ?? '',
+      latency_ms: Date.now() - start,
+    });
+  }
+
+  let stReplies: Array<{ prompt: string; reply: string; latency_ms: number }> | undefined;
+  if (st?.base_url) {
+    stReplies = [];
+    for (const prompt of evalCase.prompts) {
+      const res = await sendSTMessage(prompt, {
+        baseUrl: st.base_url,
+        apiKey: st.api_key,
+      }, st.character_name);
+      stReplies.push({
+        prompt,
+        reply: res.text,
+        latency_ms: res.latency_ms,
+      });
+    }
+  }
+
+  let alanScores: number[] | undefined;
+  let stScores: number[] | undefined;
+  if (judgeCfg?.base_url) {
+    const judge = new Judge({
+      llmBaseUrl: judgeCfg.base_url,
+      llmModel: judgeCfg.model,
+      apiKey: judgeCfg.api_key,
+      consensusCount: judgeCfg.consensus ?? 3,
+    });
+    const characterName = judgeCfg.character_name ?? engine.config.agent_id;
+    const expectedLanguage = judgeCfg.expected_language ?? engine.config.character_language;
+    const description = judgeCfg.character_description ?? 'Roleplay character';
+
+    alanScores = [];
+    for (const item of alanReplies) {
+      const verdict = await judge.evaluate({
+        characterName,
+        characterDescription: description,
+        conversationHistory: [{ role: 'user', content: item.prompt }],
+        replyToEvaluate: item.reply,
+        expectedLanguage,
+      });
+      alanScores.push(verdict.overall);
+    }
+
+    if (stReplies) {
+      stScores = [];
+      for (const item of stReplies) {
+        const verdict = await judge.evaluate({
+          characterName,
+          characterDescription: description,
+          conversationHistory: [{ role: 'user', content: item.prompt }],
+          replyToEvaluate: item.reply,
+          expectedLanguage,
+        });
+        stScores.push(verdict.overall);
+      }
+    }
+  }
+
+  return {
+    case_id: evalCase.id,
+    prompts: evalCase.prompts,
+    alan: {
+      replies: alanReplies,
+      judge_scores: alanScores,
+    },
+    st: stReplies
+      ? {
+          replies: stReplies,
+          judge_scores: stScores,
+        }
+      : null,
+  };
+}
+
+function sanitizeCustomEmotionConfig(
+  raw: Record<string, { range: [number, number]; baseline: number; projection?: Partial<Record<EmotionDimension, number>> }>,
+): Record<string, { range: [number, number]; baseline: number; projection?: Partial<Record<EmotionDimension, number>> }> {
+  const out: Record<string, { range: [number, number]; baseline: number; projection?: Partial<Record<EmotionDimension, number>> }> = {};
+  const dims: EmotionDimension[] = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'];
+
+  for (const [name, cfg] of Object.entries(raw)) {
+    if (name.length === 0 || name.length > 64) continue;
+    if (!cfg || !Array.isArray(cfg.range) || cfg.range.length !== 2) continue;
+    const min = Number(cfg.range[0]);
+    const max = Number(cfg.range[1]);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min >= max) continue;
+    const baselineRaw = Number(cfg.baseline);
+    if (!Number.isFinite(baselineRaw)) continue;
+    const baseline = Math.min(max, Math.max(min, baselineRaw));
+
+    const projection: Partial<Record<EmotionDimension, number>> = {};
+    for (const dim of dims) {
+      const value = cfg.projection?.[dim];
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      projection[dim] = Math.min(1, Math.max(-1, value));
+    }
+
+    out[name] = {
+      range: [min, max],
+      baseline,
+      projection: Object.keys(projection).length > 0 ? projection : undefined,
+    };
+  }
+
+  return out;
 }

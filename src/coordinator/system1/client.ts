@@ -47,9 +47,9 @@ export function sanitizeOutput(raw: Record<string, unknown>): System1Output {
   const rawCustomDeltas = (raw.custom_deltas ?? {}) as Record<string, unknown>;
   const customDeltas: Record<string, number> = {};
   for (const [k, v] of Object.entries(rawCustomDeltas)) {
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      customDeltas[k] = clamp(-0.5, 0.5, v);
-    }
+    if (typeof v !== 'number' || !Number.isFinite(v)) continue;
+    if (k.length === 0 || k.length > 64) continue;
+    customDeltas[k] = clamp(-0.5, 0.5, v);
   }
 
   const rawSocial = (raw.social_actions ?? {}) as Record<string, unknown>;

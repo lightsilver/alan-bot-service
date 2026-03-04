@@ -25,11 +25,6 @@ export interface CustomEmotionDefinition {
 
 export type CustomEmotionState = Record<string, number>;
 
-export interface MemoryPools {
-  attachment_pool: number;
-  stress_pool: number;
-}
-
 export interface EmotionConfig {
   baseline: Partial<EmotionState>;
   half_life: Partial<Record<EmotionDimension, number>>; // hours, default 2.0
@@ -43,17 +38,22 @@ export interface SuppressionFatigue {
   last_suppress: string | null; // ISO timestamp
 }
 
+export interface MemoryPools {
+  attachment_pool: number;
+  stress_pool: number;
+}
+
 export interface EmotionSnapshot {
   current: EmotionState;
   baseline: EmotionState;
   custom_state?: CustomEmotionState; // custom emotions from behavioral_engine
   custom_emotions?: CustomEmotionState; // legacy compatibility alias
   suppression: SuppressionFatigue;
+  memory_pools?: MemoryPools;
   last_interaction: string; // ISO timestamp
   session_start: string;    // ISO timestamp
   directive_history?: string[]; // last 3 writeDirective pattern IDs (PRD §2.1.5)
   banned_word_streak?: Record<string, number>; // consecutive hit count per banned word (PRD §2.3.3)
-  memory_pools?: MemoryPools;
 }
 
 // ============================================================
@@ -64,10 +64,10 @@ export interface ImpulseComponents {
   base_impulse: number;
   emotion_urgency: number;
   suppression_pressure: number;
+  memory_pressure: number;
   time_pressure: number;
   event_importance: number;
   user_message_increment: number;
-  memory_pressure?: number;
 }
 
 export interface ImpulseResult {
@@ -89,6 +89,7 @@ export interface System1Output {
     importance: EventImportance;
   };
   emotional_interpretation: Partial<Record<EmotionDimension, number>>; // each clamped ±0.3
+  custom_deltas?: Record<string, number>; // each clamped ±0.3, filtered by configured custom_emotions
   cognitive_projection: string;
   wi_expansion: string[]; // WI entry IDs to additionally activate
   impulse_narrative: string; // IMPULSE.md content
@@ -96,7 +97,6 @@ export interface System1Output {
     should_save: boolean;
     summary: string;
   };
-  custom_deltas?: Record<string, number>;
   social_actions?: {
     should_post?: boolean;
     post_content?: string;

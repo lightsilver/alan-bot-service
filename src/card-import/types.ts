@@ -38,6 +38,16 @@ export interface STCardCharacterBook {
   recursive_scanning?: boolean;
 }
 
+export interface CustomEmotionConfig {
+  range: [number, number];
+  baseline: number;
+  /**
+   * Optional projection weights onto base 6 emotions.
+   * If omitted, engine falls back to name-based heuristic projection.
+   */
+  projection?: Partial<Record<EmotionDimension, number>>;
+}
+
 export interface BehavioralEngineConfig {
   schema_version: string;
   emotion_baseline?: Partial<Record<EmotionDimension, number>>;
