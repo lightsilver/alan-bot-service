@@ -532,6 +532,10 @@ export class Pipeline {
       }
 
       const memoryContext = this.structuredMemoryStore?.getPromptContext();
+      const goalContext = buildGoalContextFromMetadata(
+        event.metadata,
+        this.config.character_language,
+      );
 
       const assembled = assemble({
         systemPrompt: cardData?.system_prompt ?? '',
@@ -575,6 +579,7 @@ export class Pipeline {
         guardText: guardResult?.text,
         bannedWordText,
         reinforcement,
+        goalContext,
         socialContext,
         memoryContext,
       });
@@ -768,6 +773,64 @@ function readFileOr(filePath: string, fallback: string): string {
   } catch {
     return fallback;
   }
+}
+
+function buildGoalContextFromMetadata(
+  metadata: Record<string, unknown> | undefined,
+  language: AlanConfig['character_language'],
+): string | undefined {
+  const source = typeof metadata?.goal_source === 'string'
+    ? metadata.goal_source
+    : undefined;
+  const primary = typeof metadata?.goal_primary === 'string'
+    ? metadata.goal_primary
+    : undefined;
+  if (!source && !primary) return undefined;
+
+  const secondary = typeof metadata?.goal_secondary === 'string'
+    ? metadata.goal_secondary
+    : undefined;
+  const lang = language ?? 'en';
+  const templates: Record<'zh' | 'en' | 'ja', {
+    title: string;
+    source: string;
+    primary: string;
+    secondary: string;
+    guidance: string;
+  }> = {
+    zh: {
+      title: '## 当前目标上下文',
+      source: '来源',
+      primary: '主目标',
+      secondary: '辅目标',
+      guidance: '指导：优先满足主目标，辅目标只能温和辅助，不得破坏陪伴体验。',
+    },
+    en: {
+      title: '## Active Goal Context',
+      source: 'source',
+      primary: 'primary_goal',
+      secondary: 'secondary_goal',
+      guidance: 'Guidance: prioritize primary goal; keep secondary subtle and non-intrusive.',
+    },
+    ja: {
+      title: '## 現在の目標コンテキスト',
+      source: 'ソース',
+      primary: '主目標',
+      secondary: '副目標',
+      guidance: '指針: 主目標を優先し、副目標は控えめに補助する。',
+    },
+  };
+  const tmpl = templates[lang] ?? templates.en;
+  const lines = [
+    tmpl.title,
+    `- ${tmpl.source}: ${source ?? 'unknown'}`,
+    `- ${tmpl.primary}: ${primary ?? 'unknown'}`,
+  ];
+  if (secondary && secondary.length > 0) {
+    lines.push(`- ${tmpl.secondary}: ${secondary}`);
+  }
+  lines.push(`- ${tmpl.guidance}`);
+  return lines.join('\n');
 }
 
 function sleep(ms: number): Promise<void> {
