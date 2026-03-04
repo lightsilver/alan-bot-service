@@ -10,3 +10,4 @@ test-workspace/data/internal/
 .env
 
 .worktrees/
+character_import/output/
