@@ -10,6 +10,7 @@ import type { AlanEngine } from '../engine.js';
 import type { TriggerType } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
 import type { EmotionDimension } from '../../types/index.js';
+import type { GoalAuditReason } from '../../goals/runtime.js';
 
 interface QuickEvalRequest {
   prompts?: string[];
@@ -126,6 +127,15 @@ export function adminRoutes(engine: AlanEngine) {
     return Number.isFinite(limitRaw)
       ? Math.min(Math.max(Math.floor(limitRaw), 0), 200)
       : fallback;
+  }
+
+  function isGoalAuditReason(value: string | undefined): value is GoalAuditReason {
+    return value === 'mission_set'
+      || value === 'mission_cleared'
+      || value === 'mission_swapped'
+      || value === 'mission_invalid_reset_to_baseline'
+      || value === 'primary_completed_switch_to_baseline'
+      || value === 'secondary_completed_disabled';
   }
 
   app.post('/admin/reimport', async (c) => {
@@ -392,6 +402,32 @@ export function adminRoutes(engine: AlanEngine) {
       status: 'ok',
       user_id: userId,
       ...state,
+    });
+  });
+
+  app.get('/admin/goals/audit', (c) => {
+    const userId = resolveUserId(c.req.query('user_id'));
+    const limitRaw = Number.parseInt(c.req.query('limit') ?? '20', 10);
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(200, limitRaw))
+      : 20;
+    const reasonRaw = c.req.query('reason')?.trim();
+    if (reasonRaw && !isGoalAuditReason(reasonRaw)) {
+      return c.json({
+        status: 'error',
+        message: 'reason is invalid',
+      }, 400);
+    }
+
+    const audit = engine.getGoalAudit(userId, {
+      limit,
+      reason: reasonRaw,
+    });
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      count: audit.length,
+      audit,
     });
   });
 

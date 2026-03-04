@@ -674,6 +674,74 @@ describe('api-v1 routes', () => {
     expect(clearPayload.data.active.primary_goal_id).toBe('school_crush');
   });
 
+  it('returns goal audit records via api-v1 with header-scoped user fallback', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'audit-user-88',
+      },
+      body: JSON.stringify({
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    expect(setRes.status).toBe(200);
+
+    const auditRes = await app.request(
+      'http://local/api/v1/goals/audit?reason=mission_set&limit=5',
+      {
+        headers: {
+          'x-alan-client-id': 'audit-user-88',
+        },
+      },
+    );
+    const auditPayload = await auditRes.json() as Envelope<{
+      user_id: string;
+      count: number;
+      audit: Array<{ reason: string; user_id: string }>;
+    }>;
+    expect(auditRes.status).toBe(200);
+    expect(auditPayload.ok).toBe(true);
+    expect(auditPayload.data.user_id).toBe('audit-user-88');
+    expect(auditPayload.data.count).toBeGreaterThanOrEqual(1);
+    expect(auditPayload.data.audit[0]?.reason).toBe('mission_set');
+    expect(auditPayload.data.audit[0]?.user_id).toBe('audit-user-88');
+  });
+
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
     const app = createApiV1TestApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);

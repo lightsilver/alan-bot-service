@@ -161,4 +161,26 @@ describe('GoalRuntimeStore', () => {
     expect(result.swapped).toBe(false);
     expect(result.state.active.source).toBe('baseline');
   });
+
+  it('returns filtered and latest-first audit records with limit', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-5', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+    store.swapMissionGoals('user-5');
+    store.clearMission('user-5');
+
+    const filtered = store.getUserAudit('user-5', {
+      reason: 'mission_swapped',
+      limit: 5,
+    });
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.reason).toBe('mission_swapped');
+
+    const limited = store.getUserAudit('user-5', { limit: 2 });
+    expect(limited).toHaveLength(2);
+    // latest-first: clear happens after swap
+    expect(limited[0]?.reason).toBe('mission_cleared');
+  });
 });

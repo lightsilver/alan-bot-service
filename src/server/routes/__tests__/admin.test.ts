@@ -103,6 +103,24 @@ function makeGoalState(
 
 function makeGoalEngineStub(workspacePath: string) {
   const getGoalState = vi.fn(() => makeGoalState('baseline', 'school_crush'));
+  const getGoalAudit = vi.fn(() => ([
+    {
+      id: 'audit-2',
+      timestamp: new Date('2026-03-04T12:10:00.000Z').toISOString(),
+      user_id: 'user-1',
+      reason: 'mission_swapped',
+      before: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      after: {
+        source: 'mission',
+        primary_goal_id: 'upsell_gift',
+        secondary_goal_id: 'pet_bonding',
+      },
+    },
+  ]));
   const setMissionGoals = vi.fn(() => makeGoalState('mission', 'pet_bonding', 'upsell_gift'));
   const clearMissionGoals = vi.fn(() => makeGoalState('baseline', 'school_crush'));
   const swapMissionGoals = vi.fn<(...args: [string]) => GoalSwapResult>(() => ({
@@ -128,11 +146,13 @@ function makeGoalEngineStub(workspacePath: string) {
 
   return {
     ...makeEngineStub(workspacePath),
+    getGoalAudit,
     getGoalState,
     setMissionGoals,
     clearMissionGoals,
     swapMissionGoals,
   } as unknown as AlanEngine & {
+    getGoalAudit: typeof getGoalAudit;
     getGoalState: typeof getGoalState;
     setMissionGoals: typeof setMissionGoals;
     clearMissionGoals: typeof clearMissionGoals;
@@ -523,5 +543,30 @@ describe('adminRoutes goals', () => {
     });
     expect(clearRes.status).toBe(200);
     expect(engine.clearMissionGoals).toHaveBeenCalledWith('user-1');
+
+    const auditRes = await app.request('/admin/goals/audit?user_id=user-1&limit=10&reason=mission_swapped');
+    expect(auditRes.status).toBe(200);
+    const auditBody = await auditRes.json() as {
+      status: string;
+      count: number;
+      audit: Array<{ reason: string }>;
+    };
+    expect(auditBody.status).toBe('ok');
+    expect(auditBody.count).toBe(1);
+    expect(auditBody.audit[0]?.reason).toBe('mission_swapped');
+    expect(engine.getGoalAudit).toHaveBeenCalledWith('user-1', {
+      limit: 10,
+      reason: 'mission_swapped',
+    });
+  });
+
+  it('returns 400 when audit reason query is invalid', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/goals/audit?reason=unknown_reason');
+    expect(res.status).toBe(400);
+    expect(engine.getGoalAudit).not.toHaveBeenCalled();
   });
 });

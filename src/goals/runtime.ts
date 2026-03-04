@@ -108,6 +108,11 @@ export interface GoalSwapResult {
   transition?: GoalAuditEntry;
 }
 
+export interface GoalAuditQuery {
+  limit?: number;
+  reason?: GoalAuditReason;
+}
+
 const DEFAULT_BASELINE_GOAL = 'user_delight';
 const DEFAULT_PURCHASE_WINDOW_DAYS = 7;
 const MAX_AUDIT_LOG_ENTRIES = 200;
@@ -160,6 +165,22 @@ export class GoalRuntimeStore {
     const entry = this.ensureUserState(userId, config, state);
     this.saveState(state);
     return deepClone(entry);
+  }
+
+  getUserAudit(userId: string, query: GoalAuditQuery = {}): GoalAuditEntry[] {
+    const config = this.loadConfig();
+    const state = this.loadState();
+    const entry = this.ensureUserState(userId, config, state);
+    this.saveState(state);
+
+    const reason = query.reason;
+    const limitRaw = Number.isFinite(query.limit) ? Number(query.limit) : 20;
+    const limit = Math.max(1, Math.min(200, Math.trunc(limitRaw)));
+    const filtered = typeof reason === 'string'
+      ? entry.audit_log.filter((row) => row.reason === reason)
+      : entry.audit_log;
+    const latestFirst = [...filtered].reverse();
+    return deepClone(latestFirst.slice(0, limit));
   }
 
   setMission(

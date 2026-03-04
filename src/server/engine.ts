@@ -279,6 +279,13 @@ export class AlanEngine {
     return this.goalRuntimeStore.getUserState(userId);
   }
 
+  getGoalAudit(
+    userId: string,
+    query?: import('../goals/runtime.js').GoalAuditQuery,
+  ): import('../goals/runtime.js').GoalAuditEntry[] {
+    return this.goalRuntimeStore.getUserAudit(userId, query);
+  }
+
   setMissionGoals(
     userId: string,
     mission: { primary_goal_id: string; secondary_goal_id?: string },

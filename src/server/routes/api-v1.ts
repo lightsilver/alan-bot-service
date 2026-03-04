@@ -488,6 +488,23 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.get('/api/v1/goals/audit', async (c) => {
+    const reqUrl = new URL(c.req.raw.url);
+    const queryUserId = reqUrl.searchParams.get('user_id') ?? undefined;
+    const resolvedUserId = resolveClientUserId(c.req.raw, queryUserId);
+    if (resolvedUserId) {
+      reqUrl.searchParams.set('user_id', resolvedUserId);
+    }
+    const search = reqUrl.searchParams.toString();
+    const res = await forward(
+      adminApp,
+      `/admin/goals/audit${search ? `?${search}` : ''}`,
+      c,
+      'GET',
+    );
+    return wrapForward(c, res);
+  });
+
   app.post('/api/v1/goals/mission', async (c) => {
     const body = await c.req.json<GoalMissionBody>().catch(() => ({} as GoalMissionBody));
     const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
