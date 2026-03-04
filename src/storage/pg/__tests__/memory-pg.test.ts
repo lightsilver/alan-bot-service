@@ -553,6 +553,11 @@ describe('StructuredMemoryPgStore', () => {
       (item) => item.workspace_key === 'ws-burst' && item.key === 'user.name',
     );
     expect(persisted?.value).toBe('C');
+
+    const stats = store.getPersistStats();
+    expect(stats.flushRuns).toBeGreaterThanOrEqual(1);
+    expect(stats.flushRuns).toBeLessThanOrEqual(2);
+    expect(stats.factsUpserts).toBeGreaterThanOrEqual(1);
   });
 
   it('persists episode recall updates triggered by getPromptContext', async () => {
@@ -604,5 +609,13 @@ describe('StructuredMemoryPgStore', () => {
         );
     });
     expect(hasStructuredInsert).toBe(false);
+
+    const stats = store.getPersistStats();
+    expect(stats.flushRuns).toBeGreaterThanOrEqual(1);
+    expect(stats.noOpSkips).toBeGreaterThanOrEqual(1);
+    expect(stats.factsUpserts).toBe(0);
+    expect(stats.episodesUpserts).toBe(0);
+    expect(stats.affectiveUpserts).toBe(0);
+    expect(stats.commitmentsUpserts).toBe(0);
   });
 });

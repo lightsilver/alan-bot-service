@@ -25,6 +25,31 @@ interface StructuredMemoryPgStoreOptions {
   preloadLimit?: number;
 }
 
+export interface StructuredMemoryPgPersistStats {
+  flushRuns: number;
+  noOpSkips: number;
+  factsUpserts: number;
+  factsDeletes: number;
+  episodesUpserts: number;
+  episodesDeletes: number;
+  affectiveUpserts: number;
+  affectiveDeletes: number;
+  commitmentsUpserts: number;
+  commitmentsDeletes: number;
+}
+
+interface PersistRunSummary {
+  noOp: boolean;
+  factsUpserts: number;
+  factsDeletes: number;
+  episodesUpserts: number;
+  episodesDeletes: number;
+  affectiveUpserts: number;
+  affectiveDeletes: number;
+  commitmentsUpserts: number;
+  commitmentsDeletes: number;
+}
+
 export class StructuredMemoryPgStore {
   private readonly db: Database.Database;
   private readonly structured: StructuredMemoryStore;
@@ -33,6 +58,18 @@ export class StructuredMemoryPgStore {
   private persistPending = false;
   private pgStructuredTablesReady = false;
   private lastPersistedSnapshot: StructuredMemorySnapshot | null = null;
+  private readonly persistStats: StructuredMemoryPgPersistStats = {
+    flushRuns: 0,
+    noOpSkips: 0,
+    factsUpserts: 0,
+    factsDeletes: 0,
+    episodesUpserts: 0,
+    episodesDeletes: 0,
+    affectiveUpserts: 0,
+    affectiveDeletes: 0,
+    commitmentsUpserts: 0,
+    commitmentsDeletes: 0,
+  };
 
   constructor(
     private readonly workspaceKey: string,
@@ -282,6 +319,10 @@ export class StructuredMemoryPgStore {
     return 0;
   }
 
+  getPersistStats(): StructuredMemoryPgPersistStats {
+    return { ...this.persistStats };
+  }
+
   private schedulePersistSnapshot(): void {
     this.persistPending = true;
     if (this.persistInFlight) {
@@ -296,7 +337,20 @@ export class StructuredMemoryPgStore {
     while (this.persistPending) {
       this.persistPending = false;
       try {
-        await this.persistSnapshotToPg();
+        const summary = await this.persistSnapshotToPg();
+        this.persistStats.flushRuns += 1;
+        if (summary.noOp) {
+          this.persistStats.noOpSkips += 1;
+          continue;
+        }
+        this.persistStats.factsUpserts += summary.factsUpserts;
+        this.persistStats.factsDeletes += summary.factsDeletes;
+        this.persistStats.episodesUpserts += summary.episodesUpserts;
+        this.persistStats.episodesDeletes += summary.episodesDeletes;
+        this.persistStats.affectiveUpserts += summary.affectiveUpserts;
+        this.persistStats.affectiveDeletes += summary.affectiveDeletes;
+        this.persistStats.commitmentsUpserts += summary.commitmentsUpserts;
+        this.persistStats.commitmentsDeletes += summary.commitmentsDeletes;
       } catch (err) {
         console.error('[pg-memory] persist snapshot error:', err);
       }
@@ -490,14 +544,33 @@ export class StructuredMemoryPgStore {
     return true;
   }
 
-  private async persistSnapshotToPg(): Promise<void> {
+  private async persistSnapshotToPg(): Promise<PersistRunSummary> {
     await this.ensurePgStructuredTables();
     const snapshot = readLocalSnapshot(this.db);
     const previous = this.lastPersistedSnapshot ?? emptySnapshot();
     if (sameSnapshot(previous, snapshot)) {
       this.lastPersistedSnapshot = cloneSnapshot(snapshot);
-      return;
+      return {
+        noOp: true,
+        factsUpserts: 0,
+        factsDeletes: 0,
+        episodesUpserts: 0,
+        episodesDeletes: 0,
+        affectiveUpserts: 0,
+        affectiveDeletes: 0,
+        commitmentsUpserts: 0,
+        commitmentsDeletes: 0,
+      };
     }
+
+    let factsUpserts = 0;
+    let factsDeletes = 0;
+    let episodesUpserts = 0;
+    let episodesDeletes = 0;
+    let affectiveUpserts = 0;
+    let affectiveDeletes = 0;
+    let commitmentsUpserts = 0;
+    let commitmentsDeletes = 0;
 
     const previousFacts = mapById(previous.facts);
     const currentFacts = mapById(snapshot.facts);
@@ -530,6 +603,7 @@ export class StructuredMemoryPgStore {
           rowUpdatedAt,
         ],
       );
+      factsUpserts += 1;
     }
     for (const prev of previous.facts) {
       if (currentFacts.has(prev.id)) continue;
@@ -538,6 +612,7 @@ export class StructuredMemoryPgStore {
         'DELETE FROM alan_memory_facts WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
         [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
+      factsDeletes += 1;
     }
 
     const previousEpisodes = mapById(previous.episodes);
@@ -571,6 +646,7 @@ export class StructuredMemoryPgStore {
           rowUpdatedAt,
         ],
       );
+      episodesUpserts += 1;
     }
     for (const prev of previous.episodes) {
       if (currentEpisodes.has(prev.id)) continue;
@@ -579,6 +655,7 @@ export class StructuredMemoryPgStore {
         'DELETE FROM alan_memory_episodes WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
         [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
+      episodesDeletes += 1;
     }
 
     const previousAffective = mapById(previous.affective);
@@ -612,6 +689,7 @@ export class StructuredMemoryPgStore {
           rowUpdatedAt,
         ],
       );
+      affectiveUpserts += 1;
     }
     for (const prev of previous.affective) {
       if (currentAffective.has(prev.id)) continue;
@@ -620,6 +698,7 @@ export class StructuredMemoryPgStore {
         'DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
         [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
+      affectiveDeletes += 1;
     }
 
     const previousCommitments = mapById(previous.commitments);
@@ -655,6 +734,7 @@ export class StructuredMemoryPgStore {
           rowUpdatedAt,
         ],
       );
+      commitmentsUpserts += 1;
     }
     for (const prev of previous.commitments) {
       if (currentCommitments.has(prev.id)) continue;
@@ -663,9 +743,21 @@ export class StructuredMemoryPgStore {
         'DELETE FROM alan_memory_commitments WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
         [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
+      commitmentsDeletes += 1;
     }
 
     this.lastPersistedSnapshot = cloneSnapshot(snapshot);
+    return {
+      noOp: false,
+      factsUpserts,
+      factsDeletes,
+      episodesUpserts,
+      episodesDeletes,
+      affectiveUpserts,
+      affectiveDeletes,
+      commitmentsUpserts,
+      commitmentsDeletes,
+    };
   }
 }
 
