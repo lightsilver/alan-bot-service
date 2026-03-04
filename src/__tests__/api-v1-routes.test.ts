@@ -1103,6 +1103,65 @@ describe('api-v1 routes', () => {
     expect(payload.data.goals.audit[0]?.reason).toBe('mission_set');
   });
 
+  it('filters mission self-heal audit reason in debug export goal bundle', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals-state.json'),
+      JSON.stringify({
+        users: {
+          'invalid-goal-user': {
+            active: {
+              source: 'mission',
+              primary_goal_id: 'unknown_goal',
+            },
+            mission: {
+              primary_goal_id: 'unknown_goal',
+            },
+            progress: {},
+            audit_log: [],
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const res = await app.request(
+      'http://local/api/v1/debug/export?goal_user_id=invalid-goal-user&goal_audit_reason=mission_invalid_reset_to_baseline&goal_audit_limit=5',
+    );
+    const payload = await res.json() as Envelope<{
+      goals: {
+        active: { source: string; primary_goal_id: string };
+        audit: Array<{ reason: string; details?: { error?: string } }>;
+        audit_count: number;
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.goals.active.source).toBe('baseline');
+    expect(payload.data.goals.active.primary_goal_id).toBe('school_crush');
+    expect(payload.data.goals.audit_count).toBe(1);
+    expect(payload.data.goals.audit[0]?.reason).toBe('mission_invalid_reset_to_baseline');
+    expect(payload.data.goals.audit[0]?.details?.error).toContain('unknown_goal');
+  });
+
   it('returns validation error when debug export goal_audit_reason is invalid', async () => {
     const app = createApiV1TestApp(engine);
     const res = await app.request(
