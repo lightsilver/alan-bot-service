@@ -25,6 +25,8 @@ Template:
    `POST /admin/memory-extraction/reload`
 4. Verify active profile:
    `GET /admin/memory-extraction`
+5. Optional (PG mode) verify persist pipeline health:
+   `GET /admin/memory/persist-stats`
 
 ## Rule Fields
 
