@@ -47,6 +47,7 @@ function isGoalAuditReason(value: string | undefined): value is GoalAuditReason 
   return value === 'mission_set'
     || value === 'mission_cleared'
     || value === 'mission_swapped'
+    || value === 'mission_invalid_reset_to_baseline'
     || value === 'primary_completed_switch_to_baseline'
     || value === 'secondary_completed_disabled';
 }

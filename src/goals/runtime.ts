@@ -14,6 +14,7 @@ export type GoalAuditReason =
   | 'mission_set'
   | 'mission_cleared'
   | 'mission_swapped'
+  | 'mission_invalid_reset_to_baseline'
   | 'primary_completed_switch_to_baseline'
   | 'secondary_completed_disabled';
 
@@ -528,7 +529,10 @@ export class GoalRuntimeStore {
     const id = userId.trim() || 'default';
     const existing = state.users[id];
     if (existing) {
-      this.normalizeUserState(existing, config);
+      const transition = this.normalizeUserState(id, existing, config);
+      if (transition) {
+        this.appendAuditEntry(existing, transition);
+      }
       return existing;
     }
 
@@ -542,15 +546,27 @@ export class GoalRuntimeStore {
     return created;
   }
 
-  private normalizeUserState(state: GoalUserState, config: GoalConfig): void {
+  private normalizeUserState(
+    userId: string,
+    state: GoalUserState,
+    config: GoalConfig,
+  ): GoalAuditEntry | undefined {
     if (!state.active || typeof state.active.primary_goal_id !== 'string') {
       state.active = this.resolveBaselineStack(config);
     }
     if (state.active.source !== 'baseline' && state.active.source !== 'mission') {
       state.active.source = 'baseline';
     }
+    const primaryGoalId = state.active.primary_goal_id.trim();
+    if (primaryGoalId.length === 0) {
+      state.active = this.resolveBaselineStack(config);
+    } else {
+      state.active.primary_goal_id = primaryGoalId;
+    }
     if (typeof state.active.secondary_goal_id !== 'string' || state.active.secondary_goal_id.trim().length === 0) {
       state.active.secondary_goal_id = undefined;
+    } else {
+      state.active.secondary_goal_id = state.active.secondary_goal_id.trim();
     }
     if (!state.progress || typeof state.progress !== 'object') {
       state.progress = {};
@@ -561,6 +577,47 @@ export class GoalRuntimeStore {
     if (state.last_audit && typeof state.last_audit !== 'object') {
       state.last_audit = undefined;
     }
+
+    if (state.active.source !== 'mission') {
+      state.mission = undefined;
+      return undefined;
+    }
+
+    const before = deepClone(state.active);
+    let validationError: string | undefined;
+    try {
+      this.assertMissionGoalSelectable(config, state.active.primary_goal_id, 'primary');
+      if (state.active.secondary_goal_id) {
+        if (state.active.secondary_goal_id === state.active.primary_goal_id) {
+          throw new Error('secondary_goal_id must differ from primary_goal_id');
+        }
+        this.assertMissionGoalSelectable(config, state.active.secondary_goal_id, 'secondary');
+      }
+    } catch (err) {
+      validationError = err instanceof Error ? err.message : String(err);
+    }
+
+    if (!validationError) {
+      state.mission = {
+        primary_goal_id: state.active.primary_goal_id,
+        secondary_goal_id: state.active.secondary_goal_id,
+      };
+      return undefined;
+    }
+
+    const baseline = this.resolveBaselineStack(config);
+    state.active = baseline;
+    state.mission = undefined;
+    return this.buildAuditEntry({
+      userId,
+      timestamp: new Date().toISOString(),
+      reason: 'mission_invalid_reset_to_baseline',
+      before,
+      after: baseline,
+      details: {
+        error: validationError,
+      },
+    });
   }
 
   private resolveBaselineStack(config: GoalConfig): GoalStack {

@@ -206,4 +206,44 @@ describe('GoalRuntimeStore', () => {
       secondary_goal_id: 'upsell_gift',
     })).toThrow('primary_goal_id "retired_goal" is disabled');
   });
+
+  it('self-heals invalid mission state to baseline and records audit', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals-state.json'),
+      JSON.stringify({
+        users: {
+          'user-invalid': {
+            active: {
+              source: 'mission',
+              primary_goal_id: 'unknown_goal',
+              secondary_goal_id: 'upsell_gift',
+            },
+            mission: {
+              primary_goal_id: 'unknown_goal',
+              secondary_goal_id: 'upsell_gift',
+            },
+            progress: {},
+            audit_log: [],
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const store = new GoalRuntimeStore(tmpDir);
+    const state = store.getUserState('user-invalid');
+
+    expect(state.active.source).toBe('baseline');
+    expect(state.active.primary_goal_id).toBe('school_crush');
+    expect(state.mission).toBeUndefined();
+    expect(state.last_audit?.reason).toBe('mission_invalid_reset_to_baseline');
+    expect(String(state.last_audit?.details?.error ?? '')).toContain('unknown_goal');
+
+    const audit = store.getUserAudit('user-invalid', {
+      reason: 'mission_invalid_reset_to_baseline',
+      limit: 5,
+    });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.reason).toBe('mission_invalid_reset_to_baseline');
+  });
 });
