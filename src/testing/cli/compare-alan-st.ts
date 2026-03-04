@@ -1,0 +1,104 @@
+#!/usr/bin/env npx tsx
+import fs from 'node:fs';
+import path from 'node:path';
+import { runAlanSTComparison } from '../ab-eval.js';
+import type { TestPlan } from '../types.js';
+
+function parseArgs(argv: string[]): Record<string, string> {
+  const args: Record<string, string> = {};
+  for (let i = 2; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith('--')) continue;
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (!next || next.startsWith('--')) continue;
+    args[key] = next;
+    i += 1;
+  }
+  return args;
+}
+
+function usageAndExit(): never {
+  console.error(
+    'Usage: npx tsx src/testing/cli/compare-alan-st.ts '
+      + '--plan <plan.json> '
+      + '--alan-url <url> '
+      + '--st-url <url> '
+      + '--companion-judge-url <url> '
+      + '[--companion-judge-model <model>] '
+      + '[--companion-judge-key <key>] '
+      + '[--companion-consensus <n>] '
+      + '[--parallel <n>] '
+      + '[--timeout-ms <n>] '
+      + '[--st-mode st-chat|openai-chat-completions] '
+      + '[--st-model <model>] '
+      + '[--st-key <key>] '
+      + '[--output <dir>]',
+  );
+  process.exit(1);
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  const planPath = args.plan;
+  const alanUrl = args['alan-url'];
+  const stUrl = args['st-url'];
+  const judgeUrl = args['companion-judge-url'];
+  if (!planPath || !alanUrl || !stUrl || !judgeUrl) {
+    usageAndExit();
+  }
+
+  const resolvedPlanPath = path.resolve(planPath);
+  const outputRoot = path.resolve(args.output ?? 'test-reports');
+  const plan: TestPlan = JSON.parse(fs.readFileSync(resolvedPlanPath, 'utf-8'));
+  const parallel = args.parallel ? parseInt(args.parallel, 10) : undefined;
+  const timeoutMs = args['timeout-ms'] ? parseInt(args['timeout-ms'], 10) : undefined;
+  const stMode = (args['st-mode'] ?? 'st-chat') as
+    | 'st-chat'
+    | 'openai-chat-completions';
+  const stModel = args['st-model'];
+  const stKey = args['st-key'];
+  const consensus = args['companion-consensus']
+    ? parseInt(args['companion-consensus'], 10)
+    : undefined;
+
+  console.log('Running API-first Alan/ST comparison...');
+  console.log(`Plan: ${resolvedPlanPath}`);
+  console.log(`Alan URL: ${alanUrl}`);
+  console.log(`ST URL: ${stUrl} (mode=${stMode})`);
+
+  const bundle = await runAlanSTComparison({
+    plan,
+    planPath: resolvedPlanPath,
+    outputRoot,
+    alanConfig: { baseUrl: alanUrl },
+    stConfig: {
+      baseUrl: stUrl,
+      apiKey: stKey,
+      mode: stMode,
+      model: stModel,
+    },
+    judgeConfig: {
+      llmBaseUrl: judgeUrl,
+      llmModel: args['companion-judge-model'],
+      apiKey: args['companion-judge-key'],
+      consensusCount: consensus,
+    },
+    parallel,
+    timeoutMs,
+  });
+
+  const d = bundle.comparison.primary.delta_alan_minus_st;
+  console.log('\nPrimary companion deltas (Alan - ST):');
+  console.log(`- felt_understood: ${d.felt_understood}`);
+  console.log(`- continue_chat_intent: ${d.continue_chat_intent}`);
+  console.log(`- character_distinctiveness: ${d.character_distinctiveness}`);
+  console.log(`- primary_overall: ${d.primary_overall}`);
+  console.log(`- primary_pass: ${bundle.comparison.primary_pass}`);
+  console.log(`\nArtifacts: ${bundle.run_dir}`);
+}
+
+main().catch((err) => {
+  console.error('Fatal error:', err);
+  process.exit(1);
+});

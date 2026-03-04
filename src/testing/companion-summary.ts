@@ -1,3 +1,5 @@
+import type { CompanionVerdict } from './types.js';
+
 export interface CompanionSummary {
   sample_count: number;
   perceived_understanding: number;
@@ -29,6 +31,89 @@ export interface CompanionSummaryComparison {
   deltas: Omit<CompanionSummary, 'sample_count'>;
   thresholds: CompanionDeltaThresholds;
   failed_axes: Array<keyof CompanionDeltaThresholds>;
+}
+
+export interface PrimaryCompanionMetrics {
+  felt_understood: number;
+  continue_chat_intent: number;
+  character_distinctiveness: number;
+  primary_overall: number;
+}
+
+export interface PrimaryCompanionComparison {
+  alan: PrimaryCompanionMetrics;
+  st: PrimaryCompanionMetrics;
+  delta_alan_minus_st: PrimaryCompanionMetrics;
+}
+
+export function summarizeCompanionVerdicts(
+  verdicts: CompanionVerdict[],
+): CompanionSummary {
+  const avg = (arr: number[]): number => {
+    if (arr.length === 0) return 0;
+    return Number(
+      (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2),
+    );
+  };
+
+  return {
+    sample_count: verdicts.length,
+    perceived_understanding: avg(
+      verdicts.map((v) => v.scores.perceived_understanding),
+    ),
+    reengagement_intent: avg(verdicts.map((v) => v.scores.reengagement_intent)),
+    relational_continuity: avg(
+      verdicts.map((v) => v.scores.relational_continuity),
+    ),
+    character_distinctiveness: avg(
+      verdicts.map((v) => v.scores.character_distinctiveness),
+    ),
+    non_intrusive_proactivity: avg(
+      verdicts.map((v) => v.scores.non_intrusive_proactivity),
+    ),
+    overall: avg(verdicts.map((v) => v.overall)),
+  };
+}
+
+export function toPrimaryCompanionMetrics(
+  summary: CompanionSummary,
+): PrimaryCompanionMetrics {
+  const primaryOverall = Number(
+    (
+      (summary.perceived_understanding
+        + summary.reengagement_intent
+        + summary.character_distinctiveness)
+      / 3
+    ).toFixed(2),
+  );
+  return {
+    felt_understood: summary.perceived_understanding,
+    continue_chat_intent: summary.reengagement_intent,
+    character_distinctiveness: summary.character_distinctiveness,
+    primary_overall: primaryOverall,
+  };
+}
+
+export function comparePrimaryCompanionMetrics(
+  alanSummary: CompanionSummary,
+  stSummary: CompanionSummary,
+): PrimaryCompanionComparison {
+  const alan = toPrimaryCompanionMetrics(alanSummary);
+  const st = toPrimaryCompanionMetrics(stSummary);
+  return {
+    alan,
+    st,
+    delta_alan_minus_st: {
+      felt_understood: round2(alan.felt_understood - st.felt_understood),
+      continue_chat_intent: round2(
+        alan.continue_chat_intent - st.continue_chat_intent,
+      ),
+      character_distinctiveness: round2(
+        alan.character_distinctiveness - st.character_distinctiveness,
+      ),
+      primary_overall: round2(alan.primary_overall - st.primary_overall),
+    },
+  };
 }
 
 export function compareCompanionSummaries(

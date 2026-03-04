@@ -18,6 +18,7 @@
     "test:r1": "vitest run src/server/routes/__tests__/admin.test.ts src/custom-emotion/__tests__/profile-store.test.ts src/social/__tests__/server-hardening.test.ts",
     "test:watch": "vitest",
     "test:companion:compare": "tsx src/testing/cli/compare-companion.ts",
+    "test:companion:ab": "tsx src/testing/cli/compare-alan-st.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "mock:llm": "node test-workspace/mock-llm-server.js",

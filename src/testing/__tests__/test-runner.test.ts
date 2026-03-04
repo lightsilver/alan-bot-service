@@ -8,11 +8,16 @@ import type { TestPlan } from '../types.js';
 vi.mock('../alan-client.js', () => ({
   sendMessage: vi.fn(),
 }));
+vi.mock('../st-client.js', () => ({
+  sendMessage: vi.fn(),
+}));
 
 import { sendMessage } from '../alan-client.js';
+import { sendMessage as sendSTMessage } from '../st-client.js';
 import { runTests } from '../test-runner.js';
 
 const mockSendMessage = vi.mocked(sendMessage);
+const mockSendSTMessage = vi.mocked(sendSTMessage);
 
 const makePlan = (caseCount: number, promptsPerCase: number = 1): TestPlan => ({
   cases: Array.from({ length: caseCount }, (_, i) => ({
@@ -30,6 +35,7 @@ const makePlan = (caseCount: number, promptsPerCase: number = 1): TestPlan => ({
 
 beforeEach(() => {
   mockSendMessage.mockReset();
+  mockSendSTMessage.mockReset();
 });
 
 describe('runTests', () => {
@@ -128,6 +134,26 @@ describe('runTests', () => {
     expect(reply.reply).toBe('Reply text');
     expect(reply.latency_ms).toBe(250);
     expect(reply.tokens).toEqual({ input: 15, output: 8 });
+  });
+
+  it('routes requests to ST client when target=st', async () => {
+    mockSendSTMessage.mockResolvedValue({
+      text: 'ST hello',
+      latency_ms: 130,
+      tokens: { input: 9, output: 4 },
+    });
+
+    const plan = makePlan(1, 2);
+    const results = await runTests(plan, {
+      target: 'st',
+      stConfig: { baseUrl: 'http://localhost:8000' },
+    });
+
+    expect(results).toHaveLength(1);
+    expect(results[0].success).toBe(true);
+    expect(results[0].replies).toHaveLength(2);
+    expect(mockSendSTMessage).toHaveBeenCalledTimes(2);
+    expect(mockSendMessage).toHaveBeenCalledTimes(0);
   });
 
   it('preserves case_index and card metadata', async () => {

@@ -7,6 +7,12 @@ Scope: PRD2 P1-3 companion-oriented A/B evaluation
 
 Shift evaluation focus from writing quality to companionship quality.
 
+Primary PRD3 axes (for Alan/ST comparison quick gate):
+
+1. `perceived_understanding`（被理解感）
+2. `reengagement_intent`（继续聊意愿）
+3. `character_distinctiveness`（角色独特性）
+
 ## Core Axes (1-5)
 
 1. `perceived_understanding`
@@ -70,6 +76,25 @@ npx tsx src/testing/cli/compare-companion.ts \
   --baseline test-reports/companion-summary-baseline.json \
   --candidate test-reports/companion-summary-candidate.json
 ```
+
+API-first Alan/ST one-shot comparison (minimal manual steps):
+
+```bash
+npx tsx src/testing/cli/compare-alan-st.ts \
+  --plan <plan.json> \
+  --alan-url <alan_api_url> \
+  --st-url <st_api_url> \
+  --companion-judge-url <judge_api_url> \
+  --companion-judge-model <model>
+```
+
+This command writes a reproducible bundle:
+
+1. `manifest.json` (git/hash/runtime/inputs)
+2. `plan.snapshot.json`
+3. `alan/st results + companion verdicts + summaries`
+4. `comparison.json`
+5. `summary.md`
 
 ## Success Threshold (v1 recommendation)
 

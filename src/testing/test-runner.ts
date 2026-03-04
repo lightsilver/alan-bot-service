@@ -5,6 +5,8 @@
 import type { TestPlan, TestResult, CompanionVerdict } from './types.js';
 import { sendMessage as sendAlanMessage } from './alan-client.js';
 import type { AlanClientConfig } from './alan-client.js';
+import { sendMessage as sendSTMessage } from './st-client.js';
+import type { STClientConfig } from './st-client.js';
 import { CompanionJudge } from './companion-judge.js';
 import type { CompanionJudgeConfig } from './companion-judge.js';
 
@@ -19,7 +21,9 @@ export function parseTimeJump(message: string): number | null {
 }
 
 export interface RunnerConfig {
-  alanConfig: AlanClientConfig;
+  target?: 'alan' | 'st';
+  alanConfig?: AlanClientConfig;
+  stConfig?: STClientConfig;
   parallel?: number;
   timeout_ms?: number;
 }
@@ -58,6 +62,7 @@ async function runSingleCase(
   caseIndex: number,
   config: RunnerConfig,
 ): Promise<TestResult> {
+  const target = config.target ?? 'alan';
   const timeout = config.timeout_ms ?? 60_000;
 
   try {
@@ -81,7 +86,9 @@ async function runSingleCase(
       }
 
       const response = await withTimeout(
-        sendAlanMessage(prompt, config.alanConfig, undefined),
+        target === 'st'
+          ? sendSTMessage(prompt, getRequiredSTConfig(config), testCase.card_name)
+          : sendAlanMessage(prompt, getRequiredAlanConfig(config), undefined),
         timeout,
       );
       replies.push({
@@ -120,6 +127,20 @@ export async function runTests(
   const tasks = plan.cases.map((testCase, i) => () => runSingleCase(testCase, i, config));
 
   return runInBatches(tasks, parallel);
+}
+
+function getRequiredAlanConfig(config: RunnerConfig): AlanClientConfig {
+  if (!config.alanConfig) {
+    throw new Error('RunnerConfig.alanConfig is required for target=alan');
+  }
+  return config.alanConfig;
+}
+
+function getRequiredSTConfig(config: RunnerConfig): STClientConfig {
+  if (!config.stConfig) {
+    throw new Error('RunnerConfig.stConfig is required for target=st');
+  }
+  return config.stConfig;
 }
 
 function buildConversationHistory(
