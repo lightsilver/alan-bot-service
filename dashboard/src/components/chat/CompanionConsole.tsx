@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   clearGoalMission,
   getGoalConfig,
@@ -234,6 +234,9 @@ export function CompanionConsole() {
   const [goalConfigDiffSummary, setGoalConfigDiffSummary] = useState<string[]>(
     [],
   );
+  const [highlightValidationPanel, setHighlightValidationPanel] = useState(false);
+  const validationPanelRef = useRef<HTMLDivElement | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [primaryGoalId, setPrimaryGoalId] = useState('');
   const [secondaryGoalId, setSecondaryGoalId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -283,6 +286,14 @@ export function CompanionConsole() {
     }, 6000);
     return () => clearInterval(id);
   }, [load]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
 
   const unreadMessages = useMemo(
     () => messages.filter((item) => !item.isRead),
@@ -471,6 +482,19 @@ export function CompanionConsole() {
     if (!goalConfigValidation) return;
     setGoalConfigText(JSON.stringify(goalConfigValidation.config, null, 2));
     setGoalConfigDirty(true);
+    setHighlightValidationPanel(true);
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightValidationPanel(false);
+    }, 2000);
+    requestAnimationFrame(() => {
+      validationPanelRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    });
     setError(null);
   }, [goalConfigValidation]);
 
@@ -667,7 +691,14 @@ export function CompanionConsole() {
           </div>
         )}
         {goalConfigValidation && (
-          <div className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-[11px] text-[var(--text-muted)] space-y-1">
+          <div
+            ref={validationPanelRef}
+            className={`rounded border px-2 py-2 text-[11px] space-y-1 transition-colors ${
+              highlightValidationPanel
+                ? 'border-emerald-400/70 bg-emerald-400/10 text-emerald-200'
+                : 'border-[var(--border)] bg-[var(--bg)] text-[var(--text-muted)]'
+            }`}
+          >
             <div className="text-[var(--text)]">Validation diff summary:</div>
             {goalConfigDiffSummary.length === 0
               ? <div>- No normalization differences</div>
