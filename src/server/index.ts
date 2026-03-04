@@ -18,6 +18,8 @@ import {
   resolveTenantId,
   runWithTenant,
 } from './tenant.js';
+import { SoulvaiEngine } from '../storage/pg/soulvai-engine.js';
+import { soulvaiRoutes } from './routes/soulvai.js';
 
 const config = loadConfig();
 const proactiveStore = new ProactiveMessageStore();
@@ -35,6 +37,13 @@ const publicApp = new Hono();
 publicApp.use('*', tenantMiddleware);
 publicApp.route('/', healthRoutes(config));
 publicApp.route('/', anthropicRoutes(engine));
+
+// Soulvai mode — PG-backed multi-tenant engine (activated by SOULVAI_PG_URL)
+if (process.env.SOULVAI_PG_URL) {
+  const soulvaiEngine = new SoulvaiEngine(config);
+  publicApp.route('/', soulvaiRoutes(soulvaiEngine));
+  console.log('[alan] soulvai PG mode enabled');
+}
 
 // Internal app — binds 127.0.0.1 (debug + admin + dashboard APIs)
 const internalApp = new Hono();

@@ -26,8 +26,10 @@
   "dependencies": {
     "@hono/node-server": "^1.13.0",
     "@rollup/rollup-linux-x64-gnu": "^4.59.0",
+    "@types/pg": "^8.18.0",
     "better-sqlite3": "^11.7.0",
     "hono": "^4.7.0",
+    "pg": "^8.19.0",
     "zod": "^3.24.0"
   },
   "devDependencies": {
