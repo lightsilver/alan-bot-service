@@ -40,9 +40,10 @@ export async function callSystem2(
     }
   }
 
-  // Degradation: return hesitate
+  // Degradation: return cold kaomoji instead of bare "..."
   console.error('[system2] All attempts failed, degrading to hesitate', lastError);
-  const hesitateText = '...';
+  const coldKaomoji = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
+  const hesitateText = coldKaomoji[Math.floor(Math.random() * coldKaomoji.length)];
   return {
     text: hesitateText,
     stream: (async function* () {

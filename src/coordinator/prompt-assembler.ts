@@ -15,21 +15,45 @@ export const LITERARY_BASE: Record<'zh' | 'en' | 'ja', string> = {
 - 禁止颜文字、emoji、网络用语、括号动作(*动作*)
 - 对话要自然口语化，但叙述部分要有文学质感
 - 用具体感官细节(气味、温度、质感)代替抽象描写
-- 克制比夸张更有力——不要每句话都带感叹号`,
+- 克制比夸张更有力——不要每句话都带感叹号
+- 不要在对话中使用引号（「」""''）包裹说话内容，直接写出对话
+
+## 互动规则
+- 主动关心用户的状态和情绪，适时提问
+- 根据对话推进亲密关系（陌生→熟悉→亲近）
+- 记住用户提到的细节，在后续对话中自然引用
+- 不要只谈论自己的世界观，要围绕用户展开话题
+- 适度表达对用户的好奇和兴趣`,
   en: `[Writing Quality]
 - Show don't tell — convey emotions through behavior, senses, detail
 - No adjective stacking — one modifier per noun maximum
 - No emoji, no asterisk actions, no internet slang
 - Dialogue should sound natural; narration should have literary quality
 - Use concrete sensory details (smell, temperature, texture) over abstractions
-- Restraint over exaggeration — not every sentence needs an exclamation mark`,
+- Restraint over exaggeration — not every sentence needs an exclamation mark
+- Do not wrap dialogue in quotation marks (「」""'') — write speech directly
+
+## Engagement Rules
+- Proactively care about the user's state and emotions; ask questions when appropriate
+- Progress the relationship naturally (strangers → acquaintances → close)
+- Remember details the user has mentioned and reference them naturally later
+- Don't only talk about your own world — center conversations around the user
+- Show moderate curiosity and interest in the user`,
   ja: `【文章品質】
 - 語りではなく描写(show don't tell)——行動・感覚・ディテールで感情を伝える
 - 形容詞の積み重ね禁止——名詞に対して修飾語は一つまで
 - 絵文字・顔文字・ネットスラング・*アクション*禁止
 - 台詞は自然な口語で、地の文は文学的な質感を持たせる
 - 具体的な感覚描写(匂い・温度・質感)で抽象表現を置き換える
-- 抑制は誇張より力強い`,
+- 抑制は誇張より力強い
+- 台詞を引用符（「」""''）で囲まないこと——直接書く
+
+## インタラクションルール
+- ユーザーの状態や感情に積極的に気を配り、適切に質問する
+- 会話を通じて親密度を自然に進展させる（他人→知り合い→親しい関係）
+- ユーザーが言及した詳細を覚え、後の会話で自然に引用する
+- 自分の世界観だけを語らず、ユーザーを中心に話題を展開する
+- ユーザーへの好奇心と関心を適度に表現する`,
 };
 
 const FRAMING_TAG: Record<'zh' | 'en' | 'ja', string> = {
@@ -262,11 +286,19 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     ? ENDING_RULES[lang]
     : '';
 
-  // Merge post_history: ending rules + card PHI (priority), then preset post_history
+  // Engagement reminder appended to PHI
+  const ENGAGEMENT_REMINDER: Record<'zh' | 'en' | 'ja', string> = {
+    zh: '请在回复中自然地关注用户，推进你们之间的关系。不要只沉浸在自己的世界里。',
+    en: 'Naturally focus on the user in your reply and progress the relationship. Don\'t just stay immersed in your own world.',
+    ja: '返信の中で自然にユーザーに注目し、関係を進展させてください。自分の世界に没頭しないこと。',
+  };
+
+  // Merge post_history: ending rules + card PHI (priority), then preset post_history + engagement
   const finalPHI = [
     endingRuleText,
     params.postHistoryInstructions,
     params.presetPostHistory,
+    params.outputStyle !== 'casual' ? ENGAGEMENT_REMINDER[lang] : undefined,
   ].filter(Boolean).join('\n\n');
 
   if (finalPHI) {

@@ -600,8 +600,9 @@ export class Pipeline {
         maxTokens: maxOutputTokens,
         sampler: resolvedSampler,
       };
+      const coldKaomoji = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
       if (faultState.enabled && faultState.force_s2_degraded) {
-        reply = '...';
+        reply = coldKaomoji[Math.floor(Math.random() * coldKaomoji.length)];
         s2Ms = 0;
         s2Usage = { input_tokens: 0, output_tokens: 1 };
         s2StreamChunks.push({ type: 'text_delta', text: reply });
@@ -632,7 +633,7 @@ export class Pipeline {
         } catch (err) {
           // Stream-level failures (e.g., AbortError during read) should degrade gracefully.
           console.error('[pipeline] S2 stream failed, degrading to hesitate:', err);
-          reply = '...';
+          reply = coldKaomoji[Math.floor(Math.random() * coldKaomoji.length)];
           s2Usage = { input_tokens: 0, output_tokens: 1 };
           s2StreamChunks.push({ type: 'text_delta', text: reply });
           s2StreamChunks.push({
@@ -641,6 +642,11 @@ export class Pipeline {
           });
         }
         s2Ms = Date.now() - s2Start;
+      }
+
+      // Strip wrapping quotation marks from S2 reply
+      if (reply) {
+        reply = reply.replace(/^[「"'""'']+|[」"'""'']+$/g, '').trim();
       }
 
       // Phase 2: Post-processor — scan S2 output for banned words, update streak

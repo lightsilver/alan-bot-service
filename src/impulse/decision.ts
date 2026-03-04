@@ -40,16 +40,7 @@ export function decideBehavior(
     return value >= fire_threshold ? 'reply' : 'suppress';
   }
 
-  // Interactive triggers: user_message / direct_message — 3-stage decision.
-  const effectiveValue = trigger === 'direct_message' ? value + 0.05 : value;
-  const replyCutoff = Math.max(fire_threshold, 0.58);
-  const suppressCutoff = Math.max(0.1, replyCutoff - 0.2);
-  const maxConsecutiveHesitate = 2;
-
-  if (effectiveValue >= replyCutoff) return 'reply';
-  if (effectiveValue < suppressCutoff) return 'suppress';
-  if (suppression.consecutive_hesitate >= maxConsecutiveHesitate) {
-    return effectiveValue >= suppressCutoff + 0.05 ? 'reply' : 'suppress';
-  }
-  return 'hesitate';
+  // Interactive triggers: user_message / direct_message — always reply.
+  // Suppress/hesitate disabled: users expect a response to every message.
+  return 'reply';
 }
