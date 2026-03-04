@@ -85,6 +85,7 @@ export function anthropicRoutes(engine: AlanEngine) {
           event: 'message_start',
           data: JSON.stringify({
             type: 'message_start',
+            goal_runtime: result.goal_runtime ?? null,
             message: {
               id: msgId,
               type: 'message',
@@ -168,6 +169,7 @@ export function anthropicRoutes(engine: AlanEngine) {
       stop_reason: 'end_turn',
       stop_sequence: null,
       usage: { input_tokens: inputTokens, output_tokens: outputTokens },
+      goal_runtime: result.goal_runtime ?? null,
     });
   });
 
