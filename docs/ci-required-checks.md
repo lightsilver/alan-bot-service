@@ -22,7 +22,8 @@ This repo now provides:
 - dashboard smoke e2e
 
 `Nightly Regression` runs full backend tests, full dashboard e2e, and provider
-conformance matrix (`openai` + `anthropic`).
+conformance matrix (`openai` + `anthropic`), plus companion suite baseline
+regression checks.
 
 ## Failure labels in CI logs
 

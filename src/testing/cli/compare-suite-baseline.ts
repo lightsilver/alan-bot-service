@@ -9,7 +9,6 @@ import {
 import type { SecondaryMetrics } from '../secondary-metrics.js';
 import {
   compareSuiteSummaryAgainstBaseline,
-  resolveSuiteRegressionThresholds,
   type SuiteRegressionOverrides,
 } from '../suite-baseline.js';
 import type { SuiteSummary } from '../suite-eval.js';

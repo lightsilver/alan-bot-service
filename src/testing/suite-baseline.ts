@@ -1,5 +1,4 @@
 import {
-  DEFAULT_COMPANION_DELTA_THRESHOLDS,
   type CompanionDeltaThresholds,
   type PrimaryCompanionMetrics,
 } from './companion-summary.js';
@@ -63,11 +62,11 @@ export const DEFAULT_SUITE_REGRESSION_THRESHOLDS: SuiteRegressionThresholds = {
     secondary_overall: 0,
   },
   full: {
-    perceived_understanding: DEFAULT_COMPANION_DELTA_THRESHOLDS.perceived_understanding,
-    reengagement_intent: DEFAULT_COMPANION_DELTA_THRESHOLDS.reengagement_intent,
-    relational_continuity: DEFAULT_COMPANION_DELTA_THRESHOLDS.relational_continuity,
-    character_distinctiveness: DEFAULT_COMPANION_DELTA_THRESHOLDS.character_distinctiveness,
-    non_intrusive_proactivity: DEFAULT_COMPANION_DELTA_THRESHOLDS.non_intrusive_proactivity,
+    perceived_understanding: 0,
+    reengagement_intent: 0,
+    relational_continuity: 0,
+    character_distinctiveness: 0,
+    non_intrusive_proactivity: -0.1,
     overall: 0,
   },
 };

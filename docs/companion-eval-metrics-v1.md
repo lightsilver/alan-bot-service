@@ -209,6 +209,12 @@ Baseline comparison exit code (`compare-suite-baseline --exit-on-regression`):
 2. `21`: regression detected (mean delta dropped below threshold)
 3. `11/12/13/14`: candidate gate failure under selected mode
 
+Baseline comparison default regression thresholds:
+
+1. primary axes: `0` (candidate should not regress vs baseline)
+2. secondary axes: same tolerance as secondary gate defaults
+3. full axes: `0` (`non_intrusive_proactivity` allows `-0.1`)
+
 You can run deterministic exit-code verification with local mock endpoints:
 
 ```bash

@@ -6,6 +6,30 @@ import {
 } from '../suite-baseline.js';
 
 describe('suite baseline comparison', () => {
+  it('does not report regression when baseline equals candidate with default thresholds', () => {
+    const baseline = makeSummary({
+      corePass: true,
+      strictPass: true,
+      primaryOverall: 0.12,
+      secondaryOverall: 0.08,
+      fullOverall: 0.09,
+    });
+    const candidate = makeSummary({
+      corePass: true,
+      strictPass: true,
+      primaryOverall: 0.12,
+      secondaryOverall: 0.08,
+      fullOverall: 0.09,
+    });
+
+    const compared = compareSuiteSummaryAgainstBaseline(baseline, candidate, {
+      gateMode: 'strict',
+    });
+    expect(compared.gate_pass).toBe(true);
+    expect(compared.pass).toBe(true);
+    expect(compared.regression_axes).toHaveLength(0);
+  });
+
   it('passes when candidate improves and strict gate passes', () => {
     const baseline = makeSummary({
       corePass: true,

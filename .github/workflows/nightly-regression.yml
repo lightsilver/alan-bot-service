@@ -142,6 +142,40 @@ jobs:
         if: failure()
         run: echo "::error title=test-flaky::Nightly dashboard e2e failed."
 
+  companion-suite-regression:
+    name: companion-suite-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run companion suite regression check
+        run: npm run test:companion:nightly
+
+      - name: Upload companion suite artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-companion-suite
+          path: test-reports/nightly-companion
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Label companion regression failure
+        if: failure()
+        run: echo "::error title=behavior-regression::Nightly companion suite regression check failed."
+
   nightly-summary:
     name: nightly-summary
     runs-on: ubuntu-latest
@@ -151,6 +185,7 @@ jobs:
       - provider-conformance-openai
       - provider-conformance-anthropic
       - dashboard-full
+      - companion-suite-regression
     steps:
       - name: Generate nightly summary markdown
         run: |
@@ -158,6 +193,7 @@ jobs:
           OPENAI_RESULT="${{ needs.provider-conformance-openai.result }}"
           ANTHROPIC_RESULT="${{ needs.provider-conformance-anthropic.result }}"
           DASHBOARD_RESULT="${{ needs.dashboard-full.result }}"
+          COMPANION_RESULT="${{ needs.companion-suite-regression.result }}"
 
           cat > nightly-summary.md <<REPORT
           # Nightly Regression Summary
@@ -166,6 +202,7 @@ jobs:
           - provider-conformance-openai: ${OPENAI_RESULT}
           - provider-conformance-anthropic: ${ANTHROPIC_RESULT}
           - dashboard-full-e2e: ${DASHBOARD_RESULT}
+          - companion-suite-regression: ${COMPANION_RESULT}
 
           ## Failure Labels
           REPORT
@@ -182,10 +219,15 @@ jobs:
             echo "- test-flaky: dashboard nightly e2e failed" >> nightly-summary.md
           fi
 
+          if [ "${COMPANION_RESULT}" != "success" ]; then
+            echo "- behavior-regression: companion suite regression check failed" >> nightly-summary.md
+          fi
+
           if [ "${BACKEND_RESULT}" = "success" ] && \
              [ "${OPENAI_RESULT}" = "success" ] && \
              [ "${ANTHROPIC_RESULT}" = "success" ] && \
-             [ "${DASHBOARD_RESULT}" = "success" ]; then
+             [ "${DASHBOARD_RESULT}" = "success" ] && \
+             [ "${COMPANION_RESULT}" = "success" ]; then
             echo "- none" >> nightly-summary.md
           fi
 

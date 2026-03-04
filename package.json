@@ -23,6 +23,7 @@
     "test:companion:suite:baseline": "node --import tsx src/testing/cli/compare-suite-baseline.ts",
     "test:companion:smoke": "bash scripts/eval-harness-smoke.sh",
     "test:companion:exit-codes": "bash scripts/verify-gate-exit-codes.sh",
+    "test:companion:nightly": "bash scripts/nightly-companion-regression.sh",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "typecheck:eval-harness": "tsc --noEmit --project tsconfig.eval-harness.json",
