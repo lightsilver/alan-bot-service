@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GoalRuntimeStore } from '../runtime.js';
+import { GoalRuntimeStore, resolveGoalUserId } from '../runtime.js';
 
 let tmpDir: string;
 
@@ -273,5 +273,16 @@ describe('GoalRuntimeStore', () => {
     expect(influence.priority_bias_by_type.emotion).toBe(1.5);
     expect(influence.priority_bias_by_type.idle).toBe(0.4);
     expect(influence.suppress_types).toContain('night_checkin');
+  });
+
+  it('resolveGoalUserId prefers client_id and falls back to goal_user_id', () => {
+    expect(resolveGoalUserId({
+      client_id: 'client-007',
+      goal_user_id: 'goal-fallback',
+    })).toBe('client-007');
+    expect(resolveGoalUserId({
+      goal_user_id: 'goal-only',
+    })).toBe('goal-only');
+    expect(resolveGoalUserId({})).toBe('default');
   });
 });

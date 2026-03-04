@@ -38,6 +38,13 @@ export interface ProactiveMessage {
   triggerRank?: number;
   /** Extra trigger metadata for analytics/debugging */
   triggerMetadata?: Record<string, unknown>;
+  /** Goal context that influenced this proactive message */
+  goalContext?: {
+    userId: string;
+    source: 'baseline' | 'mission';
+    primaryGoalId: string;
+    secondaryGoalId?: string;
+  };
 }
 
 export interface ProactiveStatus {
@@ -195,6 +202,12 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
       triggerConfidence?: number;
       triggerRank?: number;
       triggerMetadata?: Record<string, unknown>;
+      goalContext?: {
+        userId: string;
+        source: 'baseline' | 'mission';
+        primaryGoalId: string;
+        secondaryGoalId?: string;
+      };
     }>().catch(() => null);
 
     if (!body?.characterId || !body?.content) {
@@ -212,6 +225,7 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
       triggerConfidence: body.triggerConfidence,
       triggerRank: body.triggerRank,
       triggerMetadata: body.triggerMetadata,
+      goalContext: body.goalContext,
     });
 
     return c.json({ ok: true, data: msg }, 201);

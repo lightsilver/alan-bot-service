@@ -48,6 +48,12 @@ export interface ProactiveMessageSink {
     triggerConfidence?: number;
     triggerRank?: number;
     triggerMetadata?: Record<string, unknown>;
+    goalContext?: {
+      userId: string;
+      source: 'baseline' | 'mission';
+      primaryGoalId: string;
+      secondaryGoalId?: string;
+    };
   }): unknown;
   setTyping?: (typing: boolean) => void;
 }
@@ -804,12 +810,17 @@ export class AlanEngine {
               content: `[ProactiveTrigger:${triggerEval.winner.type}] ${triggerEval.winner.reason}`,
               timestamp: nowIso,
               metadata: {
+                client_id: triggerEval.goal_context.user_id,
                 proactive_trigger: triggerEval.winner.type,
                 proactive_reason: triggerEval.winner.reason,
                 proactive_confidence: triggerEval.winner.confidence,
                 proactive_trigger_rank: triggerEval.winner.metadata?.trigger_rank,
                 proactive_suggested_action: triggerEval.winner.suggestedAction,
                 proactive_metadata: triggerEval.winner.metadata,
+                goal_user_id: triggerEval.goal_context.user_id,
+                goal_primary: triggerEval.goal_context.primary_goal_id,
+                goal_secondary: triggerEval.goal_context.secondary_goal_id,
+                goal_source: triggerEval.goal_context.source,
               },
             });
 
@@ -822,6 +833,12 @@ export class AlanEngine {
                   ? triggerEval.winner.metadata.trigger_rank
                   : undefined,
                 triggerMetadata: triggerEval.winner.metadata,
+                goalContext: {
+                  userId: triggerEval.goal_context.user_id,
+                  source: triggerEval.goal_context.source,
+                  primaryGoalId: triggerEval.goal_context.primary_goal_id,
+                  secondaryGoalId: triggerEval.goal_context.secondary_goal_id,
+                },
               });
             }
 
@@ -1282,6 +1299,12 @@ export class AlanEngine {
       triggerConfidence?: number;
       triggerRank?: number;
       triggerMetadata?: Record<string, unknown>;
+      goalContext?: {
+        userId: string;
+        source: 'baseline' | 'mission';
+        primaryGoalId: string;
+        secondaryGoalId?: string;
+      };
     },
   ): void {
     if (!content.trim()) return;
@@ -1293,6 +1316,7 @@ export class AlanEngine {
       triggerConfidence: options?.triggerConfidence,
       triggerRank: options?.triggerRank,
       triggerMetadata: options?.triggerMetadata,
+      goalContext: options?.goalContext,
     });
   }
 

@@ -89,6 +89,12 @@ describe('AlanEngine proactive sink', () => {
       triggerConfidence?: number;
       triggerRank?: number;
       triggerMetadata?: Record<string, unknown>;
+      goalContext?: {
+        userId: string;
+        source: 'baseline' | 'mission';
+        primaryGoalId: string;
+        secondaryGoalId?: string;
+      };
     }> = [];
     const engine = new AlanEngine(
       makeConfig(tmpDir),
@@ -107,6 +113,11 @@ describe('AlanEngine proactive sink', () => {
       triggerConfidence: 0.88,
       triggerRank: 1,
       triggerMetadata: { source: 'test' },
+      goalContext: {
+        userId: 'user-123',
+        source: 'mission',
+        primaryGoalId: 'user_delight',
+      },
     });
 
     expect(queued).toHaveLength(1);
@@ -116,6 +127,9 @@ describe('AlanEngine proactive sink', () => {
     expect(queued[0].triggerConfidence).toBe(0.88);
     expect(queued[0].triggerRank).toBe(1);
     expect(queued[0].triggerMetadata?.source).toBe('test');
+    expect(queued[0].goalContext?.userId).toBe('user-123');
+    expect(queued[0].goalContext?.source).toBe('mission');
+    expect(queued[0].goalContext?.primaryGoalId).toBe('user_delight');
 
     engine.destroy();
   });

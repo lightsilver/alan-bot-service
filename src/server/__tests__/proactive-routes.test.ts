@@ -107,6 +107,23 @@ describe('ProactiveMessageStore', () => {
     expect(msg.triggerRank).toBe(1);
     expect(msg.triggerMetadata?.trigger_rank).toBe(1);
   });
+
+  it('preserves goal context metadata', () => {
+    const msg = store.enqueue({
+      characterId: 'char-1',
+      content: '今天突然想起你了',
+      goalContext: {
+        userId: 'user-9',
+        source: 'mission',
+        primaryGoalId: 'user_delight',
+        secondaryGoalId: 'upsell_gift',
+      },
+    });
+    expect(msg.goalContext?.userId).toBe('user-9');
+    expect(msg.goalContext?.source).toBe('mission');
+    expect(msg.goalContext?.primaryGoalId).toBe('user_delight');
+    expect(msg.goalContext?.secondaryGoalId).toBe('upsell_gift');
+  });
 });
 
 describe('proactiveRoutes (HTTP)', () => {
@@ -129,11 +146,27 @@ describe('proactiveRoutes (HTTP)', () => {
     const res = await app.request('/proactive/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ characterId: 'char-1', content: 'Hello!' }),
+      body: JSON.stringify({
+        characterId: 'char-1',
+        content: 'Hello!',
+        goalContext: {
+          userId: 'user-http',
+          source: 'baseline',
+          primaryGoalId: 'user_delight',
+        },
+      }),
     });
     expect(res.status).toBe(201);
-    const body = await res.json() as { ok: boolean; data: { id: string; content: string } };
+    const body = await res.json() as {
+      ok: boolean;
+      data: {
+        id: string;
+        content: string;
+        goalContext?: { userId?: string };
+      };
+    };
     expect(body.data.content).toBe('Hello!');
+    expect(body.data.goalContext?.userId).toBe('user-http');
   });
 
   it('POST /proactive/messages validates input', async () => {

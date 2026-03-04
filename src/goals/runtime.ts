@@ -162,10 +162,15 @@ function safeParseJson<T>(filePath: string): T | null {
 }
 
 export function resolveGoalUserId(metadata?: Record<string, unknown>): string {
-  const raw = metadata?.client_id;
-  if (typeof raw !== 'string') return 'default';
-  const normalized = raw.trim();
-  return normalized.length > 0 ? normalized : 'default';
+  const clientRaw = metadata?.client_id;
+  if (typeof clientRaw === 'string' && clientRaw.trim().length > 0) {
+    return clientRaw.trim();
+  }
+  const goalRaw = metadata?.goal_user_id;
+  if (typeof goalRaw === 'string' && goalRaw.trim().length > 0) {
+    return goalRaw.trim();
+  }
+  return 'default';
 }
 
 export class GoalRuntimeStore {

@@ -300,19 +300,35 @@ describe('api-v1 routes', () => {
         characterId: 'char-1',
         content: 'I miss you.',
         triggerType: 'emotion',
+        goalContext: {
+          userId: 'client-abc',
+          source: 'mission',
+          primaryGoalId: 'user_delight',
+        },
       }),
     });
-    const createPayload = await createRes.json() as Envelope<{ id: string }>;
+    const createPayload = await createRes.json() as Envelope<{
+      id: string;
+      goalContext?: { userId?: string };
+    }>;
     expect(createRes.status).toBe(201);
     expect(createPayload.ok).toBe(true);
     const messageId = createPayload.data.id;
     expect(typeof messageId).toBe('string');
+    expect(createPayload.data.goalContext?.userId).toBe('client-abc');
 
     const listRes = await app.request('http://local/api/v1/proactive/messages?unread=true');
-    const listPayload = await listRes.json() as Envelope<{ messages: Array<{ id: string }> }>;
+    const listPayload = await listRes.json() as Envelope<{
+      messages: Array<{
+        id: string;
+        goalContext?: { userId?: string };
+      }>;
+    }>;
     expect(listRes.status).toBe(200);
     expect(listPayload.ok).toBe(true);
     expect(listPayload.data.messages.some((m) => m.id === messageId)).toBe(true);
+    const createdMessage = listPayload.data.messages.find((m) => m.id === messageId);
+    expect(createdMessage?.goalContext?.userId).toBe('client-abc');
 
     const statusRes = await app.request('http://local/api/v1/proactive/status');
     const statusPayload = await statusRes.json() as Envelope<{ unreadCount: number }>;
