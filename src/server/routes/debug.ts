@@ -457,10 +457,13 @@ export function debugRoutes(engine: AlanEngine) {
       if (goalAuditReasonRaw && !isGoalAuditReason(goalAuditReasonRaw)) {
         return c.json({ error: 'goal_audit_reason is invalid' }, 400);
       }
+      const goalAuditReason = goalAuditReasonRaw && isGoalAuditReason(goalAuditReasonRaw)
+        ? goalAuditReasonRaw
+        : undefined;
       const goalState = engine.getGoalState(goalUserId);
       const goalAudit = engine.getGoalAudit(goalUserId, {
         limit: goalAuditLimit,
-        reason: goalAuditReasonRaw,
+        reason: goalAuditReason,
       });
 
       const cardManifestPath = path.join(wsPath, 'internal', 'cards', 'manifest.json');

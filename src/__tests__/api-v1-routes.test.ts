@@ -111,7 +111,7 @@ describe('api-v1 routes', () => {
     [
       {
         name: 'returns health payload in envelope format',
-        request: ({ app }) => app.request('http://local/api/v1/health'),
+        request: async ({ app }) => await app.request('http://local/api/v1/health'),
         assert: ({ response, payload }) => {
           const body = payload as Envelope<{ status: string; uptime_s: number }>;
           expect(response.status).toBe(200);
@@ -122,8 +122,8 @@ describe('api-v1 routes', () => {
       },
       {
         name: 'returns 400 for chat/messages when message is missing',
-        request: ({ app }) =>
-          app.request('http://local/api/v1/chat/messages', {
+        request: async ({ app }) =>
+          await app.request('http://local/api/v1/chat/messages', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({}),

@@ -21,7 +21,7 @@ function makeEngineStub(
     resetPersistStats?: Record<string, unknown>;
   },
 ) {
-  const run = vi.fn(async (event: { content: string }) => ({
+  const run = vi.fn(async (event: { content: string; metadata?: Record<string, unknown> }) => ({
     decision: 'reply',
     actions: [{ type: 'reply', content: `echo:${event.content}` }],
     reply: `echo:${event.content}`,

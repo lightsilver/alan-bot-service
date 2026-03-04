@@ -3,7 +3,7 @@ import type { AlanEngine } from '../../engine.js';
 import { anthropicRoutes } from '../anthropic.js';
 
 function makeEngineStub() {
-  const submit = vi.fn(async () => ({
+  const submit = vi.fn(async (_event: { metadata?: Record<string, unknown> }) => ({
     trace_id: 'trace-anthropic-test',
     decision: 'reply',
     actions: [{ type: 'reply', content: 'stubbed reply' }],
@@ -70,9 +70,10 @@ describe('anthropicRoutes', () => {
     expect(res.status).toBe(200);
     expect(engine.inbox.submit).toHaveBeenCalledTimes(1);
 
-    const submittedEvent = engine.inbox.submit.mock.calls[0]?.[0] as {
-      metadata?: Record<string, unknown>;
-    };
+    const submitCalls = (engine.inbox.submit as unknown as {
+      mock: { calls: Array<Array<{ metadata?: Record<string, unknown> }>> };
+    }).mock.calls;
+    const submittedEvent = submitCalls[0]?.[0];
     expect(submittedEvent.metadata?.client_id).toBe('anthropic-client-1');
   });
 

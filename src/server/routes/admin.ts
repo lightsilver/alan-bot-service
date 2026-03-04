@@ -431,9 +431,12 @@ export function adminRoutes(engine: AlanEngine) {
       }, 400);
     }
 
+    const reason = reasonRaw && isGoalAuditReason(reasonRaw)
+      ? reasonRaw
+      : undefined;
     const audit = engine.getGoalAudit(userId, {
       limit,
-      reason: reasonRaw,
+      reason,
     });
     return c.json({
       status: 'ok',
