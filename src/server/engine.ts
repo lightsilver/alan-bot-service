@@ -26,6 +26,7 @@ import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './routes/models.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
 import { evaluateTriggers } from '../proactive/triggers.js';
+import type { TriggerType } from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
 import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
@@ -63,6 +64,7 @@ export class AlanEngine {
   private proactiveScheduler?: ProactiveScheduler;
   private readonly proactiveSink?: ProactiveMessageSink;
   private readonly lifeLoopStatePath: string;
+  private readonly proactiveStatePath: string;
   private readonly memoryExtractionProfilePath: string;
 
   constructor(readonly config: AlanConfig, options: AlanEngineOptions = {}) {
@@ -73,6 +75,11 @@ export class AlanEngine {
       config.workspace_path,
       'internal',
       'life-loop-state.json',
+    );
+    this.proactiveStatePath = path.join(
+      config.workspace_path,
+      'internal',
+      'proactive-state.json',
     );
     this.memoryExtractionProfilePath = path.join(
       config.workspace_path,
@@ -431,8 +438,10 @@ export class AlanEngine {
           0,
           (now.getTime() - lastInteraction.getTime()) / 3_600_000,
         );
-        const timezoneOffset = this.config.proactive_timezone_offset_hours ?? 0;
+        const timezoneOffset = this.config.proactive_timezone_offset_hours
+          ?? -(now.getTimezoneOffset() / 60);
         const localHour = (now.getUTCHours() + timezoneOffset + 24) % 24;
+        const proactiveState = this.readProactiveState();
 
         const dueCommitments = this.structuredMemoryStore
           .getDueCommitmentsForReminder(nowIso, 5, 6)
@@ -447,6 +456,8 @@ export class AlanEngine {
           hoursSinceLastInteraction,
           localHour,
           dueCommitments,
+          nowIso,
+          lastTriggerAtByType: proactiveState.last_trigger_at,
         });
 
         if (
@@ -482,6 +493,15 @@ export class AlanEngine {
                 commitmentId,
                 nowIso,
               );
+            }
+
+            if (triggerEval.winner.type !== 'none') {
+              this.writeProactiveState({
+                last_trigger_at: {
+                  ...(proactiveState.last_trigger_at ?? {}),
+                  [triggerEval.winner.type]: nowIso,
+                },
+              });
             }
           } finally {
             this.proactiveSink?.setTyping?.(false);
@@ -547,6 +567,34 @@ export class AlanEngine {
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
+  }
+
+  private readProactiveState(): {
+    last_trigger_at?: Partial<Record<Exclude<TriggerType, 'none'>, string>>;
+  } {
+    try {
+      if (!fs.existsSync(this.proactiveStatePath)) return {};
+      const raw = fs.readFileSync(this.proactiveStatePath, 'utf-8');
+      return JSON.parse(raw) as {
+        last_trigger_at?: Partial<Record<Exclude<TriggerType, 'none'>, string>>;
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  private writeProactiveState(state: {
+    last_trigger_at?: Partial<Record<Exclude<TriggerType, 'none'>, string>>;
+  }): void {
+    try {
+      fs.writeFileSync(
+        this.proactiveStatePath,
+        JSON.stringify(state, null, 2),
+        'utf-8',
+      );
+    } catch {
+      // best-effort persistence
+    }
   }
 
   private getSchedulingEmotionSnapshot(
