@@ -328,6 +328,24 @@ describe('Director', () => {
       expect(result.target_dimension).toBe('time_sensitivity');
       expect(result.rationale).toContain('Time jump');
     });
+
+    it('generateTimeJump is deterministic with same seed', () => {
+      const d1 = new Director({
+        ...DEFAULT_CONFIG,
+        seed: 20260304,
+      });
+      const d2 = new Director({
+        ...DEFAULT_CONFIG,
+        seed: 20260304,
+      });
+
+      const seq1 = [d1.generateTimeJump(), d1.generateTimeJump(), d1.generateTimeJump()]
+        .map((x) => x.timeJumpHours);
+      const seq2 = [d2.generateTimeJump(), d2.generateTimeJump(), d2.generateTimeJump()]
+        .map((x) => x.timeJumpHours);
+
+      expect(seq1).toEqual(seq2);
+    });
   });
 });
 

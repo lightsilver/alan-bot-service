@@ -11,8 +11,9 @@ import type { TestPlan, CardIndex } from '../types.js';
 import { runCompanionEvaluation, runTests } from '../test-runner.js';
 import { runFastTest } from '../fast-test.js';
 import { generateReport } from '../report-generator.js';
+import { summarizeCompanionVerdicts } from '../companion-summary.js';
 
-function parseArgs(argv: string[]) {
+function parseArgs(argv: string[]): Record<string, string | boolean> {
   const args: Record<string, string | boolean> = {};
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
@@ -25,40 +26,30 @@ function parseArgs(argv: string[]) {
   return args;
 }
 
-function summarizeCompanion(verdicts: Array<{
-  scores: {
-    perceived_understanding: number;
-    reengagement_intent: number;
-    relational_continuity: number;
-    character_distinctiveness: number;
-    non_intrusive_proactivity: number;
-  };
-  overall: number;
-}>) {
-  const avg = (arr: number[]) =>
-    arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
-  return {
-    sample_count: verdicts.length,
-    perceived_understanding: Number(avg(verdicts.map((v) => v.scores.perceived_understanding)).toFixed(2)),
-    reengagement_intent: Number(avg(verdicts.map((v) => v.scores.reengagement_intent)).toFixed(2)),
-    relational_continuity: Number(avg(verdicts.map((v) => v.scores.relational_continuity)).toFixed(2)),
-    character_distinctiveness: Number(avg(verdicts.map((v) => v.scores.character_distinctiveness)).toFixed(2)),
-    non_intrusive_proactivity: Number(avg(verdicts.map((v) => v.scores.non_intrusive_proactivity)).toFixed(2)),
-    overall: Number(avg(verdicts.map((v) => v.overall)).toFixed(2)),
-  };
-}
-
 async function main() {
   const args = parseArgs(process.argv);
   const url = (args.url as string) ?? 'http://localhost:7088';
+  const target = ((args.target as string) ?? 'alan') as 'alan' | 'st';
+  const stUrl = (args['st-url'] as string) ?? url;
+  const stMode = ((args['st-mode'] as string) ?? 'st-chat') as
+    | 'st-chat'
+    | 'openai-chat-completions';
+  const stModel = args['st-model'] as string | undefined;
+  const stApiKey = args['st-key'] as string | undefined;
   const outputDir = (args.output as string) ?? 'test-reports';
   const parallel = args.parallel ? parseInt(args.parallel as string, 10) : 1;
+  const seed = args.seed ? parseInt(args.seed as string, 10) : undefined;
   const companionJudgeUrl = args['companion-judge-url'] as string | undefined;
   const companionJudgeModel = args['companion-judge-model'] as string | undefined;
   const companionJudgeKey = args['companion-judge-key'] as string | undefined;
   const companionConsensus = args['companion-consensus']
     ? parseInt(args['companion-consensus'] as string, 10)
     : undefined;
+
+  if (!['alan', 'st'].includes(target)) {
+    console.error(`Unsupported --target: ${target}`);
+    process.exit(1);
+  }
 
   if (args.fast) {
     // Fast test mode: load card-index.json from test-data/
@@ -76,6 +67,7 @@ async function main() {
       cardIndex,
       alanConfig: { baseUrl: url },
       cardCount: 5,
+      seed,
     });
 
     console.log(`\nResults: ${result.passed}/${result.total} passed (${result.duration_ms}ms)`);
@@ -89,7 +81,13 @@ async function main() {
         {
           results: result.results,
           timestamp: new Date().toISOString(),
-          config: { mode: 'fast', url, cardCount: 5 },
+          config: {
+            mode: 'fast',
+            url,
+            target: 'alan',
+            cardCount: 5,
+            seed: seed ?? null,
+          },
         },
         outputDir,
       );
@@ -102,7 +100,11 @@ async function main() {
   // Normal mode: load test plan
   const planPath = args.plan as string;
   if (!planPath) {
-    console.error('Usage: npx tsx src/testing/cli/run-test.ts --plan <plan.json> [--parallel N] [--report] [--url <url>]');
+    console.error(
+      'Usage: npx tsx src/testing/cli/run-test.ts --plan <plan.json> '
+      + '[--target alan|st] [--url <url>] [--st-url <url>] [--st-mode st-chat|openai-chat-completions] '
+      + '[--st-model <model>] [--st-key <key>] [--parallel N] [--seed <n>] [--report]',
+    );
     console.error('       Optional companion judge: --companion-judge-url <url> [--companion-judge-model <model>] [--companion-judge-key <key>] [--companion-consensus <n>]');
     console.error('       npx tsx src/testing/cli/run-test.ts --fast [--report] [--url <url>]');
     process.exit(1);
@@ -112,7 +114,14 @@ async function main() {
   console.log(`Running ${plan.cases.length} test cases (parallel: ${parallel})`);
 
   const results = await runTests(plan, {
+    target,
     alanConfig: { baseUrl: url },
+    stConfig: {
+      baseUrl: stUrl,
+      apiKey: stApiKey,
+      mode: stMode,
+      model: stModel,
+    },
     parallel,
     timeout_ms: plan.config.timeout_ms,
   });
@@ -139,7 +148,7 @@ async function main() {
     });
     console.log(`Companion verdicts: ${companionVerdicts.length}`);
     if (companionVerdicts.length > 0) {
-      const summary = summarizeCompanion(companionVerdicts);
+      const summary = summarizeCompanionVerdicts(companionVerdicts);
       console.log(`Companion summary: ${JSON.stringify(summary)}`);
       fs.mkdirSync(outputDir, { recursive: true });
       const summaryPath = path.join(
@@ -160,7 +169,12 @@ async function main() {
         config: {
           plan: planPath,
           parallel,
+          seed: seed ?? null,
+          target,
           url,
+          st_url: stUrl,
+          st_mode: stMode,
+          st_model: stModel ?? null,
           companion_judge_url: companionJudgeUrl ?? null,
           companion_judge_model: companionJudgeModel ?? null,
         },

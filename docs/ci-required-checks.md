@@ -9,11 +9,13 @@ This repo now provides:
 
 ## Required checks enforced on `main`
 
+- `E2E / eval-harness-exit-codes`
 - `E2E / backend-e2e`
 - `E2E / dashboard-e2e`
 
 `E2E` is now the PR-required fast gate:
 
+- eval-harness gate exit-code verification (`0/11/12/13`)
 - critical unit checks
 - contract checks
 - backend smoke e2e

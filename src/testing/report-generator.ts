@@ -129,6 +129,18 @@ function buildCompanionVerdictSection(verdicts: CompanionVerdict[]): string {
     non_intrusive_proactivity: avg(verdicts.map((v) => v.scores.non_intrusive_proactivity)),
     overall: avg(verdicts.map((v) => v.overall)),
   };
+  const primary = {
+    felt_understood: summary.perceived_understanding,
+    continue_chat_intent: summary.reengagement_intent,
+    character_distinctiveness: summary.character_distinctiveness,
+    primary_overall: (
+      (
+        Number(summary.perceived_understanding)
+        + Number(summary.reengagement_intent)
+        + Number(summary.character_distinctiveness)
+      ) / 3
+    ).toFixed(2),
+  };
 
   const rows = verdicts
     .map((v) => {
@@ -152,6 +164,9 @@ function buildCompanionVerdictSection(verdicts: CompanionVerdict[]): string {
       <h2>Companion Scores</h2>
       <div class="config">
         <pre>${escapeHtml(JSON.stringify(summary, null, 2))}</pre>
+      </div>
+      <div class="config">
+        <pre>${escapeHtml(JSON.stringify({ primary_metrics: primary }, null, 2))}</pre>
       </div>
       <table>
         <thead><tr>
