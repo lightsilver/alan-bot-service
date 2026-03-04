@@ -126,6 +126,22 @@ Suite output files:
 4. `suite.summary.md`
 5. per-scenario run bundles under `runs/ab-*`
 
+Suite-vs-baseline comparison:
+
+```bash
+node --import tsx src/testing/cli/compare-suite-baseline.ts \
+  --baseline test-reports/suite-<baseline>/suite.summary.json \
+  --candidate test-reports/suite-<candidate>/suite.summary.json \
+  --threshold-profile docs/examples/eval-threshold-profile.example.json \
+  --gate-mode strict \
+  --exit-on-regression
+```
+
+Comparison output files:
+
+1. `suite.compare.json`
+2. `suite.compare.md`
+
 One-command smoke (auto plan, minimal manual):
 
 ```bash
@@ -186,6 +202,12 @@ Gate exit code policy (`--exit-on-gate-fail` or `FAIL_ON_GATE=1` in smoke):
 3. `12`: secondary gate failed
 4. `13`: primary + secondary both failed
 5. `14`: full companion gate failed (strict mode only)
+
+Baseline comparison exit code (`compare-suite-baseline --exit-on-regression`):
+
+1. `0`: no regression and gate passes
+2. `21`: regression detected (mean delta dropped below threshold)
+3. `11/12/13/14`: candidate gate failure under selected mode
 
 You can run deterministic exit-code verification with local mock endpoints:
 
