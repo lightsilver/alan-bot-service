@@ -16,6 +16,9 @@ ST_KEY="${ST_KEY:-}"
 JUDGE_MODEL="${JUDGE_MODEL:-}"
 JUDGE_KEY="${JUDGE_KEY:-}"
 JUDGE_CONSENSUS="${JUDGE_CONSENSUS:-3}"
+SECONDARY_MEMORY_THRESHOLD="${SECONDARY_MEMORY_THRESHOLD:-}"
+SECONDARY_PROACTIVE_THRESHOLD="${SECONDARY_PROACTIVE_THRESHOLD:-}"
+SECONDARY_HESITATE_THRESHOLD="${SECONDARY_HESITATE_THRESHOLD:-}"
 
 PARALLEL="${PARALLEL:-1}"
 TIMEOUT_MS="${TIMEOUT_MS:-60000}"
@@ -103,6 +106,15 @@ if [[ -n "${JUDGE_KEY}" ]]; then
 fi
 if [[ -n "${JUDGE_CONSENSUS}" ]]; then
   cmd+=(--companion-consensus "${JUDGE_CONSENSUS}")
+fi
+if [[ -n "${SECONDARY_MEMORY_THRESHOLD}" ]]; then
+  cmd+=(--secondary-memory-threshold "${SECONDARY_MEMORY_THRESHOLD}")
+fi
+if [[ -n "${SECONDARY_PROACTIVE_THRESHOLD}" ]]; then
+  cmd+=(--secondary-proactive-threshold "${SECONDARY_PROACTIVE_THRESHOLD}")
+fi
+if [[ -n "${SECONDARY_HESITATE_THRESHOLD}" ]]; then
+  cmd+=(--secondary-hesitate-threshold "${SECONDARY_HESITATE_THRESHOLD}")
 fi
 
 echo "[smoke] plan=${EVAL_PLAN}"

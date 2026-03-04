@@ -85,7 +85,10 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --alan-url <alan_api_url> \
   --st-url <st_api_url> \
   --companion-judge-url <judge_api_url> \
-  --companion-judge-model <model>
+  --companion-judge-model <model> \
+  --secondary-memory-threshold 0 \
+  --secondary-proactive-threshold -0.1 \
+  --secondary-hesitate-threshold -0.1
 ```
 
 One-command smoke (auto plan, minimal manual):
@@ -95,6 +98,9 @@ ALAN_URL=<alan_api_url> \
 ST_URL=<st_api_url> \
 COMPANION_JUDGE_URL=<judge_api_url> \
 JUDGE_MODEL=<model> \
+SECONDARY_MEMORY_THRESHOLD=0 \
+SECONDARY_PROACTIVE_THRESHOLD=-0.1 \
+SECONDARY_HESITATE_THRESHOLD=-0.1 \
 bash scripts/eval-harness-smoke.sh
 ```
 

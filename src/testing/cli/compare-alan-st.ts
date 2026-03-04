@@ -2,6 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runAlanSTComparison } from '../ab-eval.js';
+import {
+  DEFAULT_SECONDARY_DELTA_THRESHOLDS,
+  type SecondaryMetricThresholds,
+} from '../secondary-metrics.js';
 import type { TestPlan } from '../types.js';
 
 function parseArgs(argv: string[]): Record<string, string> {
@@ -33,6 +37,9 @@ function usageAndExit(): never {
       + '[--st-mode st-chat|openai-chat-completions] '
       + '[--st-model <model>] '
       + '[--st-key <key>] '
+      + '[--secondary-memory-threshold <n>] '
+      + '[--secondary-proactive-threshold <n>] '
+      + '[--secondary-hesitate-threshold <n>] '
       + '[--output <dir>]',
   );
   process.exit(1);
@@ -61,6 +68,7 @@ async function main() {
   const consensus = args['companion-consensus']
     ? parseInt(args['companion-consensus'], 10)
     : undefined;
+  const secondaryThresholds = parseSecondaryThresholds(args);
 
   console.log('Running API-first Alan/ST comparison...');
   console.log(`Plan: ${resolvedPlanPath}`);
@@ -86,6 +94,7 @@ async function main() {
     },
     parallel,
     timeoutMs,
+    secondaryThresholds,
   });
 
   const d = bundle.comparison.primary.delta_alan_minus_st;
@@ -111,6 +120,37 @@ async function main() {
     );
   }
   console.log(`\nArtifacts: ${bundle.run_dir}`);
+}
+
+function parseSecondaryThresholds(
+  args: Record<string, string>,
+): SecondaryMetricThresholds {
+  return {
+    memory_continuity_correctness:
+      parseFloatOrFallback(
+        args['secondary-memory-threshold'],
+        DEFAULT_SECONDARY_DELTA_THRESHOLDS.memory_continuity_correctness,
+      ),
+    proactive_timing_naturalness:
+      parseFloatOrFallback(
+        args['secondary-proactive-threshold'],
+        DEFAULT_SECONDARY_DELTA_THRESHOLDS.proactive_timing_naturalness,
+      ),
+    suppress_hesitate_realism:
+      parseFloatOrFallback(
+        args['secondary-hesitate-threshold'],
+        DEFAULT_SECONDARY_DELTA_THRESHOLDS.suppress_hesitate_realism,
+      ),
+  };
+}
+
+function parseFloatOrFallback(
+  raw: string | undefined,
+  fallback: number,
+): number {
+  if (raw === undefined) return fallback;
+  const n = Number.parseFloat(raw);
+  return Number.isFinite(n) ? n : fallback;
 }
 
 main().catch((err) => {

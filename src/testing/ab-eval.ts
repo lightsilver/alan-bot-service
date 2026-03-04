@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AlanClientConfig } from './alan-client.js';
 import {
+  DEFAULT_COMPANION_DELTA_THRESHOLDS,
   compareCompanionSummaries,
   comparePrimaryCompanionMetrics,
   summarizeCompanionVerdicts,
@@ -50,6 +51,8 @@ export interface ReproManifest {
     st_mode: string;
     judge_base_url: string;
     judge_model: string | null;
+    companion_thresholds: CompanionDeltaThresholds;
+    secondary_thresholds: SecondaryMetricThresholds;
   };
 }
 
@@ -97,6 +100,10 @@ export async function runAlanSTComparison(
   const now = new Date().toISOString();
   const parallel = config.parallel ?? config.plan.config.parallel ?? 1;
   const timeoutMs = config.timeoutMs ?? config.plan.config.timeout_ms ?? 60_000;
+  const companionThresholds =
+    config.thresholds ?? DEFAULT_COMPANION_DELTA_THRESHOLDS;
+  const secondaryThresholds =
+    config.secondaryThresholds ?? DEFAULT_SECONDARY_DELTA_THRESHOLDS;
   const planJson = JSON.stringify(config.plan, null, 2);
   const planSha256 = sha256(planJson);
   const runId = buildRunId(now, planSha256);
@@ -123,6 +130,8 @@ export async function runAlanSTComparison(
       st_mode: config.stConfig.mode ?? 'st-chat',
       judge_base_url: config.judgeConfig.llmBaseUrl,
       judge_model: config.judgeConfig.llmModel ?? null,
+      companion_thresholds: companionThresholds,
+      secondary_thresholds: secondaryThresholds,
     },
   };
 
@@ -155,12 +164,12 @@ export async function runAlanSTComparison(
   const fullComparison = compareCompanionSummaries(
     stSummary,
     alanSummary,
-    config.thresholds,
+    companionThresholds,
   );
   const secondaryComparison = compareSecondaryMetrics(alanSecondary, stSecondary);
   const secondaryGate = passesSecondaryGate(
     secondaryComparison,
-    config.secondaryThresholds ?? DEFAULT_SECONDARY_DELTA_THRESHOLDS,
+    secondaryThresholds,
   );
   const primaryPass = (
     primaryComparison.delta_alan_minus_st.felt_understood >= 0
