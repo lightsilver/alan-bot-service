@@ -29,7 +29,8 @@ export class StructuredMemoryPgStore {
   private readonly db: Database.Database;
   private readonly structured: StructuredMemoryStore;
   private readonly preloadLimit: number;
-  private persistQueue: Promise<void> = Promise.resolve();
+  private persistInFlight: Promise<void> | null = null;
+  private persistPending = false;
   private pgStructuredTablesReady = false;
   private lastPersistedSnapshot: StructuredMemorySnapshot | null = null;
 
@@ -270,11 +271,24 @@ export class StructuredMemoryPgStore {
   }
 
   private schedulePersistSnapshot(): void {
-    this.persistQueue = this.persistQueue
-      .then(() => this.persistSnapshotToPg())
-      .catch((err) => {
+    this.persistPending = true;
+    if (this.persistInFlight) {
+      return;
+    }
+    this.persistInFlight = this.runPersistLoop().finally(() => {
+      this.persistInFlight = null;
+    });
+  }
+
+  private async runPersistLoop(): Promise<void> {
+    while (this.persistPending) {
+      this.persistPending = false;
+      try {
+        await this.persistSnapshotToPg();
+      } catch (err) {
         console.error('[pg-memory] persist snapshot error:', err);
-      });
+      }
+    }
   }
 
   private async ensurePgStructuredTables(): Promise<void> {

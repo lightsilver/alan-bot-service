@@ -517,4 +517,41 @@ describe('StructuredMemoryPgStore', () => {
     expect(persisted?.value).toBe('新名字');
     expect(persisted?.row_updated_at).toBe('2026-03-03T09:00:00.000Z');
   });
+
+  it('coalesces burst fact updates into fewer structured sync writes', async () => {
+    const store = new StructuredMemoryPgStore('ws-burst');
+    await store.preload();
+
+    store.upsertFact('user.name', 'A', {
+      updatedAt: '2026-03-03T10:00:00.000Z',
+      source: 'burst',
+    });
+    store.upsertFact('user.name', 'B', {
+      updatedAt: '2026-03-03T10:00:01.000Z',
+      source: 'burst',
+    });
+    store.upsertFact('user.name', 'C', {
+      updatedAt: '2026-03-03T10:00:02.000Z',
+      source: 'burst',
+    });
+
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+
+    const factUpserts = queryMock.mock.calls.filter((call) => {
+      const sql = String(call[0]);
+      const workspaceKey = String((call[1] as unknown[] | undefined)?.[0] ?? '');
+      return sql.includes('INSERT INTO alan_memory_facts')
+        && workspaceKey === 'ws-burst';
+    });
+
+    expect(factUpserts.length).toBeGreaterThanOrEqual(1);
+    expect(factUpserts.length).toBeLessThanOrEqual(2);
+
+    const persisted = factRows.find(
+      (item) => item.workspace_key === 'ws-burst' && item.key === 'user.name',
+    );
+    expect(persisted?.value).toBe('C');
+  });
 });
