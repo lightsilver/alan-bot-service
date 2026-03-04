@@ -231,6 +231,11 @@ const {
         if (workspaceKey === 'ws-error') {
           throw new Error('forced persist failure');
         }
+        if (workspaceKey === 'ws-error-secret') {
+          throw new Error(
+            `token=abc123 password=hunter2 api_key=xyz999 ${'x'.repeat(320)}`,
+          );
+        }
         const row = {
           workspace_key: workspaceKey,
           id: Number(params?.[1] ?? 0),
@@ -685,5 +690,29 @@ describe('StructuredMemoryPgStore', () => {
     expect(after.affectiveDeletes).toBe(0);
     expect(after.commitmentsUpserts).toBe(0);
     expect(after.commitmentsDeletes).toBe(0);
+  });
+
+  it('sanitizes and truncates persist error message before exposing stats', async () => {
+    const store = new StructuredMemoryPgStore('ws-error-secret');
+    await store.preload();
+    queryMock.mockClear();
+
+    store.upsertFact('user.name', 'Failure', {
+      updatedAt: '2026-03-03T10:00:00.000Z',
+      source: 'error-test',
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+
+    const stats = store.getPersistStats();
+    expect(stats.flushErrors).toBeGreaterThanOrEqual(1);
+    expect(stats.lastErrorMessage).toContain('token=[redacted]');
+    expect(stats.lastErrorMessage).toContain('password=[redacted]');
+    expect(stats.lastErrorMessage).toContain('api_key=[redacted]');
+    expect(stats.lastErrorMessage).not.toContain('abc123');
+    expect(stats.lastErrorMessage).not.toContain('hunter2');
+    expect(stats.lastErrorMessage).not.toContain('xyz999');
+    expect((stats.lastErrorMessage ?? '').length).toBeLessThanOrEqual(240);
   });
 });

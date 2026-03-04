@@ -1005,10 +1005,21 @@ function maxIsoTimestamp(...values: Array<string | null | undefined>): string | 
 }
 
 function errorMessage(err: unknown): string {
-  if (err instanceof Error) {
-    return err.message;
+  const raw = err instanceof Error ? err.message : String(err);
+  return sanitizeErrorMessage(raw);
+}
+
+function sanitizeErrorMessage(raw: string): string {
+  // Basic redaction for common secret-bearing key names.
+  let sanitized = raw.replace(
+    /((?:api[_-]?key|authorization|token|password)\s*[:=]\s*)([^\s,;]+)/ig,
+    '$1[redacted]',
+  );
+  const maxLength = 240;
+  if (sanitized.length > maxLength) {
+    sanitized = `${sanitized.slice(0, maxLength - 3)}...`;
   }
-  return String(err);
+  return sanitized;
 }
 
 function makeEmptyPersistStats(): StructuredMemoryPgPersistStats {
