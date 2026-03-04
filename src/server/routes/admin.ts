@@ -462,16 +462,27 @@ export function adminRoutes(engine: AlanEngine) {
       }, 400);
     }
 
-    const state = engine.setMissionGoals(userId, {
-      primary_goal_id: primaryGoalId,
-      secondary_goal_id: secondaryGoalId || undefined,
-    });
+    try {
+      const state = engine.setMissionGoals(userId, {
+        primary_goal_id: primaryGoalId,
+        secondary_goal_id: secondaryGoalId || undefined,
+      });
 
-    return c.json({
-      status: 'ok',
-      user_id: userId,
-      ...state,
-    });
+      return c.json({
+        status: 'ok',
+        user_id: userId,
+        ...state,
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const isValidationError = message.includes('goal_id')
+        || message.includes('primary_goal_id')
+        || message.includes('secondary_goal_id');
+      return c.json({
+        status: 'error',
+        message,
+      }, isValidationError ? 400 : 500);
+    }
   });
 
   app.post('/admin/goals/mission/clear', async (c) => {

@@ -606,6 +606,24 @@ describe('api-v1 routes', () => {
     expect(payload.error?.message).toContain('secondary_goal_id must differ');
   });
 
+  it('returns 400 when mission goal id is not defined in config', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'u-goal',
+        primary_goal_id: 'unknown_goal',
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('HTTP_400');
+    expect(payload.error?.message).toContain('not defined in goals config');
+  });
+
   it('uses x-alan-client-id as default goal user scope for goal APIs', async () => {
     const app = createApiV1TestApp(engine);
     fs.writeFileSync(
@@ -1014,6 +1032,37 @@ describe('api-v1 routes', () => {
 
   it('exports debug bundle via api-v1 debug/export route', async () => {
     const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
     const setMissionRes = await app.request('http://local/api/v1/goals/mission', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

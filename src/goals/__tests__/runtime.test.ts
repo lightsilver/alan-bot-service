@@ -58,6 +58,13 @@ function seedConfig(workspacePath: string): void {
           ],
           on_complete: { action: 'disable_secondary' },
         },
+        retired_goal: {
+          id: 'retired_goal',
+          enabled: false,
+          confidence_threshold: 0.7,
+          completion: [],
+          on_complete: { action: 'none' },
+        },
       },
     }, null, 2),
     'utf-8',
@@ -182,5 +189,21 @@ describe('GoalRuntimeStore', () => {
     expect(limited).toHaveLength(2);
     // latest-first: clear happens after swap
     expect(limited[0]?.reason).toBe('mission_cleared');
+  });
+
+  it('rejects mission set when goal id is not defined in config', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    expect(() => store.setMission('user-6', {
+      primary_goal_id: 'unknown_goal',
+      secondary_goal_id: 'upsell_gift',
+    })).toThrow('primary_goal_id "unknown_goal" is not defined in goals config');
+  });
+
+  it('rejects mission set when goal id is disabled in config', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    expect(() => store.setMission('user-7', {
+      primary_goal_id: 'retired_goal',
+      secondary_goal_id: 'upsell_gift',
+    })).toThrow('primary_goal_id "retired_goal" is disabled');
   });
 });

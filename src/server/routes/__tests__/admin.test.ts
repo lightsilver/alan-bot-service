@@ -605,6 +605,29 @@ describe('adminRoutes goals', () => {
     expect(engine.setMissionGoals).not.toHaveBeenCalled();
   });
 
+  it('returns 400 when runtime rejects mission goal ids', async () => {
+    const ws = mkTemp();
+    const engine = makeGoalEngineStub(ws);
+    engine.setMissionGoals.mockImplementation(() => {
+      throw new Error('primary_goal_id "unknown_goal" is not defined in goals config');
+    });
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-1',
+        primary_goal_id: 'unknown_goal',
+      }),
+    });
+    const body = await res.json() as { status: string; message: string };
+
+    expect(res.status).toBe(400);
+    expect(body.status).toBe('error');
+    expect(body.message).toContain('unknown_goal');
+  });
+
   it('returns 400 when audit reason query is invalid', async () => {
     const ws = mkTemp();
     const engine = makeGoalEngineStub(ws);

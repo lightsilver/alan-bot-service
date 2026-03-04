@@ -191,16 +191,29 @@ export class GoalRuntimeStore {
     const state = this.loadState();
     const entry = this.ensureUserState(userId, config, state);
 
+    const primaryGoalId = mission.primary_goal_id?.trim();
+    const secondaryGoalId = mission.secondary_goal_id?.trim() || undefined;
+    if (!primaryGoalId) {
+      throw new Error('primary_goal_id is required');
+    }
+    if (secondaryGoalId && secondaryGoalId === primaryGoalId) {
+      throw new Error('secondary_goal_id must differ from primary_goal_id');
+    }
+    this.assertMissionGoalSelectable(config, primaryGoalId, 'primary');
+    if (secondaryGoalId) {
+      this.assertMissionGoalSelectable(config, secondaryGoalId, 'secondary');
+    }
+
     const before = deepClone(entry.active);
     const nextMission = {
-      primary_goal_id: mission.primary_goal_id,
-      secondary_goal_id: mission.secondary_goal_id,
+      primary_goal_id: primaryGoalId,
+      secondary_goal_id: secondaryGoalId,
     };
     entry.mission = nextMission;
     entry.active = {
       source: 'mission',
-      primary_goal_id: mission.primary_goal_id,
-      secondary_goal_id: mission.secondary_goal_id,
+      primary_goal_id: primaryGoalId,
+      secondary_goal_id: secondaryGoalId,
     };
     this.appendAuditEntry(
       entry,
@@ -404,6 +417,20 @@ export class GoalRuntimeStore {
     const action = config.goals?.[goalId]?.on_complete?.action;
     if (action === 'disable_secondary' || action === 'none') return action;
     return 'switch_to_baseline';
+  }
+
+  private assertMissionGoalSelectable(
+    config: GoalConfig,
+    goalId: string,
+    role: 'primary' | 'secondary',
+  ): void {
+    const def = config.goals?.[goalId];
+    if (!def) {
+      throw new Error(`${role}_goal_id "${goalId}" is not defined in goals config`);
+    }
+    if (def.enabled === false) {
+      throw new Error(`${role}_goal_id "${goalId}" is disabled`);
+    }
   }
 
   private updateAndEvaluateGoal(
