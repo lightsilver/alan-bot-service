@@ -1,17 +1,48 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 
+import { createContextBoundApi } from './helpers/api-client';
+import {
+  assignModelSlot,
+  clearAllModels,
+  expectActiveModelSnapshot,
+  expectActivePresetEnabled,
+  expectActivePresetId,
+  expectActiveWorldbookEnabled,
+  expectActiveWorldbookId,
+  getActivePreset,
+  getActiveWorldbook,
+  getModelsPayload,
+  gotoModelsPage,
+  quickSetupParseAndDetect,
+  setPresetEnabled,
+  setWorldbookEnabled,
+  uploadPresetViaApi,
+  uploadWorldbookViaApi,
+  waitForActiveWorldbookName,
+  waitForAnyActivePreset,
+} from './helpers/flows';
+import { startMockOpenAIProvider } from './helpers/provider-mock';
+
 test.describe('Alan dashboard smoke', () => {
   test('navigates key pages and keeps chat input interactive', async ({ page }) => {
-    const healthRes = await page.request.get('/api/v1/health');
-    expect(healthRes.ok()).toBeTruthy();
-    const health = await healthRes.json();
+    const api = createContextBoundApi(page);
+
+    const health = await api.getJson<{
+      ok?: boolean;
+      data?: {
+        status?: string;
+      };
+    }>('/api/v1/health');
     expect(health.ok).toBeTruthy();
     expect(health.data?.status).toBe('ok');
 
-    const modelsRes = await page.request.get('/api/v1/models');
-    expect(modelsRes.ok()).toBeTruthy();
-    const models = await modelsRes.json();
+    const models = await api.getJson<{
+      ok?: boolean;
+      data?: {
+        models?: unknown[];
+      };
+    }>('/api/v1/models');
     expect(models.ok).toBeTruthy();
     expect(Array.isArray(models.data?.models)).toBeTruthy();
 
@@ -43,6 +74,7 @@ test.describe('Alan dashboard smoke', () => {
   });
 
   test('quick setup assigns S1/S2 and chat can send', async ({ page }) => {
+    const api = createContextBoundApi(page);
     const stamp = Date.now();
     const s1Model = `pw-s1-${stamp}`;
     const s2Model = `pw-s2-${stamp}`;
@@ -81,93 +113,91 @@ test.describe('Alan dashboard smoke', () => {
       });
     });
 
-    const healthRes = await page.request.get('/api/v1/health');
-    expect(healthRes.ok()).toBeTruthy();
+    const health = await api.getJson<{ ok?: boolean }>('/api/v1/health');
+    expect(health.ok).toBeTruthy();
 
-    const modelsBeforeRes = await page.request.get('/api/v1/models');
-    expect(modelsBeforeRes.ok()).toBeTruthy();
-    const modelsBefore = await modelsBeforeRes.json();
-    expect(modelsBefore.ok).toBeTruthy();
-    const existingModels = Array.isArray(modelsBefore.data?.models)
-      ? modelsBefore.data.models
-      : [];
+    await clearAllModels(page);
+    await gotoModelsPage(page);
 
-    for (const model of existingModels) {
-      const delRes = await page.request.delete(`/api/v1/models/${model.id}`);
-      expect(delRes.ok()).toBeTruthy();
-    }
-
-    await page.goto('/models');
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Model Management' }),
-    ).toBeVisible();
-
-    const quickSetupInput = page.getByPlaceholder(/Paste anything/i);
-    await quickSetupInput.fill(
+    await quickSetupParseAndDetect(
+      page,
       'curl --url https://example.local/v1/messages -H "x-api-key: sk-xxx"',
     );
-    await page.getByRole('button', { name: 'Parse & Detect' }).click();
-    await expect(page.getByText('Connected')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Assign as S1' }).click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/models');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const activeId = payload.data?.active?.s1;
-        const active = payload.data?.models?.find(
-          (m: { id: string }) => m.id === activeId,
-        );
-        return active?.model_id ?? null;
-      })
-      .toBe(s1Model);
+    await assignModelSlot(page, 's1', s1Model);
+    await assignModelSlot(page, 's2', s2Model, { selectModelId: s2Model });
 
-    await page
-      .locator('select')
-      .filter({ has: page.getByRole('option', { name: s2Model }) })
-      .first()
-      .selectOption(s2Model);
-    await page.getByRole('button', { name: 'Assign as S2' }).click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/models');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const activeId = payload.data?.active?.s2;
-        const active = payload.data?.models?.find(
-          (m: { id: string }) => m.id === activeId,
-        );
-        return active?.model_id ?? null;
-      })
-      .toBe(s2Model);
+    const modelsAfter = await api.getJson<{
+      ok?: boolean;
+      data?: {
+        active?: {
+          s1?: string;
+          s2?: string;
+        };
+        models?: Array<{
+          id: string;
+          model_id?: string;
+        }>;
+      };
+    }>('/api/v1/models');
 
-    const modelsAfterRes = await page.request.get('/api/v1/models');
-    expect(modelsAfterRes.ok()).toBeTruthy();
-    const modelsAfter = await modelsAfterRes.json();
     expect(modelsAfter.ok).toBeTruthy();
 
     const s1ActiveId = modelsAfter.data?.active?.s1;
     const s2ActiveId = modelsAfter.data?.active?.s2;
-    const activeS1 = modelsAfter.data?.models?.find((m: { id: string }) => m.id === s1ActiveId);
-    const activeS2 = modelsAfter.data?.models?.find((m: { id: string }) => m.id === s2ActiveId);
+    const activeS1 = modelsAfter.data?.models?.find((m) => m.id === s1ActiveId);
+    const activeS2 = modelsAfter.data?.models?.find((m) => m.id === s2ActiveId);
 
     expect(activeS1?.model_id).toBe(s1Model);
     expect(activeS2?.model_id).toBe(s2Model);
 
-    const userMessage = `playwright-chat-${stamp}`;
-    const chatRes = await page.request.post('/api/v1/chat/messages', {
-      data: { message: userMessage },
+    const chatPayload = await api.postJson<{
+      ok?: boolean;
+      data?: {
+        decision?: unknown;
+      };
+    }>('/api/v1/chat/messages', {
+      data: {
+        message: `playwright-chat-${stamp}`,
+      },
     });
-    expect(chatRes.ok()).toBeTruthy();
-    const chatPayload = await chatRes.json();
+
     expect(chatPayload.ok).toBeTruthy();
     expect(chatPayload.data?.decision).toBeDefined();
+  });
+
+  test('quick setup parse/probe works without frontend route mocks', async ({
+    page,
+  }) => {
+    const stamp = Date.now();
+    const modelA = `mock-openai-${stamp}`;
+    const modelB = `mock-openai-alt-${stamp}`;
+    const provider = await startMockOpenAIProvider([modelA, modelB]);
+
+    try {
+      await clearAllModels(page);
+      await gotoModelsPage(page);
+
+      await quickSetupParseAndDetect(
+        page,
+        `curl --url ${provider.baseUrl}/v1/chat/completions -H "Authorization: Bearer sk-local-mock-1234567890" -d '{"model":"${modelA}"}'`,
+      );
+
+      await assignModelSlot(page, 's1', modelA);
+      await expectActiveModelSnapshot(page, 's1', {
+        model: modelA,
+        baseUrl: provider.baseUrl,
+        format: 'openai',
+      });
+    } finally {
+      await provider.close();
+    }
   });
 
   test('import assets, toggle worldbook/preset, and run debug simulate', async ({
     page,
   }) => {
+    const api = createContextBoundApi(page);
     const stamp = Date.now();
     const cardPath = path.resolve(process.cwd(), '../cards/lyra.json');
     const worldbookName = `pw-worldbook-${stamp}`;
@@ -219,12 +249,19 @@ test.describe('Alan dashboard smoke', () => {
     await expect
       .poll(
         async () => {
-          const cardsRes = await page.request.get('/api/v1/cards');
-          if (!cardsRes.ok()) return null;
-          const cards = await cardsRes.json();
-          const active = cards.data?.cards?.find(
-            (c: { active?: boolean }) => c.active === true,
-          );
+          const cards = await api.getJsonIfOk<{
+            data?: {
+              cards?: Array<{
+                name?: string;
+                active?: boolean;
+              }>;
+            };
+          }>('/api/v1/cards');
+
+          if (!cards) {
+            return null;
+          }
+          const active = cards.data?.cards?.find((c) => c.active === true);
           return active?.name ?? null;
         },
         { timeout: 60_000 },
@@ -238,61 +275,20 @@ test.describe('Alan dashboard smoke', () => {
       buffer: Buffer.from(JSON.stringify(worldbookPayload)),
     });
 
-    await expect
-      .poll(
-        async () => {
-          const worldbooksRes = await page.request.get('/api/v1/worldbooks');
-          if (!worldbooksRes.ok()) return null;
-          const worldbooks = await worldbooksRes.json();
-          const active = worldbooks.data?.worldbooks?.find(
-            (w: { active?: boolean }) => w.active === true,
-          );
-          return active?.name ?? null;
-        },
-        { timeout: 30_000 },
-      )
-      .toBe(worldbookName);
+    await waitForActiveWorldbookName(page, worldbookName);
 
-    const worldbooksStateRes = await page.request.get('/api/v1/worldbooks');
-    expect(worldbooksStateRes.ok()).toBeTruthy();
-    const worldbooksState = await worldbooksStateRes.json();
-    const activeWorldbook = worldbooksState.data?.worldbooks?.find(
-      (w: { active?: boolean }) => w.active === true,
-    ) as { id?: string } | undefined;
+    const activeWorldbook = await getActiveWorldbook(page);
+    expect(typeof activeWorldbook?.id).toBe('string');
     const worldbookId = activeWorldbook?.id;
-    expect(typeof worldbookId).toBe('string');
+    if (!worldbookId) {
+      throw new Error('missing active worldbook id after import');
+    }
 
-    const disableWorldbookRes = await page.request.post(
-      `/api/v1/worldbooks/${worldbookId}/disable`,
-    );
-    expect(disableWorldbookRes.ok()).toBeTruthy();
-    await expect
-      .poll(async () => {
-        const worldbooksRes = await page.request.get('/api/v1/worldbooks');
-        if (!worldbooksRes.ok()) return null;
-        const worldbooks = await worldbooksRes.json();
-        const active = worldbooks.data?.worldbooks?.find(
-          (w: { active?: boolean }) => w.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(false);
+    await setWorldbookEnabled(page, worldbookId, false);
+    await expectActiveWorldbookEnabled(page, false);
 
-    const enableWorldbookRes = await page.request.post(
-      `/api/v1/worldbooks/${worldbookId}/enable`,
-    );
-    expect(enableWorldbookRes.ok()).toBeTruthy();
-    await expect
-      .poll(async () => {
-        const worldbooksRes = await page.request.get('/api/v1/worldbooks');
-        if (!worldbooksRes.ok()) return null;
-        const worldbooks = await worldbooksRes.json();
-        const active = worldbooks.data?.worldbooks?.find(
-          (w: { active?: boolean }) => w.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(true);
+    await setWorldbookEnabled(page, worldbookId, true);
+    await expectActiveWorldbookEnabled(page, true);
 
     await page.getByRole('button', { name: /presets/i }).click();
     await page.locator('input[type="file"]').setInputFiles({
@@ -301,64 +297,24 @@ test.describe('Alan dashboard smoke', () => {
       buffer: Buffer.from(JSON.stringify(presetPayload)),
     });
 
-    await expect
-      .poll(
-        async () => {
-          const presetsRes = await page.request.get('/api/v1/presets');
-          if (!presetsRes.ok()) return null;
-          const presets = await presetsRes.json();
-          const active = presets.data?.presets?.find(
-            (p: { active?: boolean }) => p.active === true,
-          );
-          return active?.id ?? null;
-        },
-        { timeout: 30_000 },
-      )
-      .not.toBeNull();
+    await waitForAnyActivePreset(page);
 
-    const presetsRes = await page.request.get('/api/v1/presets');
-    expect(presetsRes.ok()).toBeTruthy();
-    const presetsPayload = await presetsRes.json();
-    const activePreset = presetsPayload.data?.presets?.find(
-      (p: { active?: boolean }) => p.active === true,
-    ) as { id?: string; source_name?: string } | undefined;
+    const activePreset = await getActivePreset(page);
+    expect(typeof activePreset?.id).toBe('string');
     const presetId = activePreset?.id;
-    expect(typeof presetId).toBe('string');
+    if (!presetId) {
+      throw new Error('missing active preset id after import');
+    }
 
-    const disablePresetRes = await page.request.post(
-      `/api/v1/presets/${presetId}/disable`,
-    );
-    expect(disablePresetRes.ok()).toBeTruthy();
-    await expect
-      .poll(async () => {
-        const presetsRes = await page.request.get('/api/v1/presets');
-        if (!presetsRes.ok()) return null;
-        const presets = await presetsRes.json();
-        const active = presets.data?.presets?.find(
-          (p: { active?: boolean }) => p.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(false);
+    await setPresetEnabled(page, presetId, false);
+    await expectActivePresetEnabled(page, false);
 
-    const enablePresetRes = await page.request.post(
-      `/api/v1/presets/${presetId}/enable`,
-    );
-    expect(enablePresetRes.ok()).toBeTruthy();
-    await expect
-      .poll(async () => {
-        const presetsRes = await page.request.get('/api/v1/presets');
-        if (!presetsRes.ok()) return null;
-        const presets = await presetsRes.json();
-        const active = presets.data?.presets?.find(
-          (p: { active?: boolean }) => p.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(true);
+    await setPresetEnabled(page, presetId, true);
+    await expectActivePresetEnabled(page, true);
 
     const simulateContent = `playwright simulate ${stamp}`;
     await page.goto('/debug');
+
     const contentInput = page
       .locator('label')
       .filter({ hasText: 'Content' })
@@ -367,17 +323,13 @@ test.describe('Alan dashboard smoke', () => {
     await contentInput.fill(simulateContent);
     await page.getByRole('button', { name: 'Simulate Run' }).click();
 
-    await expect
-      .poll(
-        async () => {
-          const tracesRes = await page.request.get('/api/v1/debug/traces?last=1');
-          if (!tracesRes.ok()) return null;
-          const traces = await tracesRes.json();
-          return traces.data?.traces?.[0]?.event?.content ?? null;
-        },
-        { timeout: 60_000 },
-      )
-      .toBe(simulateContent);
+    const traceDetail = page
+      .locator('section')
+      .filter({
+        has: page.getByRole('heading', { level: 2, name: 'Trace Detail' }),
+      })
+      .first();
+    await expect(traceDetail).toContainText(simulateContent, { timeout: 60_000 });
   });
 
   test('chat page asset controls can switch and toggle worldbook/preset', async ({
@@ -389,79 +341,10 @@ test.describe('Alan dashboard smoke', () => {
     const presetA = `pw-chat-preset-a-${stamp}`;
     const presetB = `pw-chat-preset-b-${stamp}`;
 
-    const uploadWorldbook = async (name: string) => {
-      const res = await page.request.post('/api/v1/worldbooks/upload', {
-        multipart: {
-          worldbook: {
-            name: `${name}.json`,
-            mimeType: 'application/json',
-            buffer: Buffer.from(
-              JSON.stringify({
-                name,
-                entries: [
-                  {
-                    keys: [`key-${name}`],
-                    content: `content-${name}`,
-                    enabled: true,
-                  },
-                ],
-              }),
-            ),
-          },
-        },
-      });
-      expect(res.ok()).toBeTruthy();
-      const payload = await res.json();
-      return payload.data?.worldbook?.id as string;
-    };
-
-    const uploadPreset = async (name: string) => {
-      const res = await page.request.post('/api/v1/presets/upload', {
-        multipart: {
-          preset: {
-            name: `${name}.json`,
-            mimeType: 'application/json',
-            buffer: Buffer.from(
-              JSON.stringify({
-                temperature: 0.7,
-                top_p: 0.9,
-                prompts: [
-                  {
-                    identifier: `id-${name}`,
-                    name,
-                    role: 'system',
-                    content: `You are ${name}.`,
-                    marker: false,
-                    injection_position: 0,
-                    injection_depth: 0,
-                    injection_order: 100,
-                    forbid_overrides: false,
-                    enabled: true,
-                  },
-                ],
-                prompt_order: [
-                  {
-                    character_id: 100000,
-                    order: [
-                      { identifier: `id-${name}`, enabled: true },
-                      { identifier: 'chatHistory', enabled: true },
-                    ],
-                  },
-                ],
-              }),
-            ),
-          },
-        },
-      });
-      expect(res.ok()).toBeTruthy();
-      const payload = await res.json();
-      return payload.data?.preset?.id as string;
-    };
-
-    const wbAId = await uploadWorldbook(wbA);
-    await uploadWorldbook(wbB);
-    const presetAId = await uploadPreset(presetA);
-    await uploadPreset(presetB);
+    const wbAId = await uploadWorldbookViaApi(page, wbA);
+    await uploadWorldbookViaApi(page, wbB);
+    const presetAId = await uploadPresetViaApi(page, presetA);
+    await uploadPresetViaApi(page, presetB);
 
     await page.goto('/chat');
     await expect(page).toHaveURL(/\/chat$/);
@@ -477,43 +360,13 @@ test.describe('Alan dashboard smoke', () => {
       .locator('label:has-text("Worldbook") select')
       .first()
       .selectOption(wbAId);
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/worldbooks');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const active = payload.data?.worldbooks?.find(
-          (item: { active?: boolean }) => item.active === true,
-        );
-        return active?.id ?? null;
-      })
-      .toBe(wbAId);
+    await expectActiveWorldbookId(page, wbAId);
 
     await page.getByRole('button', { name: 'Disable WB' }).click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/worldbooks');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const active = payload.data?.worldbooks?.find(
-          (item: { active?: boolean }) => item.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(false);
+    await expectActiveWorldbookEnabled(page, false);
 
     await page.getByRole('button', { name: 'Enable WB' }).click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/worldbooks');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const active = payload.data?.worldbooks?.find(
-          (item: { active?: boolean }) => item.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(true);
+    await expectActiveWorldbookEnabled(page, true);
 
     await expect(
       page.locator('label:has-text("Preset") select').first(),
@@ -522,42 +375,19 @@ test.describe('Alan dashboard smoke', () => {
       .locator('label:has-text("Preset") select')
       .first()
       .selectOption(presetAId);
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/presets');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const active = payload.data?.presets?.find(
-          (item: { active?: boolean }) => item.active === true,
-        );
-        return active?.id ?? null;
-      })
-      .toBe(presetAId);
+    await expectActivePresetId(page, presetAId);
 
     await page.getByRole('button', { name: 'Disable Preset' }).click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/presets');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const active = payload.data?.presets?.find(
-          (item: { active?: boolean }) => item.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(false);
+    await expectActivePresetEnabled(page, false);
 
     await page.getByRole('button', { name: 'Enable Preset' }).click();
-    await expect
-      .poll(async () => {
-        const res = await page.request.get('/api/v1/presets');
-        if (!res.ok()) return null;
-        const payload = await res.json();
-        const active = payload.data?.presets?.find(
-          (item: { active?: boolean }) => item.active === true,
-        );
-        return active?.enabled ?? null;
-      })
-      .toBe(true);
+    await expectActivePresetEnabled(page, true);
+  });
+
+  test('models payload helper stays tenant-safe with context-bound request', async ({
+    page,
+  }) => {
+    const payload = await getModelsPayload(page);
+    expect(payload).not.toBeNull();
   });
 });

@@ -9,6 +9,15 @@
 - Run quick setup flow: parse/probe (mocked), assign S1/S2, then send chat input.
 - Run import flow: upload card/worldbook/preset, toggle worldbook/preset, run debug simulate.
 
+## Reusable helpers
+
+- `helpers/api-client.ts`: context-bound API wrapper based on `page.request`
+  to keep E2E requests tenant-safe and assertion-friendly.
+- `helpers/flows.ts`: reusable dashboard flows (quick setup, S1/S2 assign,
+  worldbook/preset upload, enable/disable checks).
+- `helpers/provider-mock.ts`: local OpenAI-compatible mock provider shared by
+  parse/probe E2E scenarios.
+
 ## Commands
 
 ```bash
