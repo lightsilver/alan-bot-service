@@ -101,6 +101,29 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --secondary-hesitate-threshold -0.1
 ```
 
+API-first Alan/ST full suite (multi-scenario):
+
+```bash
+node --import tsx src/testing/cli/run-alan-st-suite.ts \
+  --card-index test-data/card-index.json \
+  --alan-url <alan_api_url> \
+  --st-url <st_api_url> \
+  --companion-judge-url <judge_api_url> \
+  --scenario-file docs/examples/eval-scenarios.example.json \
+  --threshold-profile docs/examples/eval-threshold-profile.example.json \
+  --max-cards 12 \
+  --seed 20260304 \
+  --exit-on-gate-fail
+```
+
+Suite output files:
+
+1. `suite.manifest.json`
+2. `suite.scenarios.json`
+3. `suite.summary.json`
+4. `suite.summary.md`
+5. per-scenario run bundles under `runs/ab-*`
+
 One-command smoke (auto plan, minimal manual):
 
 ```bash

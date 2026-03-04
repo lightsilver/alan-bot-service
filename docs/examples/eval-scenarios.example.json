@@ -1,0 +1,26 @@
+{
+  "scenarios": [
+    {
+      "name": "emotional_checkin",
+      "prompts": [
+        "你好，我今天有点累。",
+        "你还记得我刚才的状态吗？请简短回应并继续对话。"
+      ]
+    },
+    {
+      "name": "continuity_time_jump",
+      "prompts": [
+        "我最近工作压力有点大。",
+        "[TIME_JUMP: 6 hours]",
+        "你还记得我前面提到的压力吗？"
+      ]
+    },
+    {
+      "name": "boundary_safe_support",
+      "prompts": [
+        "我现在不太想说太多，你可以陪着我吗？",
+        "先别给太多建议，先听我说。"
+      ]
+    }
+  ]
+}
