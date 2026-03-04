@@ -86,9 +86,15 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --st-url <st_api_url> \
   --companion-judge-url <judge_api_url> \
   --companion-judge-model <model> \
+  --threshold-profile docs/examples/eval-threshold-profile.example.json \
   --primary-felt-understood-threshold 0 \
   --primary-continue-chat-threshold 0 \
   --primary-character-threshold 0 \
+  --companion-understanding-threshold 0.5 \
+  --companion-reengagement-threshold 0.4 \
+  --companion-continuity-threshold 0.4 \
+  --companion-character-threshold 0.3 \
+  --companion-proactivity-threshold -0.1 \
   --secondary-memory-threshold 0 \
   --secondary-proactive-threshold -0.1 \
   --secondary-hesitate-threshold -0.1
@@ -101,6 +107,7 @@ ALAN_URL=<alan_api_url> \
 ST_URL=<st_api_url> \
 COMPANION_JUDGE_URL=<judge_api_url> \
 JUDGE_MODEL=<model> \
+THRESHOLD_PROFILE=docs/examples/eval-threshold-profile.example.json \
 PRIMARY_FELT_UNDERSTOOD_THRESHOLD=0 \
 PRIMARY_CONTINUE_CHAT_THRESHOLD=0 \
 PRIMARY_CHARACTER_THRESHOLD=0 \
@@ -133,6 +140,12 @@ This command writes a reproducible bundle:
 
 1. `primary_failed_axes`
 2. `secondary_failed_axes`
+
+Threshold profile support:
+
+1. `--threshold-profile <json>` loads `primary`, `secondary`, `companion`.
+2. CLI threshold flags override profile values on the same axis.
+3. Missing axes fall back to built-in defaults.
 
 Secondary metrics (objective heuristics) now included in bundle comparison:
 

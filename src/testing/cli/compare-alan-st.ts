@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runAlanSTComparison } from '../ab-eval.js';
 import {
-  DEFAULT_PRIMARY_DELTA_THRESHOLDS,
+  type CompanionDeltaThresholds,
   type PrimaryMetricThresholds,
 } from '../companion-summary.js';
+import type { SecondaryMetricThresholds } from '../secondary-metrics.js';
 import {
-  DEFAULT_SECONDARY_DELTA_THRESHOLDS,
-  type SecondaryMetricThresholds,
-} from '../secondary-metrics.js';
+  loadThresholdProfile,
+  resolveThresholds,
+} from '../threshold-profile.js';
 import type { TestPlan } from '../types.js';
 
 function parseArgs(argv: string[]): Record<string, string> {
@@ -41,9 +42,15 @@ function usageAndExit(): never {
       + '[--st-mode st-chat|openai-chat-completions] '
       + '[--st-model <model>] '
       + '[--st-key <key>] '
+      + '[--threshold-profile <profile.json>] '
       + '[--primary-felt-understood-threshold <n>] '
       + '[--primary-continue-chat-threshold <n>] '
       + '[--primary-character-threshold <n>] '
+      + '[--companion-understanding-threshold <n>] '
+      + '[--companion-reengagement-threshold <n>] '
+      + '[--companion-continuity-threshold <n>] '
+      + '[--companion-character-threshold <n>] '
+      + '[--companion-proactivity-threshold <n>] '
       + '[--secondary-memory-threshold <n>] '
       + '[--secondary-proactive-threshold <n>] '
       + '[--secondary-hesitate-threshold <n>] '
@@ -75,13 +82,25 @@ async function main() {
   const consensus = args['companion-consensus']
     ? parseInt(args['companion-consensus'], 10)
     : undefined;
-  const primaryThresholds = parsePrimaryThresholds(args);
-  const secondaryThresholds = parseSecondaryThresholds(args);
+  const thresholdProfilePath = args['threshold-profile']
+    ? path.resolve(args['threshold-profile'])
+    : undefined;
+  const thresholdProfile = thresholdProfilePath
+    ? loadThresholdProfile(thresholdProfilePath)
+    : undefined;
+  const thresholds = resolveThresholds(thresholdProfile, {
+    primary: parsePrimaryThresholdOverrides(args),
+    secondary: parseSecondaryThresholdOverrides(args),
+    companion: parseCompanionThresholdOverrides(args),
+  });
 
   console.log('Running API-first Alan/ST comparison...');
   console.log(`Plan: ${resolvedPlanPath}`);
   console.log(`Alan URL: ${alanUrl}`);
   console.log(`ST URL: ${stUrl} (mode=${stMode})`);
+  if (thresholdProfilePath) {
+    console.log(`Threshold profile: ${thresholdProfilePath}`);
+  }
 
   const bundle = await runAlanSTComparison({
     plan,
@@ -102,8 +121,9 @@ async function main() {
     },
     parallel,
     timeoutMs,
-    primaryThresholds,
-    secondaryThresholds,
+    thresholds: thresholds.companion,
+    primaryThresholds: thresholds.primary,
+    secondaryThresholds: thresholds.secondary,
   });
 
   const d = bundle.comparison.primary.delta_alan_minus_st;
@@ -136,54 +156,97 @@ async function main() {
   console.log(`\nArtifacts: ${bundle.run_dir}`);
 }
 
-function parseSecondaryThresholds(
+function parseSecondaryThresholdOverrides(
   args: Record<string, string>,
-): SecondaryMetricThresholds {
-  return {
-    memory_continuity_correctness:
-      parseFloatOrFallback(
-        args['secondary-memory-threshold'],
-        DEFAULT_SECONDARY_DELTA_THRESHOLDS.memory_continuity_correctness,
-      ),
-    proactive_timing_naturalness:
-      parseFloatOrFallback(
-        args['secondary-proactive-threshold'],
-        DEFAULT_SECONDARY_DELTA_THRESHOLDS.proactive_timing_naturalness,
-      ),
-    suppress_hesitate_realism:
-      parseFloatOrFallback(
-        args['secondary-hesitate-threshold'],
-        DEFAULT_SECONDARY_DELTA_THRESHOLDS.suppress_hesitate_realism,
-      ),
-  };
+): Partial<SecondaryMetricThresholds> {
+  const out: Partial<SecondaryMetricThresholds> = {};
+  setIfDefined(
+    out,
+    'memory_continuity_correctness',
+    parseOptionalFloat(args['secondary-memory-threshold']),
+  );
+  setIfDefined(
+    out,
+    'proactive_timing_naturalness',
+    parseOptionalFloat(args['secondary-proactive-threshold']),
+  );
+  setIfDefined(
+    out,
+    'suppress_hesitate_realism',
+    parseOptionalFloat(args['secondary-hesitate-threshold']),
+  );
+  return out;
 }
 
-function parsePrimaryThresholds(
+function parsePrimaryThresholdOverrides(
   args: Record<string, string>,
-): PrimaryMetricThresholds {
-  return {
-    felt_understood: parseFloatOrFallback(
-      args['primary-felt-understood-threshold'],
-      DEFAULT_PRIMARY_DELTA_THRESHOLDS.felt_understood,
-    ),
-    continue_chat_intent: parseFloatOrFallback(
-      args['primary-continue-chat-threshold'],
-      DEFAULT_PRIMARY_DELTA_THRESHOLDS.continue_chat_intent,
-    ),
-    character_distinctiveness: parseFloatOrFallback(
-      args['primary-character-threshold'],
-      DEFAULT_PRIMARY_DELTA_THRESHOLDS.character_distinctiveness,
-    ),
-  };
+): Partial<PrimaryMetricThresholds> {
+  const out: Partial<PrimaryMetricThresholds> = {};
+  setIfDefined(
+    out,
+    'felt_understood',
+    parseOptionalFloat(args['primary-felt-understood-threshold']),
+  );
+  setIfDefined(
+    out,
+    'continue_chat_intent',
+    parseOptionalFloat(args['primary-continue-chat-threshold']),
+  );
+  setIfDefined(
+    out,
+    'character_distinctiveness',
+    parseOptionalFloat(args['primary-character-threshold']),
+  );
+  return out;
 }
 
-function parseFloatOrFallback(
+function parseCompanionThresholdOverrides(
+  args: Record<string, string>,
+): Partial<CompanionDeltaThresholds> {
+  const out: Partial<CompanionDeltaThresholds> = {};
+  setIfDefined(
+    out,
+    'perceived_understanding',
+    parseOptionalFloat(args['companion-understanding-threshold']),
+  );
+  setIfDefined(
+    out,
+    'reengagement_intent',
+    parseOptionalFloat(args['companion-reengagement-threshold']),
+  );
+  setIfDefined(
+    out,
+    'relational_continuity',
+    parseOptionalFloat(args['companion-continuity-threshold']),
+  );
+  setIfDefined(
+    out,
+    'character_distinctiveness',
+    parseOptionalFloat(args['companion-character-threshold']),
+  );
+  setIfDefined(
+    out,
+    'non_intrusive_proactivity',
+    parseOptionalFloat(args['companion-proactivity-threshold']),
+  );
+  return out;
+}
+
+function parseOptionalFloat(
   raw: string | undefined,
-  fallback: number,
-): number {
-  if (raw === undefined) return fallback;
+): number | undefined {
+  if (raw === undefined) return undefined;
   const n = Number.parseFloat(raw);
-  return Number.isFinite(n) ? n : fallback;
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function setIfDefined<T extends object, K extends keyof T>(
+  target: T,
+  key: K,
+  value: T[K] | undefined,
+): void {
+  if (value === undefined) return;
+  target[key] = value;
 }
 
 main().catch((err) => {
