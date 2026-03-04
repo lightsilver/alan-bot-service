@@ -412,6 +412,26 @@ describe('api-v1 routes', () => {
     expect(payload.data.commitments.some((item) => item.status === 'open')).toBe(true);
   });
 
+  it('returns null persist stats for sqlite memory store when requested', async () => {
+    const app = createApiV1TestApp(engine);
+    engine.structuredMemoryStore.ingest('用户叫小林。', {
+      timestamp: '2026-03-03T08:00:00.000Z',
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/memory/snapshot?include_persist_stats=1',
+    );
+    const payload = await res.json() as Envelope<{
+      facts: Array<{ key: string; value: string }>;
+      persist_stats: null;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.facts.length).toBeGreaterThanOrEqual(1);
+    expect(payload.data.persist_stats).toBeNull();
+  });
+
   it('sets and clears per-user mission goals via api-v1', async () => {
     const app = createApiV1TestApp(engine);
     fs.writeFileSync(

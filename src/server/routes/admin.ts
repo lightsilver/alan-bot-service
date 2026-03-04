@@ -37,6 +37,24 @@ interface BatchEvalRequest {
   save_report?: boolean;
 }
 
+type PersistStatsProvider = {
+  getPersistStats: () => unknown;
+};
+
+function parseBooleanFlag(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1'
+    || normalized === 'true'
+    || normalized === 'yes'
+    || normalized === 'on';
+}
+
+function supportsPersistStats(store: unknown): store is PersistStatsProvider {
+  if (!store || typeof store !== 'object') return false;
+  return typeof (store as PersistStatsProvider).getPersistStats === 'function';
+}
+
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
   const ws = engine.config.workspace_path;
@@ -229,6 +247,9 @@ export function adminRoutes(engine: AlanEngine) {
     const episodeLimit = clampMemoryLimit(c.req.query('episode_limit'), 4);
     const affectiveLimit = clampMemoryLimit(c.req.query('affective_limit'), 3);
     const commitmentLimit = clampMemoryLimit(c.req.query('commitment_limit'), 3);
+    const includePersistStats = parseBooleanFlag(
+      c.req.query('include_persist_stats'),
+    );
 
     const snapshot = engine.structuredMemoryStore.getStructuredSnapshot({
       factLimit,
@@ -238,9 +259,21 @@ export function adminRoutes(engine: AlanEngine) {
       markEpisodeRecalled: false,
     });
 
+    if (!includePersistStats) {
+      return c.json({
+        status: 'ok',
+        ...snapshot,
+      });
+    }
+
+    const persistStats = supportsPersistStats(engine.structuredMemoryStore)
+      ? engine.structuredMemoryStore.getPersistStats()
+      : null;
+
     return c.json({
       status: 'ok',
       ...snapshot,
+      persist_stats: persistStats,
     });
   });
 
