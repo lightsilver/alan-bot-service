@@ -16,6 +16,7 @@ type FactRow = {
   source: string | null;
   updated_at: string;
   expires_at: string | null;
+  row_updated_at: string;
 };
 
 type EpisodeRow = {
@@ -27,6 +28,7 @@ type EpisodeRow = {
   created_at: string;
   last_recalled_at: string | null;
   source: string | null;
+  row_updated_at: string;
 };
 
 type AffectiveRow = {
@@ -38,6 +40,7 @@ type AffectiveRow = {
   summary: string;
   created_at: string;
   source: string | null;
+  row_updated_at: string;
 };
 
 type CommitmentRow = {
@@ -50,6 +53,7 @@ type CommitmentRow = {
   completed_at: string | null;
   source: string | null;
   last_reminded_at: string | null;
+  row_updated_at: string;
 };
 
 const {
@@ -128,8 +132,13 @@ const {
       if (text.includes('DELETE FROM alan_memory_facts WHERE workspace_key = $1 AND id = $2')) {
         const workspaceKey = String(params?.[0] ?? '');
         const id = Number(params?.[1] ?? 0);
+        const maxRowUpdatedAt = String(params?.[2] ?? '');
         for (let i = factRows.length - 1; i >= 0; i--) {
-          if (factRows[i].workspace_key === workspaceKey && factRows[i].id === id) {
+          if (
+            factRows[i].workspace_key === workspaceKey
+            && factRows[i].id === id
+            && factRows[i].row_updated_at <= maxRowUpdatedAt
+          ) {
             factRows.splice(i, 1);
           }
         }
@@ -147,8 +156,13 @@ const {
       if (text.includes('DELETE FROM alan_memory_episodes WHERE workspace_key = $1 AND id = $2')) {
         const workspaceKey = String(params?.[0] ?? '');
         const id = Number(params?.[1] ?? 0);
+        const maxRowUpdatedAt = String(params?.[2] ?? '');
         for (let i = episodeRows.length - 1; i >= 0; i--) {
-          if (episodeRows[i].workspace_key === workspaceKey && episodeRows[i].id === id) {
+          if (
+            episodeRows[i].workspace_key === workspaceKey
+            && episodeRows[i].id === id
+            && episodeRows[i].row_updated_at <= maxRowUpdatedAt
+          ) {
             episodeRows.splice(i, 1);
           }
         }
@@ -166,8 +180,13 @@ const {
       if (text.includes('DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2')) {
         const workspaceKey = String(params?.[0] ?? '');
         const id = Number(params?.[1] ?? 0);
+        const maxRowUpdatedAt = String(params?.[2] ?? '');
         for (let i = affectiveRows.length - 1; i >= 0; i--) {
-          if (affectiveRows[i].workspace_key === workspaceKey && affectiveRows[i].id === id) {
+          if (
+            affectiveRows[i].workspace_key === workspaceKey
+            && affectiveRows[i].id === id
+            && affectiveRows[i].row_updated_at <= maxRowUpdatedAt
+          ) {
             affectiveRows.splice(i, 1);
           }
         }
@@ -185,8 +204,13 @@ const {
       if (text.includes('DELETE FROM alan_memory_commitments WHERE workspace_key = $1 AND id = $2')) {
         const workspaceKey = String(params?.[0] ?? '');
         const id = Number(params?.[1] ?? 0);
+        const maxRowUpdatedAt = String(params?.[2] ?? '');
         for (let i = commitmentRows.length - 1; i >= 0; i--) {
-          if (commitmentRows[i].workspace_key === workspaceKey && commitmentRows[i].id === id) {
+          if (
+            commitmentRows[i].workspace_key === workspaceKey
+            && commitmentRows[i].id === id
+            && commitmentRows[i].row_updated_at <= maxRowUpdatedAt
+          ) {
             commitmentRows.splice(i, 1);
           }
         }
@@ -212,12 +236,18 @@ const {
           source: (params?.[5] as string | null) ?? null,
           updated_at: String(params?.[6] ?? ''),
           expires_at: (params?.[7] as string | null) ?? null,
+          row_updated_at: String(params?.[8] ?? params?.[6] ?? ''),
         };
         const idx = facts.findIndex(
           (item) => item.workspace_key === row.workspace_key && item.id === row.id,
         );
         if (idx >= 0) {
-          facts[idx] = row;
+          const isGuarded = text.includes(
+            'WHERE excluded.row_updated_at >= alan_memory_facts.row_updated_at',
+          );
+          if (!isGuarded || row.row_updated_at >= facts[idx].row_updated_at) {
+            facts[idx] = row;
+          }
         } else {
           facts.push(row);
         }
@@ -234,12 +264,18 @@ const {
           created_at: String(params?.[5] ?? ''),
           last_recalled_at: (params?.[6] as string | null) ?? null,
           source: (params?.[7] as string | null) ?? null,
+          row_updated_at: String(params?.[8] ?? params?.[5] ?? ''),
         };
         const idx = episodes.findIndex(
           (item) => item.workspace_key === row.workspace_key && item.id === row.id,
         );
         if (idx >= 0) {
-          episodes[idx] = row;
+          const isGuarded = text.includes(
+            'WHERE excluded.row_updated_at >= alan_memory_episodes.row_updated_at',
+          );
+          if (!isGuarded || row.row_updated_at >= episodes[idx].row_updated_at) {
+            episodes[idx] = row;
+          }
         } else {
           episodes.push(row);
         }
@@ -256,12 +292,18 @@ const {
           summary: String(params?.[5] ?? ''),
           created_at: String(params?.[6] ?? ''),
           source: (params?.[7] as string | null) ?? null,
+          row_updated_at: String(params?.[8] ?? params?.[6] ?? ''),
         };
         const idx = affective.findIndex(
           (item) => item.workspace_key === row.workspace_key && item.id === row.id,
         );
         if (idx >= 0) {
-          affective[idx] = row;
+          const isGuarded = text.includes(
+            'WHERE excluded.row_updated_at >= alan_memory_affective_traces.row_updated_at',
+          );
+          if (!isGuarded || row.row_updated_at >= affective[idx].row_updated_at) {
+            affective[idx] = row;
+          }
         } else {
           affective.push(row);
         }
@@ -279,12 +321,18 @@ const {
           completed_at: (params?.[6] as string | null) ?? null,
           source: (params?.[7] as string | null) ?? null,
           last_reminded_at: (params?.[8] as string | null) ?? null,
+          row_updated_at: String(params?.[9] ?? params?.[5] ?? ''),
         };
         const idx = commitments.findIndex(
           (item) => item.workspace_key === row.workspace_key && item.id === row.id,
         );
         if (idx >= 0) {
-          commitments[idx] = row;
+          const isGuarded = text.includes(
+            'WHERE excluded.row_updated_at >= alan_memory_commitments.row_updated_at',
+          );
+          if (!isGuarded || row.row_updated_at >= commitments[idx].row_updated_at) {
+            commitments[idx] = row;
+          }
         } else {
           commitments.push(row);
         }
@@ -406,6 +454,7 @@ describe('StructuredMemoryPgStore', () => {
       source: 'persisted',
       updated_at: '2026-03-03T09:00:00.000Z',
       expires_at: null,
+      row_updated_at: '2026-03-03T09:00:00.000Z',
     });
 
     const store = new StructuredMemoryPgStore('ws-structured');
@@ -435,5 +484,37 @@ describe('StructuredMemoryPgStore', () => {
         (call) => String(call[0]).trim() === 'DELETE FROM alan_memory_facts WHERE workspace_key = $1',
       ),
     ).toBe(false);
+  });
+
+  it('does not overwrite newer persisted fact with stale snapshot update', async () => {
+    factRows.push({
+      workspace_key: 'ws-stale',
+      id: 1,
+      key: 'user.name',
+      value: '新名字',
+      confidence: 0.95,
+      source: 'persisted',
+      updated_at: '2026-03-03T09:00:00.000Z',
+      expires_at: null,
+      row_updated_at: '2026-03-03T09:00:00.000Z',
+    });
+
+    const store = new StructuredMemoryPgStore('ws-stale');
+    await store.preload();
+
+    store.upsertFact('user.name', '旧名字', {
+      updatedAt: '2026-03-03T08:00:00.000Z',
+      confidence: 0.7,
+      source: 'stale-runner',
+    });
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+
+    const persisted = factRows.find(
+      (item) => item.workspace_key === 'ws-stale' && item.id === 1,
+    );
+    expect(persisted?.value).toBe('新名字');
+    expect(persisted?.row_updated_at).toBe('2026-03-03T09:00:00.000Z');
   });
 });

@@ -291,9 +291,18 @@ export class StructuredMemoryPgStore {
         source TEXT,
         updated_at TEXT NOT NULL,
         expires_at TEXT,
+        row_updated_at TEXT NOT NULL,
         PRIMARY KEY (workspace_key, id),
         UNIQUE (workspace_key, key)
       )
+    `);
+    await query(
+      'ALTER TABLE alan_memory_facts ADD COLUMN IF NOT EXISTS row_updated_at TEXT',
+    );
+    await query(`
+      UPDATE alan_memory_facts
+      SET row_updated_at = COALESCE(row_updated_at, updated_at)
+      WHERE row_updated_at IS NULL
     `);
     await query(`
       CREATE TABLE IF NOT EXISTS alan_memory_episodes (
@@ -305,8 +314,17 @@ export class StructuredMemoryPgStore {
         created_at TEXT NOT NULL,
         last_recalled_at TEXT,
         source TEXT,
+        row_updated_at TEXT NOT NULL,
         PRIMARY KEY (workspace_key, id)
       )
+    `);
+    await query(
+      'ALTER TABLE alan_memory_episodes ADD COLUMN IF NOT EXISTS row_updated_at TEXT',
+    );
+    await query(`
+      UPDATE alan_memory_episodes
+      SET row_updated_at = COALESCE(row_updated_at, last_recalled_at, created_at)
+      WHERE row_updated_at IS NULL
     `);
     await query(`
       CREATE TABLE IF NOT EXISTS alan_memory_affective_traces (
@@ -318,8 +336,17 @@ export class StructuredMemoryPgStore {
         summary TEXT NOT NULL,
         created_at TEXT NOT NULL,
         source TEXT,
+        row_updated_at TEXT NOT NULL,
         PRIMARY KEY (workspace_key, id)
       )
+    `);
+    await query(
+      'ALTER TABLE alan_memory_affective_traces ADD COLUMN IF NOT EXISTS row_updated_at TEXT',
+    );
+    await query(`
+      UPDATE alan_memory_affective_traces
+      SET row_updated_at = COALESCE(row_updated_at, created_at)
+      WHERE row_updated_at IS NULL
     `);
     await query(`
       CREATE TABLE IF NOT EXISTS alan_memory_commitments (
@@ -332,8 +359,22 @@ export class StructuredMemoryPgStore {
         completed_at TEXT,
         source TEXT,
         last_reminded_at TEXT,
+        row_updated_at TEXT NOT NULL,
         PRIMARY KEY (workspace_key, id)
       )
+    `);
+    await query(
+      'ALTER TABLE alan_memory_commitments ADD COLUMN IF NOT EXISTS row_updated_at TEXT',
+    );
+    await query(`
+      UPDATE alan_memory_commitments
+      SET row_updated_at = COALESCE(
+        row_updated_at,
+        last_reminded_at,
+        completed_at,
+        created_at
+      )
+      WHERE row_updated_at IS NULL
     `);
     this.pgStructuredTablesReady = true;
   }
@@ -433,17 +474,20 @@ export class StructuredMemoryPgStore {
     for (const fact of snapshot.facts) {
       const prev = previousFacts.get(fact.id);
       if (prev && sameFact(prev, fact)) continue;
+      const rowUpdatedAt = rowUpdatedAtForFact(fact);
       await query(
         `INSERT INTO alan_memory_facts (
-          workspace_key, id, key, value, confidence, source, updated_at, expires_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          workspace_key, id, key, value, confidence, source, updated_at, expires_at, row_updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (workspace_key, id) DO UPDATE SET
           key = excluded.key,
           value = excluded.value,
           confidence = excluded.confidence,
           source = excluded.source,
           updated_at = excluded.updated_at,
-          expires_at = excluded.expires_at`,
+          expires_at = excluded.expires_at,
+          row_updated_at = excluded.row_updated_at
+        WHERE excluded.row_updated_at >= alan_memory_facts.row_updated_at`,
         [
           this.workspaceKey,
           fact.id,
@@ -453,14 +497,16 @@ export class StructuredMemoryPgStore {
           fact.source,
           fact.updated_at,
           fact.expires_at,
+          rowUpdatedAt,
         ],
       );
     }
     for (const prev of previous.facts) {
       if (currentFacts.has(prev.id)) continue;
+      const prevRowUpdatedAt = rowUpdatedAtForFact(prev);
       await query(
-        'DELETE FROM alan_memory_facts WHERE workspace_key = $1 AND id = $2',
-        [this.workspaceKey, prev.id],
+        'DELETE FROM alan_memory_facts WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+        [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
     }
 
@@ -469,17 +515,20 @@ export class StructuredMemoryPgStore {
     for (const episode of snapshot.episodes) {
       const prev = previousEpisodes.get(episode.id);
       if (prev && sameEpisode(prev, episode)) continue;
+      const rowUpdatedAt = rowUpdatedAtForEpisode(episode);
       await query(
         `INSERT INTO alan_memory_episodes (
-          workspace_key, id, summary, salience, tags, created_at, last_recalled_at, source
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          workspace_key, id, summary, salience, tags, created_at, last_recalled_at, source, row_updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (workspace_key, id) DO UPDATE SET
           summary = excluded.summary,
           salience = excluded.salience,
           tags = excluded.tags,
           created_at = excluded.created_at,
           last_recalled_at = excluded.last_recalled_at,
-          source = excluded.source`,
+          source = excluded.source,
+          row_updated_at = excluded.row_updated_at
+        WHERE excluded.row_updated_at >= alan_memory_episodes.row_updated_at`,
         [
           this.workspaceKey,
           episode.id,
@@ -489,14 +538,16 @@ export class StructuredMemoryPgStore {
           episode.created_at,
           episode.last_recalled_at,
           episode.source,
+          rowUpdatedAt,
         ],
       );
     }
     for (const prev of previous.episodes) {
       if (currentEpisodes.has(prev.id)) continue;
+      const prevRowUpdatedAt = rowUpdatedAtForEpisode(prev);
       await query(
-        'DELETE FROM alan_memory_episodes WHERE workspace_key = $1 AND id = $2',
-        [this.workspaceKey, prev.id],
+        'DELETE FROM alan_memory_episodes WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+        [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
     }
 
@@ -505,17 +556,20 @@ export class StructuredMemoryPgStore {
     for (const item of snapshot.affective) {
       const prev = previousAffective.get(item.id);
       if (prev && sameAffective(prev, item)) continue;
+      const rowUpdatedAt = rowUpdatedAtForAffective(item);
       await query(
         `INSERT INTO alan_memory_affective_traces (
-          workspace_key, id, emotion, valence, intensity, summary, created_at, source
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          workspace_key, id, emotion, valence, intensity, summary, created_at, source, row_updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         ON CONFLICT (workspace_key, id) DO UPDATE SET
           emotion = excluded.emotion,
           valence = excluded.valence,
           intensity = excluded.intensity,
           summary = excluded.summary,
           created_at = excluded.created_at,
-          source = excluded.source`,
+          source = excluded.source,
+          row_updated_at = excluded.row_updated_at
+        WHERE excluded.row_updated_at >= alan_memory_affective_traces.row_updated_at`,
         [
           this.workspaceKey,
           item.id,
@@ -525,14 +579,16 @@ export class StructuredMemoryPgStore {
           item.summary,
           item.created_at,
           item.source,
+          rowUpdatedAt,
         ],
       );
     }
     for (const prev of previous.affective) {
       if (currentAffective.has(prev.id)) continue;
+      const prevRowUpdatedAt = rowUpdatedAtForAffective(prev);
       await query(
-        'DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2',
-        [this.workspaceKey, prev.id],
+        'DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+        [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
     }
 
@@ -541,10 +597,11 @@ export class StructuredMemoryPgStore {
     for (const commitment of snapshot.commitments) {
       const prev = previousCommitments.get(commitment.id);
       if (prev && sameCommitment(prev, commitment)) continue;
+      const rowUpdatedAt = rowUpdatedAtForCommitment(commitment);
       await query(
         `INSERT INTO alan_memory_commitments (
-          workspace_key, id, content, due_at, status, created_at, completed_at, source, last_reminded_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          workspace_key, id, content, due_at, status, created_at, completed_at, source, last_reminded_at, row_updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
         ON CONFLICT (workspace_key, id) DO UPDATE SET
           content = excluded.content,
           due_at = excluded.due_at,
@@ -552,7 +609,9 @@ export class StructuredMemoryPgStore {
           created_at = excluded.created_at,
           completed_at = excluded.completed_at,
           source = excluded.source,
-          last_reminded_at = excluded.last_reminded_at`,
+          last_reminded_at = excluded.last_reminded_at,
+          row_updated_at = excluded.row_updated_at
+        WHERE excluded.row_updated_at >= alan_memory_commitments.row_updated_at`,
         [
           this.workspaceKey,
           commitment.id,
@@ -563,14 +622,16 @@ export class StructuredMemoryPgStore {
           commitment.completed_at,
           commitment.source,
           commitment.last_reminded_at,
+          rowUpdatedAt,
         ],
       );
     }
     for (const prev of previous.commitments) {
       if (currentCommitments.has(prev.id)) continue;
+      const prevRowUpdatedAt = rowUpdatedAtForCommitment(prev);
       await query(
-        'DELETE FROM alan_memory_commitments WHERE workspace_key = $1 AND id = $2',
-        [this.workspaceKey, prev.id],
+        'DELETE FROM alan_memory_commitments WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+        [this.workspaceKey, prev.id, prevRowUpdatedAt],
       );
     }
 
@@ -755,4 +816,35 @@ function sameStringArray(a: string[], b: string[]): boolean {
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+function rowUpdatedAtForFact(item: FactMemory): string {
+  return item.updated_at;
+}
+
+function rowUpdatedAtForEpisode(item: EpisodeMemory): string {
+  return maxIsoTimestamp(item.last_recalled_at, item.created_at) ?? item.created_at;
+}
+
+function rowUpdatedAtForAffective(item: AffectiveTraceMemory): string {
+  return item.created_at;
+}
+
+function rowUpdatedAtForCommitment(item: CommitmentMemory): string {
+  return maxIsoTimestamp(
+    item.last_reminded_at,
+    item.completed_at,
+    item.created_at,
+  ) ?? item.created_at;
+}
+
+function maxIsoTimestamp(...values: Array<string | null | undefined>): string | null {
+  let best: string | null = null;
+  for (const value of values) {
+    if (!value) continue;
+    if (best === null || value > best) {
+      best = value;
+    }
+  }
+  return best;
 }
