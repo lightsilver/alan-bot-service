@@ -170,4 +170,38 @@ describe('evaluateTriggers', () => {
     expect(commitment?.metadata?.trigger_rank).toBe(1);
     expect(emotion?.metadata?.trigger_rank).toBeGreaterThan(1);
   });
+
+  it('suppresses configured trigger types by goal policy', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.9, trust: 0.7 }),
+      hoursSinceLastInteraction: 10,
+      localHour: 14,
+      dueCommitments: [
+        { id: 9, content: '提醒用户支付账单', due_at: '2026-03-03T09:00:00.000Z' },
+      ],
+      suppressedTypes: ['commitment_due'],
+    });
+
+    expect(result.winner.type).toBe('emotion');
+    const commitment = result.candidates.find((c) => c.type === 'commitment_due');
+    expect(commitment?.fired).toBe(false);
+    expect(commitment?.metadata?.suppression_reason).toBe('goal_policy');
+  });
+
+  it('applies priority bias to change winner ordering', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.92, trust: 0.7 }),
+      hoursSinceLastInteraction: 9,
+      localHour: 14,
+      dueCommitments: [
+        { id: 5, content: '提醒用户准备明天会议', due_at: '2026-03-03T09:00:00.000Z' },
+      ],
+      priorityBiasByType: {
+        emotion: 2,
+      },
+    });
+
+    expect(result.winner.type).toBe('emotion');
+    expect(result.winner.metadata?.effective_priority).toBeGreaterThan(4);
+  });
 });

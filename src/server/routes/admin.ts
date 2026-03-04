@@ -141,6 +141,7 @@ export function adminRoutes(engine: AlanEngine) {
     now_iso?: string;
     local_hour?: number;
     hours_since_last_interaction?: number;
+    goal_user_id?: string;
     due_commitments?: Array<{
       id: number;
       content: string;

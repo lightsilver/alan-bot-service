@@ -33,6 +33,43 @@ function makeConfig(workspacePath: string): AlanConfig {
   };
 }
 
+function seedGoalConfig(workspacePath: string): void {
+  const internal = path.join(workspacePath, 'internal');
+  fs.mkdirSync(internal, { recursive: true });
+  fs.writeFileSync(
+    path.join(internal, 'goals.json'),
+    JSON.stringify({
+      baseline: {
+        primary_goal_id: 'companion_default',
+      },
+      goals: {
+        companion_default: {
+          id: 'companion_default',
+          enabled: true,
+          confidence_threshold: 0.7,
+          proactive: {
+            priority_bias_by_type: {
+              emotion: 0.2,
+            },
+          },
+        },
+        mission_focus_emotion: {
+          id: 'mission_focus_emotion',
+          enabled: true,
+          confidence_threshold: 0.7,
+          proactive: {
+            priority_bias_by_type: {
+              emotion: 2,
+            },
+            suppress_types: ['commitment_due'],
+          },
+        },
+      },
+    }, null, 2),
+    'utf-8',
+  );
+}
+
 describe('AlanEngine proactive sink', () => {
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'alan-engine-proactive-'));
@@ -229,6 +266,43 @@ describe('AlanEngine proactive sink', () => {
     expect(result.suppression_summary.total_suppressed).toBeGreaterThan(0);
     expect(result.suppression_summary.by_reason.quiet_hours).toBeGreaterThan(0);
     expect(result.suppression_summary.top_reason).toBe('quiet_hours');
+
+    engine.destroy();
+  });
+
+  it('applies active goal proactive policy during evaluation', () => {
+    seedGoalConfig(tmpDir);
+    const engine = new AlanEngine(
+      makeConfig(tmpDir),
+      { proactiveSink: { enqueue() {} } },
+    );
+    engine.setMissionGoals('user-42', {
+      primary_goal_id: 'mission_focus_emotion',
+    });
+
+    const result = engine.evaluateProactiveNow({
+      goal_user_id: 'user-42',
+      now_iso: '2026-03-05T14:00:00.000Z',
+      local_hour: 14,
+      hours_since_last_interaction: 10,
+      due_commitments: [
+        {
+          id: 101,
+          content: '提醒用户今天去运动',
+          due_at: '2026-03-05T08:00:00.000Z',
+        },
+      ],
+      emotion_override: {
+        longing: 0.92,
+        trust: 0.7,
+      },
+    });
+
+    expect(result.goal_context.user_id).toBe('user-42');
+    expect(result.goal_context.primary_goal_id).toBe('mission_focus_emotion');
+    expect(result.goal_context.suppress_types).toContain('commitment_due');
+    expect(result.winner.type).toBe('emotion');
+    expect(result.suppression_summary.by_reason.goal_policy).toBeGreaterThan(0);
 
     engine.destroy();
   });

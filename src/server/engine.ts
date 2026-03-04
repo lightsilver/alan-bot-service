@@ -77,6 +77,7 @@ export interface ProactiveEvaluateInput {
   hours_since_last_interaction?: number;
   due_commitments?: MemoryCommitmentSignal[];
   emotion_override?: Partial<EmotionSnapshot['current']>;
+  goal_user_id?: string;
 }
 
 export interface ProactiveEvaluateResult {
@@ -90,6 +91,14 @@ export interface ProactiveEvaluateResult {
     total_suppressed: number;
     by_reason: Record<string, number>;
     top_reason: string | null;
+  };
+  goal_context: {
+    user_id: string;
+    source: 'baseline' | 'mission';
+    primary_goal_id: string;
+    secondary_goal_id?: string;
+    priority_bias_by_type: Partial<Record<ActiveProactiveTriggerType, number>>;
+    suppress_types: ActiveProactiveTriggerType[];
   };
   policy: ProactiveRuntimePolicy;
 }
@@ -617,6 +626,13 @@ export class AlanEngine {
           content: item.content,
           due_at: item.due_at,
         }));
+    const goalUserId = typeof input.goal_user_id === 'string'
+      && input.goal_user_id.trim().length > 0
+      ? input.goal_user_id.trim()
+      : 'default';
+    const goalInfluence = this.goalRuntimeStore.getActiveProactiveInfluence(
+      goalUserId,
+    );
     const proactiveState = this.readProactiveState();
 
     const triggerEval = evaluateTriggers({
@@ -628,6 +644,8 @@ export class AlanEngine {
       lastTriggerAtByType: proactiveState.last_trigger_at,
       cooldownHoursByType: this.getTriggerCooldownHours(),
       quietHours: this.getQuietHoursPolicy(),
+      priorityBiasByType: goalInfluence.priority_bias_by_type,
+      suppressedTypes: goalInfluence.suppress_types,
     });
     const suppressionSummary = this.buildSuppressionSummary(
       triggerEval.candidates,
@@ -641,6 +659,14 @@ export class AlanEngine {
       winner: triggerEval.winner,
       candidates: triggerEval.candidates,
       suppression_summary: suppressionSummary,
+      goal_context: {
+        user_id: goalInfluence.user_id,
+        source: goalInfluence.source,
+        primary_goal_id: goalInfluence.primary_goal_id,
+        secondary_goal_id: goalInfluence.secondary_goal_id,
+        priority_bias_by_type: goalInfluence.priority_bias_by_type,
+        suppress_types: goalInfluence.suppress_types,
+      },
       policy: this.proactivePolicy,
     };
   }

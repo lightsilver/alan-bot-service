@@ -38,6 +38,11 @@ function seedConfig(workspacePath: string): void {
           id: 'pet_bonding',
           enabled: true,
           confidence_threshold: 0.7,
+          proactive: {
+            priority_bias_by_type: {
+              emotion: 1.5,
+            },
+          },
           completion: [
             {
               type: 'event_count',
@@ -51,6 +56,12 @@ function seedConfig(workspacePath: string): void {
           id: 'upsell_gift',
           enabled: true,
           confidence_threshold: 0.7,
+          proactive: {
+            priority_bias_by_type: {
+              idle: 0.8,
+            },
+            suppress_types: ['night_checkin'],
+          },
           completion: [
             {
               type: 'purchase_within_days',
@@ -245,5 +256,22 @@ describe('GoalRuntimeStore', () => {
     });
     expect(audit).toHaveLength(1);
     expect(audit[0]?.reason).toBe('mission_invalid_reset_to_baseline');
+  });
+
+  it('builds active proactive influence from primary and secondary goals', () => {
+    const store = new GoalRuntimeStore(tmpDir);
+    store.setMission('user-3', {
+      primary_goal_id: 'pet_bonding',
+      secondary_goal_id: 'upsell_gift',
+    });
+
+    const influence = store.getActiveProactiveInfluence('user-3');
+    expect(influence.user_id).toBe('user-3');
+    expect(influence.source).toBe('mission');
+    expect(influence.primary_goal_id).toBe('pet_bonding');
+    expect(influence.secondary_goal_id).toBe('upsell_gift');
+    expect(influence.priority_bias_by_type.emotion).toBe(1.5);
+    expect(influence.priority_bias_by_type.idle).toBe(0.4);
+    expect(influence.suppress_types).toContain('night_checkin');
   });
 });

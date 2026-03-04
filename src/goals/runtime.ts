@@ -3,6 +3,11 @@ import path from 'node:path';
 import type { TriggerType } from '../types/actions.js';
 
 export type GoalSource = 'baseline' | 'mission';
+export type ProactiveGoalTriggerType =
+  | 'emotion'
+  | 'idle'
+  | 'night_checkin'
+  | 'commitment_due';
 
 export interface GoalStack {
   source: GoalSource;
@@ -49,12 +54,18 @@ export interface GoalOnComplete {
   action?: 'switch_to_baseline' | 'disable_secondary' | 'none';
 }
 
+export interface GoalProactivePolicy {
+  priority_bias_by_type?: Partial<Record<ProactiveGoalTriggerType, number>>;
+  suppress_types?: ProactiveGoalTriggerType[];
+}
+
 export interface GoalDefinition {
   id: string;
   enabled?: boolean;
   confidence_threshold?: number;
   completion?: GoalCompletionRule[];
   on_complete?: GoalOnComplete;
+  proactive?: GoalProactivePolicy;
 }
 
 export interface GoalConfig {
@@ -112,6 +123,15 @@ export interface GoalSwapResult {
 export interface GoalAuditQuery {
   limit?: number;
   reason?: GoalAuditReason;
+}
+
+export interface ActiveGoalProactiveInfluence {
+  user_id: string;
+  source: GoalSource;
+  primary_goal_id: string;
+  secondary_goal_id?: string;
+  priority_bias_by_type: Partial<Record<ProactiveGoalTriggerType, number>>;
+  suppress_types: ProactiveGoalTriggerType[];
 }
 
 const DEFAULT_BASELINE_GOAL = 'user_delight';
@@ -302,6 +322,57 @@ export class GoalRuntimeStore {
     };
   }
 
+  getActiveProactiveInfluence(userId: string): ActiveGoalProactiveInfluence {
+    const config = this.loadConfig();
+    const state = this.loadState();
+    const entry = this.ensureUserState(userId, config, state);
+    this.saveState(state);
+
+    const primaryDef = config.goals?.[entry.active.primary_goal_id];
+    const secondaryDef = entry.active.secondary_goal_id
+      ? config.goals?.[entry.active.secondary_goal_id]
+      : undefined;
+
+    const biasByType: Partial<Record<ProactiveGoalTriggerType, number>> = {};
+    const suppressSet = new Set<ProactiveGoalTriggerType>();
+
+    const applyGoalPolicy = (
+      def: GoalDefinition | undefined,
+      weight: number,
+    ): void => {
+      if (!def || def.enabled === false) return;
+      const policy = def.proactive;
+      if (!policy) return;
+
+      const entries = Object.entries(policy.priority_bias_by_type ?? {}) as Array<
+        [ProactiveGoalTriggerType, number]
+      >;
+      for (const [type, bias] of entries) {
+        if (!this.isProactiveTriggerType(type)) continue;
+        if (!Number.isFinite(bias)) continue;
+        const prev = biasByType[type] ?? 0;
+        biasByType[type] = this.clampProactiveBias(prev + bias * weight);
+      }
+
+      for (const type of policy.suppress_types ?? []) {
+        if (!this.isProactiveTriggerType(type)) continue;
+        suppressSet.add(type);
+      }
+    };
+
+    applyGoalPolicy(primaryDef, 1);
+    applyGoalPolicy(secondaryDef, 0.5);
+
+    return {
+      user_id: userId,
+      source: entry.active.source,
+      primary_goal_id: entry.active.primary_goal_id,
+      secondary_goal_id: entry.active.secondary_goal_id,
+      priority_bias_by_type: biasByType,
+      suppress_types: Array.from(suppressSet),
+    };
+  }
+
   applyEvent(userId: string, event: GoalEvent): GoalApplyResult {
     const config = this.loadConfig();
     const state = this.loadState();
@@ -404,6 +475,18 @@ export class GoalRuntimeStore {
       return metaEvent.trim();
     }
     return event.trigger;
+  }
+
+  private isProactiveTriggerType(value: string): value is ProactiveGoalTriggerType {
+    return value === 'emotion'
+      || value === 'idle'
+      || value === 'night_checkin'
+      || value === 'commitment_due';
+  }
+
+  private clampProactiveBias(value: number): number {
+    if (!Number.isFinite(value)) return 0;
+    return Math.min(3, Math.max(-3, value));
   }
 
   private resolvePurchaseAt(event: GoalEvent): string | undefined {

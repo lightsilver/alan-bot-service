@@ -445,26 +445,8 @@ describe('api-v1 routes', () => {
       suppression_summary: {
         total_suppressed: number;
       };
-    }>;
-    expect(res.status).toBe(200);
-    expect(payload.ok).toBe(true);
-    expect(payload.data.status).toBe('ok');
-    expect(typeof payload.data.winner.type).toBe('string');
-    expect(payload.data.candidates.length).toBeGreaterThan(0);
-    expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
-  });
-
-  it('proxies proactive trigger evaluation GET API', async () => {
-    const app = createApiV1TestApp(engine);
-    const res = await app.request(
-      'http://local/api/v1/proactive/evaluate?local_hour=2&hours_since_last_interaction=4&emotion_longing=0.8',
-    );
-    const payload = await res.json() as Envelope<{
-      status: string;
-      winner: { type: string };
-      candidates: unknown[];
-      suppression_summary: {
-        total_suppressed: number;
+      goal_context: {
+        user_id: string;
       };
     }>;
     expect(res.status).toBe(200);
@@ -473,6 +455,32 @@ describe('api-v1 routes', () => {
     expect(typeof payload.data.winner.type).toBe('string');
     expect(payload.data.candidates.length).toBeGreaterThan(0);
     expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
+    expect(typeof payload.data.goal_context.user_id).toBe('string');
+  });
+
+  it('proxies proactive trigger evaluation GET API', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/proactive/evaluate?local_hour=2&hours_since_last_interaction=4&emotion_longing=0.8&goal_user_id=user-get-1',
+    );
+    const payload = await res.json() as Envelope<{
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
+      goal_context: {
+        user_id: string;
+      };
+    }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(typeof payload.data.winner.type).toBe('string');
+    expect(payload.data.candidates.length).toBeGreaterThan(0);
+    expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
+    expect(payload.data.goal_context.user_id).toBe('user-get-1');
   });
 
   it('reloads memory extraction profile via api-v1 admin route', async () => {

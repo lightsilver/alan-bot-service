@@ -12,7 +12,7 @@ export type TriggerType =
   | 'commitment_due'
   | 'none';
 
-type ActiveTriggerType = Exclude<TriggerType, 'none'>;
+export type ActiveTriggerType = Exclude<TriggerType, 'none'>;
 
 export interface MemoryCommitmentSignal {
   id: number;
@@ -51,6 +51,8 @@ export interface TriggerInput {
   lastTriggerAtByType?: Partial<Record<ActiveTriggerType, string>>;
   cooldownHoursByType?: Partial<Record<ActiveTriggerType, number>>;
   quietHours?: QuietHoursPolicy;
+  priorityBiasByType?: Partial<Record<ActiveTriggerType, number>>;
+  suppressedTypes?: ActiveTriggerType[];
 }
 
 const DEFAULT_COOLDOWN_HOURS: Record<ActiveTriggerType, number> = {
@@ -81,6 +83,20 @@ function noneCandidate(): TriggerCandidate {
     reason: 'No proactive trigger fired',
     suggestedAction: 'wait',
   };
+}
+
+function parsePriorityBias(
+  input: TriggerInput,
+  type: TriggerType,
+): number {
+  if (type === 'none') return 0;
+  const raw = input.priorityBiasByType?.[type];
+  if (!Number.isFinite(raw)) return 0;
+  return Number(raw);
+}
+
+function effectivePriority(input: TriggerInput, type: TriggerType): number {
+  return TRIGGER_PRIORITY[type] + parsePriorityBias(input, type);
 }
 
 function normalizedHour(hour: number): number {
@@ -199,6 +215,31 @@ function applyQuietHours(
   };
 }
 
+function applyGoalPolicySuppression(
+  candidate: TriggerCandidate,
+  input: TriggerInput,
+): TriggerCandidate {
+  if (!candidate.fired || candidate.type === 'none') return candidate;
+  if (candidate.suggestedAction !== 'message') return candidate;
+
+  const suppressed = new Set<ActiveTriggerType>(input.suppressedTypes ?? []);
+  if (!suppressed.has(candidate.type)) return candidate;
+
+  return {
+    ...candidate,
+    fired: false,
+    suggestedAction: 'wait',
+    confidence: Math.min(candidate.confidence, 0.2),
+    reason: `${candidate.reason}; suppressed by goal policy`,
+    metadata: {
+      ...(candidate.metadata ?? {}),
+      suppression_reason: 'goal_policy',
+      goal_policy_suppressed: true,
+      suppressed_trigger_type: candidate.type,
+    },
+  };
+}
+
 export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   const candidates: TriggerCandidate[] = [];
   const longing = clamp01(input.emotion.current.longing);
@@ -254,9 +295,12 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   const moderatedCandidates = cooledCandidates.map((candidate) =>
     applyQuietHours(candidate, input),
   );
+  const goalSuppressedCandidates = moderatedCandidates.map((candidate) =>
+    applyGoalPolicySuppression(candidate, input),
+  );
 
-  const ranked = [...moderatedCandidates].sort((a, b) => {
-    const priorityDiff = TRIGGER_PRIORITY[b.type] - TRIGGER_PRIORITY[a.type];
+  const ranked = [...goalSuppressedCandidates].sort((a, b) => {
+    const priorityDiff = effectivePriority(input, b.type) - effectivePriority(input, a.type);
     if (priorityDiff !== 0) return priorityDiff;
     return b.confidence - a.confidence;
   });
@@ -264,18 +308,20 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   ranked.forEach((candidate, index) => {
     rankByType.set(candidate.type, index + 1);
   });
-  const rankedCandidates = moderatedCandidates.map((candidate) => ({
+  const rankedCandidates = goalSuppressedCandidates.map((candidate) => ({
     ...candidate,
     metadata: {
       ...(candidate.metadata ?? {}),
       trigger_rank: rankByType.get(candidate.type),
+      priority_bias: parsePriorityBias(input, candidate.type),
+      effective_priority: effectivePriority(input, candidate.type),
     },
   }));
 
   const fired = rankedCandidates
     .filter((c) => c.fired)
     .sort((a, b) => {
-      const priorityDiff = TRIGGER_PRIORITY[b.type] - TRIGGER_PRIORITY[a.type];
+      const priorityDiff = effectivePriority(input, b.type) - effectivePriority(input, a.type);
       if (priorityDiff !== 0) return priorityDiff;
       return b.confidence - a.confidence;
     });
