@@ -790,34 +790,49 @@ function buildGoalContextFromMetadata(
   const secondary = typeof metadata?.goal_secondary === 'string'
     ? metadata.goal_secondary
     : undefined;
+  const normalizedSource = source === 'mission' || source === 'baseline'
+    ? source
+    : 'unknown';
   const lang = language ?? 'en';
   const templates: Record<'zh' | 'en' | 'ja', {
     title: string;
     source: string;
     primary: string;
     secondary: string;
-    guidance: string;
+    guidanceCommon: string;
+    guidanceMission: string;
+    guidanceBaseline: string;
+    guidanceFallback: string;
   }> = {
     zh: {
       title: '## 当前目标上下文',
       source: '来源',
       primary: '主目标',
       secondary: '辅目标',
-      guidance: '指导：优先满足主目标，辅目标只能温和辅助，不得破坏陪伴体验。',
+      guidanceCommon: '指导：优先满足主目标，辅目标只能温和辅助。',
+      guidanceMission: 'Mission模式：允许稍微更主动推进目标，但不得破坏信任或陪伴感。',
+      guidanceBaseline: 'Baseline模式：陪伴信任与情绪共鸣优先，避免交易导向的推动。',
+      guidanceFallback: '状态未知：保持稳健陪伴风格，避免目标表达过强。',
     },
     en: {
       title: '## Active Goal Context',
       source: 'source',
       primary: 'primary_goal',
       secondary: 'secondary_goal',
-      guidance: 'Guidance: prioritize primary goal; keep secondary subtle and non-intrusive.',
+      guidanceCommon: 'Guidance: prioritize primary goal; keep secondary subtle and non-intrusive.',
+      guidanceMission: 'Mission mode: you may be a bit more proactive, but do not break trust or companion tone.',
+      guidanceBaseline: 'Baseline mode: companion trust and emotional resonance come first; avoid transactional nudges.',
+      guidanceFallback: 'Unknown mode: stay conservative and companionship-first.',
     },
     ja: {
       title: '## 現在の目標コンテキスト',
       source: 'ソース',
       primary: '主目標',
       secondary: '副目標',
-      guidance: '指針: 主目標を優先し、副目標は控えめに補助する。',
+      guidanceCommon: '指針: 主目標を優先し、副目標は控えめに補助する。',
+      guidanceMission: 'Missionモード: やや積極的に目標へ寄せてもよいが、信頼と伴走感を損なわないこと。',
+      guidanceBaseline: 'Baselineモード: 信頼と感情的な寄り添いを最優先し、取引的な誘導は避ける。',
+      guidanceFallback: 'モード不明: 保守的に、伴走重視で振る舞う。',
     },
   };
   const tmpl = templates[lang] ?? templates.en;
@@ -829,7 +844,14 @@ function buildGoalContextFromMetadata(
   if (secondary && secondary.length > 0) {
     lines.push(`- ${tmpl.secondary}: ${secondary}`);
   }
-  lines.push(`- ${tmpl.guidance}`);
+  lines.push(`- ${tmpl.guidanceCommon}`);
+  if (normalizedSource === 'mission') {
+    lines.push(`- ${tmpl.guidanceMission}`);
+  } else if (normalizedSource === 'baseline') {
+    lines.push(`- ${tmpl.guidanceBaseline}`);
+  } else {
+    lines.push(`- ${tmpl.guidanceFallback}`);
+  }
   return lines.join('\n');
 }
 
