@@ -91,18 +91,25 @@ function parseDetailedCharacters(text: string): RawDetailedCharacter[] {
  */
 function parseSections(text: string): Record<string, string> {
   const sections: Record<string, string> = {};
-  const sectionPattern = /【([^】]+)】/g;
 
-  const sectionStarts: { key: string; index: number }[] = [];
+  // Only match 【...】 at line start (optionally preceded by whitespace/bullet)
+  // to avoid splitting on inline 【提示】 embedded in body text.
+  const sectionPattern = /^[ \t]*【([^】]+)】/gm;
+
+  const sectionStarts: { key: string; contentStart: number; matchStart: number }[] = [];
   let match: RegExpExecArray | null;
   while ((match = sectionPattern.exec(text)) !== null) {
-    sectionStarts.push({ key: match[1], index: match.index + match[0].length });
+    sectionStarts.push({
+      key: match[1],
+      contentStart: match.index + match[0].length,
+      matchStart: match.index,
+    });
   }
 
   for (let i = 0; i < sectionStarts.length; i++) {
-    const start = sectionStarts[i].index;
+    const start = sectionStarts[i].contentStart;
     const end = i + 1 < sectionStarts.length
-      ? text.lastIndexOf('【', sectionStarts[i + 1].index)
+      ? sectionStarts[i + 1].matchStart
       : text.length;
     sections[sectionStarts[i].key] = text.slice(start, end).trim();
   }
@@ -112,27 +119,12 @@ function parseSections(text: string): Record<string, string> {
 
 /**
  * Parse summary characters from table rows.
+ * @param detailedNames — English names already parsed as detailed characters, to skip duplicates.
  */
-function parseSummaryCharacters(text: string): RawSummaryCharacter[] {
+function parseSummaryCharacters(text: string, detailedNames: Set<string>): RawSummaryCharacter[] {
   const results: RawSummaryCharacter[] = [];
   // Find table rows that match: | Name (English) | core | complexity | charm |
   const tableRowPattern = /^\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|$/gm;
-
-  // Track which English names have detailed entries
-  const detailedNames = new Set([
-    'Lyra', 'Lin Wan', 'Roxy', 'Su Qinghe', 'Gu Shili',
-    'Leon Vance', 'Dante Moretti', 'Silvanus', 'Shen Yan',
-    'Elias',
-  ]);
-
-  // Detect orientation context
-  let currentOrientation = '';
-  const lines = text.split('\n');
-  for (const line of lines) {
-    if (line.includes('面向男性') || line.includes('For Male')) currentOrientation = 'male-oriented';
-    if (line.includes('面向女性') || line.includes('For Female')) currentOrientation = 'female-oriented';
-    if (line.includes('LGBT') || line.includes('Gay/Les')) currentOrientation = 'lgbt';
-  }
 
   let match: RegExpExecArray | null;
   while ((match = tableRowPattern.exec(text)) !== null) {
@@ -148,8 +140,8 @@ function parseSummaryCharacters(text: string): RawSummaryCharacter[] {
     // Strip orientation suffix: "Ash - Non-B" → "Ash", "Dorian - G" → "Dorian"
     const english = nameMatch[2].replace(/\s*-\s*(?:G|L|Non-B|Non)$/i, '').trim();
 
-    // Skip if this character has a detailed section
-    if (detailedNames.has(english)) continue;
+    // Skip if this character has a detailed section (check both English and Chinese names)
+    if (detailedNames.has(english) || detailedNames.has(chinese)) continue;
 
     // Detect orientation from suffix (G, L, Non-B)
     let orientation = '';
@@ -451,8 +443,6 @@ function buildSummaryCharacter(raw: RawSummaryCharacter): CharacterResult {
     detected_language: 'zh',
   };
 
-  // Simple first_mes from fatal charm description
-  const charmClean = raw.fatalCharm.replace(/["""]/g, '').trim();
   const firstMes = `*${raw.chineseName}出现在你面前。*\n\n"……"`;
   const altGreeting = `*${raw.chineseName}注意到了你。那双眼睛似乎在打量着什么。*`;
 
@@ -732,9 +722,17 @@ async function main() {
   console.log(`\n[batch-extract] Reading: ${resolvedInput}`);
   const text = fs.readFileSync(resolvedInput, 'utf-8');
 
-  // Parse characters
+  // Parse characters — detailed first, then use their names to deduplicate summary table
   const detailed = parseDetailedCharacters(text);
-  const summary = parseSummaryCharacters(text);
+  const detailedNames = new Set<string>();
+  for (const d of detailed) {
+    // Include all name variants: "Shen Yan / Elias" → both "Shen Yan" and "Elias"
+    for (const part of d.englishName.split('/')) {
+      detailedNames.add(part.trim());
+    }
+    detailedNames.add(d.chineseName);
+  }
+  const summary = parseSummaryCharacters(text, detailedNames);
   console.log(`[batch-extract] Found ${detailed.length} detailed + ${summary.length} summary characters`);
 
   // Build all characters
@@ -832,6 +830,7 @@ async function main() {
     for (const r of withErrors) {
       console.log(`  - ${r.name}: ${r.error || r.validation.errors.map(e => e.message).join('; ')}`);
     }
+    process.exitCode = 1;
   }
 
   console.log('');
