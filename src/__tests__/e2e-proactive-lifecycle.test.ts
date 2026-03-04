@@ -395,6 +395,7 @@ describe('Proactive scheduler lifecycle E2E', () => {
 
   it('after emotional chat, proactive interval is shorter', async () => {
     vi.useFakeTimers();
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
     // Engine A: baseline (no prior chat)
     const { heartbeatCalls: hbA } = installMocks();
@@ -432,6 +433,7 @@ describe('Proactive scheduler lifecycle E2E', () => {
     expect(chatInterval).toBeLessThan(baselineInterval);
 
     engineB.destroy();
+    randomSpy.mockRestore();
     try { fs.rmSync(tmpDirB, { recursive: true, force: true }); } catch {}
   });
 

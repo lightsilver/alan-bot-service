@@ -27,12 +27,17 @@ import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './routes/models.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
 import { evaluateTriggers } from '../proactive/triggers.js';
-import type { TriggerType } from '../proactive/triggers.js';
+import type {
+  TriggerType,
+  MemoryCommitmentSignal,
+  TriggerEvaluation,
+} from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
 import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
+import type { EmotionSnapshot } from '../types/index.js';
 
 export interface ProactiveMessageSink {
   enqueue(msg: {
@@ -64,6 +69,24 @@ export interface ProactiveRuntimePolicy {
     allow_types: ActiveProactiveTriggerType[];
   };
   updated_at?: string;
+}
+
+export interface ProactiveEvaluateInput {
+  now_iso?: string;
+  local_hour?: number;
+  hours_since_last_interaction?: number;
+  due_commitments?: MemoryCommitmentSignal[];
+  emotion_override?: Partial<EmotionSnapshot['current']>;
+}
+
+export interface ProactiveEvaluateResult {
+  now_iso: string;
+  local_hour: number;
+  hours_since_last_interaction: number;
+  due_commitments_count: number;
+  winner: TriggerEvaluation['winner'];
+  candidates: TriggerEvaluation['candidates'];
+  policy: ProactiveRuntimePolicy;
 }
 
 type ProactivePolicyPatch = {
@@ -569,6 +592,50 @@ export class AlanEngine {
     }
   }
 
+  evaluateProactiveNow(
+    input: ProactiveEvaluateInput = {},
+  ): ProactiveEvaluateResult {
+    const now = this.resolveNow(input.now_iso);
+    const nowIso = now.toISOString();
+    const emotion = this.buildEvaluationEmotion(nowIso, input.emotion_override);
+    const hoursSinceLastInteraction = this.resolveHoursSinceLastInteraction(
+      now,
+      emotion,
+      input.hours_since_last_interaction,
+    );
+    const localHour = this.resolveLocalHour(now, input.local_hour);
+    const dueCommitments = input.due_commitments
+      ?? this.structuredMemoryStore
+        .getDueCommitmentsForReminder(nowIso, 5, 6)
+        .map((item) => ({
+          id: item.id,
+          content: item.content,
+          due_at: item.due_at,
+        }));
+    const proactiveState = this.readProactiveState();
+
+    const triggerEval = evaluateTriggers({
+      emotion,
+      hoursSinceLastInteraction,
+      localHour,
+      dueCommitments,
+      nowIso,
+      lastTriggerAtByType: proactiveState.last_trigger_at,
+      cooldownHoursByType: this.getTriggerCooldownHours(),
+      quietHours: this.getQuietHoursPolicy(),
+    });
+
+    return {
+      now_iso: nowIso,
+      local_hour: localHour,
+      hours_since_last_interaction: hoursSinceLastInteraction,
+      due_commitments_count: dueCommitments.length,
+      winner: triggerEval.winner,
+      candidates: triggerEval.candidates,
+      policy: this.proactivePolicy,
+    };
+  }
+
   updateProactivePolicy(
     patch: ProactivePolicyPatch,
     metadata?: { actor?: string; reason?: string },
@@ -683,16 +750,11 @@ export class AlanEngine {
             content: item.content,
             due_at: item.due_at,
           }));
-
-        const triggerEval = evaluateTriggers({
-          emotion: emotionState,
-          hoursSinceLastInteraction,
-          localHour,
-          dueCommitments,
-          nowIso,
-          lastTriggerAtByType: proactiveState.last_trigger_at,
-          cooldownHoursByType: this.getTriggerCooldownHours(),
-          quietHours: this.getQuietHoursPolicy(),
+        const triggerEval = this.evaluateProactiveNow({
+          now_iso: nowIso,
+          local_hour: localHour,
+          hours_since_last_interaction: hoursSinceLastInteraction,
+          due_commitments: dueCommitments,
         });
 
         if (
@@ -808,6 +870,57 @@ export class AlanEngine {
     }
 
     console.log(`[alan-engine] proactive scheduler started (adaptive interval)`);
+  }
+
+  private resolveNow(nowIso?: string): Date {
+    if (!nowIso) return new Date();
+    const parsed = new Date(nowIso);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+    return new Date();
+  }
+
+  private buildEvaluationEmotion(
+    nowIso: string,
+    override?: Partial<EmotionSnapshot['current']>,
+  ): EmotionSnapshot {
+    const base = this.getSchedulingEmotionSnapshot(nowIso);
+    if (!override || Object.keys(override).length === 0) return base;
+    return {
+      ...base,
+      current: {
+        ...base.current,
+        joy: this.clamp01(override.joy, base.current.joy),
+        sadness: this.clamp01(override.sadness, base.current.sadness),
+        anger: this.clamp01(override.anger, base.current.anger),
+        anxiety: this.clamp01(override.anxiety, base.current.anxiety),
+        longing: this.clamp01(override.longing, base.current.longing),
+        trust: this.clamp01(override.trust, base.current.trust),
+      },
+    };
+  }
+
+  private resolveHoursSinceLastInteraction(
+    now: Date,
+    emotion: EmotionSnapshot,
+    overrideHours?: number,
+  ): number {
+    if (typeof overrideHours === 'number' && Number.isFinite(overrideHours)) {
+      return Math.max(0, overrideHours);
+    }
+    const lastInteraction = new Date(emotion.last_interaction);
+    return Math.max(
+      0,
+      (now.getTime() - lastInteraction.getTime()) / 3_600_000,
+    );
+  }
+
+  private resolveLocalHour(now: Date, overrideLocalHour?: number): number {
+    if (typeof overrideLocalHour === 'number' && Number.isFinite(overrideLocalHour)) {
+      return this.normalizeHour(overrideLocalHour, 12);
+    }
+    const timezoneOffset = this.config.proactive_timezone_offset_hours
+      ?? -(now.getTimezoneOffset() / 60);
+    return this.normalizeHour(now.getUTCHours() + timezoneOffset, now.getUTCHours());
   }
 
   private defaultProactivePolicy(): ProactiveRuntimePolicy {

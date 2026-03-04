@@ -179,6 +179,29 @@ function makeEngineStub(
       return proactivePolicyState;
     }),
     getProactivePolicyAudit: vi.fn((limit = 20) => proactiveAudit.slice(0, limit)),
+    evaluateProactiveNow: vi.fn(() => ({
+      now_iso: '2026-03-05T02:00:00.000Z',
+      local_hour: 2,
+      hours_since_last_interaction: 4,
+      due_commitments_count: 0,
+      winner: {
+        type: 'idle',
+        fired: true,
+        confidence: 0.78,
+        reason: 'idle gap=4h',
+        suggestedAction: 'message',
+      },
+      candidates: [
+        {
+          type: 'idle',
+          fired: true,
+          confidence: 0.78,
+          reason: 'idle gap=4h',
+          suggestedAction: 'message',
+        },
+      ],
+      policy: proactivePolicyState,
+    })),
     emotionStore: new EmotionStateStore(),
     structuredMemoryStore,
     getMemoryExtractionProfileInfo: vi.fn(() => ({
@@ -715,6 +738,31 @@ describe('adminRoutes quick eval', () => {
     expect(auditBody.status).toBe('ok');
     expect(auditBody.entries[0]?.template_id).toBe('quiet_mode');
     expect(auditBody.entries[0]?.actor).toBe('ops');
+  });
+
+  it('evaluates proactive trigger candidates via admin endpoint', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/proactive/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        now_iso: '2026-03-05T02:00:00.000Z',
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+    };
+    expect(body.status).toBe('ok');
+    expect(typeof body.winner.type).toBe('string');
+    expect(body.candidates.length).toBeGreaterThan(0);
   });
 });
 

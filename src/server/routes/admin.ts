@@ -137,6 +137,21 @@ export function adminRoutes(engine: AlanEngine) {
     reason?: string;
   };
 
+  type ProactiveEvaluateBody = {
+    now_iso?: string;
+    local_hour?: number;
+    hours_since_last_interaction?: number;
+    due_commitments?: Array<{
+      id: number;
+      content: string;
+      due_at: string | null;
+    }>;
+    emotion_override?: Partial<Record<
+      'joy' | 'sadness' | 'anger' | 'anxiety' | 'longing' | 'trust',
+      number
+    >>;
+  };
+
   function resolveUserId(raw: string | undefined): string {
     if (!raw) return 'default';
     const normalized = raw.trim();
@@ -463,6 +478,17 @@ export function adminRoutes(engine: AlanEngine) {
       status: 'ok',
       entries,
       total: entries.length,
+    });
+  });
+
+  app.post('/admin/proactive/evaluate', async (c) => {
+    const body = await c.req.json<ProactiveEvaluateBody>().catch(
+      () => ({}) as ProactiveEvaluateBody,
+    );
+    const result = engine.evaluateProactiveNow(body);
+    return c.json({
+      status: 'ok',
+      ...result,
     });
   });
 

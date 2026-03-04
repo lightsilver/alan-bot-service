@@ -427,6 +427,29 @@ describe('api-v1 routes', () => {
     expect(auditPayload.data.entries[0]?.actor).toBe('ops');
   });
 
+  it('proxies proactive trigger evaluation API', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/proactive/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        now_iso: '2026-03-05T02:00:00.000Z',
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+    }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(typeof payload.data.winner.type).toBe('string');
+    expect(payload.data.candidates.length).toBeGreaterThan(0);
+  });
+
   it('reloads memory extraction profile via api-v1 admin route', async () => {
     const app = createApiV1TestApp(engine);
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');

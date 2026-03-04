@@ -178,4 +178,33 @@ describe('AlanEngine proactive sink', () => {
 
     engine.destroy();
   });
+
+  it('evaluates proactive triggers with current runtime policy', () => {
+    const engine = new AlanEngine(
+      makeConfig(tmpDir),
+      { proactiveSink: { enqueue() {} } },
+    );
+
+    const nowIso = '2026-03-05T02:00:00.000Z';
+    const result = engine.evaluateProactiveNow({
+      now_iso: nowIso,
+      local_hour: 2,
+      hours_since_last_interaction: 6,
+      due_commitments: [
+        {
+          id: 12,
+          content: '提醒明早面试',
+          due_at: '2026-03-04T23:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(result.now_iso).toBe(nowIso);
+    expect(result.winner.type).toBeDefined();
+    expect(Array.isArray(result.candidates)).toBe(true);
+    expect(result.candidates.length).toBeGreaterThan(0);
+    expect(result.policy.quiet_hours.enabled).toBe(true);
+
+    engine.destroy();
+  });
 });
