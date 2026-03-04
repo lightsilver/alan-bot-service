@@ -15,7 +15,7 @@ This repo now provides:
 
 `E2E` is now the PR-required fast gate:
 
-- eval-harness gate exit-code verification (`0/11/12/13`)
+- eval-harness gate exit-code verification (`0/11/12/13/14`)
 - critical unit checks
 - contract checks
 - backend smoke e2e

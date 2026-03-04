@@ -5,7 +5,10 @@ import type {
   CompanionDeltaThresholds,
   PrimaryMetricThresholds,
 } from '../companion-summary.js';
-import { decideGateExitCode } from '../gate-exit-policy.js';
+import {
+  type GateMode,
+  decideGateExitCodeByMode,
+} from '../gate-exit-policy.js';
 import type { SecondaryMetricThresholds } from '../secondary-metrics.js';
 import { runAlanSTSuite, type SuiteScenario } from '../suite-eval.js';
 import {
@@ -90,6 +93,7 @@ function usageAndExit(): never {
       + '[--secondary-proactive-threshold <n>] '
       + '[--secondary-hesitate-threshold <n>] '
       + '[--output <dir>] '
+      + '[--gate-mode core|strict] '
       + '[--exit-on-gate-fail]',
   );
   process.exit(1);
@@ -98,6 +102,7 @@ function usageAndExit(): never {
 async function main() {
   const args = parseArgs(process.argv);
   const exitOnGateFail = hasFlag(process.argv, '--exit-on-gate-fail');
+  const gateMode = parseGateMode(args['gate-mode']);
   const includeNsfw = hasFlag(process.argv, '--include-nsfw');
 
   const cardIndexPath = args['card-index'];
@@ -151,6 +156,7 @@ async function main() {
   console.log(`Scenarios: ${scenarios.length}`);
   console.log(`Alan URL: ${alanUrl}`);
   console.log(`ST URL: ${stUrl} (mode=${stMode})`);
+  console.log(`Gate mode: ${gateMode}`);
   if (thresholdProfilePath) {
     console.log(`Threshold profile: ${thresholdProfilePath}`);
   }
@@ -201,10 +207,11 @@ async function main() {
   console.log(`\nArtifacts: ${suite.suite_dir}`);
 
   if (exitOnGateFail) {
-    const decision = decideGateExitCode(
-      suite.summary.overall.primary_pass_all,
-      suite.summary.overall.secondary_pass_all,
-    );
+    const decision = decideGateExitCodeByMode(gateMode, {
+      primaryPass: suite.summary.overall.primary_pass_all,
+      secondaryPass: suite.summary.overall.secondary_pass_all,
+      fullPass: suite.summary.overall.full_pass_all,
+    });
     console.log(
       `Gate exit policy: code=${decision.code} reason=${decision.reason}`,
     );
@@ -246,6 +253,12 @@ function parseCsv(raw: string | undefined): string[] | undefined {
     .map((v) => v.trim())
     .filter((v) => v.length > 0);
   return values.length > 0 ? values : undefined;
+}
+
+function parseGateMode(raw: string | undefined): GateMode {
+  if (!raw) return 'core';
+  if (raw === 'core' || raw === 'strict') return raw;
+  throw new Error(`Unsupported --gate-mode: ${raw}`);
 }
 
 function parsePrimaryThresholdOverrides(

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GATE_EXIT_CODES,
   decideGateExitCode,
+  decideGateExitCodeByMode,
 } from '../gate-exit-policy.js';
 
 describe('gate exit policy', () => {
@@ -30,6 +31,39 @@ describe('gate exit policy', () => {
     expect(decideGateExitCode(false, false)).toEqual({
       code: GATE_EXIT_CODES.both_failed,
       reason: 'both_failed',
+    });
+  });
+
+  it('strict mode keeps core failure precedence', () => {
+    expect(decideGateExitCodeByMode('strict', {
+      primaryPass: false,
+      secondaryPass: true,
+      fullPass: true,
+    })).toEqual({
+      code: GATE_EXIT_CODES.primary_failed,
+      reason: 'primary_failed',
+    });
+  });
+
+  it('strict mode returns full_failed when core passes but full fails', () => {
+    expect(decideGateExitCodeByMode('strict', {
+      primaryPass: true,
+      secondaryPass: true,
+      fullPass: false,
+    })).toEqual({
+      code: GATE_EXIT_CODES.full_failed,
+      reason: 'full_failed',
+    });
+  });
+
+  it('core mode ignores full pass status', () => {
+    expect(decideGateExitCodeByMode('core', {
+      primaryPass: true,
+      secondaryPass: true,
+      fullPass: false,
+    })).toEqual({
+      code: GATE_EXIT_CODES.pass,
+      reason: 'pass',
     });
   });
 });

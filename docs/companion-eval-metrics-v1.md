@@ -86,6 +86,7 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --st-url <st_api_url> \
   --companion-judge-url <judge_api_url> \
   --companion-judge-model <model> \
+  --gate-mode strict \
   --exit-on-gate-fail \
   --threshold-profile docs/examples/eval-threshold-profile.example.json \
   --primary-felt-understood-threshold 0 \
@@ -111,6 +112,7 @@ node --import tsx src/testing/cli/run-alan-st-suite.ts \
   --companion-judge-url <judge_api_url> \
   --scenario-file docs/examples/eval-scenarios.example.json \
   --threshold-profile docs/examples/eval-threshold-profile.example.json \
+  --gate-mode strict \
   --max-cards 12 \
   --seed 20260304 \
   --exit-on-gate-fail
@@ -132,6 +134,7 @@ ST_URL=<st_api_url> \
 COMPANION_JUDGE_URL=<judge_api_url> \
 JUDGE_MODEL=<model> \
 THRESHOLD_PROFILE=docs/examples/eval-threshold-profile.example.json \
+GATE_MODE=core \
 PRIMARY_FELT_UNDERSTOOD_THRESHOLD=0 \
 PRIMARY_CONTINUE_CHAT_THRESHOLD=0 \
 PRIMARY_CHARACTER_THRESHOLD=0 \
@@ -171,12 +174,18 @@ Threshold profile support:
 2. CLI threshold flags override profile values on the same axis.
 3. Missing axes fall back to built-in defaults.
 
+Gate mode:
+
+1. `core` (default): primary + secondary gates
+2. `strict`: primary + secondary + full companion gate
+
 Gate exit code policy (`--exit-on-gate-fail` or `FAIL_ON_GATE=1` in smoke):
 
 1. `0`: all gates pass
 2. `11`: primary gate failed
 3. `12`: secondary gate failed
 4. `13`: primary + secondary both failed
+5. `14`: full companion gate failed (strict mode only)
 
 You can run deterministic exit-code verification with local mock endpoints:
 
@@ -184,12 +193,13 @@ You can run deterministic exit-code verification with local mock endpoints:
 bash scripts/verify-gate-exit-codes.sh
 ```
 
-This script asserts four scenarios and expected process exit codes:
+This script asserts five scenarios and expected process exit codes:
 
 1. pass -> `0`
 2. primary fail -> `11`
 3. secondary fail -> `12`
 4. both fail -> `13`
+5. strict full fail -> `14`
 
 Secondary metrics (objective heuristics) now included in bundle comparison:
 
