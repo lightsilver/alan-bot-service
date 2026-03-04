@@ -96,6 +96,12 @@ This command writes a reproducible bundle:
 4. `comparison.json`
 5. `summary.md`
 
+Secondary metrics (objective heuristics) now included in bundle comparison:
+
+1. `memory_continuity_correctness`
+2. `proactive_timing_naturalness`
+3. `suppress_hesitate_realism`
+
 For quick smoke mode (`run-test --fast`), use a fixed seed to make card
 sampling deterministic:
 

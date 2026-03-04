@@ -17,6 +17,15 @@ import type { CompanionJudgeConfig } from './companion-judge.js';
 import { runCompanionEvaluation, runTests } from './test-runner.js';
 import type { STClientConfig } from './st-client.js';
 import type { CompanionVerdict, TestPlan, TestResult } from './types.js';
+import {
+  DEFAULT_SECONDARY_DELTA_THRESHOLDS,
+  compareSecondaryMetrics,
+  passesSecondaryGate,
+  summarizeSecondaryMetrics,
+  type SecondaryMetricThresholds,
+  type SecondaryMetrics,
+  type SecondaryMetricsComparison,
+} from './secondary-metrics.js';
 
 export interface ReproManifest {
   schema_version: 'alan.eval-harness.ab.v1';
@@ -49,6 +58,7 @@ export interface SystemRunArtifacts {
   results: TestResult[];
   companion_verdicts: CompanionVerdict[];
   companion_summary: CompanionSummary;
+  secondary_metrics: SecondaryMetrics;
 }
 
 export interface AlanSTComparisonBundle {
@@ -61,6 +71,9 @@ export interface AlanSTComparisonBundle {
     primary: PrimaryCompanionComparison;
     primary_pass: boolean;
     full: CompanionSummaryComparison;
+    secondary: SecondaryMetricsComparison;
+    secondary_pass: boolean;
+    secondary_failed_axes: Array<keyof SecondaryMetricThresholds>;
   };
   files: Record<string, string>;
 }
@@ -75,6 +88,7 @@ export interface AlanSTComparisonConfig {
   parallel?: number;
   timeoutMs?: number;
   thresholds?: CompanionDeltaThresholds;
+  secondaryThresholds?: SecondaryMetricThresholds;
 }
 
 export async function runAlanSTComparison(
@@ -134,12 +148,19 @@ export async function runAlanSTComparison(
 
   const alanSummary = summarizeCompanionVerdicts(alanVerdicts);
   const stSummary = summarizeCompanionVerdicts(stVerdicts);
+  const alanSecondary = summarizeSecondaryMetrics(alanResults);
+  const stSecondary = summarizeSecondaryMetrics(stResults);
 
   const primaryComparison = comparePrimaryCompanionMetrics(alanSummary, stSummary);
   const fullComparison = compareCompanionSummaries(
     stSummary,
     alanSummary,
     config.thresholds,
+  );
+  const secondaryComparison = compareSecondaryMetrics(alanSecondary, stSecondary);
+  const secondaryGate = passesSecondaryGate(
+    secondaryComparison,
+    config.secondaryThresholds ?? DEFAULT_SECONDARY_DELTA_THRESHOLDS,
   );
   const primaryPass = (
     primaryComparison.delta_alan_minus_st.felt_understood >= 0
@@ -156,8 +177,13 @@ export async function runAlanSTComparison(
     stVerdicts,
     alanSummary,
     stSummary,
+    alanSecondary,
+    stSecondary,
     primaryComparison,
     fullComparison,
+    secondaryComparison,
+    secondaryPass: secondaryGate.pass,
+    secondaryFailedAxes: secondaryGate.failed_axes,
     primaryPass,
   });
 
@@ -170,17 +196,22 @@ export async function runAlanSTComparison(
       results: alanResults,
       companion_verdicts: alanVerdicts,
       companion_summary: alanSummary,
+      secondary_metrics: alanSecondary,
     },
     st: {
       target: 'st',
       results: stResults,
       companion_verdicts: stVerdicts,
       companion_summary: stSummary,
+      secondary_metrics: stSecondary,
     },
     comparison: {
       primary: primaryComparison,
       primary_pass: primaryPass,
       full: fullComparison,
+      secondary: secondaryComparison,
+      secondary_pass: secondaryGate.pass,
+      secondary_failed_axes: secondaryGate.failed_axes,
     },
     files: outputFiles,
   };
@@ -197,8 +228,13 @@ function writeBundleFiles(
     stVerdicts: CompanionVerdict[];
     alanSummary: CompanionSummary;
     stSummary: CompanionSummary;
+    alanSecondary: SecondaryMetrics;
+    stSecondary: SecondaryMetrics;
     primaryComparison: PrimaryCompanionComparison;
     fullComparison: CompanionSummaryComparison;
+    secondaryComparison: SecondaryMetricsComparison;
+    secondaryPass: boolean;
+    secondaryFailedAxes: Array<keyof SecondaryMetricThresholds>;
     primaryPass: boolean;
   },
 ): Record<string, string> {
@@ -227,16 +263,32 @@ function writeBundleFiles(
     'st.companion.summary.json',
     data.stSummary,
   );
+  files.alan_secondary_metrics = writeJson(
+    runDir,
+    'alan.secondary.metrics.json',
+    data.alanSecondary,
+  );
+  files.st_secondary_metrics = writeJson(
+    runDir,
+    'st.secondary.metrics.json',
+    data.stSecondary,
+  );
   files.comparison = writeJson(runDir, 'comparison.json', {
     primary: data.primaryComparison,
     primary_pass: data.primaryPass,
     full: data.fullComparison,
+    secondary: data.secondaryComparison,
+    secondary_pass: data.secondaryPass,
+    secondary_failed_axes: data.secondaryFailedAxes,
   });
   files.summary_markdown = writeMarkdown(runDir, {
     runId: data.manifest.run_id,
     primaryComparison: data.primaryComparison,
     primaryPass: data.primaryPass,
     fullComparison: data.fullComparison,
+    secondaryComparison: data.secondaryComparison,
+    secondaryPass: data.secondaryPass,
+    secondaryFailedAxes: data.secondaryFailedAxes,
   });
   return files;
 }
@@ -254,8 +306,12 @@ function writeMarkdown(
     primaryComparison: PrimaryCompanionComparison;
     primaryPass: boolean;
     fullComparison: CompanionSummaryComparison;
+    secondaryComparison: SecondaryMetricsComparison;
+    secondaryPass: boolean;
+    secondaryFailedAxes: Array<keyof SecondaryMetricThresholds>;
   },
 ): string {
+  const s = data.secondaryComparison.delta_alan_minus_st;
   const md = [
     `# Alan/ST API-first Comparison ${data.runId}`,
     '',
@@ -271,6 +327,15 @@ function writeMarkdown(
     '',
     `- pass: ${data.fullComparison.pass}`,
     `- failed_axes: ${data.fullComparison.failed_axes.join(', ') || '(none)'}`,
+    '',
+    '## Secondary Metrics Gate (Objective Heuristics)',
+    '',
+    `- memory_continuity_correctness (Alan-ST): ${s.memory_continuity_correctness}`,
+    `- proactive_timing_naturalness (Alan-ST): ${s.proactive_timing_naturalness}`,
+    `- suppress_hesitate_realism (Alan-ST): ${s.suppress_hesitate_realism}`,
+    `- secondary_overall (Alan-ST): ${s.secondary_overall}`,
+    `- secondary_pass: ${data.secondaryPass}`,
+    `- secondary_failed_axes: ${data.secondaryFailedAxes.join(', ') || '(none)'}`,
     '',
   ].join('\n');
 

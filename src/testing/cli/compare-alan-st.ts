@@ -95,6 +95,21 @@ async function main() {
   console.log(`- character_distinctiveness: ${d.character_distinctiveness}`);
   console.log(`- primary_overall: ${d.primary_overall}`);
   console.log(`- primary_pass: ${bundle.comparison.primary_pass}`);
+
+  const s = bundle.comparison.secondary.delta_alan_minus_st;
+  console.log('\nSecondary deltas (Alan - ST):');
+  console.log(
+    `- memory_continuity_correctness: ${s.memory_continuity_correctness}`,
+  );
+  console.log(`- proactive_timing_naturalness: ${s.proactive_timing_naturalness}`);
+  console.log(`- suppress_hesitate_realism: ${s.suppress_hesitate_realism}`);
+  console.log(`- secondary_overall: ${s.secondary_overall}`);
+  console.log(`- secondary_pass: ${bundle.comparison.secondary_pass}`);
+  if (bundle.comparison.secondary_failed_axes.length > 0) {
+    console.log(
+      `- secondary_failed_axes: ${bundle.comparison.secondary_failed_axes.join(', ')}`,
+    );
+  }
   console.log(`\nArtifacts: ${bundle.run_dir}`);
 }
 

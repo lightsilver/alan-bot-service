@@ -57,8 +57,14 @@ describe('runAlanSTComparison', () => {
           replies: [
             {
               prompt: 'Hello',
-              reply: 'Alan reply',
+              reply: 'Hello back. I remember you said your name is Aning. How are you now?',
               latency_ms: 120,
+              tokens: { input: 10, output: 12 },
+            },
+            {
+              prompt: 'Do you remember my name?',
+              reply: 'Yes, Aning. Hmm... I am still here with you.',
+              latency_ms: 130,
               tokens: { input: 10, output: 12 },
             },
           ],
@@ -73,8 +79,14 @@ describe('runAlanSTComparison', () => {
           replies: [
             {
               prompt: 'Hello',
-              reply: 'ST reply',
+              reply: 'ST reply.',
               latency_ms: 100,
+              tokens: { input: 10, output: 8 },
+            },
+            {
+              prompt: 'Do you remember my name?',
+              reply: 'You should calm down now.',
+              latency_ms: 110,
               tokens: { input: 10, output: 8 },
             },
           ],
@@ -130,10 +142,14 @@ describe('runAlanSTComparison', () => {
     expect(fs.existsSync(bundle.files.plan_snapshot)).toBe(true);
     expect(fs.existsSync(bundle.files.comparison)).toBe(true);
     expect(fs.existsSync(bundle.files.summary_markdown)).toBe(true);
+    expect(fs.existsSync(bundle.files.alan_secondary_metrics)).toBe(true);
+    expect(fs.existsSync(bundle.files.st_secondary_metrics)).toBe(true);
+    expect(typeof bundle.comparison.secondary_pass).toBe('boolean');
 
     const comparison = JSON.parse(
       fs.readFileSync(bundle.files.comparison, 'utf-8'),
-    ) as { primary_pass: boolean };
+    ) as { primary_pass: boolean; secondary: Record<string, unknown> };
     expect(comparison.primary_pass).toBe(true);
+    expect(comparison.secondary).toBeTruthy();
   });
 });
