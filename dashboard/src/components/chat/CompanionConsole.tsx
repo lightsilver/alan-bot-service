@@ -19,6 +19,7 @@ import {
 } from '@/lib/api';
 import type {
   GoalConfig,
+  GoalConfigValidationResult,
   GoalDefinition,
   GoalRuntimeState,
   MemoryCommitment,
@@ -150,6 +151,67 @@ function buildGoalTemplate(kind: 'companion' | 'commercial' | 'therapy'): GoalCo
   };
 }
 
+function guidanceToComparableString(
+  guidance: GoalDefinition['prompt_guidance'],
+): string {
+  if (!guidance) return '';
+  if (typeof guidance === 'string') return guidance.trim();
+  return JSON.stringify(guidance);
+}
+
+function summarizeGoalConfigDiff(
+  before: GoalConfig,
+  after: GoalConfig,
+): string[] {
+  const lines: string[] = [];
+  const beforeWindow = before.purchase_window_days ?? 7;
+  const afterWindow = after.purchase_window_days ?? 7;
+  if (beforeWindow !== afterWindow) {
+    lines.push(`purchase_window_days: ${beforeWindow} -> ${afterWindow}`);
+  }
+
+  const beforePrimary = before.baseline?.primary_goal_id ?? 'user_delight';
+  const afterPrimary = after.baseline?.primary_goal_id ?? 'user_delight';
+  if (beforePrimary !== afterPrimary) {
+    lines.push(`baseline.primary_goal_id: ${beforePrimary} -> ${afterPrimary}`);
+  }
+
+  const beforeSecondary = before.baseline?.secondary_goal_id ?? '';
+  const afterSecondary = after.baseline?.secondary_goal_id ?? '';
+  if (beforeSecondary !== afterSecondary) {
+    lines.push(
+      `baseline.secondary_goal_id: ${beforeSecondary || '(empty)'} -> ${afterSecondary || '(empty)'}`,
+    );
+  }
+
+  const beforeGoals = before.goals ?? {};
+  const afterGoals = after.goals ?? {};
+  const beforeIds = new Set(Object.keys(beforeGoals));
+  const afterIds = new Set(Object.keys(afterGoals));
+
+  for (const id of Object.keys(afterGoals)) {
+    if (!beforeIds.has(id)) {
+      lines.push(`goal added: ${id}`);
+    }
+  }
+  for (const id of Object.keys(beforeGoals)) {
+    if (!afterIds.has(id)) {
+      lines.push(`goal removed: ${id}`);
+    }
+  }
+
+  for (const id of Object.keys(afterGoals)) {
+    if (!beforeGoals[id]) continue;
+    const beforeGuidance = guidanceToComparableString(beforeGoals[id].prompt_guidance);
+    const afterGuidance = guidanceToComparableString(afterGoals[id].prompt_guidance);
+    if (beforeGuidance !== afterGuidance) {
+      lines.push(`goal "${id}" prompt_guidance normalized/changed`);
+    }
+  }
+
+  return lines;
+}
+
 export function CompanionConsole() {
   const [status, setStatus] = useState<ProactiveStatus | null>(null);
   const [goalState, setGoalState] = useState<GoalRuntimeState | null>(null);
@@ -167,6 +229,11 @@ export function CompanionConsole() {
   const [goalConfigText, setGoalConfigText] = useState('');
   const [goalConfigDirty, setGoalConfigDirty] = useState(false);
   const [goalConfigWarnings, setGoalConfigWarnings] = useState<string[]>([]);
+  const [goalConfigValidation, setGoalConfigValidation] =
+    useState<GoalConfigValidationResult | null>(null);
+  const [goalConfigDiffSummary, setGoalConfigDiffSummary] = useState<string[]>(
+    [],
+  );
   const [primaryGoalId, setPrimaryGoalId] = useState('');
   const [secondaryGoalId, setSecondaryGoalId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -198,6 +265,8 @@ export function CompanionConsole() {
       }
       if (!goalConfigDirty) {
         setGoalConfigWarnings([]);
+        setGoalConfigValidation(null);
+        setGoalConfigDiffSummary([]);
       }
       setError(null);
     } catch (err) {
@@ -329,6 +398,8 @@ export function CompanionConsole() {
       setGoalConfigText(JSON.stringify(data.config, null, 2));
       setGoalConfigDirty(false);
       setGoalConfigWarnings([]);
+      setGoalConfigValidation(null);
+      setGoalConfigDiffSummary([]);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reload goals config');
@@ -353,6 +424,8 @@ export function CompanionConsole() {
       setGoalConfigText(JSON.stringify(data.config, null, 2));
       setGoalConfigDirty(false);
       setGoalConfigWarnings([]);
+      setGoalConfigValidation(null);
+      setGoalConfigDiffSummary([]);
       await load(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save goals config');
@@ -373,9 +446,9 @@ export function CompanionConsole() {
     setBusy('goals:validate-config');
     try {
       const validated = await validateGoalConfig({ config: parsed });
-      setGoalConfigText(JSON.stringify(validated.config, null, 2));
-      setGoalConfigDirty(true);
       setGoalConfigWarnings(validated.warnings ?? []);
+      setGoalConfigValidation(validated);
+      setGoalConfigDiffSummary(summarizeGoalConfigDiff(parsed, validated.config));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to validate goals config');
@@ -389,8 +462,17 @@ export function CompanionConsole() {
     setGoalConfigText(JSON.stringify(template, null, 2));
     setGoalConfigDirty(true);
     setGoalConfigWarnings([]);
+    setGoalConfigValidation(null);
+    setGoalConfigDiffSummary([]);
     setError(null);
   }, []);
+
+  const handleApplyNormalizedConfig = useCallback(() => {
+    if (!goalConfigValidation) return;
+    setGoalConfigText(JSON.stringify(goalConfigValidation.config, null, 2));
+    setGoalConfigDirty(true);
+    setError(null);
+  }, [goalConfigValidation]);
 
   if (loading) {
     return (
@@ -510,6 +592,8 @@ export function CompanionConsole() {
             setGoalConfigText(event.target.value);
             setGoalConfigDirty(true);
             setGoalConfigWarnings([]);
+            setGoalConfigValidation(null);
+            setGoalConfigDiffSummary([]);
           }}
           placeholder="Paste goals.json here..."
           className="min-h-32 w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)] font-mono"
@@ -561,6 +645,14 @@ export function CompanionConsole() {
           <button
             type="button"
             className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => handleApplyNormalizedConfig()}
+            disabled={busy !== null || !goalConfigValidation}
+          >
+            Apply normalized
+          </button>
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
             onClick={() => void handleReloadGoalConfig()}
             disabled={busy !== null}
           >
@@ -572,6 +664,16 @@ export function CompanionConsole() {
             {goalConfigWarnings.map((warn, idx) => (
               <div key={`goal-config-warn-${idx}`}>- {warn}</div>
             ))}
+          </div>
+        )}
+        {goalConfigValidation && (
+          <div className="rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-[11px] text-[var(--text-muted)] space-y-1">
+            <div className="text-[var(--text)]">Validation diff summary:</div>
+            {goalConfigDiffSummary.length === 0
+              ? <div>- No normalization differences</div>
+              : goalConfigDiffSummary.map((line, idx) => (
+                  <div key={`goal-config-diff-${idx}`}>- {line}</div>
+                ))}
           </div>
         )}
         <div className="text-[11px] text-[var(--text-muted)]">
