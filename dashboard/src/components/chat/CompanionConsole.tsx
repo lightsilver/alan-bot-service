@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   clearGoalMission,
+  getGoalConfig,
   getGoalState,
   getMemoryCommitments,
   getMemoryExtractionInfo,
@@ -13,8 +14,11 @@ import {
   reloadMemoryExtractionProfile,
   setGoalMission,
   setMemoryCommitmentStatus,
+  updateGoalConfig,
 } from '@/lib/api';
 import type {
+  GoalConfig,
+  GoalDefinition,
   GoalRuntimeState,
   MemoryCommitment,
   MemoryExtractionProfile,
@@ -30,6 +34,54 @@ function profileRuleCount(profile: MemoryExtractionProfile): number {
   return facts + commitments + affective;
 }
 
+function resolvePromptGuidance(def?: GoalDefinition): string {
+  const guidance = def?.prompt_guidance;
+  if (!guidance) return '';
+  if (typeof guidance === 'string') return guidance.trim();
+  return (
+    guidance.en
+    ?? guidance.default
+    ?? guidance.zh
+    ?? guidance.ja
+    ?? ''
+  ).trim();
+}
+
+function buildGoalPromptPreview(
+  goalState: GoalRuntimeState | null,
+  goalConfig: GoalConfig | null,
+): string {
+  if (!goalState) return 'No goal runtime state.';
+  const source = goalState.active.source ?? 'unknown';
+  const primary = goalState.active.primary_goal_id ?? 'unknown';
+  const secondary = goalState.active.secondary_goal_id ?? '';
+  const goals = goalConfig?.goals ?? {};
+  const primaryHint = resolvePromptGuidance(goals[primary]);
+  const secondaryHint = secondary ? resolvePromptGuidance(goals[secondary]) : '';
+
+  const lines = [
+    '## Active Goal Context',
+    `- source: ${source}`,
+    `- primary_goal: ${primary}`,
+  ];
+  if (secondary) lines.push(`- secondary_goal: ${secondary}`);
+  if (primaryHint) lines.push(`- primary_hint: ${primaryHint}`);
+  if (secondaryHint) lines.push(`- secondary_hint: ${secondaryHint}`);
+  lines.push('- Guidance: prioritize primary goal; keep secondary subtle and non-intrusive.');
+  if (source === 'mission') {
+    lines.push(
+      '- Mission mode: you may be a bit more proactive, but do not break trust or companion tone.',
+    );
+  } else if (source === 'baseline') {
+    lines.push(
+      '- Baseline mode: companion trust and emotional resonance come first; avoid transactional nudges.',
+    );
+  } else {
+    lines.push('- Unknown mode: stay conservative and companionship-first.');
+  }
+  return lines.join('\n');
+}
+
 export function CompanionConsole() {
   const [status, setStatus] = useState<ProactiveStatus | null>(null);
   const [goalState, setGoalState] = useState<GoalRuntimeState | null>(null);
@@ -39,6 +91,13 @@ export function CompanionConsole() {
     file_exists: boolean;
     profile: MemoryExtractionProfile;
   } | null>(null);
+  const [goalConfig, setGoalConfig] = useState<{
+    file_exists: boolean;
+    path: string;
+    config: GoalConfig;
+  } | null>(null);
+  const [goalConfigText, setGoalConfigText] = useState('');
+  const [goalConfigDirty, setGoalConfigDirty] = useState(false);
   const [primaryGoalId, setPrimaryGoalId] = useState('');
   const [secondaryGoalId, setSecondaryGoalId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -48,12 +107,13 @@ export function CompanionConsole() {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [statusData, goalData, messageData, commitmentData, profileData] = await Promise.all([
+      const [statusData, goalData, messageData, commitmentData, profileData, goalConfigData] = await Promise.all([
         getProactiveStatus(),
         getGoalState(),
         getProactiveMessages({ limit: 5 }),
         getMemoryCommitments({ status: 'open', limit: 5 }),
         getMemoryExtractionInfo(),
+        getGoalConfig(),
       ]);
       setStatus(statusData);
       setGoalState(goalData);
@@ -63,13 +123,17 @@ export function CompanionConsole() {
         file_exists: profileData.file_exists,
         profile: profileData.profile,
       });
+      setGoalConfig(goalConfigData);
+      if (!goalConfigDirty) {
+        setGoalConfigText(JSON.stringify(goalConfigData.config, null, 2));
+      }
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load companion data');
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [goalConfigDirty]);
 
   useEffect(() => {
     void load();
@@ -82,6 +146,20 @@ export function CompanionConsole() {
   const unreadMessages = useMemo(
     () => messages.filter((item) => !item.isRead),
     [messages],
+  );
+
+  const parsedGoalConfig = useMemo(() => {
+    if (!goalConfigText.trim()) return goalConfig?.config ?? null;
+    try {
+      return JSON.parse(goalConfigText) as GoalConfig;
+    } catch {
+      return null;
+    }
+  }, [goalConfig?.config, goalConfigText]);
+
+  const goalPromptPreview = useMemo(
+    () => buildGoalPromptPreview(goalState, parsedGoalConfig),
+    [goalState, parsedGoalConfig],
   );
 
   const handleRead = useCallback(async (id: string) => {
@@ -170,6 +248,44 @@ export function CompanionConsole() {
       setBusy(null);
     }
   }, [load]);
+
+  const handleReloadGoalConfig = useCallback(async () => {
+    setBusy('goals:reload-config');
+    try {
+      const data = await getGoalConfig();
+      setGoalConfig(data);
+      setGoalConfigText(JSON.stringify(data.config, null, 2));
+      setGoalConfigDirty(false);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reload goals config');
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const handleSaveGoalConfig = useCallback(async () => {
+    let parsed: GoalConfig;
+    try {
+      parsed = JSON.parse(goalConfigText) as GoalConfig;
+    } catch {
+      setError('Goals config JSON is invalid');
+      return;
+    }
+
+    setBusy('goals:save-config');
+    try {
+      const data = await updateGoalConfig({ config: parsed });
+      setGoalConfig(data);
+      setGoalConfigText(JSON.stringify(data.config, null, 2));
+      setGoalConfigDirty(false);
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save goals config');
+    } finally {
+      setBusy(null);
+    }
+  }, [goalConfigText, load]);
 
   if (loading) {
     return (
@@ -272,6 +388,51 @@ export function CompanionConsole() {
             Clear mission
           </button>
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <div className="text-xs font-medium text-[var(--text)]">
+            Goal config (prompt guidance)
+          </div>
+          <div className="text-[11px] text-[var(--text-muted)]">
+            file: {goalConfig?.file_exists ? 'present' : 'default'}
+          </div>
+        </div>
+        <textarea
+          value={goalConfigText}
+          onChange={(event) => {
+            setGoalConfigText(event.target.value);
+            setGoalConfigDirty(true);
+          }}
+          placeholder="Paste goals.json here..."
+          className="min-h-32 w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)] font-mono"
+          disabled={busy !== null}
+        />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => void handleSaveGoalConfig()}
+            disabled={busy !== null || !goalConfigDirty}
+          >
+            Save goal config
+          </button>
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => void handleReloadGoalConfig()}
+            disabled={busy !== null}
+          >
+            Reload goal config
+          </button>
+        </div>
+        <div className="text-[11px] text-[var(--text-muted)]">
+          Active goal prompt preview (to S2 system prompt):
+        </div>
+        <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-[11px] text-[var(--text-muted)]">
+          {goalPromptPreview}
+        </pre>
       </div>
 
       <div className="space-y-2">

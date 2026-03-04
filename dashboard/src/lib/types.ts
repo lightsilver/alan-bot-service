@@ -395,6 +395,40 @@ export interface GoalRuntimeState {
   progress: Record<string, GoalProgress>;
 }
 
+export type GoalPromptGuidance = string | {
+  default?: string;
+  zh?: string;
+  en?: string;
+  ja?: string;
+};
+
+export interface GoalDefinition {
+  id: string;
+  enabled?: boolean;
+  confidence_threshold?: number;
+  prompt_guidance?: GoalPromptGuidance;
+  proactive?: {
+    priority_bias_by_type?: Partial<Record<
+      'emotion' | 'idle' | 'night_checkin' | 'commitment_due',
+      number
+    >>;
+    suppress_types?: Array<'emotion' | 'idle' | 'night_checkin' | 'commitment_due'>;
+  };
+  completion?: Array<Record<string, unknown>>;
+  on_complete?: {
+    action?: 'switch_to_baseline' | 'disable_secondary' | 'none';
+  };
+}
+
+export interface GoalConfig {
+  purchase_window_days?: number;
+  baseline?: {
+    primary_goal_id?: string;
+    secondary_goal_id?: string;
+  };
+  goals?: Record<string, GoalDefinition>;
+}
+
 export interface MemoryCommitment {
   id: number;
   content: string;

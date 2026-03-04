@@ -10,7 +10,7 @@ import type { AlanEngine } from '../engine.js';
 import type { TriggerType } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
 import type { EmotionDimension } from '../../types/index.js';
-import type { GoalAuditReason } from '../../goals/runtime.js';
+import type { GoalAuditReason, GoalConfig } from '../../goals/runtime.js';
 
 interface QuickEvalRequest {
   prompts?: string[];
@@ -114,6 +114,10 @@ export function adminRoutes(engine: AlanEngine) {
 
   type GoalMissionSwapBody = {
     user_id?: string;
+  };
+
+  type GoalConfigBody = {
+    config?: GoalConfig;
   };
 
   type ProactivePolicyBody = {
@@ -238,6 +242,106 @@ export function adminRoutes(engine: AlanEngine) {
     }
 
     return input;
+  }
+
+  const goalsConfigPath = path.join(ws, 'internal', 'goals.json');
+
+  function asObject(value: unknown): Record<string, unknown> {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    return value as Record<string, unknown>;
+  }
+
+  function normalizeGoalConfig(raw: unknown): GoalConfig {
+    const obj = asObject(raw);
+    const baselineRaw = asObject(obj.baseline);
+    const goalsRaw = asObject(obj.goals);
+
+    const baselinePrimary = typeof baselineRaw.primary_goal_id === 'string'
+      && baselineRaw.primary_goal_id.trim().length > 0
+      ? baselineRaw.primary_goal_id.trim()
+      : 'user_delight';
+    const baselineSecondary = typeof baselineRaw.secondary_goal_id === 'string'
+      && baselineRaw.secondary_goal_id.trim().length > 0
+      ? baselineRaw.secondary_goal_id.trim()
+      : undefined;
+
+    const normalizedGoals: Record<string, Record<string, unknown>> = {};
+    for (const [goalId, value] of Object.entries(goalsRaw)) {
+      const def = asObject(value);
+      const id = typeof def.id === 'string' && def.id.trim().length > 0
+        ? def.id.trim()
+        : goalId;
+
+      const next: Record<string, unknown> = {
+        ...def,
+        id,
+      };
+
+      const promptGuidance = def.prompt_guidance;
+      if (typeof promptGuidance === 'string') {
+        next.prompt_guidance = promptGuidance.trim();
+      } else if (promptGuidance && typeof promptGuidance === 'object') {
+        const guideObj = asObject(promptGuidance);
+        const normalizedGuidance: Record<string, string> = {};
+        for (const key of ['default', 'zh', 'en', 'ja'] as const) {
+          const val = guideObj[key];
+          if (typeof val === 'string' && val.trim().length > 0) {
+            normalizedGuidance[key] = val.trim();
+          }
+        }
+        if (Object.keys(normalizedGuidance).length > 0) {
+          next.prompt_guidance = normalizedGuidance;
+        } else {
+          delete next.prompt_guidance;
+        }
+      } else {
+        delete next.prompt_guidance;
+      }
+
+      normalizedGoals[id] = next;
+    }
+
+    return {
+      purchase_window_days:
+        typeof obj.purchase_window_days === 'number'
+        && Number.isFinite(obj.purchase_window_days)
+        && obj.purchase_window_days > 0
+          ? obj.purchase_window_days
+          : 7,
+      baseline: {
+        primary_goal_id: baselinePrimary,
+        secondary_goal_id: baselineSecondary,
+      },
+      goals: normalizedGoals as GoalConfig['goals'],
+    };
+  }
+
+  function readGoalConfigFile(): {
+    path: string;
+    file_exists: boolean;
+    config: GoalConfig;
+  } {
+    try {
+      if (!fs.existsSync(goalsConfigPath)) {
+        return {
+          path: goalsConfigPath,
+          file_exists: false,
+          config: normalizeGoalConfig({}),
+        };
+      }
+      const raw = JSON.parse(fs.readFileSync(goalsConfigPath, 'utf-8')) as unknown;
+      return {
+        path: goalsConfigPath,
+        file_exists: true,
+        config: normalizeGoalConfig(raw),
+      };
+    } catch {
+      return {
+        path: goalsConfigPath,
+        file_exists: true,
+        config: normalizeGoalConfig({}),
+      };
+    }
   }
 
   app.post('/admin/reimport', async (c) => {
@@ -721,6 +825,45 @@ export function adminRoutes(engine: AlanEngine) {
       swapped: true,
       transition: result.transition,
       ...result.state,
+    });
+  });
+
+  app.get('/admin/goals/config', (c) => {
+    const result = readGoalConfigFile();
+    return c.json({
+      status: 'ok',
+      ...result,
+    });
+  });
+
+  app.post('/admin/goals/config', async (c) => {
+    const body = await c.req.json<GoalConfigBody | GoalConfig>().catch(() => null);
+    if (!body) {
+      return c.json({
+        status: 'error',
+        message: 'invalid JSON body',
+      }, 400);
+    }
+
+    const rawConfig = asObject(body).config ?? body;
+    const config = normalizeGoalConfig(rawConfig);
+
+    try {
+      fs.mkdirSync(path.dirname(goalsConfigPath), { recursive: true });
+      fs.writeFileSync(goalsConfigPath, JSON.stringify(config, null, 2), 'utf-8');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({
+        status: 'error',
+        message: `failed to write goals config: ${message}`,
+      }, 500);
+    }
+
+    return c.json({
+      status: 'ok',
+      path: goalsConfigPath,
+      file_exists: true,
+      config,
     });
   });
 

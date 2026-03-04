@@ -941,6 +941,99 @@ describe('api-v1 routes', () => {
     expect(auditPayload.data.audit[0]?.user_id).toBe('audit-user-88');
   });
 
+  it('gets and updates goals config via api-v1 routes', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'companion_delight' },
+        goals: {
+          companion_delight: {
+            id: 'companion_delight',
+            enabled: true,
+            prompt_guidance: {
+              en: 'Keep companionship-first tone.',
+            },
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const getRes = await app.request('http://local/api/v1/goals/config');
+    const getPayload = await getRes.json() as Envelope<{
+      file_exists: boolean;
+      config: {
+        baseline: { primary_goal_id: string };
+        goals: Record<string, {
+          prompt_guidance?: { en?: string };
+        }>;
+      };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.file_exists).toBe(true);
+    expect(getPayload.data.config.baseline.primary_goal_id).toBe('companion_delight');
+    expect(
+      getPayload.data.config.goals.companion_delight?.prompt_guidance?.en,
+    ).toContain('companionship-first');
+
+    const setRes = await app.request('http://local/api/v1/goals/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        config: {
+          purchase_window_days: 7,
+          baseline: { primary_goal_id: 'companion_delight' },
+          goals: {
+            companion_delight: {
+              id: 'companion_delight',
+              enabled: true,
+              prompt_guidance: {
+                en: 'Make the user feel understood before any suggestion.',
+              },
+              completion: [],
+              on_complete: { action: 'none' },
+            },
+            gift_upsell_soft: {
+              id: 'gift_upsell_soft',
+              enabled: true,
+              prompt_guidance: {
+                en: 'Only mention gifts when timing is natural.',
+              },
+              completion: [],
+              on_complete: { action: 'disable_secondary' },
+            },
+          },
+        },
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      config: {
+        goals: Record<string, {
+          prompt_guidance?: { en?: string };
+        }>;
+      };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(
+      setPayload.data.config.goals.gift_upsell_soft?.prompt_guidance?.en,
+    ).toContain('timing is natural');
+
+    const reloadedRaw = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, 'internal', 'goals.json'), 'utf-8'),
+    ) as {
+      goals: Record<string, { prompt_guidance?: { en?: string } }>;
+    };
+    expect(
+      reloadedRaw.goals.companion_delight?.prompt_guidance?.en,
+    ).toContain('feel understood');
+  });
+
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
     const app = createApiV1TestApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);
