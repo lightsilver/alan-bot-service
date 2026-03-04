@@ -29,6 +29,7 @@ export class StructuredMemoryPgStore {
   private readonly db: Database.Database;
   private readonly structured: StructuredMemoryStore;
   private readonly preloadLimit: number;
+  private persistQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly workspaceKey: string,
@@ -44,6 +45,12 @@ export class StructuredMemoryPgStore {
 
   /** Rebuild in-memory structured memory from append-only alan_memory rows. */
   async preload(): Promise<void> {
+    await this.ensurePgStructuredTables();
+    const loadedFromStructured = await this.loadFromPgStructuredTables();
+    if (loadedFromStructured) {
+      return;
+    }
+
     const rows = await query<{ content: string; created_at: string }>(
       `SELECT content, created_at FROM alan_memory
        WHERE workspace_key = $1
@@ -58,6 +65,7 @@ export class StructuredMemoryPgStore {
         source: 'pg_preload',
       });
     }
+    await this.persistSnapshotToPg();
   }
 
   ingest(content: string, options?: { timestamp?: string; source?: string }): void {
@@ -68,6 +76,7 @@ export class StructuredMemoryPgStore {
       timestamp,
       source: options?.source ?? 'memory_adapter',
     });
+    this.schedulePersistSnapshot();
 
     query(
       `INSERT INTO alan_memory (id, workspace_key, content, created_at)
@@ -139,6 +148,7 @@ export class StructuredMemoryPgStore {
 
   markCommitmentReminded(id: number, remindedAt: string): void {
     this.structured.markCommitmentReminded(id, remindedAt);
+    this.schedulePersistSnapshot();
   }
 
   setCommitmentStatus(
@@ -146,7 +156,11 @@ export class StructuredMemoryPgStore {
     status: CommitmentMemory['status'],
     completedAt?: string,
   ): boolean {
-    return this.structured.setCommitmentStatus(id, status, completedAt);
+    const updated = this.structured.setCommitmentStatus(id, status, completedAt);
+    if (updated) {
+      this.schedulePersistSnapshot();
+    }
+    return updated;
   }
 
   getCommitmentById(id: number): CommitmentMemory | null {
@@ -160,7 +174,11 @@ export class StructuredMemoryPgStore {
       limit?: number;
     },
   ): CommitmentMemory | null {
-    return this.structured.autoCloseCommitmentFromUserMessage(content, options);
+    const closed = this.structured.autoCloseCommitmentFromUserMessage(content, options);
+    if (closed) {
+      this.schedulePersistSnapshot();
+    }
+    return closed;
   }
 
   setExtractionProfile(profile: MemoryExtractionProfile): void {
@@ -186,6 +204,7 @@ export class StructuredMemoryPgStore {
     },
   ): void {
     this.structured.upsertFact(key, value, options);
+    this.schedulePersistSnapshot();
   }
 
   addEpisode(
@@ -198,6 +217,7 @@ export class StructuredMemoryPgStore {
     },
   ): void {
     this.structured.addEpisode(summary, options);
+    this.schedulePersistSnapshot();
   }
 
   addAffectiveTrace(
@@ -211,6 +231,7 @@ export class StructuredMemoryPgStore {
     },
   ): void {
     this.structured.addAffectiveTrace(emotion, summary, options);
+    this.schedulePersistSnapshot();
   }
 
   addCommitment(
@@ -222,6 +243,7 @@ export class StructuredMemoryPgStore {
     },
   ): void {
     this.structured.addCommitment(content, options);
+    this.schedulePersistSnapshot();
   }
 
   // Legacy compatibility methods
@@ -243,6 +265,234 @@ export class StructuredMemoryPgStore {
 
   closeExpiredCommitments(): number {
     return 0;
+  }
+
+  private schedulePersistSnapshot(): void {
+    this.persistQueue = this.persistQueue
+      .then(() => this.persistSnapshotToPg())
+      .catch((err) => {
+        console.error('[pg-memory] persist snapshot error:', err);
+      });
+  }
+
+  private async ensurePgStructuredTables(): Promise<void> {
+    await query(`
+      CREATE TABLE IF NOT EXISTS alan_memory_facts (
+        workspace_key TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        confidence DOUBLE PRECISION NOT NULL DEFAULT 0.7,
+        source TEXT,
+        updated_at TEXT NOT NULL,
+        expires_at TEXT,
+        PRIMARY KEY (workspace_key, id),
+        UNIQUE (workspace_key, key)
+      )
+    `);
+    await query(`
+      CREATE TABLE IF NOT EXISTS alan_memory_episodes (
+        workspace_key TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        summary TEXT NOT NULL,
+        salience DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+        tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_at TEXT NOT NULL,
+        last_recalled_at TEXT,
+        source TEXT,
+        PRIMARY KEY (workspace_key, id)
+      )
+    `);
+    await query(`
+      CREATE TABLE IF NOT EXISTS alan_memory_affective_traces (
+        workspace_key TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        emotion TEXT NOT NULL,
+        valence DOUBLE PRECISION NOT NULL,
+        intensity DOUBLE PRECISION NOT NULL,
+        summary TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        source TEXT,
+        PRIMARY KEY (workspace_key, id)
+      )
+    `);
+    await query(`
+      CREATE TABLE IF NOT EXISTS alan_memory_commitments (
+        workspace_key TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        due_at TEXT,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        completed_at TEXT,
+        source TEXT,
+        last_reminded_at TEXT,
+        PRIMARY KEY (workspace_key, id)
+      )
+    `);
+  }
+
+  private async loadFromPgStructuredTables(): Promise<boolean> {
+    const [facts, episodes, affective, commitments] = await Promise.all([
+      query<FactMemory & { id: number }>(
+        `SELECT id, key, value, confidence, source, updated_at, expires_at
+         FROM alan_memory_facts
+         WHERE workspace_key = $1
+         ORDER BY id ASC`,
+        [this.workspaceKey],
+      ),
+      query<Array<EpisodeMemory & { id: number; tags: unknown }>[number]>(
+        `SELECT id, summary, salience, tags, created_at, last_recalled_at, source
+         FROM alan_memory_episodes
+         WHERE workspace_key = $1
+         ORDER BY id ASC`,
+        [this.workspaceKey],
+      ),
+      query<AffectiveTraceMemory & { id: number }>(
+        `SELECT id, emotion, valence, intensity, summary, created_at, source
+         FROM alan_memory_affective_traces
+         WHERE workspace_key = $1
+         ORDER BY id ASC`,
+        [this.workspaceKey],
+      ),
+      query<CommitmentMemory & { id: number }>(
+        `SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+         FROM alan_memory_commitments
+         WHERE workspace_key = $1
+         ORDER BY id ASC`,
+        [this.workspaceKey],
+      ),
+    ]);
+
+    if (
+      facts.length === 0
+      && episodes.length === 0
+      && affective.length === 0
+      && commitments.length === 0
+    ) {
+      return false;
+    }
+
+    clearStructuredTables(this.db);
+
+    const insertFact = this.db.prepare(`
+      INSERT INTO companion_facts (id, key, value, confidence, source, updated_at, expires_at)
+      VALUES (@id, @key, @value, @confidence, @source, @updated_at, @expires_at)
+    `);
+    for (const fact of facts) {
+      insertFact.run(fact);
+    }
+
+    const insertEpisode = this.db.prepare(`
+      INSERT INTO companion_episodes (id, summary, salience, tags, created_at, last_recalled_at, source)
+      VALUES (@id, @summary, @salience, @tags, @created_at, @last_recalled_at, @source)
+    `);
+    for (const episode of episodes) {
+      insertEpisode.run({
+        ...episode,
+        tags: JSON.stringify(parsePgTags(episode.tags)),
+      });
+    }
+
+    const insertAffective = this.db.prepare(`
+      INSERT INTO companion_affective_traces (id, emotion, valence, intensity, summary, created_at, source)
+      VALUES (@id, @emotion, @valence, @intensity, @summary, @created_at, @source)
+    `);
+    for (const item of affective) {
+      insertAffective.run(item);
+    }
+
+    const insertCommitment = this.db.prepare(`
+      INSERT INTO companion_commitments (
+        id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+      ) VALUES (
+        @id, @content, @due_at, @status, @created_at, @completed_at, @source, @last_reminded_at
+      )
+    `);
+    for (const commitment of commitments) {
+      insertCommitment.run(commitment);
+    }
+
+    return true;
+  }
+
+  private async persistSnapshotToPg(): Promise<void> {
+    const snapshot = readLocalSnapshot(this.db);
+
+    await query('DELETE FROM alan_memory_facts WHERE workspace_key = $1', [this.workspaceKey]);
+    await query('DELETE FROM alan_memory_episodes WHERE workspace_key = $1', [this.workspaceKey]);
+    await query('DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1', [this.workspaceKey]);
+    await query('DELETE FROM alan_memory_commitments WHERE workspace_key = $1', [this.workspaceKey]);
+
+    for (const fact of snapshot.facts) {
+      await query(
+        `INSERT INTO alan_memory_facts (
+          workspace_key, id, key, value, confidence, source, updated_at, expires_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          this.workspaceKey,
+          fact.id,
+          fact.key,
+          fact.value,
+          fact.confidence,
+          fact.source,
+          fact.updated_at,
+          fact.expires_at,
+        ],
+      );
+    }
+    for (const episode of snapshot.episodes) {
+      await query(
+        `INSERT INTO alan_memory_episodes (
+          workspace_key, id, summary, salience, tags, created_at, last_recalled_at, source
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          this.workspaceKey,
+          episode.id,
+          episode.summary,
+          episode.salience,
+          JSON.stringify(episode.tags),
+          episode.created_at,
+          episode.last_recalled_at,
+          episode.source,
+        ],
+      );
+    }
+    for (const item of snapshot.affective) {
+      await query(
+        `INSERT INTO alan_memory_affective_traces (
+          workspace_key, id, emotion, valence, intensity, summary, created_at, source
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          this.workspaceKey,
+          item.id,
+          item.emotion,
+          item.valence,
+          item.intensity,
+          item.summary,
+          item.created_at,
+          item.source,
+        ],
+      );
+    }
+    for (const commitment of snapshot.commitments) {
+      await query(
+        `INSERT INTO alan_memory_commitments (
+          workspace_key, id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          this.workspaceKey,
+          commitment.id,
+          commitment.content,
+          commitment.due_at,
+          commitment.status,
+          commitment.created_at,
+          commitment.completed_at,
+          commitment.source,
+          commitment.last_reminded_at,
+        ],
+      );
+    }
   }
 }
 
@@ -300,4 +550,53 @@ function clearStructuredTables(db: Database.Database): void {
 function clampInt(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   return Math.min(Math.max(Math.floor(value), min), max);
+}
+
+function parsePgTags(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string');
+  }
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed.filter((item): item is string => typeof item === 'string');
+      }
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function readLocalSnapshot(db: Database.Database): StructuredMemorySnapshot {
+  const facts = db.prepare(`
+    SELECT id, key, value, confidence, source, updated_at, expires_at
+    FROM companion_facts
+    ORDER BY id ASC
+  `).all() as FactMemory[];
+  const episodes = db.prepare(`
+    SELECT id, summary, salience, tags, created_at, last_recalled_at, source
+    FROM companion_episodes
+    ORDER BY id ASC
+  `).all() as Array<EpisodeMemory & { tags: string | null }>;
+  const affective = db.prepare(`
+    SELECT id, emotion, valence, intensity, summary, created_at, source
+    FROM companion_affective_traces
+    ORDER BY id ASC
+  `).all() as AffectiveTraceMemory[];
+  const commitments = db.prepare(`
+    SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+    FROM companion_commitments
+    ORDER BY id ASC
+  `).all() as CommitmentMemory[];
+  return {
+    facts,
+    episodes: episodes.map((row) => ({
+      ...row,
+      tags: parsePgTags(row.tags),
+    })),
+    affective,
+    commitments,
+  };
 }

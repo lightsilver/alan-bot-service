@@ -7,10 +7,79 @@ type MemoryRow = {
   created_at: string;
 };
 
-const { memoryRows, queryMock } = vi.hoisted(() => {
+type FactRow = {
+  workspace_key: string;
+  id: number;
+  key: string;
+  value: string;
+  confidence: number;
+  source: string | null;
+  updated_at: string;
+  expires_at: string | null;
+};
+
+type EpisodeRow = {
+  workspace_key: string;
+  id: number;
+  summary: string;
+  salience: number;
+  tags: string[];
+  created_at: string;
+  last_recalled_at: string | null;
+  source: string | null;
+};
+
+type AffectiveRow = {
+  workspace_key: string;
+  id: number;
+  emotion: string;
+  valence: number;
+  intensity: number;
+  summary: string;
+  created_at: string;
+  source: string | null;
+};
+
+type CommitmentRow = {
+  workspace_key: string;
+  id: number;
+  content: string;
+  due_at: string | null;
+  status: 'open' | 'done' | 'cancelled';
+  created_at: string;
+  completed_at: string | null;
+  source: string | null;
+  last_reminded_at: string | null;
+};
+
+const {
+  memoryRows,
+  factRows,
+  episodeRows,
+  affectiveRows,
+  commitmentRows,
+  queryMock,
+} = vi.hoisted(() => {
   const rows: MemoryRow[] = [];
+  const facts: FactRow[] = [];
+  const episodes: EpisodeRow[] = [];
+  const affective: AffectiveRow[] = [];
+  const commitments: CommitmentRow[] = [];
   const mock = vi.fn(
     async (text: string, params?: unknown[]): Promise<Array<Record<string, unknown>>> => {
+      if (text.includes('CREATE TABLE IF NOT EXISTS alan_memory_facts')) {
+        return [];
+      }
+      if (text.includes('CREATE TABLE IF NOT EXISTS alan_memory_episodes')) {
+        return [];
+      }
+      if (text.includes('CREATE TABLE IF NOT EXISTS alan_memory_affective_traces')) {
+        return [];
+      }
+      if (text.includes('CREATE TABLE IF NOT EXISTS alan_memory_commitments')) {
+        return [];
+      }
+
       if (text.includes('SELECT content, created_at FROM alan_memory')) {
         const workspaceKey = String(params?.[0] ?? '');
         const limit = Number(params?.[1] ?? 200);
@@ -34,11 +103,141 @@ const { memoryRows, queryMock } = vi.hoisted(() => {
         return [];
       }
 
+      if (text.includes('SELECT id, key, value, confidence, source, updated_at, expires_at')
+        && text.includes('FROM alan_memory_facts')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        return facts
+          .filter((row) => row.workspace_key === workspaceKey)
+          .map((row) => ({ ...row }));
+      }
+
+      if (text.includes('SELECT id, summary, salience, tags, created_at, last_recalled_at, source')
+        && text.includes('FROM alan_memory_episodes')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        return episodes
+          .filter((row) => row.workspace_key === workspaceKey)
+          .map((row) => ({ ...row, tags: JSON.stringify(row.tags) }));
+      }
+
+      if (text.includes('SELECT id, emotion, valence, intensity, summary, created_at, source')
+        && text.includes('FROM alan_memory_affective_traces')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        return affective
+          .filter((row) => row.workspace_key === workspaceKey)
+          .map((row) => ({ ...row }));
+      }
+
+      if (text.includes('SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at')
+        && text.includes('FROM alan_memory_commitments')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        return commitments
+          .filter((row) => row.workspace_key === workspaceKey)
+          .map((row) => ({ ...row }));
+      }
+
+      if (text.includes('DELETE FROM alan_memory_facts WHERE workspace_key = $1')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        for (let i = facts.length - 1; i >= 0; i--) {
+          if (facts[i].workspace_key === workspaceKey) {
+            facts.splice(i, 1);
+          }
+        }
+        return [];
+      }
+      if (text.includes('DELETE FROM alan_memory_episodes WHERE workspace_key = $1')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        for (let i = episodes.length - 1; i >= 0; i--) {
+          if (episodes[i].workspace_key === workspaceKey) {
+            episodes.splice(i, 1);
+          }
+        }
+        return [];
+      }
+      if (text.includes('DELETE FROM alan_memory_affective_traces WHERE workspace_key = $1')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        for (let i = affective.length - 1; i >= 0; i--) {
+          if (affective[i].workspace_key === workspaceKey) {
+            affective.splice(i, 1);
+          }
+        }
+        return [];
+      }
+      if (text.includes('DELETE FROM alan_memory_commitments WHERE workspace_key = $1')) {
+        const workspaceKey = String(params?.[0] ?? '');
+        for (let i = commitments.length - 1; i >= 0; i--) {
+          if (commitments[i].workspace_key === workspaceKey) {
+            commitments.splice(i, 1);
+          }
+        }
+        return [];
+      }
+
+      if (text.includes('INSERT INTO alan_memory_facts')) {
+        facts.push({
+          workspace_key: String(params?.[0] ?? ''),
+          id: Number(params?.[1] ?? 0),
+          key: String(params?.[2] ?? ''),
+          value: String(params?.[3] ?? ''),
+          confidence: Number(params?.[4] ?? 0),
+          source: (params?.[5] as string | null) ?? null,
+          updated_at: String(params?.[6] ?? ''),
+          expires_at: (params?.[7] as string | null) ?? null,
+        });
+        return [];
+      }
+
+      if (text.includes('INSERT INTO alan_memory_episodes')) {
+        episodes.push({
+          workspace_key: String(params?.[0] ?? ''),
+          id: Number(params?.[1] ?? 0),
+          summary: String(params?.[2] ?? ''),
+          salience: Number(params?.[3] ?? 0),
+          tags: JSON.parse(String(params?.[4] ?? '[]')) as string[],
+          created_at: String(params?.[5] ?? ''),
+          last_recalled_at: (params?.[6] as string | null) ?? null,
+          source: (params?.[7] as string | null) ?? null,
+        });
+        return [];
+      }
+
+      if (text.includes('INSERT INTO alan_memory_affective_traces')) {
+        affective.push({
+          workspace_key: String(params?.[0] ?? ''),
+          id: Number(params?.[1] ?? 0),
+          emotion: String(params?.[2] ?? ''),
+          valence: Number(params?.[3] ?? 0),
+          intensity: Number(params?.[4] ?? 0),
+          summary: String(params?.[5] ?? ''),
+          created_at: String(params?.[6] ?? ''),
+          source: (params?.[7] as string | null) ?? null,
+        });
+        return [];
+      }
+
+      if (text.includes('INSERT INTO alan_memory_commitments')) {
+        commitments.push({
+          workspace_key: String(params?.[0] ?? ''),
+          id: Number(params?.[1] ?? 0),
+          content: String(params?.[2] ?? ''),
+          due_at: (params?.[3] as string | null) ?? null,
+          status: String(params?.[4] ?? 'open') as 'open' | 'done' | 'cancelled',
+          created_at: String(params?.[5] ?? ''),
+          completed_at: (params?.[6] as string | null) ?? null,
+          source: (params?.[7] as string | null) ?? null,
+          last_reminded_at: (params?.[8] as string | null) ?? null,
+        });
+        return [];
+      }
+
       return [];
     },
   );
   return {
     memoryRows: rows,
+    factRows: facts,
+    episodeRows: episodes,
+    affectiveRows: affective,
+    commitmentRows: commitments,
     queryMock: mock,
   };
 });
@@ -52,6 +251,10 @@ import { StructuredMemoryPgStore } from '../memory-pg.js';
 describe('StructuredMemoryPgStore', () => {
   beforeEach(() => {
     memoryRows.length = 0;
+    factRows.length = 0;
+    episodeRows.length = 0;
+    affectiveRows.length = 0;
+    commitmentRows.length = 0;
     queryMock.mockClear();
   });
 
@@ -112,6 +315,48 @@ describe('StructuredMemoryPgStore', () => {
     expect(due[0].content).toContain('提醒我喝水');
     expect(
       queryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO alan_memory')),
+    ).toBe(true);
+  });
+
+  it('prefers persisted structured tables over replay rows on preload', async () => {
+    memoryRows.push({
+      id: 'raw-1',
+      workspace_key: 'ws-structured',
+      content: '用户叫旧名字。',
+      created_at: '2026-03-03T07:00:00.000Z',
+    });
+    factRows.push({
+      workspace_key: 'ws-structured',
+      id: 1,
+      key: 'user.name',
+      value: '新名字',
+      confidence: 0.9,
+      source: 'persisted',
+      updated_at: '2026-03-03T09:00:00.000Z',
+      expires_at: null,
+    });
+
+    const store = new StructuredMemoryPgStore('ws-structured');
+    await store.preload();
+
+    const snapshot = store.getStructuredSnapshot({ factLimit: 10 });
+    const nameFact = snapshot.facts.find((fact) => fact.key === 'user.name');
+    expect(nameFact?.value).toBe('新名字');
+  });
+
+  it('persists structured snapshot into PG structured tables after ingest', async () => {
+    const store = new StructuredMemoryPgStore('ws-sync');
+    await store.preload();
+
+    store.ingest('用户喜欢咖啡。', {
+      timestamp: '2026-03-03T10:00:00.000Z',
+    });
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+
+    expect(
+      queryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO alan_memory_facts')),
     ).toBe(true);
   });
 });
