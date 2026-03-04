@@ -21,6 +21,60 @@ import { ChatHistoryPgStoreAsync } from './chat-history-pg.js';
 import { WIStorePgSync } from './wi-store-pg.js';
 import { StructuredMemoryPgStore } from './memory-pg.js';
 import { prepareCardDataFromPg } from './card-data-pg.js';
+import type { Action } from '../../types/actions.js';
+import type { CommitmentMemory } from '../../memory/types.js';
+
+type CommitmentAutoCloseStore = Pick<
+  StructuredMemoryPgStore,
+  'autoCloseCommitmentFromUserMessage' | 'addEpisode'
+>;
+
+type UpdateMemoryStore = Pick<StructuredMemoryPgStore, 'ingest'>;
+
+export function maybeCloseCommitmentFromEvent(
+  memoryStore: CommitmentAutoCloseStore,
+  event: CoordinatorEvent,
+): CommitmentMemory | null {
+  if (event.trigger !== 'user_message') {
+    return null;
+  }
+  const closed = memoryStore.autoCloseCommitmentFromUserMessage(
+    event.content,
+    { nowIso: event.timestamp },
+  );
+  if (!closed) {
+    return null;
+  }
+  memoryStore.addEpisode(
+    `Commitment closed by user confirmation: ${closed.content}`,
+    {
+      salience: 0.7,
+      tags: ['commitment', 'closure'],
+      source: 'commitment_auto_close',
+      createdAt: event.timestamp,
+    },
+  );
+  return closed;
+}
+
+export function ingestUpdateMemoryActions(
+  memoryStore: UpdateMemoryStore,
+  actions: Action[],
+  timestamp: string,
+): number {
+  let count = 0;
+  for (const action of actions) {
+    if (action.type !== 'update_memory') continue;
+    const content = action.content.trim();
+    if (!content) continue;
+    memoryStore.ingest(content, {
+      timestamp,
+      source: 'update_memory_action',
+    });
+    count += 1;
+  }
+  return count;
+}
 
 export class SoulvaiEngine {
   private workspaceRoot: string;
@@ -94,8 +148,14 @@ export class SoulvaiEngine {
     // We do this by writing emotion_state.md to the workspace (Pipeline reads it).
     this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
 
+    // Keep commitment closure behavior consistent with the default AlanEngine path.
+    maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
+
     // 7. Run the pipeline
     const result = await pipeline.run(event);
+
+    // Execute memory writes emitted by pipeline decisions.
+    ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
 
     // 8. Post-run: flush updated emotion state back to PG
     // Pipeline writes emotion_state.md — read it back and flush to PG

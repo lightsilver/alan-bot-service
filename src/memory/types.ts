@@ -46,6 +46,13 @@ export interface PromptMemoryContextOptions {
   commitmentLimit?: number;
 }
 
+export interface StructuredMemorySnapshot {
+  facts: FactMemory[];
+  episodes: EpisodeMemory[];
+  affective: AffectiveTraceMemory[];
+  commitments: CommitmentMemory[];
+}
+
 export interface MemoryRegexRule {
   pattern: string;
   flags?: string;
@@ -54,10 +61,15 @@ export interface MemoryRegexRule {
   emotion?: string;
   intensity?: number;
   valence?: number;
+  priority?: number;
+  ttlHours?: number;
+  salience?: number;
+  tags?: string[];
 }
 
 export interface MemoryExtractionProfile {
   facts?: MemoryRegexRule[];
+  episodes?: MemoryRegexRule[];
   commitments?: MemoryRegexRule[];
   affective?: MemoryRegexRule[];
 }

@@ -18,6 +18,5 @@ export function tenantRequest(
   tenantId: string,
   init: RequestInit = {},
 ): Promise<Response> {
-  return app.request(url, withTenantHeader(tenantId, init));
+  return Promise.resolve(app.request(url, withTenantHeader(tenantId, init)));
 }
-

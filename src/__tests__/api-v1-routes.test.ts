@@ -218,6 +218,7 @@ describe('api-v1 routes', () => {
             base_impulse: 0,
             emotion_urgency: 0,
             suppression_pressure: 0,
+            memory_pressure: 0,
             time_pressure: 0,
             event_importance: 0,
             user_message_increment: 0,
@@ -380,6 +381,84 @@ describe('api-v1 routes', () => {
     expect(openAfter.status).toBe(200);
     expect(openAfterPayload.ok).toBe(true);
     expect(openAfterPayload.data.commitments.some((c) => c.id === targetId)).toBe(false);
+  });
+
+  it('returns four-layer structured memory snapshot via api-v1 memory route', async () => {
+    const app = createApiV1TestApp(engine);
+    engine.structuredMemoryStore.ingest('用户叫小林。', {
+      timestamp: '2026-03-03T08:00:00.000Z',
+    });
+    engine.structuredMemoryStore.ingest('我今天很开心。', {
+      timestamp: '2026-03-03T08:10:00.000Z',
+    });
+    engine.structuredMemoryStore.ingest('记得今晚提醒我喝水。', {
+      timestamp: '2026-03-03T08:20:00.000Z',
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/memory/snapshot?fact_limit=5&episode_limit=5&affective_limit=5&commitment_limit=5',
+    );
+    const payload = await res.json() as Envelope<{
+      facts: Array<{ key: string; value: string }>;
+      episodes: Array<{ summary: string }>;
+      affective: Array<{ emotion: string; summary: string }>;
+      commitments: Array<{ content: string; status: string }>;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.facts.some((fact) => fact.key === 'user.name')).toBe(true);
+    expect(payload.data.episodes.length).toBeGreaterThan(0);
+    expect(payload.data.affective.some((item) => item.emotion === 'joy')).toBe(true);
+    expect(payload.data.commitments.some((item) => item.status === 'open')).toBe(true);
+  });
+
+  it('returns null persist stats for sqlite memory store when requested', async () => {
+    const app = createApiV1TestApp(engine);
+    engine.structuredMemoryStore.ingest('用户叫小林。', {
+      timestamp: '2026-03-03T08:00:00.000Z',
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/memory/snapshot?include_persist_stats=1',
+    );
+    const payload = await res.json() as Envelope<{
+      facts: Array<{ key: string; value: string }>;
+      persist_stats: null;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.facts.length).toBeGreaterThanOrEqual(1);
+    expect(payload.data.persist_stats).toBeNull();
+  });
+
+  it('returns memory persist stats endpoint in api-v1 envelope', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/memory/persist-stats');
+    const payload = await res.json() as Envelope<{
+      persist_stats: null;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.persist_stats).toBeNull();
+  });
+
+  it('returns memory persist stats reset endpoint in api-v1 envelope', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/memory/persist-stats/reset', {
+      method: 'POST',
+    });
+    const payload = await res.json() as Envelope<{
+      reset: boolean;
+      persist_stats: null;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.reset).toBe(false);
+    expect(payload.data.persist_stats).toBeNull();
   });
 
   it('sets and clears per-user mission goals via api-v1', async () => {

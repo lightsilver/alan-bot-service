@@ -83,6 +83,69 @@ describe('StructuredMemoryStore', () => {
     expect(fact?.value).toContain('Disco Elysium');
   });
 
+  it('prefers higher-priority fact extraction rules when multiple rules match', () => {
+    store.setExtractionProfile({
+      facts: [
+        {
+          pattern: 'city:\\s*([^\\n]+)',
+          flags: 'i',
+          key: 'user.city.low',
+          valueGroup: 1,
+          priority: 1,
+        },
+        {
+          pattern: 'city:\\s*([^\\n]+)',
+          flags: 'i',
+          key: 'user.city',
+          valueGroup: 1,
+          priority: 10,
+        },
+      ],
+    });
+    store.ingest('city: Hangzhou');
+
+    const preferred = db.prepare(`
+      SELECT key, value
+      FROM companion_facts
+      WHERE key = 'user.city'
+    `).get() as { key: string; value: string } | undefined;
+    const lowPriority = db.prepare(`
+      SELECT key
+      FROM companion_facts
+      WHERE key = 'user.city.low'
+    `).get() as { key: string } | undefined;
+
+    expect(preferred?.key).toBe('user.city');
+    expect(preferred?.value).toContain('Hangzhou');
+    expect(lowPriority).toBeUndefined();
+  });
+
+  it('applies ttlHours from fact extraction rule to expires_at', () => {
+    const now = '2026-03-03T10:00:00.000Z';
+    store.setExtractionProfile({
+      facts: [
+        {
+          pattern: 'favorite:\\s*([^\\n]+)',
+          flags: 'i',
+          key: 'user.favorite',
+          valueGroup: 1,
+          ttlHours: 24,
+        },
+      ],
+    });
+
+    store.ingest('favorite: coffee', { timestamp: now });
+
+    const fact = db.prepare(`
+      SELECT key, value, expires_at
+      FROM companion_facts
+      WHERE key = 'user.favorite'
+    `).get() as { key: string; value: string; expires_at: string | null } | undefined;
+    expect(fact?.key).toBe('user.favorite');
+    expect(fact?.value).toContain('coffee');
+    expect(fact?.expires_at).toBe('2026-03-04T10:00:00.000Z');
+  });
+
   it('loads extraction profile from JSON file', () => {
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
     fs.writeFileSync(profilePath, JSON.stringify({
@@ -150,6 +213,37 @@ describe('StructuredMemoryStore', () => {
     const dueAgain = store.getDueCommitmentsForReminder(now, 5, 2);
     expect(dueAgain).toHaveLength(1);
     expect(dueAgain[0].id).toBe(id);
+  });
+
+  it('updates episode recall timestamp after prompt-context retrieval', () => {
+    store.addEpisode('我们昨晚一起看电影。', {
+      salience: 0.8,
+      tags: ['movie'],
+      createdAt: '2026-03-03T08:00:00.000Z',
+    });
+
+    const episode = db.prepare(`
+      SELECT id, last_recalled_at
+      FROM companion_episodes
+      LIMIT 1
+    `).get() as { id: number; last_recalled_at: string | null } | undefined;
+    expect(episode?.last_recalled_at).toBeNull();
+
+    const context = store.getPromptContext({
+      factLimit: 0,
+      episodeLimit: 1,
+      affectiveLimit: 0,
+      commitmentLimit: 0,
+    });
+    expect(context).toContain('Shared Episodes');
+    expect(context).toContain('看电影');
+
+    const recalled = db.prepare(`
+      SELECT last_recalled_at
+      FROM companion_episodes
+      WHERE id = @id
+    `).get({ id: episode?.id ?? 0 }) as { last_recalled_at: string | null } | undefined;
+    expect(recalled?.last_recalled_at).toBeTruthy();
   });
 
   it('auto closes matching open commitment from completion-style user message', () => {

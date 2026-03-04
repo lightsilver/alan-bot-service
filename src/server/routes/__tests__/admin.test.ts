@@ -7,13 +7,44 @@ import type { AlanEngine } from '../../engine.js';
 import { EmotionStateStore } from '../../../storage/emotion-state.js';
 import { makeEmotionState } from '../../../emotion/calculator.js';
 
-function makeEngineStub(workspacePath: string) {
+function makeEngineStub(
+  workspacePath: string,
+  options?: {
+    snapshot?: {
+      facts: Array<Record<string, unknown>>;
+      episodes: Array<Record<string, unknown>>;
+      affective: Array<Record<string, unknown>>;
+      commitments: Array<Record<string, unknown>>;
+    };
+    persistStats?: Record<string, unknown>;
+    resetPersistStats?: Record<string, unknown>;
+  },
+) {
   const run = vi.fn(async (event: { content: string }) => ({
     decision: 'reply',
     actions: [{ type: 'reply', content: `echo:${event.content}` }],
     reply: `echo:${event.content}`,
   }));
   const invalidateCardDataCache = vi.fn();
+  const structuredMemoryStore: Record<string, unknown> = {
+    getStructuredSnapshot: vi.fn(() => (
+      options?.snapshot ?? {
+        facts: [],
+        episodes: [],
+        affective: [],
+        commitments: [],
+      }
+    )),
+    listCommitments: vi.fn(() => []),
+    setCommitmentStatus: vi.fn(() => false),
+    getCommitmentById: vi.fn(() => null),
+  };
+  if (options?.persistStats) {
+    structuredMemoryStore.getPersistStats = vi.fn(() => options.persistStats);
+  }
+  if (options?.resetPersistStats) {
+    structuredMemoryStore.resetPersistStats = vi.fn(() => options.resetPersistStats);
+  }
 
   return {
     config: {
@@ -30,6 +61,17 @@ function makeEngineStub(workspacePath: string) {
       invalidateCardDataCache,
     },
     emotionStore: new EmotionStateStore(),
+    structuredMemoryStore,
+    getMemoryExtractionProfileInfo: vi.fn(() => ({
+      loaded: false,
+      path: path.join(workspacePath, 'internal', 'memory-extraction.json'),
+      profile: null,
+    })),
+    reloadMemoryExtractionProfile: vi.fn(() => ({
+      loaded: false,
+      profile: null,
+      reason: 'missing',
+    })),
   } as unknown as AlanEngine & {
     run: typeof run;
     pipeline: { invalidateCardDataCache: ReturnType<typeof vi.fn> };
@@ -232,5 +274,127 @@ describe('adminRoutes quick eval', () => {
     expect(getAfterBody.custom_emotions.focus_mode.baseline).toBe(0.4);
     expect(getAfterBody.current_state.focus_mode).toBe(0.4);
     expect(getAfterBody.profile.emotions.focus_mode.delta_gain).toBe(1.3);
+  });
+
+  it('returns memory snapshot persist stats when requested', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws, {
+      persistStats: {
+        flushRuns: 3,
+        noOpSkips: 1,
+        factsUpserts: 5,
+        factsDeletes: 1,
+        episodesUpserts: 2,
+        episodesDeletes: 0,
+        affectiveUpserts: 1,
+        affectiveDeletes: 0,
+        commitmentsUpserts: 2,
+        commitmentsDeletes: 1,
+      },
+    }));
+
+    const res = await app.request('/admin/memory/snapshot?include_persist_stats=1');
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      persist_stats: {
+        flushRuns: number;
+        noOpSkips: number;
+        factsUpserts: number;
+      };
+    };
+    expect(body.status).toBe('ok');
+    expect(body.persist_stats.flushRuns).toBe(3);
+    expect(body.persist_stats.noOpSkips).toBe(1);
+    expect(body.persist_stats.factsUpserts).toBe(5);
+  });
+
+  it('returns memory persist stats endpoint payload', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws, {
+      persistStats: {
+        flushRuns: 2,
+        noOpSkips: 0,
+      },
+    }));
+
+    const res = await app.request('/admin/memory/persist-stats');
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      persist_stats: { flushRuns: number; noOpSkips: number };
+    };
+    expect(body.status).toBe('ok');
+    expect(body.persist_stats.flushRuns).toBe(2);
+    expect(body.persist_stats.noOpSkips).toBe(0);
+  });
+
+  it('returns null memory persist stats when store does not support it', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const res = await app.request('/admin/memory/persist-stats');
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      persist_stats: null;
+    };
+    expect(body.status).toBe('ok');
+    expect(body.persist_stats).toBeNull();
+  });
+
+  it('resets memory persist stats when store supports reset', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws, {
+      persistStats: {
+        flushRuns: 9,
+      },
+      resetPersistStats: {
+        flushAttempts: 0,
+        flushSuccesses: 0,
+        flushRuns: 0,
+        noOpSkips: 0,
+        flushErrors: 0,
+        lastErrorAt: null,
+        lastErrorMessage: null,
+      },
+    }));
+
+    const res = await app.request('/admin/memory/persist-stats/reset', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      reset: boolean;
+      persist_stats: {
+        flushAttempts: number;
+        flushSuccesses: number;
+        flushRuns: number;
+      };
+    };
+    expect(body.status).toBe('ok');
+    expect(body.reset).toBe(true);
+    expect(body.persist_stats.flushAttempts).toBe(0);
+    expect(body.persist_stats.flushSuccesses).toBe(0);
+    expect(body.persist_stats.flushRuns).toBe(0);
+  });
+
+  it('returns reset=false when memory store does not support stats reset', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const res = await app.request('/admin/memory/persist-stats/reset', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      reset: boolean;
+      persist_stats: null;
+    };
+    expect(body.status).toBe('ok');
+    expect(body.reset).toBe(false);
+    expect(body.persist_stats).toBeNull();
   });
 });

@@ -37,6 +37,58 @@ interface BatchEvalRequest {
   save_report?: boolean;
 }
 
+type PersistStatsProvider = {
+  getPersistStats: () => unknown;
+};
+
+type PersistStatsResetProvider = PersistStatsProvider & {
+  resetPersistStats: () => unknown;
+};
+
+function parseBooleanFlag(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === '1'
+    || normalized === 'true'
+    || normalized === 'yes'
+    || normalized === 'on';
+}
+
+function supportsPersistStats(store: unknown): store is PersistStatsProvider {
+  if (!store || typeof store !== 'object') return false;
+  return typeof (store as PersistStatsProvider).getPersistStats === 'function';
+}
+
+function supportsPersistStatsReset(
+  store: unknown,
+): store is PersistStatsResetProvider {
+  if (!supportsPersistStats(store)) return false;
+  return typeof (store as PersistStatsResetProvider).resetPersistStats === 'function';
+}
+
+function readPersistStatsOrNull(store: unknown): unknown {
+  if (!supportsPersistStats(store)) {
+    return null;
+  }
+  return store.getPersistStats();
+}
+
+function resetPersistStatsIfSupported(store: unknown): {
+  reset: boolean;
+  persistStats: unknown;
+} {
+  if (!supportsPersistStatsReset(store)) {
+    return {
+      reset: false,
+      persistStats: readPersistStatsOrNull(store),
+    };
+  }
+  return {
+    reset: true,
+    persistStats: store.resetPersistStats(),
+  };
+}
+
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
   const ws = engine.config.workspace_path;
@@ -63,6 +115,13 @@ export function adminRoutes(engine: AlanEngine) {
     if (!raw) return 'default';
     const normalized = raw.trim();
     return normalized.length > 0 ? normalized : 'default';
+  }
+
+  function clampMemoryLimit(raw: string | undefined, fallback: number): number {
+    const limitRaw = Number(raw ?? String(fallback));
+    return Number.isFinite(limitRaw)
+      ? Math.min(Math.max(Math.floor(limitRaw), 0), 200)
+      : fallback;
   }
 
   app.post('/admin/reimport', async (c) => {
@@ -217,16 +276,62 @@ export function adminRoutes(engine: AlanEngine) {
     });
   });
 
+  app.get('/admin/memory/snapshot', (c) => {
+    const factLimit = clampMemoryLimit(c.req.query('fact_limit'), 6);
+    const episodeLimit = clampMemoryLimit(c.req.query('episode_limit'), 4);
+    const affectiveLimit = clampMemoryLimit(c.req.query('affective_limit'), 3);
+    const commitmentLimit = clampMemoryLimit(c.req.query('commitment_limit'), 3);
+    const includePersistStats = parseBooleanFlag(
+      c.req.query('include_persist_stats'),
+    );
+
+    const snapshot = engine.structuredMemoryStore.getStructuredSnapshot({
+      factLimit,
+      episodeLimit,
+      affectiveLimit,
+      commitmentLimit,
+      markEpisodeRecalled: false,
+    });
+
+    if (!includePersistStats) {
+      return c.json({
+        status: 'ok',
+        ...snapshot,
+      });
+    }
+
+    const persistStats = readPersistStatsOrNull(engine.structuredMemoryStore);
+
+    return c.json({
+      status: 'ok',
+      ...snapshot,
+      persist_stats: persistStats,
+    });
+  });
+
+  app.get('/admin/memory/persist-stats', (c) => {
+    return c.json({
+      status: 'ok',
+      persist_stats: readPersistStatsOrNull(engine.structuredMemoryStore),
+    });
+  });
+
+  app.post('/admin/memory/persist-stats/reset', (c) => {
+    const resetResult = resetPersistStatsIfSupported(engine.structuredMemoryStore);
+    return c.json({
+      status: 'ok',
+      reset: resetResult.reset,
+      persist_stats: resetResult.persistStats,
+    });
+  });
+
   app.get('/admin/commitments', (c) => {
     const rawStatus = c.req.query('status');
     const status: CommitmentMemory['status'] | 'all' =
       rawStatus === 'open' || rawStatus === 'done' || rawStatus === 'cancelled'
         ? rawStatus
         : 'all';
-    const limitRaw = Number(c.req.query('limit') ?? '50');
-    const limit = Number.isFinite(limitRaw)
-      ? Math.min(Math.max(Math.floor(limitRaw), 1), 200)
-      : 50;
+    const limit = Math.max(clampMemoryLimit(c.req.query('limit'), 50), 1);
     const commitments = engine.structuredMemoryStore.listCommitments({
       status,
       limit,

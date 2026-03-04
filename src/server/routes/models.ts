@@ -161,7 +161,7 @@ function parseProviderHeuristic(text: string, parseApiKeyConfigured: boolean): P
 }
 
 async function fetchWithTimeout(
-  input: RequestInfo | URL,
+  input: Request | URL | string,
   init: RequestInit,
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<Response> {

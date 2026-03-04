@@ -1,7 +1,7 @@
 # Alan API 接口说明（详细版，v1）
 
-更新时间：2026-03-02  
-适用分支：`feat/debug-console-mvp`  
+更新时间：2026-03-04  
+适用分支：`feat/memory-core`  
 适用服务：`alan` 后端 + `dashboard` 前端联调
 
 ## 1. 服务与路由约定
@@ -572,6 +572,82 @@ data: { "message": "..." }
 2. `traces_last`：1..500（默认 50）
 3. `sessions_limit`：1..200（默认 20）
 4. `messages_limit`：1..2000（默认 200）
+
+## 5.8 Memory（结构化记忆）
+
+### 5.8.1 `GET /api/v1/memory/snapshot`
+
+用途：读取四层结构化记忆快照（facts / episodes / affective / commitments）。
+
+查询参数：
+
+1. `fact_limit`：0..200（默认 6）
+2. `episode_limit`：0..200（默认 4）
+3. `affective_limit`：0..200（默认 3）
+4. `commitment_limit`：0..200（默认 3）
+5. `include_persist_stats`：可选布尔值（`1|true|yes|on`）
+
+说明：
+
+1. 默认不返回 `persist_stats` 字段。
+2. 当 `include_persist_stats=true` 且当前为 PG memory store 时，返回 PG 持久化统计。
+3. SQLite / 不支持统计的 store 返回 `persist_stats: null`。
+
+### 5.8.2 `GET /api/v1/memory/commitments`
+
+用途：读取 commitments 列表。  
+查询参数：
+
+1. `status`：`open|done|cancelled|all`（默认 `all`）
+2. `limit`：1..200（默认 50）
+
+### 5.8.3 `POST /api/v1/memory/commitments/:id/status`
+
+用途：更新 commitment 状态。  
+请求体：
+
+```json
+{
+  "status": "done",
+  "completed_at": "2026-03-04T18:00:00.000Z"
+}
+```
+
+### 5.8.4 `GET /api/v1/memory/persist-stats`
+
+用途：读取 memory PG 持久化统计（独立于 snapshot 查询参数）。  
+响应 `data.persist_stats` 典型字段：
+
+1. `flushAttempts`
+2. `flushSuccesses`
+3. `flushRuns`（兼容别名，语义等同 `flushSuccesses`）
+4. `noOpSkips`
+5. `flushErrors`
+6. `lastErrorAt`
+7. `lastErrorMessage`
+8. 各层 `upserts/deletes` 计数
+
+### 5.8.5 `POST /api/v1/memory/persist-stats/reset`
+
+用途：重置内存中的 PG 持久化统计窗口。  
+响应 `data`：
+
+```json
+{
+  "status": "ok",
+  "reset": true,
+  "persist_stats": {
+    "flushAttempts": 0,
+    "flushSuccesses": 0,
+    "flushRuns": 0
+  }
+}
+```
+
+说明：
+
+1. 当 store 不支持 reset（例如 SQLite）时返回 `reset: false`。
+2. 此操作只影响进程内统计，不影响 PG 持久化数据。
 
 ## 6. 兼容接口（非 /api/v1）
 

@@ -32,6 +32,7 @@ function makeResult(reply: string, overrides: Partial<ActionList> = {}): ActionL
       value: 0.5,
       components: {
         base_impulse: 0.5, emotion_urgency: 0, suppression_pressure: 0,
+        memory_pressure: 0,
         time_pressure: 0, event_importance: 0, user_message_increment: 0,
       },
       fire_threshold: 0.6,
