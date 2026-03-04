@@ -186,6 +186,59 @@ export function adminRoutes(engine: AlanEngine) {
       || value === 'secondary_completed_disabled';
   }
 
+  function parseOptionalNumber(raw: string | undefined): number | undefined {
+    if (typeof raw !== 'string' || raw.trim().length === 0) return undefined;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+
+  function buildEvaluateInputFromQuery(
+    getQuery: (name: string) => string | undefined,
+  ): ProactiveEvaluateBody {
+    const input: ProactiveEvaluateBody = {};
+    const nowIso = getQuery('now_iso');
+    if (typeof nowIso === 'string' && nowIso.trim().length > 0) {
+      input.now_iso = nowIso.trim();
+    }
+    const goalUserId = getQuery('goal_user_id');
+    if (typeof goalUserId === 'string' && goalUserId.trim().length > 0) {
+      input.goal_user_id = goalUserId.trim();
+    }
+
+    const localHour = parseOptionalNumber(getQuery('local_hour'));
+    if (typeof localHour === 'number') {
+      input.local_hour = localHour;
+    }
+
+    const hoursSinceLastInteraction = parseOptionalNumber(
+      getQuery('hours_since_last_interaction'),
+    );
+    if (typeof hoursSinceLastInteraction === 'number') {
+      input.hours_since_last_interaction = hoursSinceLastInteraction;
+    }
+
+    const emotionKeys = [
+      'joy',
+      'sadness',
+      'anger',
+      'anxiety',
+      'longing',
+      'trust',
+    ] as const;
+    const emotionOverride: NonNullable<ProactiveEvaluateBody['emotion_override']> = {};
+    for (const key of emotionKeys) {
+      const value = parseOptionalNumber(getQuery(`emotion_${key}`));
+      if (typeof value === 'number') {
+        emotionOverride[key] = value;
+      }
+    }
+    if (Object.keys(emotionOverride).length > 0) {
+      input.emotion_override = emotionOverride;
+    }
+
+    return input;
+  }
+
   app.post('/admin/reimport', async (c) => {
     const body = await c.req.json<{ card_path?: string }>().catch(() => ({} as { card_path?: string }));
     const cardPath = body.card_path;
@@ -486,6 +539,15 @@ export function adminRoutes(engine: AlanEngine) {
       () => ({}) as ProactiveEvaluateBody,
     );
     const result = engine.evaluateProactiveNow(body);
+    return c.json({
+      status: 'ok',
+      ...result,
+    });
+  });
+
+  app.get('/admin/proactive/evaluate', (c) => {
+    const input = buildEvaluateInputFromQuery((name) => c.req.query(name));
+    const result = engine.evaluateProactiveNow(input);
     return c.json({
       status: 'ok',
       ...result,

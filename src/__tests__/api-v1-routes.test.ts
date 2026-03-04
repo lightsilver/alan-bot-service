@@ -442,12 +442,37 @@ describe('api-v1 routes', () => {
       status: string;
       winner: { type: string };
       candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
     }>;
     expect(res.status).toBe(200);
     expect(payload.ok).toBe(true);
     expect(payload.data.status).toBe('ok');
     expect(typeof payload.data.winner.type).toBe('string');
     expect(payload.data.candidates.length).toBeGreaterThan(0);
+    expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
+  });
+
+  it('proxies proactive trigger evaluation GET API', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/proactive/evaluate?local_hour=2&hours_since_last_interaction=4&emotion_longing=0.8',
+    );
+    const payload = await res.json() as Envelope<{
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
+    }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(typeof payload.data.winner.type).toBe('string');
+    expect(payload.data.candidates.length).toBeGreaterThan(0);
+    expect(typeof payload.data.suppression_summary.total_suppressed).toBe('number');
   });
 
   it('reloads memory extraction profile via api-v1 admin route', async () => {

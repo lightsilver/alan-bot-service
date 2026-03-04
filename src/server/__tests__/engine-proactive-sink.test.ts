@@ -204,6 +204,31 @@ describe('AlanEngine proactive sink', () => {
     expect(Array.isArray(result.candidates)).toBe(true);
     expect(result.candidates.length).toBeGreaterThan(0);
     expect(result.policy.quiet_hours.enabled).toBe(true);
+    expect(result.suppression_summary).toBeDefined();
+
+    engine.destroy();
+  });
+
+  it('aggregates suppression reasons in evaluation result', () => {
+    const engine = new AlanEngine(
+      makeConfig(tmpDir),
+      { proactiveSink: { enqueue() {} } },
+    );
+
+    const result = engine.evaluateProactiveNow({
+      now_iso: '2026-03-05T02:00:00.000Z',
+      local_hour: 2,
+      hours_since_last_interaction: 3,
+      due_commitments: [],
+      emotion_override: {
+        longing: 0.82,
+        trust: 0.6,
+      },
+    });
+
+    expect(result.suppression_summary.total_suppressed).toBeGreaterThan(0);
+    expect(result.suppression_summary.by_reason.quiet_hours).toBeGreaterThan(0);
+    expect(result.suppression_summary.top_reason).toBe('quiet_hours');
 
     engine.destroy();
   });

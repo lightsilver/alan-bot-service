@@ -200,6 +200,11 @@ function makeEngineStub(
           suggestedAction: 'message',
         },
       ],
+      suppression_summary: {
+        total_suppressed: 0,
+        by_reason: {},
+        top_reason: null,
+      },
       policy: proactivePolicyState,
     })),
     emotionStore: new EmotionStateStore(),
@@ -763,6 +768,29 @@ describe('adminRoutes quick eval', () => {
     expect(body.status).toBe('ok');
     expect(typeof body.winner.type).toBe('string');
     expect(body.candidates.length).toBeGreaterThan(0);
+  });
+
+  it('evaluates proactive trigger candidates via admin GET endpoint', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request(
+      '/admin/proactive/evaluate?local_hour=2&hours_since_last_interaction=4&emotion_longing=0.82',
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      winner: { type: string };
+      candidates: unknown[];
+      suppression_summary: {
+        total_suppressed: number;
+      };
+    };
+    expect(body.status).toBe('ok');
+    expect(typeof body.winner.type).toBe('string');
+    expect(body.candidates.length).toBeGreaterThan(0);
+    expect(typeof body.suppression_summary.total_suppressed).toBe('number');
   });
 });
 

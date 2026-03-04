@@ -86,6 +86,11 @@ export interface ProactiveEvaluateResult {
   due_commitments_count: number;
   winner: TriggerEvaluation['winner'];
   candidates: TriggerEvaluation['candidates'];
+  suppression_summary: {
+    total_suppressed: number;
+    by_reason: Record<string, number>;
+    top_reason: string | null;
+  };
   policy: ProactiveRuntimePolicy;
 }
 
@@ -624,6 +629,9 @@ export class AlanEngine {
       cooldownHoursByType: this.getTriggerCooldownHours(),
       quietHours: this.getQuietHoursPolicy(),
     });
+    const suppressionSummary = this.buildSuppressionSummary(
+      triggerEval.candidates,
+    );
 
     return {
       now_iso: nowIso,
@@ -632,6 +640,7 @@ export class AlanEngine {
       due_commitments_count: dueCommitments.length,
       winner: triggerEval.winner,
       candidates: triggerEval.candidates,
+      suppression_summary: suppressionSummary,
       policy: this.proactivePolicy,
     };
   }
@@ -912,6 +921,38 @@ export class AlanEngine {
       0,
       (now.getTime() - lastInteraction.getTime()) / 3_600_000,
     );
+  }
+
+  private buildSuppressionSummary(
+    candidates: TriggerEvaluation['candidates'],
+  ): ProactiveEvaluateResult['suppression_summary'] {
+    const byReason: Record<string, number> = {};
+    let totalSuppressed = 0;
+
+    for (const candidate of candidates) {
+      if (candidate.fired) continue;
+      const suppressionReason = candidate.metadata?.suppression_reason;
+      if (typeof suppressionReason !== 'string' || suppressionReason.length === 0) {
+        continue;
+      }
+      totalSuppressed += 1;
+      byReason[suppressionReason] = (byReason[suppressionReason] ?? 0) + 1;
+    }
+
+    let topReason: string | null = null;
+    let topCount = 0;
+    for (const [reason, count] of Object.entries(byReason)) {
+      if (count > topCount) {
+        topReason = reason;
+        topCount = count;
+      }
+    }
+
+    return {
+      total_suppressed: totalSuppressed,
+      by_reason: byReason,
+      top_reason: topReason,
+    };
   }
 
   private resolveLocalHour(now: Date, overrideLocalHour?: number): number {

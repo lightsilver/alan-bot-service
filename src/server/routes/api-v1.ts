@@ -513,6 +513,12 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.get('/api/v1/proactive/evaluate', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(adminApp, `/admin/proactive/evaluate${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
   // ---- Goals ----
   app.get('/api/v1/goals/state', async (c) => {
     const reqUrl = new URL(c.req.raw.url);
