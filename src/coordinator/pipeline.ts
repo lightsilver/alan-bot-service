@@ -602,6 +602,7 @@ export class Pipeline {
         apiKey: this.config.s2_api_key,
         apiFormat: this.config.system2_api_format,
         timeoutMs: this.config.s2_timeout_ms,
+        degradeStyle: this.config.s2_degrade_style,
         maxTokens: maxOutputTokens,
         sampler: resolvedSampler,
       };

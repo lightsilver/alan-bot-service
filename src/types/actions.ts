@@ -186,6 +186,8 @@ export interface AlanConfig {
   s2_api_key?: string;
   /** Timeout (ms) for a single System 2 LLM attempt before retry/degrade fallback (default 20000) */
   s2_timeout_ms?: number;
+  /** S2 degrade style: legacy returns "..."; set ALAN_S2_DEGRADE_STYLE=kaomoji to opt in */
+  s2_degrade_style?: 'legacy' | 'kaomoji';
   /** Max tokens for System 2 response (default 4000) */
   s2_max_tokens: number;
   /** Character language for impulse narrative (default 'zh') */
