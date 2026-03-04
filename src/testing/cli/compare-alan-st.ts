@@ -6,6 +6,7 @@ import {
   type CompanionDeltaThresholds,
   type PrimaryMetricThresholds,
 } from '../companion-summary.js';
+import { decideGateExitCode } from '../gate-exit-policy.js';
 import type { SecondaryMetricThresholds } from '../secondary-metrics.js';
 import {
   loadThresholdProfile,
@@ -27,6 +28,10 @@ function parseArgs(argv: string[]): Record<string, string> {
   return args;
 }
 
+function hasFlag(argv: string[], flag: string): boolean {
+  return argv.includes(flag);
+}
+
 function usageAndExit(): never {
   console.error(
     'Usage: npx tsx src/testing/cli/compare-alan-st.ts '
@@ -37,6 +42,7 @@ function usageAndExit(): never {
       + '[--companion-judge-model <model>] '
       + '[--companion-judge-key <key>] '
       + '[--companion-consensus <n>] '
+      + '[--exit-on-gate-fail] '
       + '[--parallel <n>] '
       + '[--timeout-ms <n>] '
       + '[--st-mode st-chat|openai-chat-completions] '
@@ -61,6 +67,7 @@ function usageAndExit(): never {
 
 async function main() {
   const args = parseArgs(process.argv);
+  const exitOnGateFail = hasFlag(process.argv, '--exit-on-gate-fail');
   const planPath = args.plan;
   const alanUrl = args['alan-url'];
   const stUrl = args['st-url'];
@@ -152,6 +159,19 @@ async function main() {
     console.log(
       `- secondary_failed_axes: ${bundle.comparison.secondary_failed_axes.join(', ')}`,
     );
+  }
+
+  if (exitOnGateFail) {
+    const decision = decideGateExitCode(
+      bundle.comparison.primary_pass,
+      bundle.comparison.secondary_pass,
+    );
+    console.log(
+      `\nGate exit policy: code=${decision.code} reason=${decision.reason}`,
+    );
+    if (decision.code !== 0) {
+      process.exit(decision.code);
+    }
   }
   console.log(`\nArtifacts: ${bundle.run_dir}`);
 }

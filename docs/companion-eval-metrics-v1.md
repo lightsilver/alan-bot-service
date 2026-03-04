@@ -86,6 +86,7 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --st-url <st_api_url> \
   --companion-judge-url <judge_api_url> \
   --companion-judge-model <model> \
+  --exit-on-gate-fail \
   --threshold-profile docs/examples/eval-threshold-profile.example.json \
   --primary-felt-understood-threshold 0 \
   --primary-continue-chat-threshold 0 \
@@ -146,6 +147,13 @@ Threshold profile support:
 1. `--threshold-profile <json>` loads `primary`, `secondary`, `companion`.
 2. CLI threshold flags override profile values on the same axis.
 3. Missing axes fall back to built-in defaults.
+
+Gate exit code policy (`--exit-on-gate-fail` or `FAIL_ON_GATE=1` in smoke):
+
+1. `0`: all gates pass
+2. `11`: primary gate failed
+3. `12`: secondary gate failed
+4. `13`: primary + secondary both failed
 
 Secondary metrics (objective heuristics) now included in bundle comparison:
 

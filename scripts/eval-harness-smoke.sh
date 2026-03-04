@@ -63,7 +63,7 @@ Optional:
   CARD_NAME, EXPECTED_LANGUAGE, PROMPT_1, PROMPT_2, PROMPT_3
   EVAL_PLAN (if provided, script will not auto-generate one)
   DRY_RUN=1 (print command and exit)
-  FAIL_ON_GATE=1 (exit non-zero when primary/secondary gate fails)
+  FAIL_ON_GATE=1 (enforce gate via CLI exit codes: 11/12/13)
 EOF
   exit 2
 fi
@@ -162,6 +162,9 @@ fi
 if [[ -n "${SECONDARY_HESITATE_THRESHOLD}" ]]; then
   cmd+=(--secondary-hesitate-threshold "${SECONDARY_HESITATE_THRESHOLD}")
 fi
+if [[ "${FAIL_ON_GATE}" == "1" ]]; then
+  cmd+=(--exit-on-gate-fail)
+fi
 
 echo "[smoke] plan=${EVAL_PLAN}"
 echo "[smoke] output=${OUTPUT_DIR}"
@@ -175,26 +178,22 @@ if [[ "${DRY_RUN}" == "1" ]]; then
   exit 0
 fi
 
+set +e
 "${cmd[@]}"
+run_exit=$?
+set -e
+
+if [[ "${run_exit}" -ne 0 ]]; then
+  echo "[smoke] compare command failed with exit=${run_exit}" >&2
+  if [[ "${cleanup_plan}" == "1" ]]; then
+    rm -f "${EVAL_PLAN}"
+  fi
+  exit "${run_exit}"
+fi
 
 LATEST_RUN="$(ls -1dt "${OUTPUT_DIR}"/ab-* 2>/dev/null | head -n 1 || true)"
 if [[ -n "${LATEST_RUN}" ]]; then
   echo "[smoke] latest run: ${LATEST_RUN}"
-fi
-
-if [[ "${FAIL_ON_GATE}" == "1" && -n "${LATEST_RUN}" ]]; then
-  cmp_json="${LATEST_RUN}/comparison.json"
-  if [[ -f "${cmp_json}" ]]; then
-    primary_pass="$(jq -r '.primary_pass' "${cmp_json}")"
-    secondary_pass="$(jq -r '.secondary_pass' "${cmp_json}")"
-    if [[ "${primary_pass}" != "true" || "${secondary_pass}" != "true" ]]; then
-      echo "[smoke] gate failed: primary_pass=${primary_pass}, secondary_pass=${secondary_pass}" >&2
-      if [[ "${cleanup_plan}" == "1" ]]; then
-        rm -f "${EVAL_PLAN}"
-      fi
-      exit 3
-    fi
-  fi
 fi
 
 if [[ "${cleanup_plan}" == "1" ]]; then
