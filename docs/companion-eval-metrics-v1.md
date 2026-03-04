@@ -88,6 +88,26 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --companion-judge-model <model>
 ```
 
+One-command smoke (auto plan, minimal manual):
+
+```bash
+ALAN_URL=<alan_api_url> \
+ST_URL=<st_api_url> \
+COMPANION_JUDGE_URL=<judge_api_url> \
+JUDGE_MODEL=<model> \
+bash scripts/eval-harness-smoke.sh
+```
+
+Dry run (show generated plan + command only):
+
+```bash
+ALAN_URL=http://127.0.0.1:7088 \
+ST_URL=http://127.0.0.1:8000 \
+COMPANION_JUDGE_URL=http://127.0.0.1:9000 \
+DRY_RUN=1 \
+bash scripts/eval-harness-smoke.sh
+```
+
 This command writes a reproducible bundle:
 
 1. `manifest.json` (git/hash/runtime/inputs)
