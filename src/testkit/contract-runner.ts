@@ -1,6 +1,6 @@
 export interface JsonContractCase<TContext, TPayload = unknown> {
   name: string;
-  request: (context: TContext) => Promise<Response>;
+  request: (context: TContext) => Response | Promise<Response>;
   assert: (result: {
     context: TContext;
     response: Response;
@@ -26,4 +26,3 @@ export function createJsonContractRuns<TContext>(
     },
   }));
 }
-

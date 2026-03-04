@@ -72,8 +72,9 @@ describe('llm adapter (openai path)', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(receivedBody?.tool_choice).toBe('auto');
-    expect(Array.isArray(receivedBody?.tools)).toBe(true);
+    const requestBody = (receivedBody ?? {}) as Record<string, unknown>;
+    expect(requestBody.tool_choice).toBe('auto');
+    expect(Array.isArray(requestBody.tools)).toBe(true);
     expect(result?.content[0]).toEqual({ type: 'text', text: 'ok' });
     expect(result?.content[1]).toMatchObject({
       type: 'tool_use',

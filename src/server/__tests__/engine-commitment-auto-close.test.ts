@@ -66,6 +66,7 @@ function makePipelineResult(reply = 'ok'): ActionList {
         base_impulse: 0.3,
         emotion_urgency: 0.1,
         suppression_pressure: 0.1,
+        memory_pressure: 0,
         time_pressure: 0,
         event_importance: 0,
         user_message_increment: 0.1,

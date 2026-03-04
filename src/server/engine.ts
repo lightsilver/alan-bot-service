@@ -564,6 +564,7 @@ export class AlanEngine {
         base_impulse: 0.3,
         emotion_urgency: 0,
         suppression_pressure: 0,
+        memory_pressure: 0,
         time_pressure: 0,
         event_importance: 0,
         user_message_increment: 0,
