@@ -41,6 +41,10 @@ type PersistStatsProvider = {
   getPersistStats: () => unknown;
 };
 
+type PersistStatsResetProvider = PersistStatsProvider & {
+  resetPersistStats: () => unknown;
+};
+
 function parseBooleanFlag(raw: string | undefined): boolean {
   if (!raw) return false;
   const normalized = raw.trim().toLowerCase();
@@ -55,11 +59,34 @@ function supportsPersistStats(store: unknown): store is PersistStatsProvider {
   return typeof (store as PersistStatsProvider).getPersistStats === 'function';
 }
 
+function supportsPersistStatsReset(
+  store: unknown,
+): store is PersistStatsResetProvider {
+  if (!supportsPersistStats(store)) return false;
+  return typeof (store as PersistStatsResetProvider).resetPersistStats === 'function';
+}
+
 function readPersistStatsOrNull(store: unknown): unknown {
   if (!supportsPersistStats(store)) {
     return null;
   }
   return store.getPersistStats();
+}
+
+function resetPersistStatsIfSupported(store: unknown): {
+  reset: boolean;
+  persistStats: unknown;
+} {
+  if (!supportsPersistStatsReset(store)) {
+    return {
+      reset: false,
+      persistStats: readPersistStatsOrNull(store),
+    };
+  }
+  return {
+    reset: true,
+    persistStats: store.resetPersistStats(),
+  };
 }
 
 export function adminRoutes(engine: AlanEngine) {
@@ -286,6 +313,15 @@ export function adminRoutes(engine: AlanEngine) {
     return c.json({
       status: 'ok',
       persist_stats: readPersistStatsOrNull(engine.structuredMemoryStore),
+    });
+  });
+
+  app.post('/admin/memory/persist-stats/reset', (c) => {
+    const resetResult = resetPersistStatsIfSupported(engine.structuredMemoryStore);
+    return c.json({
+      status: 'ok',
+      reset: resetResult.reset,
+      persist_stats: resetResult.persistStats,
     });
   });
 

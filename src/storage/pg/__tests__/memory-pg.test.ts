@@ -652,4 +652,38 @@ describe('StructuredMemoryPgStore', () => {
     expect(stats.lastErrorAt).not.toBeNull();
     expect(stats.lastErrorMessage).toContain('forced persist failure');
   });
+
+  it('resets persist stats to initial zero state', async () => {
+    const store = new StructuredMemoryPgStore('ws-error');
+    await store.preload();
+    queryMock.mockClear();
+
+    store.upsertFact('user.name', 'Failure', {
+      updatedAt: '2026-03-03T10:00:00.000Z',
+      source: 'error-test',
+    });
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+    const before = store.getPersistStats();
+    expect(before.flushAttempts).toBeGreaterThanOrEqual(1);
+    expect(before.flushErrors).toBeGreaterThanOrEqual(1);
+
+    const after = store.resetPersistStats();
+    expect(after.flushAttempts).toBe(0);
+    expect(after.flushSuccesses).toBe(0);
+    expect(after.flushRuns).toBe(0);
+    expect(after.noOpSkips).toBe(0);
+    expect(after.flushErrors).toBe(0);
+    expect(after.lastErrorAt).toBeNull();
+    expect(after.lastErrorMessage).toBeNull();
+    expect(after.factsUpserts).toBe(0);
+    expect(after.factsDeletes).toBe(0);
+    expect(after.episodesUpserts).toBe(0);
+    expect(after.episodesDeletes).toBe(0);
+    expect(after.affectiveUpserts).toBe(0);
+    expect(after.affectiveDeletes).toBe(0);
+    expect(after.commitmentsUpserts).toBe(0);
+    expect(after.commitmentsDeletes).toBe(0);
+  });
 });

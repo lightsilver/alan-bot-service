@@ -444,6 +444,22 @@ describe('api-v1 routes', () => {
     expect(payload.data.persist_stats).toBeNull();
   });
 
+  it('returns memory persist stats reset endpoint in api-v1 envelope', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/memory/persist-stats/reset', {
+      method: 'POST',
+    });
+    const payload = await res.json() as Envelope<{
+      reset: boolean;
+      persist_stats: null;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.reset).toBe(false);
+    expect(payload.data.persist_stats).toBeNull();
+  });
+
   it('sets and clears per-user mission goals via api-v1', async () => {
     const app = createApiV1TestApp(engine);
     fs.writeFileSync(

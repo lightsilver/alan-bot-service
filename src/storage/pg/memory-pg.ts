@@ -67,23 +67,7 @@ export class StructuredMemoryPgStore {
   private persistPending = false;
   private pgStructuredTablesReady = false;
   private lastPersistedSnapshot: StructuredMemorySnapshot | null = null;
-  private readonly persistStats: StructuredMemoryPgPersistStats = {
-    flushAttempts: 0,
-    flushSuccesses: 0,
-    flushRuns: 0,
-    noOpSkips: 0,
-    flushErrors: 0,
-    lastErrorAt: null,
-    lastErrorMessage: null,
-    factsUpserts: 0,
-    factsDeletes: 0,
-    episodesUpserts: 0,
-    episodesDeletes: 0,
-    affectiveUpserts: 0,
-    affectiveDeletes: 0,
-    commitmentsUpserts: 0,
-    commitmentsDeletes: 0,
-  };
+  private readonly persistStats: StructuredMemoryPgPersistStats = makeEmptyPersistStats();
 
   constructor(
     private readonly workspaceKey: string,
@@ -334,6 +318,11 @@ export class StructuredMemoryPgStore {
   }
 
   getPersistStats(): StructuredMemoryPgPersistStats {
+    return { ...this.persistStats };
+  }
+
+  resetPersistStats(): StructuredMemoryPgPersistStats {
+    Object.assign(this.persistStats, makeEmptyPersistStats());
     return { ...this.persistStats };
   }
 
@@ -1020,4 +1009,24 @@ function errorMessage(err: unknown): string {
     return err.message;
   }
   return String(err);
+}
+
+function makeEmptyPersistStats(): StructuredMemoryPgPersistStats {
+  return {
+    flushAttempts: 0,
+    flushSuccesses: 0,
+    flushRuns: 0,
+    noOpSkips: 0,
+    flushErrors: 0,
+    lastErrorAt: null,
+    lastErrorMessage: null,
+    factsUpserts: 0,
+    factsDeletes: 0,
+    episodesUpserts: 0,
+    episodesDeletes: 0,
+    affectiveUpserts: 0,
+    affectiveDeletes: 0,
+    commitmentsUpserts: 0,
+    commitmentsDeletes: 0,
+  };
 }

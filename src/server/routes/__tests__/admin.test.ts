@@ -17,6 +17,7 @@ function makeEngineStub(
       commitments: Array<Record<string, unknown>>;
     };
     persistStats?: Record<string, unknown>;
+    resetPersistStats?: Record<string, unknown>;
   },
 ) {
   const run = vi.fn(async (event: { content: string }) => ({
@@ -40,6 +41,9 @@ function makeEngineStub(
   };
   if (options?.persistStats) {
     structuredMemoryStore.getPersistStats = vi.fn(() => options.persistStats);
+  }
+  if (options?.resetPersistStats) {
+    structuredMemoryStore.resetPersistStats = vi.fn(() => options.resetPersistStats);
   }
 
   return {
@@ -336,6 +340,61 @@ describe('adminRoutes quick eval', () => {
       persist_stats: null;
     };
     expect(body.status).toBe('ok');
+    expect(body.persist_stats).toBeNull();
+  });
+
+  it('resets memory persist stats when store supports reset', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws, {
+      persistStats: {
+        flushRuns: 9,
+      },
+      resetPersistStats: {
+        flushAttempts: 0,
+        flushSuccesses: 0,
+        flushRuns: 0,
+        noOpSkips: 0,
+        flushErrors: 0,
+        lastErrorAt: null,
+        lastErrorMessage: null,
+      },
+    }));
+
+    const res = await app.request('/admin/memory/persist-stats/reset', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      reset: boolean;
+      persist_stats: {
+        flushAttempts: number;
+        flushSuccesses: number;
+        flushRuns: number;
+      };
+    };
+    expect(body.status).toBe('ok');
+    expect(body.reset).toBe(true);
+    expect(body.persist_stats.flushAttempts).toBe(0);
+    expect(body.persist_stats.flushSuccesses).toBe(0);
+    expect(body.persist_stats.flushRuns).toBe(0);
+  });
+
+  it('returns reset=false when memory store does not support stats reset', async () => {
+    const ws = mkTemp();
+    const app = adminRoutes(makeEngineStub(ws));
+
+    const res = await app.request('/admin/memory/persist-stats/reset', {
+      method: 'POST',
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      status: string;
+      reset: boolean;
+      persist_stats: null;
+    };
+    expect(body.status).toBe('ok');
+    expect(body.reset).toBe(false);
     expect(body.persist_stats).toBeNull();
   });
 });

@@ -489,6 +489,11 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.post('/api/v1/memory/persist-stats/reset', async (c) => {
+    const res = await forward(adminApp, '/admin/memory/persist-stats/reset', c, 'POST');
+    return wrapForward(c, res);
+  });
+
   app.post('/api/v1/memory/commitments/:id/status', async (c) => {
     const id = c.req.param('id');
     const res = await forward(adminApp, `/admin/commitments/${id}/status`, c, 'POST');
