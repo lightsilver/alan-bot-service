@@ -11,3 +11,4 @@ test-workspace/data/internal/
 
 .worktrees/
 character_import/output/
+test-reports/

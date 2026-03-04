@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   backend-full:
@@ -142,6 +143,106 @@ jobs:
         if: failure()
         run: echo "::error title=test-flaky::Nightly dashboard e2e failed."
 
+  companion-suite-regression:
+    name: companion-suite-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve latest companion baseline artifact
+        id: baseline-meta
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              { owner, repo, per_page: 100 }
+            );
+
+            const baselineArtifacts = artifacts
+              .filter((artifact) => (
+                artifact.name === 'nightly-companion-baseline' && !artifact.expired
+              ))
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
+            if (baselineArtifacts.length === 0) {
+              core.info('No reusable nightly companion baseline artifact found.');
+              core.setOutput('found', 'false');
+              return;
+            }
+
+            const baseline = baselineArtifacts[0];
+            core.info(
+              `Using baseline artifact id=${baseline.id}, created_at=${baseline.created_at}`
+            );
+            core.setOutput('found', 'true');
+            core.setOutput('artifact_id', String(baseline.id));
+            core.setOutput('artifact_created_at', baseline.created_at);
+
+      - name: Download latest companion baseline artifact
+        if: steps.baseline-meta.outputs.found == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_ARTIFACT_ID: ${{ steps.baseline-meta.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/nightly-companion-baseline /tmp/nightly-companion-baseline.zip
+          mkdir -p /tmp/nightly-companion-baseline
+          curl -fsSL \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/${BASELINE_ARTIFACT_ID}/zip" \
+            -o /tmp/nightly-companion-baseline.zip
+          unzip -qo /tmp/nightly-companion-baseline.zip -d /tmp/nightly-companion-baseline
+          if [ -f /tmp/nightly-companion-baseline/suite.summary.json ]; then
+            echo "BASELINE_SUMMARY=/tmp/nightly-companion-baseline/suite.summary.json" >> "$GITHUB_ENV"
+            echo "Reused baseline summary from artifact ${BASELINE_ARTIFACT_ID}."
+          else
+            echo "Baseline artifact downloaded but suite.summary.json is missing; fallback to generated baseline."
+          fi
+
+      - name: Run companion suite regression check
+        env:
+          BASELINE_SUMMARY: ${{ env.BASELINE_SUMMARY }}
+        run: npm run test:companion:nightly
+
+      - name: Upload companion suite artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-companion-suite
+          path: test-reports/nightly-companion
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload next companion baseline artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-companion-baseline
+          path: test-reports/nightly-companion/baseline-next
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Label companion regression failure
+        if: failure()
+        run: echo "::error title=behavior-regression::Nightly companion suite regression check failed."
+
   nightly-summary:
     name: nightly-summary
     runs-on: ubuntu-latest
@@ -151,6 +252,7 @@ jobs:
       - provider-conformance-openai
       - provider-conformance-anthropic
       - dashboard-full
+      - companion-suite-regression
     steps:
       - name: Generate nightly summary markdown
         run: |
@@ -158,6 +260,7 @@ jobs:
           OPENAI_RESULT="${{ needs.provider-conformance-openai.result }}"
           ANTHROPIC_RESULT="${{ needs.provider-conformance-anthropic.result }}"
           DASHBOARD_RESULT="${{ needs.dashboard-full.result }}"
+          COMPANION_RESULT="${{ needs.companion-suite-regression.result }}"
 
           cat > nightly-summary.md <<REPORT
           # Nightly Regression Summary
@@ -166,6 +269,7 @@ jobs:
           - provider-conformance-openai: ${OPENAI_RESULT}
           - provider-conformance-anthropic: ${ANTHROPIC_RESULT}
           - dashboard-full-e2e: ${DASHBOARD_RESULT}
+          - companion-suite-regression: ${COMPANION_RESULT}
 
           ## Failure Labels
           REPORT
@@ -182,10 +286,15 @@ jobs:
             echo "- test-flaky: dashboard nightly e2e failed" >> nightly-summary.md
           fi
 
+          if [ "${COMPANION_RESULT}" != "success" ]; then
+            echo "- behavior-regression: companion suite regression check failed" >> nightly-summary.md
+          fi
+
           if [ "${BACKEND_RESULT}" = "success" ] && \
              [ "${OPENAI_RESULT}" = "success" ] && \
              [ "${ANTHROPIC_RESULT}" = "success" ] && \
-             [ "${DASHBOARD_RESULT}" = "success" ]; then
+             [ "${DASHBOARD_RESULT}" = "success" ] && \
+             [ "${COMPANION_RESULT}" = "success" ]; then
             echo "- none" >> nightly-summary.md
           fi
 

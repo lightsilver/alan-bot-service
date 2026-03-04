@@ -86,6 +86,7 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --st-url <st_api_url> \
   --companion-judge-url <judge_api_url> \
   --companion-judge-model <model> \
+  --gate-mode strict \
   --exit-on-gate-fail \
   --threshold-profile docs/examples/eval-threshold-profile.example.json \
   --primary-felt-understood-threshold 0 \
@@ -101,6 +102,46 @@ npx tsx src/testing/cli/compare-alan-st.ts \
   --secondary-hesitate-threshold -0.1
 ```
 
+API-first Alan/ST full suite (multi-scenario):
+
+```bash
+node --import tsx src/testing/cli/run-alan-st-suite.ts \
+  --card-index test-data/card-index.json \
+  --alan-url <alan_api_url> \
+  --st-url <st_api_url> \
+  --companion-judge-url <judge_api_url> \
+  --scenario-file docs/examples/eval-scenarios.example.json \
+  --threshold-profile docs/examples/eval-threshold-profile.example.json \
+  --gate-mode strict \
+  --max-cards 12 \
+  --seed 20260304 \
+  --exit-on-gate-fail
+```
+
+Suite output files:
+
+1. `suite.manifest.json`
+2. `suite.scenarios.json`
+3. `suite.summary.json`
+4. `suite.summary.md`
+5. per-scenario run bundles under `runs/ab-*`
+
+Suite-vs-baseline comparison:
+
+```bash
+node --import tsx src/testing/cli/compare-suite-baseline.ts \
+  --baseline test-reports/suite-<baseline>/suite.summary.json \
+  --candidate test-reports/suite-<candidate>/suite.summary.json \
+  --threshold-profile docs/examples/eval-threshold-profile.example.json \
+  --gate-mode strict \
+  --exit-on-regression
+```
+
+Comparison output files:
+
+1. `suite.compare.json`
+2. `suite.compare.md`
+
 One-command smoke (auto plan, minimal manual):
 
 ```bash
@@ -109,6 +150,7 @@ ST_URL=<st_api_url> \
 COMPANION_JUDGE_URL=<judge_api_url> \
 JUDGE_MODEL=<model> \
 THRESHOLD_PROFILE=docs/examples/eval-threshold-profile.example.json \
+GATE_MODE=core \
 PRIMARY_FELT_UNDERSTOOD_THRESHOLD=0 \
 PRIMARY_CONTINUE_CHAT_THRESHOLD=0 \
 PRIMARY_CHARACTER_THRESHOLD=0 \
@@ -148,12 +190,37 @@ Threshold profile support:
 2. CLI threshold flags override profile values on the same axis.
 3. Missing axes fall back to built-in defaults.
 
+Gate mode:
+
+1. `core` (default): primary + secondary gates
+2. `strict`: primary + secondary + full companion gate
+
 Gate exit code policy (`--exit-on-gate-fail` or `FAIL_ON_GATE=1` in smoke):
 
 1. `0`: all gates pass
 2. `11`: primary gate failed
 3. `12`: secondary gate failed
 4. `13`: primary + secondary both failed
+5. `14`: full companion gate failed (strict mode only)
+
+Baseline comparison exit code (`compare-suite-baseline --exit-on-regression`):
+
+1. `0`: no regression and gate passes
+2. `21`: regression detected (mean delta dropped below threshold)
+3. `11/12/13/14`: candidate gate failure under selected mode
+
+Baseline comparison default regression thresholds:
+
+1. primary axes: `0` (candidate should not regress vs baseline)
+2. secondary axes: same tolerance as secondary gate defaults
+3. full axes: `0` (`non_intrusive_proactivity` allows `-0.1`)
+
+Nightly baseline persistence behavior (`npm run test:companion:nightly`):
+
+1. If `BASELINE_SUMMARY` points to an existing `suite.summary.json`, nightly comparison reuses it as the baseline.
+2. If `BASELINE_SUMMARY` is missing/invalid, script falls back to generating a baseline suite in the same run.
+3. Each run writes `test-reports/nightly-companion/baseline-next/suite.summary.json` for the next nightly cycle.
+4. If present, `suite.manifest.json` is copied alongside `suite.summary.json` for reproducibility trace.
 
 You can run deterministic exit-code verification with local mock endpoints:
 
@@ -161,12 +228,13 @@ You can run deterministic exit-code verification with local mock endpoints:
 bash scripts/verify-gate-exit-codes.sh
 ```
 
-This script asserts four scenarios and expected process exit codes:
+This script asserts five scenarios and expected process exit codes:
 
 1. pass -> `0`
 2. primary fail -> `11`
 3. secondary fail -> `12`
 4. both fail -> `13`
+5. strict full fail -> `14`
 
 Secondary metrics (objective heuristics) now included in bundle comparison:
 

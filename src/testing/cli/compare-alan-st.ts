@@ -6,7 +6,10 @@ import {
   type CompanionDeltaThresholds,
   type PrimaryMetricThresholds,
 } from '../companion-summary.js';
-import { decideGateExitCode } from '../gate-exit-policy.js';
+import {
+  type GateMode,
+  decideGateExitCodeByMode,
+} from '../gate-exit-policy.js';
 import type { SecondaryMetricThresholds } from '../secondary-metrics.js';
 import {
   loadThresholdProfile,
@@ -43,6 +46,7 @@ function usageAndExit(): never {
       + '[--companion-judge-key <key>] '
       + '[--companion-consensus <n>] '
       + '[--exit-on-gate-fail] '
+      + '[--gate-mode core|strict] '
       + '[--parallel <n>] '
       + '[--timeout-ms <n>] '
       + '[--st-mode st-chat|openai-chat-completions] '
@@ -68,6 +72,7 @@ function usageAndExit(): never {
 async function main() {
   const args = parseArgs(process.argv);
   const exitOnGateFail = hasFlag(process.argv, '--exit-on-gate-fail');
+  const gateMode = parseGateMode(args['gate-mode']);
   const planPath = args.plan;
   const alanUrl = args['alan-url'];
   const stUrl = args['st-url'];
@@ -105,6 +110,7 @@ async function main() {
   console.log(`Plan: ${resolvedPlanPath}`);
   console.log(`Alan URL: ${alanUrl}`);
   console.log(`ST URL: ${stUrl} (mode=${stMode})`);
+  console.log(`Gate mode: ${gateMode}`);
   if (thresholdProfilePath) {
     console.log(`Threshold profile: ${thresholdProfilePath}`);
   }
@@ -162,10 +168,11 @@ async function main() {
   }
 
   if (exitOnGateFail) {
-    const decision = decideGateExitCode(
-      bundle.comparison.primary_pass,
-      bundle.comparison.secondary_pass,
-    );
+    const decision = decideGateExitCodeByMode(gateMode, {
+      primaryPass: bundle.comparison.primary_pass,
+      secondaryPass: bundle.comparison.secondary_pass,
+      fullPass: bundle.comparison.full.pass,
+    });
     console.log(
       `\nGate exit policy: code=${decision.code} reason=${decision.reason}`,
     );
@@ -258,6 +265,12 @@ function parseOptionalFloat(
   if (raw === undefined) return undefined;
   const n = Number.parseFloat(raw);
   return Number.isFinite(n) ? n : undefined;
+}
+
+function parseGateMode(raw: string | undefined): GateMode {
+  if (!raw) return 'core';
+  if (raw === 'core' || raw === 'strict') return raw;
+  throw new Error(`Unsupported --gate-mode: ${raw}`);
 }
 
 function setIfDefined<T extends object, K extends keyof T>(

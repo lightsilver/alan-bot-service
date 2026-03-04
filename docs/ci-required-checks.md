@@ -15,14 +15,23 @@ This repo now provides:
 
 `E2E` is now the PR-required fast gate:
 
-- eval-harness gate exit-code verification (`0/11/12/13`)
+- eval-harness gate exit-code verification (`0/11/12/13/14`)
 - critical unit checks
 - contract checks
 - backend smoke e2e
 - dashboard smoke e2e
 
 `Nightly Regression` runs full backend tests, full dashboard e2e, and provider
-conformance matrix (`openai` + `anthropic`).
+conformance matrix (`openai` + `anthropic`), plus companion suite baseline
+regression checks.
+
+Companion nightly baseline reuse:
+
+- Workflow tries to fetch the latest `nightly-companion-baseline` artifact.
+- If artifact contains `suite.summary.json`, it is reused as `BASELINE_SUMMARY`.
+- If no valid artifact exists, nightly job auto-generates a baseline and continues.
+- Current run always uploads next baseline under `nightly-companion-baseline`
+  (`test-reports/nightly-companion/baseline-next`) for future reuse.
 
 ## Failure labels in CI logs
 
