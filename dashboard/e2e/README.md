@@ -8,6 +8,7 @@
 - Assert route transitions and key page headings.
 - Run quick setup flow: parse/probe (mocked), assign S1/S2, then send chat input.
 - Run import flow: upload card/worldbook/preset, toggle worldbook/preset, run debug simulate.
+- Verify tenant isolation for proactive messages via tenant-specific headers.
 
 ## Reusable helpers
 
@@ -17,6 +18,8 @@
   worldbook/preset upload, enable/disable checks).
 - `helpers/provider-mock.ts`: local OpenAI-compatible mock provider shared by
   parse/probe E2E scenarios.
+- `helpers/tenant.ts`: tenant-scoped request helpers for proactive isolation
+  checks.
 
 ## Commands
 

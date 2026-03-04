@@ -1,8 +1,10 @@
 name: E2E
 
 on:
-  push:
   pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -27,8 +29,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run backend e2e
+      - name: Run critical unit checks
+        run: npm run test:unit:critical
+
+      - name: Run contract checks
+        run: npm run test:contract
+
+      - name: Run backend smoke e2e
         run: npm run test:e2e
+
+      - name: Label backend failure
+        if: failure()
+        run: echo "::error title=behavior-regression::PR required backend checks failed."
 
   dashboard-e2e:
     name: dashboard-e2e
@@ -60,7 +72,7 @@ jobs:
 
       - name: Run dashboard e2e
         working-directory: dashboard
-        run: npm run test:e2e
+        run: npm run test:e2e -- e2e/smoke.spec.ts
 
       - name: Upload Playwright report
         if: always()
@@ -79,3 +91,7 @@ jobs:
           path: dashboard/test-results
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Label dashboard failure
+        if: failure()
+        run: echo "::error title=test-flaky::Dashboard smoke checks failed."

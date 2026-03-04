@@ -23,6 +23,11 @@ import {
   waitForAnyActivePreset,
 } from './helpers/flows';
 import { startMockOpenAIProvider } from './helpers/provider-mock';
+import {
+  enqueueProactiveForTenant,
+  expectTenantHasMessage,
+  expectTenantMissingMessage,
+} from './helpers/tenant';
 
 test.describe('Alan dashboard smoke', () => {
   test('navigates key pages and keeps chat input interactive', async ({ page }) => {
@@ -382,6 +387,22 @@ test.describe('Alan dashboard smoke', () => {
 
     await page.getByRole('button', { name: 'Enable Preset' }).click();
     await expectActivePresetEnabled(page, true);
+  });
+
+  test('proactive messages are isolated by tenant id', async ({ page }) => {
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const tenantA = `pw-tenant-a-${stamp}`;
+    const tenantB = `pw-tenant-b-${stamp}`;
+    const contentA = `tenant-a-message-${stamp}`;
+    const contentB = `tenant-b-message-${stamp}`;
+
+    await enqueueProactiveForTenant(page, tenantA, contentA);
+    await enqueueProactiveForTenant(page, tenantB, contentB);
+
+    await expectTenantHasMessage(page, tenantA, contentA);
+    await expectTenantHasMessage(page, tenantB, contentB);
+    await expectTenantMissingMessage(page, tenantA, contentB);
+    await expectTenantMissingMessage(page, tenantB, contentA);
   });
 
   test('models payload helper stays tenant-safe with context-bound request', async ({

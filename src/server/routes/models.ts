@@ -210,27 +210,28 @@ async function probeOpenAI(baseUrl: string, apiKey?: string): Promise<ProbeProvi
     const modelsPayload = await modelsRes.json().catch(() => null);
     const models = extractModelIds(modelsPayload);
 
+    const probeModel = models[0] ?? 'gpt-4o-mini';
+    const probeRes = await fetchWithTimeout(`${baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: probeModel,
+        messages: [{ role: 'user', content: 'hi' }],
+        max_tokens: 8,
+        temperature: 0,
+      }),
+    });
+    if (!probeRes.ok) {
+      return null;
+    }
+
     let testReply: string | undefined;
-    if (models[0]) {
-      const probeRes = await fetchWithTimeout(`${baseUrl}/v1/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          model: models[0],
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: 8,
-          temperature: 0,
-        }),
-      });
-      if (probeRes.ok) {
-        const probePayload = await probeRes.json().catch(() => null) as {
-          choices?: Array<{ message?: { content?: string | null } }>;
-        } | null;
-        const content = probePayload?.choices?.[0]?.message?.content;
-        if (typeof content === 'string' && content.trim().length > 0) {
-          testReply = content;
-        }
-      }
+    const probePayload = await probeRes.json().catch(() => null) as {
+      choices?: Array<{ message?: { content?: string | null } }>;
+    } | null;
+    const content = probePayload?.choices?.[0]?.message?.content;
+    if (typeof content === 'string' && content.trim().length > 0) {
+      testReply = content;
     }
 
     return {

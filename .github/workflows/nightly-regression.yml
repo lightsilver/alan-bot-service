@@ -1,0 +1,201 @@
+name: Nightly Regression
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-full:
+    name: backend-full-regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run full backend test suite
+        run: npm test
+
+      - name: Label backend regression failure
+        if: failure()
+        run: echo "::error title=behavior-regression::Nightly full backend regression failed."
+
+  provider-conformance-openai:
+    name: provider-conformance-openai
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run OpenAI conformance checks
+        env:
+          ALAN_CONFORMANCE_PROVIDER: openai
+        run: npm run test:conformance
+
+      - name: Label openai conformance failure
+        if: failure()
+        run: echo "::error title=contract-break::Provider conformance checks failed for openai."
+
+  provider-conformance-anthropic:
+    name: provider-conformance-anthropic
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Anthropic conformance checks
+        env:
+          ALAN_CONFORMANCE_PROVIDER: anthropic
+        run: npm run test:conformance
+
+      - name: Label anthropic conformance failure
+        if: failure()
+        run: echo "::error title=contract-break::Provider conformance checks failed for anthropic."
+
+  dashboard-full:
+    name: dashboard-full-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            dashboard/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Install dashboard dependencies
+        working-directory: dashboard
+        run: npm ci
+
+      - name: Install Playwright browser
+        working-directory: dashboard
+        run: npx playwright install --with-deps chromium
+
+      - name: Run full dashboard e2e
+        working-directory: dashboard
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-playwright-report
+          path: dashboard/playwright-report
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Playwright results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-playwright-test-results
+          path: dashboard/test-results
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Label dashboard regression failure
+        if: failure()
+        run: echo "::error title=test-flaky::Nightly dashboard e2e failed."
+
+  nightly-summary:
+    name: nightly-summary
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - backend-full
+      - provider-conformance-openai
+      - provider-conformance-anthropic
+      - dashboard-full
+    steps:
+      - name: Generate nightly summary markdown
+        run: |
+          BACKEND_RESULT="${{ needs.backend-full.result }}"
+          OPENAI_RESULT="${{ needs.provider-conformance-openai.result }}"
+          ANTHROPIC_RESULT="${{ needs.provider-conformance-anthropic.result }}"
+          DASHBOARD_RESULT="${{ needs.dashboard-full.result }}"
+
+          cat > nightly-summary.md <<REPORT
+          # Nightly Regression Summary
+
+          - backend-full-regression: ${BACKEND_RESULT}
+          - provider-conformance-openai: ${OPENAI_RESULT}
+          - provider-conformance-anthropic: ${ANTHROPIC_RESULT}
+          - dashboard-full-e2e: ${DASHBOARD_RESULT}
+
+          ## Failure Labels
+          REPORT
+
+          if [ "${BACKEND_RESULT}" != "success" ]; then
+            echo "- behavior-regression: backend full regression failed" >> nightly-summary.md
+          fi
+
+          if [ "${OPENAI_RESULT}" != "success" ] || [ "${ANTHROPIC_RESULT}" != "success" ]; then
+            echo "- contract-break: provider conformance check failed" >> nightly-summary.md
+          fi
+
+          if [ "${DASHBOARD_RESULT}" != "success" ]; then
+            echo "- test-flaky: dashboard nightly e2e failed" >> nightly-summary.md
+          fi
+
+          if [ "${BACKEND_RESULT}" = "success" ] && \
+             [ "${OPENAI_RESULT}" = "success" ] && \
+             [ "${ANTHROPIC_RESULT}" = "success" ] && \
+             [ "${DASHBOARD_RESULT}" = "success" ]; then
+            echo "- none" >> nightly-summary.md
+          fi
+
+          cat nightly-summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload nightly summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-regression-summary
+          path: nightly-summary.md
+          if-no-files-found: error
+          retention-days: 14

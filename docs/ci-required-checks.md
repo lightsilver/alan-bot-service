@@ -3,6 +3,7 @@
 This repo now provides:
 
 - Workflow: `.github/workflows/e2e.yml`
+- Workflow: `.github/workflows/nightly-regression.yml`
 - Branch protection payload: `.github/branch-protection.main.json`
 - One-shot setup script: `scripts/enable-branch-protection.sh`
 
@@ -10,6 +11,22 @@ This repo now provides:
 
 - `E2E / backend-e2e`
 - `E2E / dashboard-e2e`
+
+`E2E` is now the PR-required fast gate:
+
+- critical unit checks
+- contract checks
+- backend smoke e2e
+- dashboard smoke e2e
+
+`Nightly Regression` runs full backend tests, full dashboard e2e, and provider
+conformance matrix (`openai` + `anthropic`).
+
+## Failure labels in CI logs
+
+- `contract-break` for conformance/contract failures
+- `behavior-regression` for backend regression failures
+- `test-flaky` for dashboard e2e instability/failure
 
 ## Setup steps
 
