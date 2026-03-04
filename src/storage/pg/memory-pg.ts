@@ -91,7 +91,11 @@ export class StructuredMemoryPgStore {
   }
 
   getPromptContext(options?: PromptMemoryContextOptions): string {
-    return this.structured.getPromptContext(options);
+    const context = this.structured.getPromptContext(options);
+    // getPromptContext() updates episode last_recalled_at when episodes exist.
+    // Persist it so cross-run recall continuity is not lost in PG mode.
+    this.schedulePersistSnapshot();
+    return context;
   }
 
   getStructuredSnapshot(options?: {
@@ -103,7 +107,11 @@ export class StructuredMemoryPgStore {
     markEpisodeRecalled?: boolean;
     nowIso?: string;
   }): StructuredMemorySnapshot {
-    return this.structured.getStructuredSnapshot(options);
+    const snapshot = this.structured.getStructuredSnapshot(options);
+    if (options?.markEpisodeRecalled) {
+      this.schedulePersistSnapshot();
+    }
+    return snapshot;
   }
 
   listFacts(options?: {
@@ -119,7 +127,11 @@ export class StructuredMemoryPgStore {
     markRecalled?: boolean;
     recalledAt?: string;
   }): EpisodeMemory[] {
-    return this.structured.listEpisodes(options);
+    const episodes = this.structured.listEpisodes(options);
+    if (options?.markRecalled) {
+      this.schedulePersistSnapshot();
+    }
+    return episodes;
   }
 
   listAffectiveTraces(options?: { limit?: number }): AffectiveTraceMemory[] {
@@ -482,6 +494,10 @@ export class StructuredMemoryPgStore {
     await this.ensurePgStructuredTables();
     const snapshot = readLocalSnapshot(this.db);
     const previous = this.lastPersistedSnapshot ?? emptySnapshot();
+    if (sameSnapshot(previous, snapshot)) {
+      this.lastPersistedSnapshot = cloneSnapshot(snapshot);
+      return;
+    }
 
     const previousFacts = mapById(previous.facts);
     const currentFacts = mapById(snapshot.facts);
@@ -828,6 +844,30 @@ function sameStringArray(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameSnapshot(
+  a: StructuredMemorySnapshot,
+  b: StructuredMemorySnapshot,
+): boolean {
+  if (a.facts.length !== b.facts.length) return false;
+  if (a.episodes.length !== b.episodes.length) return false;
+  if (a.affective.length !== b.affective.length) return false;
+  if (a.commitments.length !== b.commitments.length) return false;
+
+  for (let i = 0; i < a.facts.length; i++) {
+    if (!sameFact(a.facts[i], b.facts[i])) return false;
+  }
+  for (let i = 0; i < a.episodes.length; i++) {
+    if (!sameEpisode(a.episodes[i], b.episodes[i])) return false;
+  }
+  for (let i = 0; i < a.affective.length; i++) {
+    if (!sameAffective(a.affective[i], b.affective[i])) return false;
+  }
+  for (let i = 0; i < a.commitments.length; i++) {
+    if (!sameCommitment(a.commitments[i], b.commitments[i])) return false;
   }
   return true;
 }

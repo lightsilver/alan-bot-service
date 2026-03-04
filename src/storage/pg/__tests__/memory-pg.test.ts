@@ -554,4 +554,55 @@ describe('StructuredMemoryPgStore', () => {
     );
     expect(persisted?.value).toBe('C');
   });
+
+  it('persists episode recall updates triggered by getPromptContext', async () => {
+    memoryRows.push({
+      id: 'r-recall',
+      workspace_key: 'ws-recall',
+      content: '昨天我们一起逛了公园。',
+      created_at: '2026-03-03T07:00:00.000Z',
+    });
+    const store = new StructuredMemoryPgStore('ws-recall');
+    await store.preload();
+    queryMock.mockClear();
+
+    const context = store.getPromptContext();
+    expect(context).toContain('Shared Episodes');
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+
+    const recallPersisted = queryMock.mock.calls.some((call) => {
+      const sql = String(call[0]);
+      const workspaceKey = String((call[1] as unknown[] | undefined)?.[0] ?? '');
+      return sql.includes('INSERT INTO alan_memory_episodes')
+        && workspaceKey === 'ws-recall';
+    });
+    expect(recallPersisted).toBe(true);
+  });
+
+  it('skips structured writes for empty no-op prompt context', async () => {
+    const store = new StructuredMemoryPgStore('ws-empty');
+    await store.preload();
+    queryMock.mockClear();
+
+    const context = store.getPromptContext();
+    expect(context).toBe('');
+    for (let i = 0; i < 20; i++) {
+      await Promise.resolve();
+    }
+
+    const hasStructuredInsert = queryMock.mock.calls.some((call) => {
+      const sql = String(call[0]);
+      const workspaceKey = String((call[1] as unknown[] | undefined)?.[0] ?? '');
+      return workspaceKey === 'ws-empty'
+        && (
+          sql.includes('INSERT INTO alan_memory_facts')
+          || sql.includes('INSERT INTO alan_memory_episodes')
+          || sql.includes('INSERT INTO alan_memory_affective_traces')
+          || sql.includes('INSERT INTO alan_memory_commitments')
+        );
+    });
+    expect(hasStructuredInsert).toBe(false);
+  });
 });
