@@ -20,7 +20,7 @@ export function getPgPool(): pg.Pool {
   return pool;
 }
 
-export async function query<T extends Record<string, unknown> = Record<string, unknown>>(
+export async function query<T extends object = Record<string, unknown>>(
   text: string,
   params?: unknown[],
 ): Promise<T[]> {
@@ -28,7 +28,7 @@ export async function query<T extends Record<string, unknown> = Record<string, u
   return result.rows as T[];
 }
 
-export async function queryOne<T extends Record<string, unknown> = Record<string, unknown>>(
+export async function queryOne<T extends object = Record<string, unknown>>(
   text: string,
   params?: unknown[],
 ): Promise<T | null> {
