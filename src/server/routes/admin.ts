@@ -345,7 +345,7 @@ export function adminRoutes(engine: AlanEngine) {
           primary_goal_id: baselinePrimary,
           secondary_goal_id: baselineSecondary,
         },
-        goals: normalizedGoals as GoalConfig['goals'],
+        goals: normalizedGoals as unknown as GoalConfig['goals'],
       },
       warnings: Array.from(new Set(warnings)),
     };

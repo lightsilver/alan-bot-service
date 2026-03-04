@@ -1299,7 +1299,6 @@ export class AlanEngine {
         memory_pressure: 0,
         time_pressure: 0,
         event_importance: 0,
-        memory_pressure: 0,
         user_message_increment: 0,
       },
       fire_threshold: 0.6,
