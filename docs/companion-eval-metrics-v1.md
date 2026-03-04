@@ -155,6 +155,19 @@ Gate exit code policy (`--exit-on-gate-fail` or `FAIL_ON_GATE=1` in smoke):
 3. `12`: secondary gate failed
 4. `13`: primary + secondary both failed
 
+You can run deterministic exit-code verification with local mock endpoints:
+
+```bash
+bash scripts/verify-gate-exit-codes.sh
+```
+
+This script asserts four scenarios and expected process exit codes:
+
+1. pass -> `0`
+2. primary fail -> `11`
+3. secondary fail -> `12`
+4. both fail -> `13`
+
 Secondary metrics (objective heuristics) now included in bundle comparison:
 
 1. `memory_continuity_correctness`

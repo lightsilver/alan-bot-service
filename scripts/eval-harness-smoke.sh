@@ -97,7 +97,7 @@ EOF
 fi
 
 cmd=(
-  npx tsx src/testing/cli/compare-alan-st.ts
+  node --import tsx src/testing/cli/compare-alan-st.ts
   --plan "${EVAL_PLAN}"
   --alan-url "${ALAN_URL}"
   --st-url "${ST_URL}"

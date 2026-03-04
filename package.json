@@ -20,6 +20,7 @@
     "test:companion:compare": "tsx src/testing/cli/compare-companion.ts",
     "test:companion:ab": "tsx src/testing/cli/compare-alan-st.ts",
     "test:companion:smoke": "bash scripts/eval-harness-smoke.sh",
+    "test:companion:exit-codes": "bash scripts/verify-gate-exit-codes.sh",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "typecheck:eval-harness": "tsc --noEmit --project tsconfig.eval-harness.json",
