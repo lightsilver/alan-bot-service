@@ -23,6 +23,7 @@ import type {
   ApiFormat,
   ProactiveStatus,
   ProactiveMessage,
+  GoalRuntimeState,
   MemoryCommitment,
   MemoryExtractionProfile,
 } from './types';
@@ -234,6 +235,39 @@ export async function markProactiveMessageRead(id: string): Promise<void> {
 
 export async function muteProactiveMessage(id: string): Promise<void> {
   await v1(`/api/v1/proactive/messages/${id}/mute`, { method: 'POST' });
+}
+
+export async function getGoalState(data?: {
+  user_id?: string;
+}): Promise<GoalRuntimeState> {
+  const params = new URLSearchParams();
+  if (data?.user_id) {
+    params.set('user_id', data.user_id);
+  }
+  const suffix = params.toString();
+  return v1(`/api/v1/goals/state${suffix ? `?${suffix}` : ''}`);
+}
+
+export async function setGoalMission(data: {
+  user_id?: string;
+  primary_goal_id: string;
+  secondary_goal_id?: string;
+}): Promise<GoalRuntimeState> {
+  return v1('/api/v1/goals/mission', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function clearGoalMission(data?: {
+  user_id?: string;
+}): Promise<GoalRuntimeState> {
+  return v1('/api/v1/goals/mission/clear', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data ?? {}),
+  });
 }
 
 export async function getMemoryCommitments(data?: {

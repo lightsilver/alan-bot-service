@@ -357,6 +357,32 @@ export interface ProactiveStatus {
   unreadCount: number;
 }
 
+export type GoalSource = 'baseline' | 'mission';
+
+export interface GoalStack {
+  source: GoalSource;
+  primary_goal_id: string;
+  secondary_goal_id?: string;
+}
+
+export interface GoalProgress {
+  counts: Record<string, number>;
+  last_purchase_at?: string;
+  confidence: number;
+  completed: boolean;
+  updated_at: string;
+}
+
+export interface GoalRuntimeState {
+  user_id: string;
+  active: GoalStack;
+  mission?: {
+    primary_goal_id: string;
+    secondary_goal_id?: string;
+  };
+  progress: Record<string, GoalProgress>;
+}
+
 export interface MemoryCommitment {
   id: number;
   content: string;

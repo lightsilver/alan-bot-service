@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  clearGoalMission,
+  getGoalState,
   getMemoryCommitments,
   getMemoryExtractionInfo,
   getProactiveMessages,
@@ -9,9 +11,11 @@ import {
   markProactiveMessageRead,
   muteProactiveMessage,
   reloadMemoryExtractionProfile,
+  setGoalMission,
   setMemoryCommitmentStatus,
 } from '@/lib/api';
 import type {
+  GoalRuntimeState,
   MemoryCommitment,
   MemoryExtractionProfile,
   ProactiveMessage,
@@ -28,12 +32,15 @@ function profileRuleCount(profile: MemoryExtractionProfile): number {
 
 export function CompanionConsole() {
   const [status, setStatus] = useState<ProactiveStatus | null>(null);
+  const [goalState, setGoalState] = useState<GoalRuntimeState | null>(null);
   const [messages, setMessages] = useState<ProactiveMessage[]>([]);
   const [commitments, setCommitments] = useState<MemoryCommitment[]>([]);
   const [profile, setProfile] = useState<{
     file_exists: boolean;
     profile: MemoryExtractionProfile;
   } | null>(null);
+  const [primaryGoalId, setPrimaryGoalId] = useState('');
+  const [secondaryGoalId, setSecondaryGoalId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,13 +48,15 @@ export function CompanionConsole() {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [statusData, messageData, commitmentData, profileData] = await Promise.all([
+      const [statusData, goalData, messageData, commitmentData, profileData] = await Promise.all([
         getProactiveStatus(),
+        getGoalState(),
         getProactiveMessages({ limit: 5 }),
         getMemoryCommitments({ status: 'open', limit: 5 }),
         getMemoryExtractionInfo(),
       ]);
       setStatus(statusData);
+      setGoalState(goalData);
       setMessages(messageData.messages);
       setCommitments(commitmentData.commitments);
       setProfile({
@@ -126,6 +135,42 @@ export function CompanionConsole() {
     }
   }, [load]);
 
+  const handleSetMission = useCallback(async () => {
+    const primary = primaryGoalId.trim();
+    const secondary = secondaryGoalId.trim();
+    if (!primary) {
+      setError('Primary goal ID is required');
+      return;
+    }
+
+    setBusy('goals:set-mission');
+    try {
+      await setGoalMission({
+        primary_goal_id: primary,
+        secondary_goal_id: secondary || undefined,
+      });
+      setPrimaryGoalId('');
+      setSecondaryGoalId('');
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to set mission goals');
+    } finally {
+      setBusy(null);
+    }
+  }, [load, primaryGoalId, secondaryGoalId]);
+
+  const handleClearMission = useCallback(async () => {
+    setBusy('goals:clear-mission');
+    try {
+      await clearGoalMission();
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to clear mission goals');
+    } finally {
+      setBusy(null);
+    }
+  }, [load]);
+
   if (loading) {
     return (
       <div className="px-4 py-2 text-xs text-[var(--text-muted)] border-t border-[var(--border)]">
@@ -168,6 +213,64 @@ export function CompanionConsole() {
           </span>
           {' · '}
           Profile file: <span className="text-[var(--text)]">{profile?.file_exists ? 'present' : 'default'}</span>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="text-xs font-medium text-[var(--text)]">
+          Goal runtime
+        </div>
+        <div className="text-xs text-[var(--text-muted)] space-y-1">
+          <div>
+            Source: <span className="text-[var(--text)]">{goalState?.active.source ?? 'unknown'}</span>
+            {' · '}
+            Primary: <span className="text-[var(--text)]">{goalState?.active.primary_goal_id ?? 'none'}</span>
+            {' · '}
+            Secondary: <span className="text-[var(--text)]">{goalState?.active.secondary_goal_id ?? 'none'}</span>
+          </div>
+          <div>
+            Mission: <span className="text-[var(--text)]">
+              {goalState?.mission
+                ? `${goalState.mission.primary_goal_id}${goalState.mission.secondary_goal_id ? ` + ${goalState.mission.secondary_goal_id}` : ''}`
+                : 'none'}
+            </span>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-2">
+          <input
+            type="text"
+            value={primaryGoalId}
+            onChange={(event) => setPrimaryGoalId(event.target.value)}
+            placeholder="primary goal id (required)"
+            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)]"
+            disabled={busy !== null}
+          />
+          <input
+            type="text"
+            value={secondaryGoalId}
+            onChange={(event) => setSecondaryGoalId(event.target.value)}
+            placeholder="secondary goal id (optional)"
+            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)]"
+            disabled={busy !== null}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => void handleSetMission()}
+            disabled={busy !== null}
+          >
+            Set mission
+          </button>
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => void handleClearMission()}
+            disabled={busy !== null}
+          >
+            Clear mission
+          </button>
         </div>
       </div>
 

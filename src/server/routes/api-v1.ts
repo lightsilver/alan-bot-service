@@ -104,6 +104,18 @@ type ChatMessageBody = {
   metadata?: Record<string, unknown>;
 };
 
+function attachClientIdMetadata(
+  req: Request,
+  metadata: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  const clientId = req.headers.get('x-alan-client-id')?.trim();
+  if (!clientId) return metadata;
+  return {
+    ...(metadata ?? {}),
+    client_id: clientId,
+  };
+}
+
 export function apiV1Routes(
   engine: AlanEngine,
   proactiveStore: ProactiveMessageStore = new ProactiveMessageStore(),
@@ -296,7 +308,7 @@ export function apiV1Routes(
         trigger: body.trigger ?? 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: body.metadata,
+        metadata: attachClientIdMetadata(c.req.raw, body.metadata),
       });
       return c.json({
         ok: true,
@@ -340,7 +352,7 @@ export function apiV1Routes(
         trigger: body.trigger ?? 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: body.metadata,
+        metadata: attachClientIdMetadata(c.req.raw, body.metadata),
       });
 
       return streamSSE(c, async (sse) => {
@@ -440,6 +452,23 @@ export function apiV1Routes(
   app.post('/api/v1/proactive/messages', async (c) => {
     const res = await forward(proactiveApp, '/proactive/messages', c, 'POST');
     return wrapForwardFlattenEnvelope(c, res);
+  });
+
+  // ---- Goals ----
+  app.get('/api/v1/goals/state', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(adminApp, `/admin/goals/state${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/goals/mission', async (c) => {
+    const res = await forward(adminApp, '/admin/goals/mission', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/goals/mission/clear', async (c) => {
+    const res = await forward(adminApp, '/admin/goals/mission/clear', c, 'POST');
+    return wrapForward(c, res);
   });
 
   // ---- Companion Memory / Admin ----

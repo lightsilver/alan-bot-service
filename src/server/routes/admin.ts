@@ -20,6 +20,18 @@ export function adminRoutes(engine: AlanEngine) {
     completed_at?: string;
   };
 
+  type GoalMissionBody = {
+    user_id?: string;
+    primary_goal_id?: string;
+    secondary_goal_id?: string;
+  };
+
+  function resolveUserId(raw: string | undefined): string {
+    if (!raw) return 'default';
+    const normalized = raw.trim();
+    return normalized.length > 0 ? normalized : 'default';
+  }
+
   app.post('/admin/reimport', async (c) => {
     const body = await c.req.json<{ card_path?: string }>().catch(() => ({} as { card_path?: string }));
     const cardPath = body.card_path;
@@ -187,6 +199,52 @@ export function adminRoutes(engine: AlanEngine) {
     return c.json({
       status: 'ok',
       commitment,
+    });
+  });
+
+  app.get('/admin/goals/state', (c) => {
+    const userId = resolveUserId(c.req.query('user_id'));
+    const state = engine.getGoalState(userId);
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      ...state,
+    });
+  });
+
+  app.post('/admin/goals/mission', async (c) => {
+    const body = await c.req.json<GoalMissionBody>().catch(() => null);
+    const userId = resolveUserId(body?.user_id);
+    const primaryGoalId = body?.primary_goal_id?.trim();
+    const secondaryGoalId = body?.secondary_goal_id?.trim();
+
+    if (!primaryGoalId) {
+      return c.json({
+        status: 'error',
+        message: 'primary_goal_id is required',
+      }, 400);
+    }
+
+    const state = engine.setMissionGoals(userId, {
+      primary_goal_id: primaryGoalId,
+      secondary_goal_id: secondaryGoalId || undefined,
+    });
+
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      ...state,
+    });
+  });
+
+  app.post('/admin/goals/mission/clear', async (c) => {
+    const body = await c.req.json<{ user_id?: string }>().catch(() => null);
+    const userId = resolveUserId(body?.user_id);
+    const state = engine.clearMissionGoals(userId);
+    return c.json({
+      status: 'ok',
+      user_id: userId,
+      ...state,
     });
   });
 

@@ -30,6 +30,7 @@ import { MessageInbox } from './message-inbox.js';
 import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
+import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
 
 export interface ProactiveMessageSink {
   enqueue(msg: {
@@ -55,6 +56,7 @@ export class AlanEngine {
   readonly chatHistory: ChatHistoryStore;
   readonly wiStore: WIStore;
   readonly structuredMemoryStore: StructuredMemoryStore;
+  readonly goalRuntimeStore: GoalRuntimeStore;
   readonly inbox: MessageInbox;
   private coldStartDone = false;
   private archiveTimer?: ReturnType<typeof setInterval>;
@@ -83,6 +85,7 @@ export class AlanEngine {
     this.chatHistory = new ChatHistoryStore(db);
     this.wiStore = new WIStore(db);
     this.structuredMemoryStore = new StructuredMemoryStore(db);
+    this.goalRuntimeStore = new GoalRuntimeStore(config.workspace_path);
     const extractionProfile = StructuredMemoryStore.loadExtractionProfile(
       this.memoryExtractionProfilePath,
     );
@@ -143,6 +146,19 @@ export class AlanEngine {
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
+    const goalUserId = resolveGoalUserId(event.metadata);
+    const goalStateBefore = this.goalRuntimeStore.getUserState(goalUserId);
+    const enrichedEvent: CoordinatorEvent = {
+      ...event,
+      metadata: {
+        ...(event.metadata ?? {}),
+        goal_user_id: goalUserId,
+        goal_primary: goalStateBefore.active.primary_goal_id,
+        goal_secondary: goalStateBefore.active.secondary_goal_id,
+        goal_source: goalStateBefore.active.source,
+      },
+    };
+
     // Cold start detection
     if (!this.coldStartDone) {
       this.detectColdStart();
@@ -156,10 +172,10 @@ export class AlanEngine {
       ?.last_interaction ?? null;
 
     // Auto-close matched open commitment when user explicitly confirms completion.
-    if (event.trigger === 'user_message') {
+    if (enrichedEvent.trigger === 'user_message') {
       const autoClosed = this.structuredMemoryStore.autoCloseCommitmentFromUserMessage(
-        event.content,
-        { nowIso: event.timestamp },
+        enrichedEvent.content,
+        { nowIso: enrichedEvent.timestamp },
       );
       if (autoClosed) {
         this.structuredMemoryStore.addEpisode(
@@ -168,14 +184,14 @@ export class AlanEngine {
             salience: 0.7,
             tags: ['commitment', 'closure'],
             source: 'commitment_auto_close',
-            createdAt: event.timestamp,
+            createdAt: enrichedEvent.timestamp,
           },
         );
       }
     }
 
     // Run coordinator pipeline
-    const result = await this.pipeline.run(event);
+    const result = await this.pipeline.run(enrichedEvent);
 
     // Dispatch actions and extract delivery segments
     const dispatchResult = await this.dispatcher.dispatch(result.actions);
@@ -197,9 +213,20 @@ export class AlanEngine {
       prevLastInteraction,
       this.config.session_timeout_hours,
     );
-    this.chatHistory.write(sessionId, 'user', event.content);
+    this.chatHistory.write(sessionId, 'user', enrichedEvent.content);
     if (result.reply) {
       this.chatHistory.write(sessionId, 'assistant', result.reply);
+    }
+
+    const goalUpdate = this.goalRuntimeStore.applyEvent(goalUserId, {
+      trigger: enrichedEvent.trigger,
+      timestamp: enrichedEvent.timestamp,
+      metadata: enrichedEvent.metadata,
+    });
+    if (goalUpdate.switched_to_baseline) {
+      console.log(
+        `[alan-engine] goal mission completed for user=${goalUserId}, switched to baseline`,
+      );
     }
 
     // Reschedule proactive check based on post-run emotional state
@@ -238,6 +265,21 @@ export class AlanEngine {
 
   reloadRuntimeCaches(): void {
     this.pipeline.invalidateRuntimeCaches();
+  }
+
+  getGoalState(userId: string): import('../goals/runtime.js').GoalUserState {
+    return this.goalRuntimeStore.getUserState(userId);
+  }
+
+  setMissionGoals(
+    userId: string,
+    mission: { primary_goal_id: string; secondary_goal_id?: string },
+  ): import('../goals/runtime.js').GoalUserState {
+    return this.goalRuntimeStore.setMission(userId, mission);
+  }
+
+  clearMissionGoals(userId: string): import('../goals/runtime.js').GoalUserState {
+    return this.goalRuntimeStore.clearMission(userId);
   }
 
   getMemoryExtractionProfileInfo(): {

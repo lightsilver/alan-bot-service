@@ -188,6 +188,81 @@ describe('api-v1 routes', () => {
     expect(payload.error?.code).toBe('BAD_REQUEST');
   });
 
+  it('injects x-alan-client-id into chat metadata for per-user goal scope', async () => {
+    const app = createApiV1TestApp(engine);
+    let capturedMetadata: Record<string, unknown> | undefined;
+    const originalSubmit = engine.inbox.submit.bind(engine.inbox);
+    (engine.inbox as { submit: typeof originalSubmit }).submit = async (event) => {
+      const eventWithMeta = event as unknown as { metadata?: Record<string, unknown> };
+      capturedMetadata = eventWithMeta.metadata;
+      return {
+        trace_id: 'trace-test',
+        decision: 'suppress',
+        actions: [{ type: 'suppress' }],
+        metrics: {
+          timestamp: event.timestamp,
+          trigger: event.trigger,
+          duration_ms: 1,
+          system1_ms: 1,
+          system2_ms: null,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: ['suppress'],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: null, s2_out: null },
+          degraded: false,
+        },
+        impulse: {
+          value: 0,
+          components: {
+            base_impulse: 0,
+            emotion_urgency: 0,
+            suppression_pressure: 0,
+            time_pressure: 0,
+            event_importance: 0,
+            user_message_increment: 0,
+          },
+          fire_threshold: 1,
+          fired: false,
+        },
+        emotion: {
+          current: { joy: 0.5, sadness: 0.5, anger: 0.5, anxiety: 0.5, longing: 0.5, trust: 0.5 },
+          baseline: { joy: 0.5, sadness: 0.5, anger: 0.5, anxiety: 0.5, longing: 0.5, trust: 0.5 },
+          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+          last_interaction: event.timestamp,
+          session_start: event.timestamp,
+        },
+        system1: {
+          event_classification: { type: 'user_message', importance: 0.3 },
+          emotional_interpretation: {},
+          cognitive_projection: '',
+          wi_expansion: [],
+          impulse_narrative: '',
+          memory_consolidation: { should_save: false, summary: '' },
+        },
+      };
+    };
+
+    try {
+      const res = await app.request('http://local/api/v1/chat/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-alan-client-id': 'client-abc',
+        },
+        body: JSON.stringify({
+          message: 'hello',
+          metadata: { source: 'test' },
+        }),
+      });
+      expect(res.status).toBe(200);
+      expect(capturedMetadata?.source).toBe('test');
+      expect(capturedMetadata?.client_id).toBe('client-abc');
+    } finally {
+      (engine.inbox as { submit: typeof originalSubmit }).submit = originalSubmit;
+    }
+  });
+
   it('proxies proactive message APIs through /api/v1/proactive', async () => {
     const proactiveStore = new ProactiveMessageStore();
     const app = createApiV1TestApp(engine, proactiveStore);
@@ -305,6 +380,80 @@ describe('api-v1 routes', () => {
     expect(openAfter.status).toBe(200);
     expect(openAfterPayload.ok).toBe(true);
     expect(openAfterPayload.data.commitments.some((c) => c.id === targetId)).toBe(false);
+  });
+
+  it('sets and clears per-user mission goals via api-v1', async () => {
+    const app = createApiV1TestApp(engine);
+    fs.writeFileSync(
+      path.join(tmpDir, 'internal', 'goals.json'),
+      JSON.stringify({
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: {
+            id: 'school_crush',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'none' },
+          },
+          pet_bonding: {
+            id: 'pet_bonding',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'switch_to_baseline' },
+          },
+          upsell_gift: {
+            id: 'upsell_gift',
+            enabled: true,
+            confidence_threshold: 0.7,
+            completion: [],
+            on_complete: { action: 'disable_secondary' },
+          },
+        },
+      }, null, 2),
+      'utf-8',
+    );
+
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'u-goal',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.active.source).toBe('mission');
+    expect(setPayload.data.active.primary_goal_id).toBe('pet_bonding');
+    expect(setPayload.data.active.secondary_goal_id).toBe('upsell_gift');
+
+    const getRes = await app.request('http://local/api/v1/goals/state?user_id=u-goal');
+    const getPayload = await getRes.json() as Envelope<{
+      active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.active.source).toBe('mission');
+
+    const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_id: 'u-goal' }),
+    });
+    const clearPayload = await clearRes.json() as Envelope<{
+      active: { source: string; primary_goal_id: string };
+    }>;
+    expect(clearRes.status).toBe(200);
+    expect(clearPayload.ok).toBe(true);
+    expect(clearPayload.data.active.source).toBe('baseline');
+    expect(clearPayload.data.active.primary_goal_id).toBe('school_crush');
   });
 
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
