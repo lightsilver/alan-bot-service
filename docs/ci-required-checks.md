@@ -25,6 +25,14 @@ This repo now provides:
 conformance matrix (`openai` + `anthropic`), plus companion suite baseline
 regression checks.
 
+Companion nightly baseline reuse:
+
+- Workflow tries to fetch the latest `nightly-companion-baseline` artifact.
+- If artifact contains `suite.summary.json`, it is reused as `BASELINE_SUMMARY`.
+- If no valid artifact exists, nightly job auto-generates a baseline and continues.
+- Current run always uploads next baseline under `nightly-companion-baseline`
+  (`test-reports/nightly-companion/baseline-next`) for future reuse.
+
 ## Failure labels in CI logs
 
 - `contract-break` for conformance/contract failures

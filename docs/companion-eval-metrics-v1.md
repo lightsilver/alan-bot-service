@@ -215,6 +215,13 @@ Baseline comparison default regression thresholds:
 2. secondary axes: same tolerance as secondary gate defaults
 3. full axes: `0` (`non_intrusive_proactivity` allows `-0.1`)
 
+Nightly baseline persistence behavior (`npm run test:companion:nightly`):
+
+1. If `BASELINE_SUMMARY` points to an existing `suite.summary.json`, nightly comparison reuses it as the baseline.
+2. If `BASELINE_SUMMARY` is missing/invalid, script falls back to generating a baseline suite in the same run.
+3. Each run writes `test-reports/nightly-companion/baseline-next/suite.summary.json` for the next nightly cycle.
+4. If present, `suite.manifest.json` is copied alongside `suite.summary.json` for reproducibility trace.
+
 You can run deterministic exit-code verification with local mock endpoints:
 
 ```bash
