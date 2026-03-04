@@ -210,6 +210,29 @@ describe('adminRoutes quick eval', () => {
     expect(body.alan.replies[0].reply).toBe('echo:hello');
     expect(body.st).toBeNull();
     expect(engine.run.mock.calls.length).toBe(2);
+    expect(engine.run.mock.calls[0]?.[0]?.metadata?.client_id).toBe('admin-eval:quick');
+    expect(engine.run.mock.calls[1]?.[0]?.metadata?.client_id).toBe('admin-eval:quick');
+  });
+
+  it('injects x-alan-client-id into /admin/simulate metadata', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/simulate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-alan-client-id': 'admin-client-7',
+      },
+      body: JSON.stringify({
+        content: 'hello simulate',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(engine.run).toHaveBeenCalledTimes(1);
+    expect(engine.run.mock.calls[0]?.[0]?.metadata?.client_id).toBe('admin-client-7');
   });
 
   it('runs batch eval and writes report file', async () => {

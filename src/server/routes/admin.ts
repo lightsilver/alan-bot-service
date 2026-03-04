@@ -129,6 +129,18 @@ export function adminRoutes(engine: AlanEngine) {
       : fallback;
   }
 
+  function attachClientIdMetadata(
+    req: Request,
+    metadata: Record<string, unknown> | undefined,
+  ): Record<string, unknown> | undefined {
+    const clientId = req.headers.get('x-alan-client-id')?.trim();
+    if (!clientId) return metadata;
+    return {
+      ...(metadata ?? {}),
+      client_id: clientId,
+    };
+  }
+
   function isGoalAuditReason(value: string | undefined): value is GoalAuditReason {
     return value === 'mission_set'
       || value === 'mission_cleared'
@@ -215,7 +227,7 @@ export function adminRoutes(engine: AlanEngine) {
         trigger: body.trigger ?? 'user_message',
         content: body.content,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: body.metadata,
+        metadata: attachClientIdMetadata(c.req.raw, body.metadata),
       });
 
       return c.json({
@@ -715,6 +727,9 @@ async function runEvalCase(
       trigger: 'user_message',
       content: prompt,
       timestamp: new Date().toISOString(),
+      metadata: {
+        client_id: `admin-eval:${evalCase.id}`,
+      },
     });
     alanReplies.push({
       prompt,
