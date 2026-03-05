@@ -15,7 +15,7 @@
 - [x] US-013: Build Setup page - Behavior Params tab (schema-driven)
 - [x] US-014: Build Setup page - Advanced tab
 - [x] US-015: Build Chat page - dual-pane layout with SSE streaming
-- [ ] US-016: Build Chat page - toolbar (single/multi-turn, sessions, simulate)
+- [x] US-016: Build Chat page - toolbar (single/multi-turn, sessions, simulate)
 - [ ] US-017: Build Chat page - per-message status and trace links
 - [ ] US-018: Build Traces list page with filters
 - [ ] US-019: Build Trace detail page - S1/S2 prompts and overview

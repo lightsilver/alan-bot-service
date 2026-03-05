@@ -1,9 +1,10 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { apiFetch } from '../lib/api';
+import { useChatStore } from '../store/chat';
 
 interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'assistant' | 'system';
   content: string;
   fragments: string[];
   traceId?: string;
@@ -14,6 +15,19 @@ interface ChatMessage {
   streaming?: boolean;
 }
 
+interface SessionInfo {
+  id: string;
+  created_at?: string;
+  message_count?: number;
+}
+
+const SIMULATE_EVENTS = [
+  { value: 'heartbeat', label: 'Heartbeat' },
+  { value: 'cron', label: 'Cron' },
+  { value: 'social_notification', label: 'Social Notification' },
+  { value: 'system_event', label: 'System Event' },
+] as const;
+
 function generateId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -22,9 +36,13 @@ export function Chat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const leftPaneRef = useRef<HTMLDivElement>(null);
   const rightPaneRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const { multiTurn, toggleMultiTurn, currentSessionId, setCurrentSessionId } = useChatStore();
 
   const scrollToBottom = useCallback((ref: React.RefObject<HTMLDivElement | null>) => {
     if (ref.current) {
@@ -36,6 +54,112 @@ export function Chat() {
     scrollToBottom(leftPaneRef);
     scrollToBottom(rightPaneRef);
   }, [messages, scrollToBottom]);
+
+  const fetchSessions = useCallback(async () => {
+    try {
+      const res = await apiFetch('/chat/sessions');
+      if (res.ok) {
+        const data = await res.json();
+        setSessions(Array.isArray(data) ? data : data.sessions ?? []);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  const createNewSession = useCallback(async () => {
+    setMessages([]);
+    setCurrentSessionId(null);
+    try {
+      const res = await apiFetch('/chat/sessions', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.id) setCurrentSessionId(data.id);
+        fetchSessions();
+      }
+    } catch {
+      // ignore - just start fresh locally
+    }
+  }, [setCurrentSessionId, fetchSessions]);
+
+  const deleteSession = useCallback(async (sessionId: string) => {
+    try {
+      await apiFetch(`/chat/sessions/${sessionId}`, { method: 'DELETE' });
+      if (currentSessionId === sessionId) {
+        setCurrentSessionId(null);
+        setMessages([]);
+      }
+      fetchSessions();
+    } catch {
+      // ignore
+    }
+  }, [currentSessionId, setCurrentSessionId, fetchSessions]);
+
+  const selectSession = useCallback(async (sessionId: string) => {
+    setCurrentSessionId(sessionId);
+    setSessionsOpen(false);
+    try {
+      const res = await apiFetch(`/chat/sessions/${sessionId}/messages`);
+      if (res.ok) {
+        const data = await res.json();
+        const msgs: ChatMessage[] = (Array.isArray(data) ? data : data.messages ?? []).map(
+          (m: Record<string, unknown>) => ({
+            id: (m.id as string) ?? generateId(),
+            role: (m.role as string) ?? 'user',
+            content: (m.content as string) ?? '',
+            fragments: [(m.content as string) ?? ''],
+            traceId: m.trace_id as string | undefined,
+            decision: m.decision as string | undefined,
+            streaming: false,
+          }),
+        );
+        setMessages(msgs);
+      }
+    } catch {
+      // ignore
+    }
+  }, [setCurrentSessionId]);
+
+  const simulateEvent = useCallback(async (trigger: string) => {
+    const systemMsg: ChatMessage = {
+      id: generateId(),
+      role: 'system',
+      content: `Simulating ${trigger}...`,
+      fragments: [],
+      streaming: true,
+    };
+    setMessages((prev) => [...prev, systemMsg]);
+
+    try {
+      const res = await apiFetch('/debug/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trigger }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const traceId = data.trace_id ?? data.traceId;
+      const resultText = data.reply ?? data.result ?? data.message ?? `Simulated ${trigger}`;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === systemMsg.id
+            ? { ...m, content: `[${trigger}] ${resultText}`, traceId, streaming: false }
+            : m,
+        ),
+      );
+    } catch (err) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === systemMsg.id
+            ? { ...m, content: `[${trigger}] Error: ${err instanceof Error ? err.message : 'failed'}`, streaming: false }
+            : m,
+        ),
+      );
+    }
+  }, []);
 
   const sendMessage = useCallback(async () => {
     const text = input.trim();
@@ -62,10 +186,18 @@ export function Chat() {
     setLoading(true);
 
     try {
+      const body: Record<string, unknown> = { message: text };
+      if (multiTurn && currentSessionId) {
+        body.session_id = currentSessionId;
+      }
+      if (!multiTurn) {
+        body.single_turn = true;
+      }
+
       const res = await apiFetch('/chat/messages/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify(body),
       });
 
       if (!res.ok || !res.body) {
@@ -111,6 +243,9 @@ export function Chat() {
               if (data.type === 'start') {
                 traceId = data.trace_id;
                 decision = data.decision;
+                if (data.session_id && !currentSessionId) {
+                  setCurrentSessionId(data.session_id);
+                }
               } else if (data.type === 'delta') {
                 fragments.push(data.text);
                 fullReply += data.text;
@@ -169,7 +304,7 @@ export function Chat() {
       setLoading(false);
       inputRef.current?.focus();
     }
-  }, [input, loading]);
+  }, [input, loading, multiTurn, currentSessionId, setCurrentSessionId]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -180,6 +315,88 @@ export function Chat() {
 
   return (
     <div className="flex flex-col h-full">
+      {/* Toolbar */}
+      <div className="flex items-center gap-3 px-4 py-2 border-b border-zinc-800 bg-zinc-900/80 flex-wrap">
+        {/* Single/Multi-turn toggle */}
+        <button
+          onClick={toggleMultiTurn}
+          className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+            multiTurn
+              ? 'bg-violet-600 text-white'
+              : 'bg-zinc-700 text-zinc-300 hover:bg-zinc-600'
+          }`}
+        >
+          {multiTurn ? 'Multi-turn' : 'Single-turn'}
+        </button>
+
+        <div className="w-px h-5 bg-zinc-700" />
+
+        {/* Sessions dropdown */}
+        <div className="relative">
+          <button
+            onClick={() => { setSessionsOpen(!sessionsOpen); if (!sessionsOpen) fetchSessions(); }}
+            className="px-3 py-1 text-xs font-medium rounded-md bg-zinc-700 text-zinc-300 hover:bg-zinc-600 transition-colors"
+          >
+            Sessions {currentSessionId ? `(${currentSessionId.slice(0, 8)})` : '(none)'}
+          </button>
+          {sessionsOpen && (
+            <div className="absolute top-full left-0 mt-1 w-64 bg-zinc-800 border border-zinc-700 rounded-lg shadow-lg z-50 max-h-60 overflow-y-auto">
+              {sessions.length === 0 ? (
+                <div className="px-3 py-2 text-xs text-zinc-500">No sessions</div>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`flex items-center justify-between px-3 py-2 hover:bg-zinc-700 cursor-pointer text-xs ${
+                      currentSessionId === s.id ? 'bg-zinc-700/50 text-violet-300' : 'text-zinc-300'
+                    }`}
+                  >
+                    <span
+                      className="flex-1 truncate"
+                      onClick={() => selectSession(s.id)}
+                    >
+                      {s.id.slice(0, 12)}...
+                      {s.message_count != null && (
+                        <span className="ml-1 text-zinc-500">({s.message_count} msgs)</span>
+                      )}
+                    </span>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); deleteSession(s.id); }}
+                      className="ml-2 text-zinc-500 hover:text-red-400 transition-colors"
+                      title="Delete session"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        <button
+          onClick={createNewSession}
+          className="px-3 py-1 text-xs font-medium rounded-md bg-zinc-700 text-zinc-300 hover:bg-zinc-600 transition-colors"
+        >
+          New Session
+        </button>
+
+        <div className="w-px h-5 bg-zinc-700" />
+
+        {/* Simulate event dropdown */}
+        <select
+          onChange={(e) => { if (e.target.value) { simulateEvent(e.target.value); e.target.value = ''; } }}
+          defaultValue=""
+          className="px-3 py-1 text-xs font-medium rounded-md bg-zinc-700 text-zinc-300 hover:bg-zinc-600 transition-colors cursor-pointer appearance-none pr-6"
+          style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%239ca3af' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")`, backgroundRepeat: 'no-repeat', backgroundPosition: 'right 6px center' }}
+        >
+          <option value="" disabled>Simulate...</option>
+          {SIMULATE_EVENTS.map((evt) => (
+            <option key={evt.value} value={evt.value}>{evt.label}</option>
+          ))}
+        </select>
+      </div>
+
       {/* Dual pane area */}
       <div className="flex-1 flex gap-0 min-h-0 overflow-hidden">
         {/* Left pane: fragmented preview */}
@@ -196,7 +413,9 @@ export function Chat() {
                   className={`max-w-[85%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
                     msg.role === 'user'
                       ? 'bg-violet-600/30 text-violet-100'
-                      : 'bg-zinc-800 text-zinc-200'
+                      : msg.role === 'system'
+                        ? 'bg-amber-900/30 text-amber-200 border border-amber-800/50'
+                        : 'bg-zinc-800 text-zinc-200'
                   }`}
                 >
                   {msg.role === 'assistant' && msg.fragments.length > 0 ? (
@@ -234,7 +453,9 @@ export function Chat() {
                     className={`rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
                       msg.role === 'user'
                         ? 'bg-violet-600/30 text-violet-100'
-                        : 'bg-zinc-800 text-zinc-200'
+                        : msg.role === 'system'
+                          ? 'bg-amber-900/30 text-amber-200 border border-amber-800/50'
+                          : 'bg-zinc-800 text-zinc-200'
                     }`}
                   >
                     {msg.role === 'assistant' && msg.streaming ? (
@@ -268,6 +489,21 @@ export function Chat() {
                           trace
                         </a>
                       )}
+                    </div>
+                  )}
+                  {/* Trace link for system messages */}
+                  {msg.role === 'system' && !msg.streaming && msg.traceId && (
+                    <div className="mt-1 text-xs">
+                      <a
+                        href={`/traces/${msg.traceId}`}
+                        className="text-violet-400 hover:text-violet-300"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          window.location.href = `/traces/${msg.traceId}`;
+                        }}
+                      >
+                        view trace
+                      </a>
                     </div>
                   )}
                 </div>
