@@ -7,6 +7,23 @@
       },
       "progress": {},
       "audit_log": []
+    },
+    "default": {
+      "active": {
+        "source": "baseline",
+        "primary_goal_id": "user_delight"
+      },
+      "progress": {
+        "user_delight": {
+          "counts": {
+            "heartbeat": 1
+          },
+          "confidence": 0,
+          "completed": false,
+          "updated_at": "2026-03-05T13:23:28.232Z"
+        }
+      },
+      "audit_log": []
     }
   }
 }

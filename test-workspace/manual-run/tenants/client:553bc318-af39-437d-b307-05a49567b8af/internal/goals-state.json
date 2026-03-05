@@ -5,7 +5,17 @@
         "source": "baseline",
         "primary_goal_id": "user_delight"
       },
-      "progress": {}
+      "progress": {
+        "user_delight": {
+          "counts": {
+            "heartbeat": 1
+          },
+          "confidence": 0,
+          "completed": false,
+          "updated_at": "2026-03-05T13:55:17.607Z"
+        }
+      },
+      "audit_log": []
     }
   }
 }

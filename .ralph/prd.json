@@ -1,0 +1,441 @@
+{
+  "project": "Alan Debug Console v2",
+  "branchName": "ralph/debug-console-v2",
+  "description": "Rebuild the Alan debug console as a Vite+React SPA embedded in the Hono server. Single-process deployment, schema-driven parameter UI, multi-user isolation via nickname, 100% engine capability coverage.",
+  "userStories": [
+    {
+      "id": "US-001",
+      "title": "Scaffold Vite+React SPA project inside alan/console",
+      "description": "As a developer, I need the frontend project scaffolded so that subsequent stories can add pages and components.",
+      "acceptanceCriteria": [
+        "Create alan/console/ with Vite+React+TypeScript config",
+        "Install dependencies: react, react-dom, react-router-dom, zustand, tailwindcss, @tailwindcss/vite",
+        "Add vite.config.ts with proxy: /api/v1/* -> http://127.0.0.1:7089",
+        "Add tailwind CSS setup with globals.css",
+        "Add basic App.tsx with react-router BrowserRouter and placeholder routes for /, /setup, /chat, /traces, /logs",
+        "Add package.json scripts: dev, build, preview",
+        "npm run build produces dist/ with static files",
+        "Typecheck passes"
+      ],
+      "priority": 1,
+      "passes": false,
+      "notes": "Use Vite 6+, React 19+, react-router-dom v7+. Do NOT use Next.js. The old alan/dashboard/ directory should be left alone for now."
+    },
+    {
+      "id": "US-002",
+      "title": "Serve SPA static files from Hono server",
+      "description": "As a developer, I need the Alan Hono server to serve the built SPA so that production runs as a single process.",
+      "acceptanceCriteria": [
+        "In src/server/index.ts, add static file serving from alan/console/dist/ for non-API routes",
+        "Fallback: any non-/api/ route returns index.html (SPA client-side routing)",
+        "GET / returns the SPA index.html when console/dist/ exists",
+        "GET /api/v1/health still works (API routes take priority over static)",
+        "If console/dist/ does not exist, server starts normally without static serving (graceful fallback)",
+        "Typecheck passes"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": "Use hono/serve-static or manual readFile fallback. Do not break existing API routes."
+    },
+    {
+      "id": "US-003",
+      "title": "Add GET /api/v1/schema endpoint",
+      "description": "As a frontend developer, I need the engine to describe its configurable parameters so the UI can render controls automatically.",
+      "acceptanceCriteria": [
+        "GET /api/v1/schema returns JSON with grouped parameters",
+        "Each parameter has: key, type (number/enum/boolean/string), default, description, current value",
+        "Number params have min, max, step fields",
+        "Enum params have options array",
+        "Groups: s1, s2, impulse, emotion, wi, proactive, output, general",
+        "Response includes at least: fire_threshold, base_impulse, half_life, wi_activation_threshold, sampling_preset, output_style, character_language, companion_mode, proactive_quiet_hours_start/end",
+        "Current values reflect the tenant's active config",
+        "Typecheck passes"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": "Read parameter definitions from a central registry. Current values come from the tenant engine's config."
+    },
+    {
+      "id": "US-004",
+      "title": "Add GET/POST /api/v1/config endpoints for tenant config persistence",
+      "description": "As a user, I need my configuration changes to persist so they survive browser refresh and device switch.",
+      "acceptanceCriteria": [
+        "GET /api/v1/config returns the tenant's persisted config overrides as JSON",
+        "POST /api/v1/config accepts partial config object and merges into tenant config",
+        "Config is saved to {tenant_workspace}/config.json",
+        "After POST, the tenant's engine instance reloads the affected config values",
+        "New tenant starts with empty overrides (all defaults)",
+        "Typecheck passes"
+      ],
+      "priority": 4,
+      "passes": false,
+      "notes": "The config file stores only overrides, not the full config. Merge with defaults at load time."
+    },
+    {
+      "id": "US-005",
+      "title": "Add nickname-based tenant login to backend",
+      "description": "As a user, I want to log in with just a nickname so I get an isolated workspace without passwords.",
+      "acceptanceCriteria": [
+        "x-alan-tenant-id header with a nickname string is accepted as tenant ID",
+        "Tenant ID is sanitized: lowercase, alphanumeric + hyphens only, max 32 chars",
+        "Workspace created at {workspace}/tenants/{nickname}/ on first request",
+        "GET /api/v1/config for a new nickname returns empty overrides",
+        "Two different nicknames get completely isolated state",
+        "Typecheck passes"
+      ],
+      "priority": 5,
+      "passes": false,
+      "notes": "The existing tenant.ts already supports x-alan-tenant-id. This story ensures nickname format works and config isolation is correct."
+    },
+    {
+      "id": "US-006",
+      "title": "Build login page with nickname input",
+      "description": "As a user, I want to enter my nickname on first visit to get my isolated workspace.",
+      "acceptanceCriteria": [
+        "Login page shows centered card with nickname text input and Enter button",
+        "Pressing Enter or clicking button saves nickname to zustand persisted store",
+        "After login, redirects to / (dashboard)",
+        "On subsequent visits, auto-login if nickname exists in localStorage",
+        "Logout clears stored nickname and returns to login page",
+        "All API calls include x-alan-tenant-id header with the stored nickname",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 6,
+      "passes": false,
+      "notes": "Use zustand with persist middleware for localStorage. Create a shared API client helper that attaches the header."
+    },
+    {
+      "id": "US-007",
+      "title": "Build sidebar navigation layout",
+      "description": "As a user, I want a persistent sidebar to navigate between pages.",
+      "acceptanceCriteria": [
+        "Sidebar on the left with links: Dashboard (/), Configuration (/setup), Chat (/chat), Traces (/traces), Logs (/logs)",
+        "Active link is visually highlighted",
+        "Top of sidebar shows current nickname",
+        "Bottom of sidebar shows active character name (fetched from GET /api/v1/state, or 'No character' if none)",
+        "Main content area renders the current route's page component",
+        "Sidebar is always visible on all pages except login",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 7,
+      "passes": false,
+      "notes": "Use react-router-dom Outlet pattern. Keep sidebar minimal and clean."
+    },
+    {
+      "id": "US-008",
+      "title": "Build Dashboard page - engine status and emotion radar",
+      "description": "As a user, I want to see engine health, current character, and emotion state at a glance.",
+      "acceptanceCriteria": [
+        "Engine Status card: uptime, agent_id, active character name, S1/S2 model names",
+        "Emotion Radar: 6-dimension spider/radar chart showing current values vs baseline",
+        "Data fetched from GET /api/v1/health and GET /api/v1/state",
+        "Auto-refresh every 3 seconds",
+        "Shows loading skeleton while fetching",
+        "Handles error state gracefully (e.g., engine not running)",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 8,
+      "passes": false,
+      "notes": "Use recharts RadarChart for emotions. Install recharts as dependency."
+    },
+    {
+      "id": "US-009",
+      "title": "Build Dashboard page - impulse gauge, memory overview, recent activity",
+      "description": "As a user, I want to see impulse components, recent memories, and latest traces on the dashboard.",
+      "acceptanceCriteria": [
+        "Impulse Gauge: current impulse value with fire_threshold indicator, 7-component horizontal bar chart",
+        "Memory Overview: list of recent commitments (up to 5), total fact count",
+        "Recent Activity: last 5 traces showing time, trigger type, decision, duration_ms",
+        "Each trace row links to /traces/:id",
+        "Data from GET /api/v1/state, GET /api/v1/memory/commitments, GET /api/v1/debug/traces?last=5",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 9,
+      "passes": false,
+      "notes": "Use recharts BarChart for impulse components."
+    },
+    {
+      "id": "US-010",
+      "title": "Build Setup page - Models tab",
+      "description": "As a user, I want to configure S1/S2 model endpoints and test connectivity from the UI.",
+      "acceptanceCriteria": [
+        "Tab navigation with 4 tabs: Models, Assets, Behavior Params, Advanced",
+        "Models tab shows S1 section and S2 section",
+        "Each section has fields: base_url, api_key (masked input), model name, api_format dropdown (anthropic/openai), timeout_ms",
+        "S2 section additionally has: max_tokens, degrade_style dropdown",
+        "Probe button per section calls POST /api/v1/models/probe and shows success/failure",
+        "Quick paste textarea: paste config text, calls POST /api/v1/models/parse, fills fields automatically",
+        "Save button calls POST /api/v1/config to persist changes",
+        "On page load, fields populated from GET /api/v1/config",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 10,
+      "passes": false,
+      "notes": "api_key field should show dots with a reveal toggle. Changes save to tenant config."
+    },
+    {
+      "id": "US-011",
+      "title": "Build Setup page - Assets tab (cards)",
+      "description": "As a user, I want to upload and activate character cards including zip workspace bundles.",
+      "acceptanceCriteria": [
+        "Assets tab has three sections: Character Cards, Worldbooks, Presets",
+        "Character Cards section: file upload accepting .png, .json, .zip",
+        "For .zip uploads: client-side check for required files (IDENTITY.md, SOUL.md, emotion_state.md, IMPULSE.md, internal/card-data.json); show warning listing missing files",
+        "Upload calls POST /api/v1/cards/upload with multipart form data",
+        "Card list fetched from GET /api/v1/cards, each row shows name and Activate button",
+        "Click card name shows detail panel with parsed fields (from GET /api/v1/cards/:id)",
+        "Activate button calls POST /api/v1/cards/:id/activate",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 11,
+      "passes": false,
+      "notes": "Use JSZip or similar for client-side zip inspection. The zip upload endpoint on backend may need to handle zip format if not already supported."
+    },
+    {
+      "id": "US-012",
+      "title": "Build Setup page - Assets tab (worldbooks and presets)",
+      "description": "As a user, I want to upload, activate, and toggle worldbooks and presets.",
+      "acceptanceCriteria": [
+        "Worldbooks section: upload button, list with name/activate/enable/disable toggles",
+        "Upload calls POST /api/v1/worldbooks/upload",
+        "Enable/disable toggles call POST /api/v1/worldbooks/:id/enable or /disable",
+        "Presets section: same pattern as worldbooks",
+        "Upload calls POST /api/v1/presets/upload",
+        "Enable/disable toggles call POST /api/v1/presets/:id/enable or /disable",
+        "Active item visually highlighted in each list",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 12,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-013",
+      "title": "Build Setup page - Behavior Params tab (schema-driven)",
+      "description": "As a user, I want to adjust all engine parameters through auto-generated controls.",
+      "acceptanceCriteria": [
+        "Fetches GET /api/v1/schema on tab mount",
+        "Renders parameter groups as collapsible sections",
+        "number params: slider + number input, shows min/max/default",
+        "enum params: dropdown select with options",
+        "boolean params: toggle switch",
+        "Each control shows: label, current value, default value, description tooltip",
+        "Reset to default button per parameter",
+        "Changes call POST /api/v1/config and update local state",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 13,
+      "passes": false,
+      "notes": "This is the key schema-driven component. Build a generic ParamRenderer that takes a schema param definition and renders the appropriate control."
+    },
+    {
+      "id": "US-014",
+      "title": "Build Setup page - Advanced tab",
+      "description": "As a user, I want to set goals, force reply mode, toggle proactive, and configure advanced debug options.",
+      "acceptanceCriteria": [
+        "Goals section: form with primary/secondary goal text inputs + raw JSON editor toggle",
+        "Form mode calls POST /api/v1/goals/mission; JSON mode calls POST /api/v1/goals/config",
+        "Force Reply Mode: radio group (off / force-reply / force-hesitate / force-suppress) calling POST /api/v1/testing/reply-mode",
+        "Proactive Toggle: on/off switch",
+        "Companion Mode toggle calling POST /api/v1/config",
+        "Fault Injection: dropdown of presets from GET /api/v1/debug/faults/presets, apply button",
+        "Debug Mode toggle",
+        "Custom Emotions: list of current dimensions from GET /api/v1/custom-emotions with edit capability",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 14,
+      "passes": false,
+      "notes": "For JSON editor, a simple textarea with JSON validation is sufficient. No need for a fancy code editor."
+    },
+    {
+      "id": "US-015",
+      "title": "Build Chat page - dual-pane layout with SSE streaming",
+      "description": "As a user, I want to chat with the character and see both fragmented delivery and full reply.",
+      "acceptanceCriteria": [
+        "Dual-pane layout: left = fragmented preview, right = full reply + status",
+        "Message input at bottom with send button",
+        "Send calls POST /api/v1/chat/messages/stream",
+        "Left pane renders SSE delta events with simulated typing delays between segments",
+        "Right pane waits for done event, then shows complete reply text",
+        "User messages appear in both panes",
+        "Scroll to bottom on new messages",
+        "Loading indicator while waiting for response",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 15,
+      "passes": false,
+      "notes": "Use native fetch with ReadableStream to consume SSE. Parse event: start/delta/done format."
+    },
+    {
+      "id": "US-016",
+      "title": "Build Chat page - toolbar (single/multi-turn, sessions, simulate)",
+      "description": "As a user, I want to switch between single-turn and multi-turn mode, manage sessions, and simulate events.",
+      "acceptanceCriteria": [
+        "Toggle button: Single-turn / Multi-turn (stored in zustand)",
+        "Single-turn mode: each message sent with a fresh session (no history context)",
+        "Session management: dropdown listing sessions from GET /api/v1/chat/sessions",
+        "New Session button creates a new session and clears the chat",
+        "Delete Session button removes the selected session",
+        "Event Simulate dropdown: heartbeat, cron, social_notification, system_event",
+        "Selecting an event type calls POST /api/v1/debug/simulate with that trigger",
+        "Simulate result appears in chat as a system message with trace link",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 16,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-017",
+      "title": "Build Chat page - per-message status and trace links",
+      "description": "As a user, I want to see decision info per message and link to full trace details.",
+      "acceptanceCriteria": [
+        "Right pane: each assistant message shows metadata below the text",
+        "Metadata includes: decision badge (reply/hesitate/suppress), impulse value, emotion delta summary, WI hits count",
+        "Trace link button/icon that navigates to /traces/:trace_id",
+        "Proactive messages shown with distinct styling and trigger reason label",
+        "Proactive messages fetched from GET /api/v1/proactive/messages and merged into timeline",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 17,
+      "passes": false,
+      "notes": "trace_id comes from the SSE done event."
+    },
+    {
+      "id": "US-018",
+      "title": "Build Traces list page with filters",
+      "description": "As a user, I want to browse recent traces and filter by trigger type and decision.",
+      "acceptanceCriteria": [
+        "Table showing: timestamp, trigger type, decision, duration_ms, token usage, degraded flag",
+        "Fetched from GET /api/v1/debug/traces with pagination",
+        "Filter dropdowns: trigger type (all/user_message/heartbeat/cron/social_notification), decision (all/reply/hesitate/suppress)",
+        "Clicking a row navigates to /traces/:id",
+        "Auto-refresh toggle (default off)",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 18,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-019",
+      "title": "Build Trace detail page - S1/S2 prompts and overview",
+      "description": "As a user, I want to see the full S1 and S2 prompts for a specific trace.",
+      "acceptanceCriteria": [
+        "Page at /traces/:id fetches GET /api/v1/debug/traces/:id",
+        "Overview section: trigger type, timestamp, decision, total duration",
+        "S1 Block: collapsible section showing full S1 input prompt and full S1 output (JSON formatted)",
+        "S2 Block: collapsible section showing full S2 input prompt and full S2 output (reply text)",
+        "Prompts displayed in monospace with copy-to-clipboard button",
+        "Back button returns to /traces list",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 19,
+      "passes": false,
+      "notes": "This requires the backend trace to store full prompts. If traces currently only store summaries, the backend needs to be updated to store full prompts when debug_mode is true or always."
+    },
+    {
+      "id": "US-020",
+      "title": "Build Trace detail page - decision chain, WI explain, metrics",
+      "description": "As a user, I want to see the full decision pipeline, WI scoring breakdown, and performance metrics for a trace.",
+      "acceptanceCriteria": [
+        "Decision Chain section: visual pipeline showing trigger -> S1 -> emotion update -> impulse calc -> decision -> S2 -> actions",
+        "Each pipeline step shows its output summary (e.g., emotion deltas, impulse value, action list)",
+        "WI Explain section: table of WI entries considered, with 4-channel scores (text/semantic/state/temporal), combined score, activated/rejected status",
+        "Social Actions section: list any post_moment/like/comment actions produced",
+        "Metrics section: S1 latency, S2 latency, token usage (s1_in/out, s2_in/out), degraded flag",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 20,
+      "passes": false,
+      "notes": "WI explain data may need to be stored in the trace record. Check if traces already include WI scoring details."
+    },
+    {
+      "id": "US-021",
+      "title": "Build Logs page with export",
+      "description": "As a user, I want to browse coordinator metrics and export a full debug bundle.",
+      "acceptanceCriteria": [
+        "Table of recent coordinator metrics from GET /api/v1/metrics",
+        "Columns: timestamp, trigger, decision, duration_ms, s1_ms, s2_ms, token counts, degraded flag",
+        "Filter by: trigger type, decision type",
+        "Export button calls POST /api/v1/debug/export and triggers browser download of the zip",
+        "Shows export contents description (traces, emotion history, config snapshot, memory dump, chat history)",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 21,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-022",
+      "title": "Ensure full S1/S2 prompts are stored in trace records",
+      "description": "As a developer, I need the backend to capture and store complete S1 and S2 prompts in trace records for the trace detail page.",
+      "acceptanceCriteria": [
+        "Coordinator stores the full S1 input messages array in the trace record",
+        "Coordinator stores the full S1 output (parsed result) in the trace record",
+        "Coordinator stores the full S2 input messages array in the trace record",
+        "Coordinator stores the full S2 output (raw reply text) in the trace record",
+        "GET /api/v1/debug/traces/:id returns these fields",
+        "Trace storage size is reasonable (truncate if prompt exceeds 100KB)",
+        "Typecheck passes"
+      ],
+      "priority": 22,
+      "passes": false,
+      "notes": "Check current trace storage format. May need to extend the trace JSONL format or add a separate file per trace for large prompts."
+    },
+    {
+      "id": "US-023",
+      "title": "Add zip workspace upload support to card upload endpoint",
+      "description": "As a user, I want to upload a zip file containing a full Alan workspace to import a character.",
+      "acceptanceCriteria": [
+        "POST /api/v1/cards/upload accepts .zip files in addition to .png and .json",
+        "Backend extracts zip contents to tenant workspace",
+        "Validates required files exist: IDENTITY.md, SOUL.md, emotion_state.md, IMPULSE.md, internal/card-data.json",
+        "Returns validation result with list of present/missing files",
+        "If all required files present, card is registered and can be activated",
+        "If files missing, returns warning but still registers (allows partial import)",
+        "Typecheck passes"
+      ],
+      "priority": 23,
+      "passes": false,
+      "notes": "Use a zip library (e.g., adm-zip or yauzl) to extract. Extract to a temp dir first, validate, then move to workspace."
+    },
+    {
+      "id": "US-024",
+      "title": "End-to-end smoke test: login -> setup -> chat -> trace",
+      "description": "As a developer, I need to verify the complete user flow works end-to-end.",
+      "acceptanceCriteria": [
+        "Start alan server with npm start",
+        "Open browser to http://127.0.0.1:7089",
+        "Login page appears, enter nickname, redirected to dashboard",
+        "Navigate to /setup, Models tab loads with current config",
+        "Navigate to /chat, send a message, see response in both panes",
+        "Click trace link, /traces/:id page shows S1/S2 prompts",
+        "Navigate to /logs, metrics table shows the recent request",
+        "Refresh browser - still logged in with same nickname, config preserved",
+        "npm run build completes without errors",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 24,
+      "passes": false,
+      "notes": "This is the final integration verification story."
+    }
+  ]
+}

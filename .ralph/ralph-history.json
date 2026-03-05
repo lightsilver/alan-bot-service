@@ -1,0 +1,27 @@
+{
+  "iterations": [
+    {
+      "iteration": 30,
+      "startedAt": "2026-03-05T16:42:23.444Z",
+      "endedAt": "2026-03-05T16:42:23.986Z",
+      "durationMs": 167,
+      "agent": "claude-code",
+      "model": "",
+      "toolsUsed": {},
+      "filesModified": [],
+      "exitCode": 1,
+      "completionDetected": false,
+      "errors": [
+        "Error: Claude Code cannot be launched inside another Claude Code session."
+      ]
+    }
+  ],
+  "totalDurationMs": 167,
+  "struggleIndicators": {
+    "repeatedErrors": {
+      "Error: Claude Code cannot be launched inside another Claude Code session.": 1
+    },
+    "noProgressIterations": 1,
+    "shortIterations": 1
+  }
+}
