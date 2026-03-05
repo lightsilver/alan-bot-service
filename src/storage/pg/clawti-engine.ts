@@ -6,11 +6,10 @@
  * - Chat history from `clawti.vibe_message` via joins
  * - Emotion from `clawti.alan_emotion`
  * - WI entries from `clawti.alan_wi_entry`
+ * - Structured memory from `clawti.alan_memory_*` tables
  *
  * Workspace locking via pg_advisory_lock(hashtext(workspace_key)).
  * Temp workspace dirs cleaned up after each run.
- *
- * Structured memory is skipped for Phase 1 (Pipeline works without it).
  */
 
 import fs from 'node:fs';
@@ -28,10 +27,66 @@ import { makeEmotionState } from '../../emotion/calculator.js';
 import { ClawtiChatHistoryPgStoreAsync } from './clawti-chat-history-pg.js';
 import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
 import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
+import { ClawtiStructuredMemoryPgStore } from './clawti-memory-pg.js';
 import { prepareClawtiCardData } from './clawti-card-data-pg.js';
 import { getClawtiPool } from './clawti-pool.js';
+import type { Action } from '../../types/actions.js';
+import type { CommitmentMemory } from '../../memory/types.js';
+import { ActionDispatcher } from '../../action/dispatcher.js';
+import { DeliveryAdapter } from '../../action/adapters/delivery.js';
+import type { DeliveryPayload } from '../../action/adapters/delivery.js';
 
-let loggedMemoryDisabled = false;
+type CommitmentAutoCloseStore = Pick<
+  ClawtiStructuredMemoryPgStore,
+  'autoCloseCommitmentFromUserMessage' | 'addEpisode'
+>;
+
+type UpdateMemoryStore = Pick<ClawtiStructuredMemoryPgStore, 'ingest'>;
+
+export function maybeCloseCommitmentFromEvent(
+  memoryStore: CommitmentAutoCloseStore,
+  event: CoordinatorEvent,
+): CommitmentMemory | null {
+  if (event.trigger !== 'user_message') {
+    return null;
+  }
+  const closed = memoryStore.autoCloseCommitmentFromUserMessage(
+    event.content,
+    { nowIso: event.timestamp },
+  );
+  if (!closed) {
+    return null;
+  }
+  memoryStore.addEpisode(
+    `Commitment closed by user confirmation: ${closed.content}`,
+    {
+      salience: 0.7,
+      tags: ['commitment', 'closure'],
+      source: 'commitment_auto_close',
+      createdAt: event.timestamp,
+    },
+  );
+  return closed;
+}
+
+export function ingestUpdateMemoryActions(
+  memoryStore: UpdateMemoryStore,
+  actions: Action[],
+  timestamp: string,
+): number {
+  let count = 0;
+  for (const action of actions) {
+    if (action.type !== 'update_memory') continue;
+    const content = action.content.trim();
+    if (!content) continue;
+    memoryStore.ingest(content, {
+      timestamp,
+      source: 'update_memory_action',
+    });
+    count += 1;
+  }
+  return count;
+}
 
 export class ClawtiEngine {
   private workspaceRoot: string;
@@ -39,11 +94,6 @@ export class ClawtiEngine {
   constructor(private baseConfig: AlanConfig) {
     this.workspaceRoot = path.join(os.tmpdir(), 'alan-clawti-workspaces');
     fs.mkdirSync(this.workspaceRoot, { recursive: true });
-
-    if (!loggedMemoryDisabled) {
-      console.log('[clawti-engine] structured memory disabled (Phase 1)');
-      loggedMemoryDisabled = true;
-    }
   }
 
   /**
@@ -143,12 +193,14 @@ export class ClawtiEngine {
     const emotionStore = new ClawtiEmotionStatePgStoreAsync();
     const chatHistory = new ClawtiChatHistoryPgStoreAsync();
     const wiStore = new ClawtiWIStorePgSync(workspaceKey);
+    const structuredMemoryStore = new ClawtiStructuredMemoryPgStore(workspaceKey);
 
     // 4. Preload all stores in parallel + load card data
     await Promise.all([
       emotionStore.preload(workspaceKey),
       chatHistory.preload(workspaceKey, userId),
       wiStore.preload(),
+      structuredMemoryStore.preload(),
       prepareClawtiCardData(workspacePath, workspaceKey),
     ]);
 
@@ -169,22 +221,42 @@ export class ClawtiEngine {
     }
 
     // 6. Create Pipeline with PG stores (duck typing via `as any`)
-    // No structured memory for Phase 1
     const pipeline = new Pipeline(
       config,
       wiStore as any,
       chatHistory as any,
       undefined,
-      undefined, // No structured memory
+      structuredMemoryStore as any,
     );
 
     // 7. Write emotion_state.md for Pipeline to read
     this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
 
-    // 8. Run the pipeline
+    // 8. Auto-close commitments from user message (before pipeline)
+    maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
+
+    // 9. Run the pipeline
     const result = await pipeline.run(event, hooks);
 
-    // 9. Post-run: flush updated emotion state back to PG
+    // 10. Ingest update_memory actions from pipeline results
+    ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
+
+    // 11. Extract delivery segments (one-send multi-touch metadata)
+    const dispatcher = new ActionDispatcher(workspacePath);
+    dispatcher.registerAdapter(new DeliveryAdapter());
+    const dispatchResult = await dispatcher.dispatch(result.actions);
+    for (const dr of dispatchResult.results) {
+      if (dr.success && dr.payload && 'segments' in (dr.payload as object)) {
+        const deliveryPayload = dr.payload as DeliveryPayload;
+        if (deliveryPayload.segments) {
+          result.segments = deliveryPayload.segments;
+          result.delivery_mode = deliveryPayload.delivery_mode;
+          break;
+        }
+      }
+    }
+
+    // 12. Post-run: flush updated emotion state back to PG
     const { EmotionStateStore } = await import('../emotion-state.js');
     const fileStore = new EmotionStateStore();
     const updatedSnapshot = fileStore.read(workspacePath);

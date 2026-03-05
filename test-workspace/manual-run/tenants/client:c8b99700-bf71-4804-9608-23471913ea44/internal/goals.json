@@ -1,0 +1,29 @@
+{
+  "purchase_window_days": 7,
+  "baseline": {
+    "primary_goal_id": "user_delight"
+  },
+  "goals": {
+    "user_delight": {
+      "id": "user_delight",
+      "enabled": true,
+      "confidence_threshold": 0.7,
+      "prompt_guidance": {
+        "zh": "核心目标是取悦用户：先共情承接，再给可执行下一步，并用自然追问延续对话。主动消息保持温暖、克制、持续在场。",
+        "en": "Primary goal is user delight: empathize first, give actionable next steps, and keep the conversation moving with natural follow-up questions."
+      },
+      "proactive": {
+        "priority_bias_by_type": {
+          "emotion": 0.9,
+          "idle": 0.8,
+          "night_checkin": 0.3,
+          "commitment_due": 0.6
+        }
+      },
+      "completion": [],
+      "on_complete": {
+        "action": "none"
+      }
+    }
+  }
+}

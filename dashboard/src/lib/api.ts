@@ -23,6 +23,8 @@ import type {
   ApiFormat,
   ProactiveStatus,
   ProactiveMessage,
+  ReplyTestMode,
+  ReplyTestModeState,
   GoalConfig,
   GoalConfigValidationResult,
   GoalRuntimeState,
@@ -256,6 +258,21 @@ export async function markProactiveMessageRead(id: string): Promise<void> {
 
 export async function muteProactiveMessage(id: string): Promise<void> {
   await v1(`/api/v1/proactive/messages/${id}/mute`, { method: 'POST' });
+}
+
+export async function getReplyTestMode(): Promise<ReplyTestModeState> {
+  return v1('/api/v1/testing/reply-mode');
+}
+
+export async function setReplyTestMode(data: {
+  mode: ReplyTestMode;
+  canned_text?: string;
+}): Promise<ReplyTestModeState> {
+  return v1('/api/v1/testing/reply-mode', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
 }
 
 export async function getGoalState(data?: {

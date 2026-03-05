@@ -1,0 +1,940 @@
+{
+  "worldbooks": [
+    {
+      "id": "d6f8d6b0-2087-40d0-be84-36f946e18879",
+      "name": "pw-worldbook-1772556196035",
+      "file": "d6f8d6b0-2087-40d0-be84-36f946e18879.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-03T16:43:16.630Z",
+      "entry_count": 1
+    },
+    {
+      "id": "aa915181-7f21-4991-a0de-8160259097d6",
+      "name": "pw-chat-wb-a-1772556226412",
+      "file": "aa915181-7f21-4991-a0de-8160259097d6.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-03T16:43:46.439Z",
+      "entry_count": 1
+    },
+    {
+      "id": "d2053f09-448c-42cb-9496-9ac7c7096eac",
+      "name": "pw-chat-wb-b-1772556226412",
+      "file": "d2053f09-448c-42cb-9496-9ac7c7096eac.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-03T16:43:46.456Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1e8913ce-188f-49df-bcf1-2fbc2c145aa0",
+      "name": "pw-worldbook-1772556274010",
+      "file": "1e8913ce-188f-49df-bcf1-2fbc2c145aa0.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-03T16:44:35.397Z",
+      "entry_count": 1
+    },
+    {
+      "id": "8a49dbc3-953e-4015-957d-b41c161461d9",
+      "name": "pw-worldbook-1772556421065",
+      "file": "8a49dbc3-953e-4015-957d-b41c161461d9.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-03T16:47:02.725Z",
+      "entry_count": 1
+    },
+    {
+      "id": "e1aead0e-c5d9-4673-9111-680b8c9d2428",
+      "name": "pw-worldbook-1772591320871",
+      "file": "e1aead0e-c5d9-4673-9111-680b8c9d2428.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:28:41.399Z",
+      "entry_count": 1
+    },
+    {
+      "id": "ae0cfeac-5e13-47d3-a68a-ed80d60caeba",
+      "name": "pw-chat-wb-a-1772591322244",
+      "file": "ae0cfeac-5e13-47d3-a68a-ed80d60caeba.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:28:42.255Z",
+      "entry_count": 1
+    },
+    {
+      "id": "e5cbf515-40ef-4696-a93d-fa3e0cd8ed1f",
+      "name": "pw-chat-wb-b-1772591322244",
+      "file": "e5cbf515-40ef-4696-a93d-fa3e0cd8ed1f.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:28:42.267Z",
+      "entry_count": 1
+    },
+    {
+      "id": "6fbeecdf-b54f-4685-b679-b81eac690287",
+      "name": "pw-worldbook-1772591850760",
+      "file": "6fbeecdf-b54f-4685-b679-b81eac690287.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:31.369Z",
+      "entry_count": 1
+    },
+    {
+      "id": "0505225d-daec-42ce-a04f-3030b2e25981",
+      "name": "pw-chat-wb-a-1772591852296",
+      "file": "0505225d-daec-42ce-a04f-3030b2e25981.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:32.306Z",
+      "entry_count": 1
+    },
+    {
+      "id": "f6c994bb-ba41-4f4a-aa5c-3b56f64642f9",
+      "name": "pw-chat-wb-b-1772591852296",
+      "file": "f6c994bb-ba41-4f4a-aa5c-3b56f64642f9.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:32.318Z",
+      "entry_count": 1
+    },
+    {
+      "id": "11b57faa-aca9-44ba-b945-d347d5aa4aa1",
+      "name": "pw-worldbook-1772591863025",
+      "file": "11b57faa-aca9-44ba-b945-d347d5aa4aa1.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:43.556Z",
+      "entry_count": 1
+    },
+    {
+      "id": "6a2251c0-8a54-4feb-8965-647e2091a273",
+      "name": "pw-chat-wb-a-1772591864413",
+      "file": "6a2251c0-8a54-4feb-8965-647e2091a273.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:44.423Z",
+      "entry_count": 1
+    },
+    {
+      "id": "258cab93-d377-4aae-ba61-55cfac7ddba6",
+      "name": "pw-chat-wb-b-1772591864413",
+      "file": "258cab93-d377-4aae-ba61-55cfac7ddba6.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:44.434Z",
+      "entry_count": 1
+    },
+    {
+      "id": "4c308f7b-f8a7-4bad-bacb-69ca9b927acf",
+      "name": "pw-worldbook-1772591875267",
+      "file": "4c308f7b-f8a7-4bad-bacb-69ca9b927acf.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:55.853Z",
+      "entry_count": 1
+    },
+    {
+      "id": "ca044f13-9a1f-4e0e-a2a9-d444c39198d1",
+      "name": "pw-chat-wb-a-1772591876885",
+      "file": "ca044f13-9a1f-4e0e-a2a9-d444c39198d1.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:56.897Z",
+      "entry_count": 1
+    },
+    {
+      "id": "d1667462-dd37-469a-ae90-3d4e85b1ee12",
+      "name": "pw-chat-wb-b-1772591876885",
+      "file": "d1667462-dd37-469a-ae90-3d4e85b1ee12.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:37:56.909Z",
+      "entry_count": 1
+    },
+    {
+      "id": "ba828e42-6574-4b7d-9aab-ac9921dba80e",
+      "name": "pw-worldbook-1772591888023",
+      "file": "ba828e42-6574-4b7d-9aab-ac9921dba80e.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:08.542Z",
+      "entry_count": 1
+    },
+    {
+      "id": "20e06445-81cb-4461-9fec-bcf44c11a728",
+      "name": "pw-chat-wb-a-1772591889416",
+      "file": "20e06445-81cb-4461-9fec-bcf44c11a728.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:09.426Z",
+      "entry_count": 1
+    },
+    {
+      "id": "248a33c6-47c0-4a2d-9098-5040a2ed0edb",
+      "name": "pw-chat-wb-b-1772591889416",
+      "file": "248a33c6-47c0-4a2d-9098-5040a2ed0edb.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:09.438Z",
+      "entry_count": 1
+    },
+    {
+      "id": "02c9e922-d358-471f-b5b3-dc02960b6728",
+      "name": "pw-worldbook-1772591900028",
+      "file": "02c9e922-d358-471f-b5b3-dc02960b6728.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:20.532Z",
+      "entry_count": 1
+    },
+    {
+      "id": "f98a78e6-243c-42cf-92be-2757a474c92a",
+      "name": "pw-chat-wb-a-1772591901415",
+      "file": "f98a78e6-243c-42cf-92be-2757a474c92a.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:21.425Z",
+      "entry_count": 1
+    },
+    {
+      "id": "6303f0e5-30cd-4a76-a654-fe1bc7d4f9fb",
+      "name": "pw-chat-wb-b-1772591901415",
+      "file": "6303f0e5-30cd-4a76-a654-fe1bc7d4f9fb.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:21.437Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1b7a9741-e960-4e64-a30d-5dc755282cee",
+      "name": "pw-worldbook-1772591912094",
+      "file": "1b7a9741-e960-4e64-a30d-5dc755282cee.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:32.622Z",
+      "entry_count": 1
+    },
+    {
+      "id": "9eff09c7-113d-4dce-b11a-6c9095b1bc79",
+      "name": "pw-chat-wb-a-1772591913504",
+      "file": "9eff09c7-113d-4dce-b11a-6c9095b1bc79.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:33.517Z",
+      "entry_count": 1
+    },
+    {
+      "id": "ceb9c466-027a-4ec8-9aab-20ab60a0c0dd",
+      "name": "pw-chat-wb-b-1772591913504",
+      "file": "ceb9c466-027a-4ec8-9aab-20ab60a0c0dd.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:33.529Z",
+      "entry_count": 1
+    },
+    {
+      "id": "217c0440-9064-487b-937e-e62e6bd0ef9d",
+      "name": "pw-worldbook-1772591924408",
+      "file": "217c0440-9064-487b-937e-e62e6bd0ef9d.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:44.921Z",
+      "entry_count": 1
+    },
+    {
+      "id": "65412f17-5f07-4a52-80c2-bc50e6bc7acd",
+      "name": "pw-chat-wb-a-1772591925794",
+      "file": "65412f17-5f07-4a52-80c2-bc50e6bc7acd.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:45.805Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1197ca06-e7d3-4dc2-9845-1d010cb35c13",
+      "name": "pw-chat-wb-b-1772591925794",
+      "file": "1197ca06-e7d3-4dc2-9845-1d010cb35c13.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:45.817Z",
+      "entry_count": 1
+    },
+    {
+      "id": "120fad93-7e55-4fae-93af-1ea53daea1a7",
+      "name": "pw-worldbook-1772591936333",
+      "file": "120fad93-7e55-4fae-93af-1ea53daea1a7.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:56.842Z",
+      "entry_count": 1
+    },
+    {
+      "id": "e7a37e91-8796-4ae4-9987-f0906721902e",
+      "name": "pw-chat-wb-a-1772591937707",
+      "file": "e7a37e91-8796-4ae4-9987-f0906721902e.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:57.716Z",
+      "entry_count": 1
+    },
+    {
+      "id": "728c507d-0bc5-48f9-8992-15483a196681",
+      "name": "pw-chat-wb-b-1772591937707",
+      "file": "728c507d-0bc5-48f9-8992-15483a196681.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:38:57.727Z",
+      "entry_count": 1
+    },
+    {
+      "id": "f9784555-5a71-4b2b-b7db-1465e87e87fa",
+      "name": "pw-worldbook-1772591948269",
+      "file": "f9784555-5a71-4b2b-b7db-1465e87e87fa.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:08.818Z",
+      "entry_count": 1
+    },
+    {
+      "id": "7b4273bb-016e-4ea0-ab06-7be1128ae634",
+      "name": "pw-chat-wb-a-1772591949691",
+      "file": "7b4273bb-016e-4ea0-ab06-7be1128ae634.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:09.701Z",
+      "entry_count": 1
+    },
+    {
+      "id": "a200837c-8191-4b60-93c9-37eb0365b076",
+      "name": "pw-chat-wb-b-1772591949691",
+      "file": "a200837c-8191-4b60-93c9-37eb0365b076.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:09.711Z",
+      "entry_count": 1
+    },
+    {
+      "id": "2ff1d1b5-449b-485b-a0f4-cdd63bbe4e45",
+      "name": "pw-worldbook-1772591960356",
+      "file": "2ff1d1b5-449b-485b-a0f4-cdd63bbe4e45.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:20.884Z",
+      "entry_count": 1
+    },
+    {
+      "id": "460f780e-c750-40da-8df9-244001206e37",
+      "name": "pw-chat-wb-a-1772591961772",
+      "file": "460f780e-c750-40da-8df9-244001206e37.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:21.782Z",
+      "entry_count": 1
+    },
+    {
+      "id": "f1a352c5-2d65-4a03-8eba-73cf7f4f70a1",
+      "name": "pw-chat-wb-b-1772591961772",
+      "file": "f1a352c5-2d65-4a03-8eba-73cf7f4f70a1.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:21.792Z",
+      "entry_count": 1
+    },
+    {
+      "id": "56a5fee8-2be6-4ad9-859c-e779eab2c923",
+      "name": "pw-worldbook-1772591972350",
+      "file": "56a5fee8-2be6-4ad9-859c-e779eab2c923.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:32.877Z",
+      "entry_count": 1
+    },
+    {
+      "id": "a3cc627d-1464-4c35-b588-46f9a6a7ac7a",
+      "name": "pw-chat-wb-a-1772591973745",
+      "file": "a3cc627d-1464-4c35-b588-46f9a6a7ac7a.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:33.755Z",
+      "entry_count": 1
+    },
+    {
+      "id": "13358742-ba49-4329-a14e-c4b1851f746c",
+      "name": "pw-chat-wb-b-1772591973745",
+      "file": "13358742-ba49-4329-a14e-c4b1851f746c.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:33.769Z",
+      "entry_count": 1
+    },
+    {
+      "id": "c3a03149-155f-4a5d-aa7d-0724c6ec41db",
+      "name": "pw-worldbook-1772591984359",
+      "file": "c3a03149-155f-4a5d-aa7d-0724c6ec41db.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:44.891Z",
+      "entry_count": 1
+    },
+    {
+      "id": "a0456c24-b62e-4e41-b97c-d88f9797cb25",
+      "name": "pw-chat-wb-a-1772591985800",
+      "file": "a0456c24-b62e-4e41-b97c-d88f9797cb25.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:45.811Z",
+      "entry_count": 1
+    },
+    {
+      "id": "c899af49-be46-40ee-ae1c-8c54999601e5",
+      "name": "pw-chat-wb-b-1772591985800",
+      "file": "c899af49-be46-40ee-ae1c-8c54999601e5.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:45.826Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1970b403-83bf-44cd-aa56-cbb0bc306099",
+      "name": "pw-worldbook-1772591996569",
+      "file": "1970b403-83bf-44cd-aa56-cbb0bc306099.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:57.094Z",
+      "entry_count": 1
+    },
+    {
+      "id": "473395c1-4aef-465d-941c-83154e3d6e1e",
+      "name": "pw-chat-wb-a-1772591997945",
+      "file": "473395c1-4aef-465d-941c-83154e3d6e1e.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:57.955Z",
+      "entry_count": 1
+    },
+    {
+      "id": "3eb7be1b-f99d-4c82-9a37-7731993ca453",
+      "name": "pw-chat-wb-b-1772591997945",
+      "file": "3eb7be1b-f99d-4c82-9a37-7731993ca453.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:39:57.971Z",
+      "entry_count": 1
+    },
+    {
+      "id": "2a8a30e0-11ef-4d84-89ca-194d2aa08620",
+      "name": "pw-worldbook-1772592008485",
+      "file": "2a8a30e0-11ef-4d84-89ca-194d2aa08620.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:09.030Z",
+      "entry_count": 1
+    },
+    {
+      "id": "abb14d27-1c25-4190-9cc7-c441e6bff8c2",
+      "name": "pw-chat-wb-a-1772592009905",
+      "file": "abb14d27-1c25-4190-9cc7-c441e6bff8c2.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:09.915Z",
+      "entry_count": 1
+    },
+    {
+      "id": "2cdff2f9-09ae-47df-8c52-f175f46ca409",
+      "name": "pw-chat-wb-b-1772592009905",
+      "file": "2cdff2f9-09ae-47df-8c52-f175f46ca409.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:09.930Z",
+      "entry_count": 1
+    },
+    {
+      "id": "cf46c3e7-4810-4bad-846d-a9f9f53ff571",
+      "name": "pw-worldbook-1772592020583",
+      "file": "cf46c3e7-4810-4bad-846d-a9f9f53ff571.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:21.130Z",
+      "entry_count": 1
+    },
+    {
+      "id": "6d31f042-26dc-48fd-8162-6d4f09273f98",
+      "name": "pw-chat-wb-a-1772592022020",
+      "file": "6d31f042-26dc-48fd-8162-6d4f09273f98.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:22.034Z",
+      "entry_count": 1
+    },
+    {
+      "id": "059f8f30-4b13-41a0-a17a-91d6c864d889",
+      "name": "pw-chat-wb-b-1772592022020",
+      "file": "059f8f30-4b13-41a0-a17a-91d6c864d889.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:22.059Z",
+      "entry_count": 1
+    },
+    {
+      "id": "84e1674f-6949-49c9-ad75-62bb6f2f0cb6",
+      "name": "pw-worldbook-1772592032845",
+      "file": "84e1674f-6949-49c9-ad75-62bb6f2f0cb6.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:33.394Z",
+      "entry_count": 1
+    },
+    {
+      "id": "70d2e25e-9fc8-4e08-816e-1973580fa877",
+      "name": "pw-chat-wb-a-1772592034289",
+      "file": "70d2e25e-9fc8-4e08-816e-1973580fa877.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:34.299Z",
+      "entry_count": 1
+    },
+    {
+      "id": "a1bfced6-3e4c-4f28-bffc-209b6bfb2f22",
+      "name": "pw-chat-wb-b-1772592034289",
+      "file": "a1bfced6-3e4c-4f28-bffc-209b6bfb2f22.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:34.311Z",
+      "entry_count": 1
+    },
+    {
+      "id": "96f0cc40-26ec-4aa9-9ef3-f8844256c3c7",
+      "name": "pw-worldbook-1772592045185",
+      "file": "96f0cc40-26ec-4aa9-9ef3-f8844256c3c7.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:45.735Z",
+      "entry_count": 1
+    },
+    {
+      "id": "3cc95bac-afa6-47cf-bedc-9eec1f9f9c18",
+      "name": "pw-chat-wb-a-1772592046626",
+      "file": "3cc95bac-afa6-47cf-bedc-9eec1f9f9c18.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:46.636Z",
+      "entry_count": 1
+    },
+    {
+      "id": "9b53a736-a740-431a-8166-963904227e5b",
+      "name": "pw-chat-wb-b-1772592046626",
+      "file": "9b53a736-a740-431a-8166-963904227e5b.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:46.649Z",
+      "entry_count": 1
+    },
+    {
+      "id": "34a45e21-5b0d-41bb-bb45-eb665d75a9ae",
+      "name": "pw-worldbook-1772592057177",
+      "file": "34a45e21-5b0d-41bb-bb45-eb665d75a9ae.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:57.712Z",
+      "entry_count": 1
+    },
+    {
+      "id": "08a1c85d-c6de-4d9b-bcd4-85a650a626ef",
+      "name": "pw-chat-wb-a-1772592058620",
+      "file": "08a1c85d-c6de-4d9b-bcd4-85a650a626ef.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:58.630Z",
+      "entry_count": 1
+    },
+    {
+      "id": "9d30e19e-8cf9-47f5-a5d5-328f3181120b",
+      "name": "pw-chat-wb-b-1772592058620",
+      "file": "9d30e19e-8cf9-47f5-a5d5-328f3181120b.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:40:58.647Z",
+      "entry_count": 1
+    },
+    {
+      "id": "e58e6300-b6ca-4a23-94d1-4ec3deceb849",
+      "name": "pw-worldbook-1772592069277",
+      "file": "e58e6300-b6ca-4a23-94d1-4ec3deceb849.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:09.799Z",
+      "entry_count": 1
+    },
+    {
+      "id": "705d228e-3d67-4e5c-8ce7-548a7abe17e4",
+      "name": "pw-chat-wb-a-1772592070687",
+      "file": "705d228e-3d67-4e5c-8ce7-548a7abe17e4.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:10.698Z",
+      "entry_count": 1
+    },
+    {
+      "id": "2779e6fc-2b1f-4789-832b-984d5ed62a3d",
+      "name": "pw-chat-wb-b-1772592070687",
+      "file": "2779e6fc-2b1f-4789-832b-984d5ed62a3d.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:10.712Z",
+      "entry_count": 1
+    },
+    {
+      "id": "bfb65e8d-d656-42e9-8719-5ab98d7f7ef6",
+      "name": "pw-worldbook-1772592081392",
+      "file": "bfb65e8d-d656-42e9-8719-5ab98d7f7ef6.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:21.954Z",
+      "entry_count": 1
+    },
+    {
+      "id": "476e9745-9d63-40ae-bfe9-be18802f3412",
+      "name": "pw-chat-wb-a-1772592082884",
+      "file": "476e9745-9d63-40ae-bfe9-be18802f3412.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:22.894Z",
+      "entry_count": 1
+    },
+    {
+      "id": "147221c7-7ec3-4888-91d2-9f2a44462976",
+      "name": "pw-chat-wb-b-1772592082884",
+      "file": "147221c7-7ec3-4888-91d2-9f2a44462976.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:22.906Z",
+      "entry_count": 1
+    },
+    {
+      "id": "86776fd1-4675-48c1-99c6-c1ec9aa35d23",
+      "name": "pw-worldbook-1772592093616",
+      "file": "86776fd1-4675-48c1-99c6-c1ec9aa35d23.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:34.163Z",
+      "entry_count": 1
+    },
+    {
+      "id": "0830545c-c8b3-415d-a8ad-b1bf810c4802",
+      "name": "pw-chat-wb-a-1772592095049",
+      "file": "0830545c-c8b3-415d-a8ad-b1bf810c4802.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:35.060Z",
+      "entry_count": 1
+    },
+    {
+      "id": "4e77b5f5-1928-4356-b26f-46806fc164ac",
+      "name": "pw-chat-wb-b-1772592095049",
+      "file": "4e77b5f5-1928-4356-b26f-46806fc164ac.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:35.073Z",
+      "entry_count": 1
+    },
+    {
+      "id": "7daa2d33-7548-46d8-a357-c7bdf98de1b1",
+      "name": "pw-worldbook-1772592105279",
+      "file": "7daa2d33-7548-46d8-a357-c7bdf98de1b1.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:45.822Z",
+      "entry_count": 1
+    },
+    {
+      "id": "a7898ab8-b7b2-4612-91e2-76a046f84dfb",
+      "name": "pw-chat-wb-a-1772592106719",
+      "file": "a7898ab8-b7b2-4612-91e2-76a046f84dfb.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:46.729Z",
+      "entry_count": 1
+    },
+    {
+      "id": "056b9cd5-95e5-47d2-b052-af66a6565266",
+      "name": "pw-chat-wb-b-1772592106719",
+      "file": "056b9cd5-95e5-47d2-b052-af66a6565266.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:46.741Z",
+      "entry_count": 1
+    },
+    {
+      "id": "d475dbc6-2e7b-4cb2-9d82-aca24ac8a958",
+      "name": "pw-worldbook-1772592117512",
+      "file": "d475dbc6-2e7b-4cb2-9d82-aca24ac8a958.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:58.069Z",
+      "entry_count": 1
+    },
+    {
+      "id": "7e9c4083-dbd9-48be-838c-bf68a1c38cb6",
+      "name": "pw-chat-wb-a-1772592118959",
+      "file": "7e9c4083-dbd9-48be-838c-bf68a1c38cb6.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:58.969Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1c8695f1-9dd1-49cd-bd09-d8ef5309b578",
+      "name": "pw-chat-wb-b-1772592118959",
+      "file": "1c8695f1-9dd1-49cd-bd09-d8ef5309b578.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:41:58.983Z",
+      "entry_count": 1
+    },
+    {
+      "id": "4a786bd2-7424-4701-879c-e0f6558290e4",
+      "name": "pw-worldbook-1772592130041",
+      "file": "4a786bd2-7424-4701-879c-e0f6558290e4.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:10.599Z",
+      "entry_count": 1
+    },
+    {
+      "id": "3362be3b-8e14-4578-9feb-385a7bb8d443",
+      "name": "pw-chat-wb-a-1772592131520",
+      "file": "3362be3b-8e14-4578-9feb-385a7bb8d443.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:11.530Z",
+      "entry_count": 1
+    },
+    {
+      "id": "4bb1687f-6378-431f-a903-81c3e1997587",
+      "name": "pw-chat-wb-b-1772592131520",
+      "file": "4bb1687f-6378-431f-a903-81c3e1997587.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:11.544Z",
+      "entry_count": 1
+    },
+    {
+      "id": "149b0ec4-03b9-4d32-9e6f-c6641d9fcf1c",
+      "name": "pw-worldbook-1772592142229",
+      "file": "149b0ec4-03b9-4d32-9e6f-c6641d9fcf1c.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:22.767Z",
+      "entry_count": 1
+    },
+    {
+      "id": "ae607ccd-562e-4676-87a4-ea080195d3f4",
+      "name": "pw-chat-wb-a-1772592143682",
+      "file": "ae607ccd-562e-4676-87a4-ea080195d3f4.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:23.692Z",
+      "entry_count": 1
+    },
+    {
+      "id": "042d54b6-1fce-4b21-b4f6-03ab19cf1685",
+      "name": "pw-chat-wb-b-1772592143682",
+      "file": "042d54b6-1fce-4b21-b4f6-03ab19cf1685.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:23.705Z",
+      "entry_count": 1
+    },
+    {
+      "id": "3af66aaf-1be3-4fc3-bba2-6aa4a28e5daa",
+      "name": "pw-worldbook-1772592154427",
+      "file": "3af66aaf-1be3-4fc3-bba2-6aa4a28e5daa.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:34.968Z",
+      "entry_count": 1
+    },
+    {
+      "id": "bd54c288-7a33-40ae-9dfa-f141b17f9ddf",
+      "name": "pw-chat-wb-a-1772592155852",
+      "file": "bd54c288-7a33-40ae-9dfa-f141b17f9ddf.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:35.861Z",
+      "entry_count": 1
+    },
+    {
+      "id": "528533d1-f11e-4504-a08c-cc4533513c39",
+      "name": "pw-chat-wb-b-1772592155852",
+      "file": "528533d1-f11e-4504-a08c-cc4533513c39.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:35.874Z",
+      "entry_count": 1
+    },
+    {
+      "id": "44486a3e-a3ca-4c32-88bf-22256f1f55de",
+      "name": "pw-worldbook-1772592166591",
+      "file": "44486a3e-a3ca-4c32-88bf-22256f1f55de.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:47.145Z",
+      "entry_count": 1
+    },
+    {
+      "id": "72c2dfc7-eeee-4df2-8abf-d639fe4d27df",
+      "name": "pw-chat-wb-a-1772592168020",
+      "file": "72c2dfc7-eeee-4df2-8abf-d639fe4d27df.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:48.031Z",
+      "entry_count": 1
+    },
+    {
+      "id": "65d0a86f-2f48-4590-9107-6500d23c3d54",
+      "name": "pw-chat-wb-b-1772592168020",
+      "file": "65d0a86f-2f48-4590-9107-6500d23c3d54.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:48.042Z",
+      "entry_count": 1
+    },
+    {
+      "id": "fc5d8ef5-ef6f-40b0-a838-01c957f38e0b",
+      "name": "pw-worldbook-1772592178766",
+      "file": "fc5d8ef5-ef6f-40b0-a838-01c957f38e0b.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:42:59.335Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1e838d66-4f70-4030-93a5-5a9216bbf061",
+      "name": "pw-chat-wb-a-1772592180226",
+      "file": "1e838d66-4f70-4030-93a5-5a9216bbf061.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:00.237Z",
+      "entry_count": 1
+    },
+    {
+      "id": "eef81958-00b0-4d48-ae2e-f1a4a3051d08",
+      "name": "pw-chat-wb-b-1772592180226",
+      "file": "eef81958-00b0-4d48-ae2e-f1a4a3051d08.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:00.249Z",
+      "entry_count": 1
+    },
+    {
+      "id": "8e8a949a-6b9e-4937-8351-55ffc9e6ec09",
+      "name": "pw-worldbook-1772592190999",
+      "file": "8e8a949a-6b9e-4937-8351-55ffc9e6ec09.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:11.550Z",
+      "entry_count": 1
+    },
+    {
+      "id": "7d6dbf89-6a40-4a29-ad29-ab48ba44e501",
+      "name": "pw-chat-wb-a-1772592192462",
+      "file": "7d6dbf89-6a40-4a29-ad29-ab48ba44e501.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:12.475Z",
+      "entry_count": 1
+    },
+    {
+      "id": "fb84a814-c06f-4a29-bd70-72f5426fd605",
+      "name": "pw-chat-wb-b-1772592192462",
+      "file": "fb84a814-c06f-4a29-bd70-72f5426fd605.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:12.487Z",
+      "entry_count": 1
+    },
+    {
+      "id": "4c374af0-e466-4d6f-bd2a-27e0d5b3ca60",
+      "name": "pw-worldbook-1772592203211",
+      "file": "4c374af0-e466-4d6f-bd2a-27e0d5b3ca60.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:23.802Z",
+      "entry_count": 1
+    },
+    {
+      "id": "75ba44ba-920e-4090-a018-c8ce0ad7db0d",
+      "name": "pw-chat-wb-a-1772592204699",
+      "file": "75ba44ba-920e-4090-a018-c8ce0ad7db0d.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:24.710Z",
+      "entry_count": 1
+    },
+    {
+      "id": "c872f93d-fe4e-48dd-aa2a-c32f420b9268",
+      "name": "pw-chat-wb-b-1772592204699",
+      "file": "c872f93d-fe4e-48dd-aa2a-c32f420b9268.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T02:43:24.725Z",
+      "entry_count": 1
+    },
+    {
+      "id": "f1106ae3-cdc1-4b9b-beb5-b8f84b99b14c",
+      "name": "pw-worldbook-1772613104987",
+      "file": "f1106ae3-cdc1-4b9b-beb5-b8f84b99b14c.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T08:31:45.568Z",
+      "entry_count": 1
+    },
+    {
+      "id": "bef30744-252d-4dd4-a22d-562e7618b5e3",
+      "name": "pw-chat-wb-a-1772613106543",
+      "file": "bef30744-252d-4dd4-a22d-562e7618b5e3.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T08:31:46.555Z",
+      "entry_count": 1
+    },
+    {
+      "id": "2f71fadc-4712-4baf-a42b-fb9865d04ae6",
+      "name": "pw-chat-wb-b-1772613106543",
+      "file": "2f71fadc-4712-4baf-a42b-fb9865d04ae6.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T08:31:46.568Z",
+      "entry_count": 1
+    },
+    {
+      "id": "10b482ab-2bad-4138-9513-11c0b1277a09",
+      "name": "pw-worldbook-1772613794888",
+      "file": "10b482ab-2bad-4138-9513-11c0b1277a09.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T08:43:15.439Z",
+      "entry_count": 1
+    },
+    {
+      "id": "2b02246f-f3a8-4371-b69f-e9de5e8bd0e3",
+      "name": "pw-chat-wb-a-1772613796349",
+      "file": "2b02246f-f3a8-4371-b69f-e9de5e8bd0e3.json",
+      "active": true,
+      "enabled": false,
+      "imported_at": "2026-03-04T08:43:16.360Z",
+      "entry_count": 1
+    },
+    {
+      "id": "1ea1cfc1-6149-4bd2-ac5e-cef8fd06a168",
+      "name": "pw-chat-wb-b-1772613796349",
+      "file": "1ea1cfc1-6149-4bd2-ac5e-cef8fd06a168.json",
+      "active": false,
+      "enabled": true,
+      "imported_at": "2026-03-04T08:43:16.376Z",
+      "entry_count": 1
+    }
+  ]
+}

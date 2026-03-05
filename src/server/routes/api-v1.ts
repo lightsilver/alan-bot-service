@@ -600,6 +600,17 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  // ---- Testing ----
+  app.get('/api/v1/testing/reply-mode', async (c) => {
+    const res = await forward(adminApp, '/admin/testing/reply-mode', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/testing/reply-mode', async (c) => {
+    const res = await forward(adminApp, '/admin/testing/reply-mode', c, 'POST');
+    return wrapForward(c, res);
+  });
+
   // ---- Companion Memory / Admin ----
   app.get('/api/v1/memory/commitments', async (c) => {
     const search = new URL(c.req.raw.url).search;

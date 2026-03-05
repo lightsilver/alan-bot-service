@@ -1,0 +1,12 @@
+{
+  "users": {
+    "c8b99700-bf71-4804-9608-23471913ea44": {
+      "active": {
+        "source": "baseline",
+        "primary_goal_id": "user_delight"
+      },
+      "progress": {},
+      "audit_log": []
+    }
+  }
+}

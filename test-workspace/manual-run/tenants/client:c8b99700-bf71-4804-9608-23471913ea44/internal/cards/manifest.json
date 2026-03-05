@@ -1,0 +1,13 @@
+{
+  "cards": [
+    {
+      "id": "leon-vance-active",
+      "name": "里昂·范斯(Leon Vance)",
+      "file": "leon-vance-active.json",
+      "detected_language": "zh",
+      "wi_count": 10,
+      "active": true,
+      "imported_at": "2026-03-05T12:10:00.000Z"
+    }
+  ]
+}

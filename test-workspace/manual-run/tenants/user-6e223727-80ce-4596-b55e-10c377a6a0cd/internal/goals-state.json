@@ -1,0 +1,36 @@
+{
+  "users": {
+    "default": {
+      "active": {
+        "source": "baseline",
+        "primary_goal_id": "user_delight"
+      },
+      "progress": {
+        "user_delight": {
+          "counts": {
+            "user_message": 2
+          },
+          "confidence": 0,
+          "completed": false,
+          "updated_at": "2026-03-05T09:59:22.367Z"
+        }
+      }
+    },
+    "c8b99700-bf71-4804-9608-23471913ea44": {
+      "active": {
+        "source": "baseline",
+        "primary_goal_id": "user_delight"
+      },
+      "progress": {
+        "user_delight": {
+          "counts": {
+            "user_message": 2
+          },
+          "confidence": 0,
+          "completed": false,
+          "updated_at": "2026-03-05T09:44:40.653Z"
+        }
+      }
+    }
+  }
+}

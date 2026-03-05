@@ -11,6 +11,7 @@ import type { TriggerType } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
 import type { EmotionDimension } from '../../types/index.js';
 import type { GoalAuditReason, GoalConfig } from '../../goals/runtime.js';
+import type { FaultInjectionState } from '../../storage/faults.js';
 
 interface QuickEvalRequest {
   prompts?: string[];
@@ -37,6 +38,8 @@ interface BatchEvalRequest {
   judge?: QuickEvalRequest['judge'];
   save_report?: boolean;
 }
+
+type ReplyTestMode = 'normal' | 'force_reply' | 'force_canned';
 
 type PersistStatsProvider = {
   getPersistStats: () => unknown;
@@ -112,6 +115,11 @@ export function adminRoutes(engine: AlanEngine) {
     secondary_goal_id?: string;
   };
 
+  type ReplyModeBody = {
+    mode?: ReplyTestMode;
+    canned_text?: string;
+  };
+
   type GoalMissionSwapBody = {
     user_id?: string;
   };
@@ -161,6 +169,29 @@ export function adminRoutes(engine: AlanEngine) {
     if (!raw) return 'default';
     const normalized = raw.trim();
     return normalized.length > 0 ? normalized : 'default';
+  }
+
+  function resolveReplyMode(
+    faults: FaultInjectionState,
+  ): ReplyTestMode {
+    if (!faults.enabled || faults.force_decision !== 'reply') {
+      return 'normal';
+    }
+    return faults.force_reply_text ? 'force_canned' : 'force_reply';
+  }
+
+  function getReplyModePayload() {
+    const faults = engine.faultStore.get();
+    return {
+      status: 'ok' as const,
+      mode: resolveReplyMode(faults),
+      canned_text: faults.force_reply_text,
+      faults: {
+        enabled: faults.enabled,
+        force_decision: faults.force_decision,
+        force_reply_text: faults.force_reply_text,
+      },
+    };
   }
 
   function clampMemoryLimit(raw: string | undefined, fallback: number): number {
@@ -843,6 +874,53 @@ export function adminRoutes(engine: AlanEngine) {
       user_id: userId,
       ...state,
     });
+  });
+
+  app.get('/admin/testing/reply-mode', (c) => {
+    return c.json(getReplyModePayload());
+  });
+
+  app.post('/admin/testing/reply-mode', async (c) => {
+    const body = await c.req.json<ReplyModeBody>().catch(() => null);
+    if (!body?.mode) {
+      return c.json({
+        status: 'error',
+        message: 'mode is required',
+      }, 400);
+    }
+
+    if (body.mode !== 'normal' && body.mode !== 'force_reply' && body.mode !== 'force_canned') {
+      return c.json({
+        status: 'error',
+        message: 'mode must be one of normal, force_reply, force_canned',
+      }, 400);
+    }
+
+    if (body.mode === 'normal') {
+      engine.faultStore.reset();
+      return c.json(getReplyModePayload());
+    }
+
+    const next: Partial<FaultInjectionState> = {
+      ...engine.faultStore.reset(),
+      enabled: true,
+      force_decision: 'reply',
+      force_reply_text: null,
+      force_s1_degraded: false,
+      force_s2_degraded: false,
+      disable_wi: false,
+      extra_latency_ms: 0,
+    };
+
+    if (body.mode === 'force_canned') {
+      const canned = body.canned_text?.trim();
+      next.force_reply_text = canned && canned.length > 0
+        ? canned
+        : '[TestMode] 我在，继续说。';
+    }
+
+    engine.faultStore.set(next);
+    return c.json(getReplyModePayload());
   });
 
   app.post('/admin/goals/mission/swap', async (c) => {
