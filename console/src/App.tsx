@@ -7,10 +7,7 @@ import { Setup } from './pages/Setup';
 import { Chat } from './pages/Chat';
 import { Traces } from './pages/Traces';
 import { TraceDetail } from './pages/TraceDetail';
-
-function Logs() {
-  return <div className="p-6"><h1 className="text-2xl font-bold">Logs</h1></div>;
-}
+import { Logs } from './pages/Logs';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const nickname = useAuthStore((s) => s.nickname);
