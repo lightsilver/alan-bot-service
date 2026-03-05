@@ -1,3 +1,26 @@
 # Ralph Tasks
 
-Add your tasks below using: `ralph --add-task "description"`
+- [x] US-001: Scaffold Vite+React SPA project inside alan/console
+- [ ] US-002: Serve SPA static files from Hono server
+- [ ] US-003: Add GET /api/v1/schema endpoint
+- [ ] US-004: Add GET/POST /api/v1/config endpoints for tenant config persistence
+- [ ] US-005: Add nickname-based tenant login to backend
+- [ ] US-006: Build login page with nickname input
+- [ ] US-007: Build sidebar navigation layout
+- [ ] US-008: Build Dashboard page - engine status and emotion radar
+- [ ] US-009: Build Dashboard page - impulse gauge, memory overview, recent activity
+- [ ] US-010: Build Setup page - Models tab
+- [ ] US-011: Build Setup page - Assets tab (cards)
+- [ ] US-012: Build Setup page - Assets tab (worldbooks and presets)
+- [ ] US-013: Build Setup page - Behavior Params tab (schema-driven)
+- [ ] US-014: Build Setup page - Advanced tab
+- [ ] US-015: Build Chat page - dual-pane layout with SSE streaming
+- [ ] US-016: Build Chat page - toolbar (single/multi-turn, sessions, simulate)
+- [ ] US-017: Build Chat page - per-message status and trace links
+- [ ] US-018: Build Traces list page with filters
+- [ ] US-019: Build Trace detail page - S1/S2 prompts and overview
+- [ ] US-020: Build Trace detail page - decision chain, WI explain, metrics
+- [ ] US-021: Build Logs page with export
+- [ ] US-022: Ensure full S1/S2 prompts are stored in trace records
+- [ ] US-023: Add zip workspace upload support to card upload endpoint
+- [ ] US-024: End-to-end smoke test: login -> setup -> chat -> trace
