@@ -42,6 +42,16 @@ export interface ActionList {
   };
 }
 
+export interface PipelineRunHooks {
+  /**
+   * Called for each System2 stream chunk while pipeline is executing.
+   * Use this to forward true streaming deltas to transport layers (SSE/WebSocket).
+   */
+  onSystem2Chunk?: (
+    chunk: System2StreamChunk
+  ) => Promise<void> | void;
+}
+
 export interface PipelineContext {
   event: CoordinatorEvent;
   elapsedHours: number;

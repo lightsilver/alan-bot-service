@@ -34,14 +34,14 @@ describe('llm adapter (openai path)', () => {
                   {
                     function: {
                       name: 'process_event',
-                      arguments: JSON.stringify({
+                      arguments: {
                         event_classification: { type: 'user_message', importance: 0.6 },
                         emotional_interpretation: { joy: 0.1 },
                         cognitive_projection: 'test',
                         wi_expansion: [],
                         impulse_narrative: 'n/a',
                         memory_consolidation: { should_save: false, summary: '' },
-                      }),
+                      },
                     },
                   },
                 ],
@@ -65,7 +65,15 @@ describe('llm adapter (openai path)', () => {
         {
           name: 'process_event',
           description: 'Process event',
-          input_schema: { type: 'object', properties: {} },
+          input_schema: {
+            type: 'object',
+            properties: {
+              importance: {
+                type: 'number',
+                enum: [0, 0.3, 0.6, 1],
+              },
+            },
+          },
         },
       ],
       toolChoice: { type: 'auto' },
@@ -73,8 +81,15 @@ describe('llm adapter (openai path)', () => {
 
     expect(result).not.toBeNull();
     const body = (receivedBody ?? {}) as Record<string, unknown>;
-    expect(body.tool_choice).toBe('auto');
+    expect(body.tool_choice).toBe('required');
     expect(Array.isArray(body.tools)).toBe(true);
+    const firstTool = (body.tools as Array<Record<string, unknown>>)[0];
+    const params = firstTool?.function
+      ? (firstTool.function as Record<string, unknown>).parameters as Record<string, unknown>
+      : {};
+    const props = (params.properties as Record<string, unknown>) ?? {};
+    const importance = (props.importance as Record<string, unknown>) ?? {};
+    expect(importance.enum).toBeUndefined();
     expect(result?.content[0]).toEqual({ type: 'text', text: 'ok' });
     expect(result?.content[1]).toMatchObject({
       type: 'tool_use',

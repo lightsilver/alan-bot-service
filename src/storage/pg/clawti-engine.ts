@@ -1,0 +1,243 @@
+/**
+ * ClawtiEngine — Lightweight multi-tenant engine for clawti.
+ *
+ * Follows the SoulvaiEngine pattern but reads from clawti's PG schema:
+ * - Card data from `clawti.alan_profile` (JSONB card_data)
+ * - Chat history from `clawti.vibe_message` via joins
+ * - Emotion from `clawti.alan_emotion`
+ * - WI entries from `clawti.alan_wi_entry`
+ *
+ * Workspace locking via pg_advisory_lock(hashtext(workspace_key)).
+ * Temp workspace dirs cleaned up after each run.
+ *
+ * Structured memory is skipped for Phase 1 (Pipeline works without it).
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import type { AlanConfig } from '../../types/actions.js';
+import type {
+  CoordinatorEvent,
+  ActionList,
+  PipelineRunHooks,
+} from '../../coordinator/types.js';
+import type { EmotionSnapshot } from '../../types/index.js';
+import { Pipeline } from '../../coordinator/pipeline.js';
+import { makeEmotionState } from '../../emotion/calculator.js';
+import { ClawtiChatHistoryPgStoreAsync } from './clawti-chat-history-pg.js';
+import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
+import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
+import { prepareClawtiCardData } from './clawti-card-data-pg.js';
+import { getClawtiPool } from './clawti-pool.js';
+
+let loggedMemoryDisabled = false;
+
+export class ClawtiEngine {
+  private workspaceRoot: string;
+
+  constructor(private baseConfig: AlanConfig) {
+    this.workspaceRoot = path.join(os.tmpdir(), 'alan-clawti-workspaces');
+    fs.mkdirSync(this.workspaceRoot, { recursive: true });
+
+    if (!loggedMemoryDisabled) {
+      console.log('[clawti-engine] structured memory disabled (Phase 1)');
+      loggedMemoryDisabled = true;
+    }
+  }
+
+  /**
+   * Run the pipeline for a specific workspace.
+   * Acquires pg_advisory_lock, creates PG stores, runs pipeline, flushes state.
+   */
+  /**
+   * Run the pipeline for a specific workspace.
+   * @param workspaceKey - canonical workspace key (UUID)
+   * @param event - coordinator event (user message)
+   * @param userId - optional owner user ID for chat history isolation
+   */
+  async run(
+    workspaceKey: string,
+    event: CoordinatorEvent,
+    userId?: string,
+    hooks?: PipelineRunHooks,
+  ): Promise<ActionList> {
+    // Validate workspaceKey to prevent path traversal (should be UUID from DB)
+    if (!/^[a-zA-Z0-9_-]+$/.test(workspaceKey)) {
+      throw new Error('Invalid workspace_key: contains unsafe characters');
+    }
+    const workspacePath = path.join(this.workspaceRoot, workspaceKey);
+    const resolved = path.resolve(workspacePath);
+    if (!resolved.startsWith(path.resolve(this.workspaceRoot))) {
+      throw new Error('workspace_key escapes workspace root');
+    }
+
+    // Acquire workspace-level advisory lock to prevent concurrent emotion overwrites
+    const pool = getClawtiPool();
+    const lockClient = await pool.connect();
+
+    let lockAcquired = false;
+    try {
+      // Use pg_try_advisory_lock to fail fast instead of blocking indefinitely.
+      // May return false through connection poolers (PgBouncer) due to stale session locks.
+      try {
+        const lockResult = await lockClient.query(
+          'SELECT pg_try_advisory_lock(hashtext($1)) AS acquired',
+          [workspaceKey],
+        );
+        lockAcquired = !!lockResult.rows[0]?.acquired;
+      } catch {
+        // Lock query itself failed (pooler incompatibility) — proceed without lock
+      }
+      if (!lockAcquired) {
+        console.warn(`[clawti-engine] advisory lock not acquired for ${workspaceKey}, proceeding without lock`);
+      }
+
+      try {
+        return await this.runPipeline(
+          workspaceKey,
+          workspacePath,
+          event,
+          userId,
+          hooks
+        );
+      } finally {
+        // Clean up temp workspace dir
+        try {
+          fs.rmSync(workspacePath, { recursive: true, force: true });
+        } catch {
+          // Non-fatal cleanup failure
+        }
+      }
+    } finally {
+      // Release advisory lock if acquired, then return connection to pool
+      if (lockAcquired) {
+        try {
+          await lockClient.query('SELECT pg_advisory_unlock(hashtext($1))', [workspaceKey]);
+        } catch {
+          // Lock auto-released when connection closes
+        }
+      }
+      lockClient.release();
+    }
+  }
+
+  private async runPipeline(
+    workspaceKey: string,
+    workspacePath: string,
+    event: CoordinatorEvent,
+    userId?: string,
+    hooks?: PipelineRunHooks,
+  ): Promise<ActionList> {
+    // 1. Prepare workspace directory
+    fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
+
+    // 2. Build per-request config
+    const config: AlanConfig = {
+      ...this.baseConfig,
+      workspace_path: workspacePath,
+      agent_id: workspaceKey,
+    };
+
+    // 3. Create PG stores (all using clawti schema)
+    const emotionStore = new ClawtiEmotionStatePgStoreAsync();
+    const chatHistory = new ClawtiChatHistoryPgStoreAsync();
+    const wiStore = new ClawtiWIStorePgSync(workspaceKey);
+
+    // 4. Preload all stores in parallel + load card data
+    await Promise.all([
+      emotionStore.preload(workspaceKey),
+      chatHistory.preload(workspaceKey, userId),
+      wiStore.preload(),
+      prepareClawtiCardData(workspacePath, workspaceKey),
+    ]);
+
+    // 5. Initialize emotion state if first interaction
+    if (!emotionStore.read(workspaceKey)) {
+      const now = new Date().toISOString();
+      const defaultState = makeEmotionState(0.5);
+      emotionStore.write(workspaceKey, {
+        current: defaultState,
+        baseline: defaultState,
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        memory_pools: { attachment_pool: 0, stress_pool: 0 },
+        custom_state: {},
+        last_interaction: now,
+        session_start: now,
+      });
+      await emotionStore.flush(workspaceKey, emotionStore.read(workspaceKey)!);
+    }
+
+    // 6. Create Pipeline with PG stores (duck typing via `as any`)
+    // No structured memory for Phase 1
+    const pipeline = new Pipeline(
+      config,
+      wiStore as any,
+      chatHistory as any,
+      undefined,
+      undefined, // No structured memory
+    );
+
+    // 7. Write emotion_state.md for Pipeline to read
+    this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
+
+    // 8. Run the pipeline
+    const result = await pipeline.run(event, hooks);
+
+    // 9. Post-run: flush updated emotion state back to PG
+    const { EmotionStateStore } = await import('../emotion-state.js');
+    const fileStore = new EmotionStateStore();
+    const updatedSnapshot = fileStore.read(workspacePath);
+    if (updatedSnapshot) {
+      await emotionStore.flush(workspaceKey, updatedSnapshot);
+    }
+
+    return result;
+  }
+
+  /**
+   * Write emotion snapshot as emotion_state.md for Pipeline to read.
+   * Bridges the PG emotion store to Pipeline's file-based reader.
+   */
+  private writeEmotionStateMd(workspacePath: string, snapshot: EmotionSnapshot): void {
+    const EMOTION_DIMS = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'] as const;
+    const pools = snapshot.memory_pools ?? { attachment_pool: 0, stress_pool: 0 };
+    const customEntries = Object.entries(snapshot.custom_state ?? {});
+
+    const lines: string[] = [
+      '# Emotion State',
+      '',
+      '## Current',
+      ...EMOTION_DIMS.map((d) => `- ${d}: ${snapshot.current[d].toFixed(3)}`),
+      '',
+      '## Baseline',
+      ...EMOTION_DIMS.map((d) => `- ${d}: ${snapshot.baseline[d].toFixed(3)}`),
+      '',
+      '## Suppression',
+      `- count: ${snapshot.suppression.count}`,
+      `- consecutive_hesitate: ${snapshot.suppression.consecutive_hesitate}`,
+      `- accumulated: ${snapshot.suppression.accumulated.toFixed(3)}`,
+      `- last_suppress: ${snapshot.suppression.last_suppress ?? 'null'}`,
+      '',
+      '## Memory Pools',
+      `- attachment_pool: ${pools.attachment_pool.toFixed(3)}`,
+      `- stress_pool: ${pools.stress_pool.toFixed(3)}`,
+      '',
+      '## Custom State',
+      `- data: ${JSON.stringify(Object.fromEntries(customEntries.map(([k, v]) => [k, Number(v.toFixed(3))])))}`,
+      '',
+      '## Meta',
+      `- last_interaction: ${snapshot.last_interaction}`,
+      `- session_start: ${snapshot.session_start}`,
+      '',
+      '## Directive History',
+      `- entries: ${(snapshot.directive_history ?? []).slice(-3).join(',')}`,
+      '',
+      '## Banned Word Streak',
+      `- data: ${JSON.stringify(snapshot.banned_word_streak ?? {})}`,
+      '',
+    ];
+
+    fs.writeFileSync(path.join(workspacePath, 'emotion_state.md'), lines.join('\n'), 'utf-8');
+  }
+}

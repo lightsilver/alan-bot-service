@@ -11,7 +11,12 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { EmotionDimension, EmotionSnapshot, MemoryPools, System1Output } from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
-import type { CoordinatorEvent, ActionList, PipelineContext } from './types.js';
+import type {
+  CoordinatorEvent,
+  ActionList,
+  PipelineContext,
+  PipelineRunHooks,
+} from './types.js';
 import { Mutex } from './mutex.js';
 import { S2Queue } from './s2-queue.js';
 import { MemoryQueue } from './memory-queue.js';
@@ -165,19 +170,26 @@ export class Pipeline {
     return this.behaviorConfigCache.data;
   }
 
-  async run(event: CoordinatorEvent): Promise<ActionList> {
+  async run(
+    event: CoordinatorEvent,
+    hooks?: PipelineRunHooks,
+  ): Promise<ActionList> {
     const startMs = Date.now();
 
     // (a) Acquire mutex
     await this.mutex.acquire();
     try {
-      return await this.executePipeline(event, startMs);
+      return await this.executePipeline(event, startMs, hooks);
     } finally {
       this.mutex.release();
     }
   }
 
-  private async executePipeline(event: CoordinatorEvent, startMs: number): Promise<ActionList> {
+  private async executePipeline(
+    event: CoordinatorEvent,
+    startMs: number,
+    hooks?: PipelineRunHooks,
+  ): Promise<ActionList> {
     const traceId = randomUUID();
     const now = new Date(event.timestamp);
     const faultState = this.getFaultState();
@@ -631,6 +643,14 @@ export class Pipeline {
           // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
           for await (const chunk of s2Result.stream) {
             s2StreamChunks.push(chunk);
+            if (hooks?.onSystem2Chunk) {
+              try {
+                await hooks.onSystem2Chunk(chunk);
+              } catch (hookError) {
+                // Hook failures should not break the core pipeline flow.
+                console.warn('[pipeline] onSystem2Chunk hook failed:', hookError);
+              }
+            }
             if (chunk.type === 'stop' && chunk.usage) {
               s2Usage = chunk.usage;
             }

@@ -20,6 +20,8 @@ import {
 } from './tenant.js';
 import { SoulvaiEngine } from '../storage/pg/soulvai-engine.js';
 import { soulvaiRoutes } from './routes/soulvai.js';
+import { ClawtiEngine } from '../storage/pg/clawti-engine.js';
+import { clawtiRoutes } from './routes/clawti.js';
 
 const config = loadConfig();
 const proactiveStore = new ProactiveMessageStore();
@@ -43,6 +45,13 @@ if (process.env.SOULVAI_PG_URL) {
   const soulvaiEngine = new SoulvaiEngine(config);
   publicApp.route('/', soulvaiRoutes(soulvaiEngine));
   console.log('[alan] soulvai PG mode enabled');
+}
+
+// Clawti mode — PG-backed engine for clawti frontend (activated by CLAWTI_PG_URL)
+if (process.env.CLAWTI_PG_URL) {
+  const clawtiEngine = new ClawtiEngine(config);
+  publicApp.route('/', clawtiRoutes(clawtiEngine));
+  console.log('[alan] clawti PG mode enabled');
 }
 
 // Internal app — binds 127.0.0.1 (debug + admin + dashboard APIs)

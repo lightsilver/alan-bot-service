@@ -24,13 +24,42 @@ interface OpenAIFunction {
   };
 }
 
+function resolveApiPath(baseUrl: string, path: string): string {
+  const normalizedBase = baseUrl.replace(/\/$/, '');
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (normalizedBase.endsWith('/v1') && normalizedPath.startsWith('/v1/')) {
+    return `${normalizedBase}${normalizedPath.slice(3)}`;
+  }
+  return `${normalizedBase}${normalizedPath}`;
+}
+
+function sanitizeOpenAIToolSchema(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeOpenAIToolSchema);
+  }
+  if (!value || typeof value !== 'object') {
+    return value;
+  }
+  const source = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(source)) {
+    out[key] = sanitizeOpenAIToolSchema(entry);
+  }
+  // Gemini OpenAI-compatible tool schema rejects non-string enum values.
+  // Keep numeric constraints via `type`, but drop enum when it contains non-strings.
+  if (Array.isArray(out.enum) && out.enum.some(item => typeof item !== 'string')) {
+    delete out.enum;
+  }
+  return out;
+}
+
 function anthropicToolToOpenAI(tool: AnthropicTool): OpenAIFunction {
   return {
     type: 'function',
     function: {
       name: tool.name,
       description: tool.description,
-      parameters: tool.input_schema,
+      parameters: sanitizeOpenAIToolSchema(tool.input_schema) as Record<string, unknown>,
     },
   };
 }
@@ -95,7 +124,7 @@ async function callAnthropic(opts: {
   toolChoice?: { type: string };
   signal: AbortSignal;
 }): Promise<NonStreamingResult | null> {
-  const url = `${opts.baseUrl.replace(/\/$/, '')}/v1/messages`;
+  const url = resolveApiPath(opts.baseUrl, '/v1/messages');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'anthropic-version': '2023-06-01',
@@ -145,7 +174,7 @@ async function callOpenAI(opts: {
   toolChoice?: { type: string };
   signal: AbortSignal;
 }): Promise<NonStreamingResult | null> {
-  const url = `${opts.baseUrl.replace(/\/$/, '')}/v1/chat/completions`;
+  const url = resolveApiPath(opts.baseUrl, '/v1/chat/completions');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };
@@ -164,10 +193,9 @@ async function callOpenAI(opts: {
   };
   if (opts.tools && opts.tools.length > 0) {
     body.tools = opts.tools.map(anthropicToolToOpenAI);
-    if (opts.toolChoice) {
-      // Anthropic tool_choice { type: 'auto' } → OpenAI 'auto'
-      body.tool_choice = opts.toolChoice.type === 'auto' ? 'auto' : 'required';
-    }
+    // For System1 stability, force a function call whenever tools are provided.
+    // Most OpenAI-compatible providers accept "required"; keep "none" explicit.
+    body.tool_choice = opts.toolChoice?.type === 'none' ? 'none' : 'required';
   }
 
   const response = await fetch(url, {
@@ -183,7 +211,7 @@ async function callOpenAI(opts: {
       message?: {
         content?: string | null;
         tool_calls?: Array<{
-          function: { name: string; arguments: string };
+          function: { name: string; arguments: unknown };
         }>;
       };
     }>;
@@ -202,8 +230,15 @@ async function callOpenAI(opts: {
   // Tool calls → convert to Anthropic-style tool_use blocks
   if (choice.tool_calls) {
     for (const tc of choice.tool_calls) {
+      const args = tc.function.arguments;
       try {
-        const input = JSON.parse(tc.function.arguments) as Record<string, unknown>;
+        let input: Record<string, unknown> | null = null;
+        if (typeof args === 'string') {
+          input = JSON.parse(args) as Record<string, unknown>;
+        } else if (args && typeof args === 'object' && !Array.isArray(args)) {
+          input = args as Record<string, unknown>;
+        }
+        if (!input) continue;
         content.push({ type: 'tool_use', name: tc.function.name, input });
       } catch {
         // Malformed function arguments — skip
@@ -285,7 +320,7 @@ async function streamAnthropic(opts: {
   sampler?: SamplerParams;
   signal: AbortSignal;
 }): Promise<StreamResult> {
-  const url = `${opts.baseUrl.replace(/\/$/, '')}/v1/messages`;
+  const url = resolveApiPath(opts.baseUrl, '/v1/messages');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'anthropic-version': '2023-06-01',
@@ -382,7 +417,7 @@ async function streamOpenAI(opts: {
   sampler?: SamplerParams;
   signal: AbortSignal;
 }): Promise<StreamResult> {
-  const url = `${opts.baseUrl.replace(/\/$/, '')}/v1/chat/completions`;
+  const url = resolveApiPath(opts.baseUrl, '/v1/chat/completions');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
   };

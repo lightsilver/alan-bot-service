@@ -4,10 +4,17 @@ export interface OpenAIFetchMockOptions {
   testReply?: string;
 }
 
+type OpenAIFetchMock = (
+  input: Request | URL | string,
+  init?: RequestInit
+) => Promise<Response>;
+
 /**
  * Build a fetch mock for OpenAI-compatible provider probing endpoints.
  */
-export function createOpenAIFetchMock(options: OpenAIFetchMockOptions) {
+export function createOpenAIFetchMock(
+  options: OpenAIFetchMockOptions
+): OpenAIFetchMock {
   const { host, models, testReply = 'probe ok' } = options;
 
   return async (input: Request | URL | string, init?: RequestInit) => {

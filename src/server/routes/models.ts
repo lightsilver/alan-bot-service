@@ -81,6 +81,15 @@ function normalizeBaseUrl(raw: string | undefined): string | null {
   }
 }
 
+function resolveApiPath(baseUrl: string, path: string): string {
+  const normalizedBase = baseUrl.replace(/\/$/, '');
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (normalizedBase.endsWith('/v1') && normalizedPath.startsWith('/v1/')) {
+    return `${normalizedBase}${normalizedPath.slice(3)}`;
+  }
+  return `${normalizedBase}${normalizedPath}`;
+}
+
 function parseProviderHeuristic(text: string, parseApiKeyConfigured: boolean): ParseProviderResult {
   const raw = text.trim();
   if (!raw) {
@@ -202,7 +211,7 @@ async function probeOpenAI(baseUrl: string, apiKey?: string): Promise<ProbeProvi
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   try {
-    const modelsRes = await fetchWithTimeout(`${baseUrl}/v1/models`, {
+    const modelsRes = await fetchWithTimeout(resolveApiPath(baseUrl, '/v1/models'), {
       method: 'GET',
       headers,
     });
@@ -211,7 +220,7 @@ async function probeOpenAI(baseUrl: string, apiKey?: string): Promise<ProbeProvi
     const models = extractModelIds(modelsPayload);
 
     const probeModel = models[0] ?? 'gpt-4o-mini';
-    const probeRes = await fetchWithTimeout(`${baseUrl}/v1/chat/completions`, {
+    const probeRes = await fetchWithTimeout(resolveApiPath(baseUrl, '/v1/chat/completions'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -253,7 +262,7 @@ async function probeAnthropic(baseUrl: string, apiKey?: string): Promise<ProbePr
   if (apiKey) headers['x-api-key'] = apiKey;
 
   try {
-    const modelsRes = await fetchWithTimeout(`${baseUrl}/v1/models`, {
+    const modelsRes = await fetchWithTimeout(resolveApiPath(baseUrl, '/v1/models'), {
       method: 'GET',
       headers,
     });
@@ -262,7 +271,7 @@ async function probeAnthropic(baseUrl: string, apiKey?: string): Promise<ProbePr
     const models = extractModelIds(modelsPayload);
     const fallbackModel = models[0] ?? 'claude-3-5-haiku-latest';
 
-    const probeRes = await fetchWithTimeout(`${baseUrl}/v1/messages`, {
+    const probeRes = await fetchWithTimeout(resolveApiPath(baseUrl, '/v1/messages'), {
       method: 'POST',
       headers,
       body: JSON.stringify({
