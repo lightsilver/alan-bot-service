@@ -6,6 +6,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Setup } from './pages/Setup';
 import { Chat } from './pages/Chat';
 import { Traces } from './pages/Traces';
+import { TraceDetail } from './pages/TraceDetail';
 
 function Logs() {
   return <div className="p-6"><h1 className="text-2xl font-bold">Logs</h1></div>;
@@ -38,7 +39,7 @@ export function App() {
           <Route path="/setup" element={<Setup />} />
           <Route path="/chat" element={<Chat />} />
           <Route path="/traces" element={<Traces />} />
-          <Route path="/traces/:id" element={<Traces />} />
+          <Route path="/traces/:id" element={<TraceDetail />} />
           <Route path="/logs" element={<Logs />} />
         </Route>
       </Routes>

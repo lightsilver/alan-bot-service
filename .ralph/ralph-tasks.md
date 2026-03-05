@@ -18,7 +18,7 @@
 - [x] US-016: Build Chat page - toolbar (single/multi-turn, sessions, simulate)
 - [x] US-017: Build Chat page - per-message status and trace links
 - [x] US-018: Build Traces list page with filters
-- [ ] US-019: Build Trace detail page - S1/S2 prompts and overview
+- [x] US-019: Build Trace detail page - S1/S2 prompts and overview
 - [ ] US-020: Build Trace detail page - decision chain, WI explain, metrics
 - [ ] US-021: Build Logs page with export
 - [ ] US-022: Ensure full S1/S2 prompts are stored in trace records
