@@ -4,7 +4,7 @@
 - [x] US-002: Serve SPA static files from Hono server
 - [x] US-003: Add GET /api/v1/schema endpoint
 - [x] US-004: Add GET/POST /api/v1/config endpoints for tenant config persistence
-- [ ] US-005: Add nickname-based tenant login to backend
+- [x] US-005: Add nickname-based tenant login to backend
 - [ ] US-006: Build login page with nickname input
 - [ ] US-007: Build sidebar navigation layout
 - [ ] US-008: Build Dashboard page - engine status and emotion radar

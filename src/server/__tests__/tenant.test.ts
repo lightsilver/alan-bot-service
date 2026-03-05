@@ -55,7 +55,7 @@ describe('tenant helpers', () => {
     const clientHeaders = new Headers({
       'x-alan-client-id': 'Laptop_01',
     });
-    expect(resolveTenantId(clientHeaders)).toBe('client-laptop_01');
+    expect(resolveTenantId(clientHeaders)).toBe('client-laptop-01');
   });
 
   it('TenantEngineManager creates isolated workspaces per tenant', () => {

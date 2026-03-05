@@ -18,9 +18,9 @@ export function getCurrentTenantId(): string {
 }
 
 function sanitizeTenant(raw: string): string {
-  const normalized = raw.trim().toLowerCase().replace(/[^a-z0-9._:-]+/g, '-');
+  const normalized = raw.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-');
   const compact = normalized.replace(/-+/g, '-').replace(/^-|-$/g, '');
-  return compact.slice(0, 64) || 'default';
+  return compact.slice(0, 32) || 'default';
 }
 
 function firstHeader(headers: Headers, key: string): string | null {
