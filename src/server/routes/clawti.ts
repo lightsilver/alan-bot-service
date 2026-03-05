@@ -38,14 +38,35 @@ interface ClawtiChatBody {
 }
 
 /**
+ * In-memory TTL cache for resolveWorkspaceKey.
+ * character_id+user_id → workspace_key mapping rarely changes.
+ */
+const workspaceKeyCache = new Map<string, { workspaceKey: string; expiresAt: number }>();
+const WORKSPACE_KEY_TTL_MS = 5 * 60 * 1000; // 5 minutes
+
+/**
  * Resolve canonical workspace_key from character_id + user_id.
  * Returns workspace_key or null if not found / owner mismatch.
+ * Uses in-memory cache with 5 minute TTL.
  */
 async function resolveWorkspaceKey(
   characterId: string,
   userId: string,
   bodyWorkspaceKey?: string,
 ): Promise<{ workspaceKey: string } | { error: string; status: number }> {
+  const cacheKey = `${characterId}:${userId}`;
+  const cached = workspaceKeyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    // Validate consistency if body workspace_key provided
+    if (bodyWorkspaceKey && bodyWorkspaceKey !== cached.workspaceKey) {
+      return {
+        error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${cached.workspaceKey}`,
+        status: 400,
+      };
+    }
+    return { workspaceKey: cached.workspaceKey };
+  }
+
   const row = await clawtiQueryOne<{ workspace_key: string }>(
     `SELECT workspace_key FROM clawti.vibe_agent
      WHERE id = $1 AND owner_user_id = $2`,
@@ -63,6 +84,12 @@ async function resolveWorkspaceKey(
       status: 400,
     };
   }
+
+  // Cache the result
+  workspaceKeyCache.set(cacheKey, {
+    workspaceKey: row.workspace_key,
+    expiresAt: Date.now() + WORKSPACE_KEY_TTL_MS,
+  });
 
   return { workspaceKey: row.workspace_key };
 }
@@ -155,6 +182,7 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
 
       return c.json({
         reply: result.reply ?? '',
+        trace_id: result.trace_id ?? null,
         decision: result.decision,
         emotion: result.emotion,
         impulse: result.impulse,
@@ -171,6 +199,7 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
 
   // Streaming chat — Anthropic SSE format
   app.post('/clawti/chat/stream', async (c) => {
+    const reqStart = Date.now();
     const body = await c.req.json<ClawtiChatBody>();
 
     if (!body.message || typeof body.message !== 'string'
@@ -184,6 +213,7 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
 
     // Resolve canonical workspace_key
     const resolved = await resolveWorkspaceKey(body.character_id, body.user_id, body.workspace_key);
+    console.info(`[clawti] resolveWorkspaceKey: ${Date.now() - reqStart}ms`);
     if ('error' in resolved) {
       return c.json({ error: resolved.error }, resolved.status as any);
     }
@@ -225,6 +255,7 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
       let streamedAny = false;
       let outputTokens = 0;
       let result: Awaited<ReturnType<ClawtiEngine['run']>> | null = null;
+      let firstChunkLogged = false;
 
       // 3. Run pipeline via MessageInbox and forward real-time S2 deltas while it executes.
       try {
@@ -238,6 +269,10 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
           {
             onSystem2Chunk: async (chunk) => {
               if (chunk.type === 'text_delta' && chunk.text) {
+                if (!firstChunkLogged) {
+                  firstChunkLogged = true;
+                  console.info(`[clawti] first visible token: ${Date.now() - reqStart}ms from request`);
+                }
                 streamedAny = true;
                 await sseStream.writeSSE({
                   event: 'content_block_delta',
@@ -245,6 +280,14 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
                     type: 'content_block_delta',
                     index: 0,
                     delta: { type: 'text_delta', text: chunk.text },
+                  }),
+                });
+              } else if (chunk.type === 'reasoning_delta' && chunk.text) {
+                await sseStream.writeSSE({
+                  event: 'reasoning_delta',
+                  data: JSON.stringify({
+                    type: 'reasoning_delta',
+                    delta: { type: 'thinking_text_delta', text: chunk.text },
                   }),
                 });
               }
@@ -315,6 +358,7 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
           type: 'message_delta',
           delta: { stop_reason: 'end_turn', stop_sequence: null },
           usage: { output_tokens: outputTokens },
+          trace_id: result?.trace_id ?? null,
           merged_messages: result?.merged_messages ?? 1,
           delivery_mode: result?.delivery_mode ?? null,
           segments: result?.segments ?? null,

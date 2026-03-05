@@ -44,6 +44,11 @@ export class ClawtiWIStorePgSync {
     }));
   }
 
+  /** Directly set cache from external source (e.g., engine-level cache) */
+  setCacheDirectly(entries: WIEntry[]): void {
+    this.cache = entries;
+  }
+
   getAllEntries(): WIEntry[] {
     return this.cache ?? [];
   }

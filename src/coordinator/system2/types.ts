@@ -23,7 +23,7 @@ export interface System2Config {
 }
 
 export interface System2StreamChunk {
-  type: 'text_delta' | 'stop' | 'error';
+  type: 'text_delta' | 'reasoning_delta' | 'stop' | 'error';
   text?: string;
   usage?: { input_tokens: number; output_tokens: number };
 }

@@ -88,8 +88,27 @@ export function ingestUpdateMemoryActions(
   return count;
 }
 
+/** In-memory TTL cache entry */
+interface CacheEntry<T> {
+  data: T;
+  expiresAt: number;
+}
+
+/** TTL for semi-static data: card data, WI entries (5 minutes) */
+const STATIC_CACHE_TTL_MS = 5 * 60 * 1000;
+
 export class ClawtiEngine {
   private workspaceRoot: string;
+
+  /** Cached card data per workspace_key (rarely changes) */
+  private cardDataCache = new Map<string, CacheEntry<{
+    cardData: import('../../card-import/mapper.js').CardData;
+    soul: string;
+    identity: string;
+  }>>();
+
+  /** Cached WI entries per workspace_key (rarely changes) */
+  private wiCache = new Map<string, CacheEntry<import('../../types/actions.js').WIEntry[]>>();
 
   constructor(private baseConfig: AlanConfig) {
     this.workspaceRoot = path.join(os.tmpdir(), 'alan-clawti-workspaces');
@@ -195,14 +214,69 @@ export class ClawtiEngine {
     const wiStore = new ClawtiWIStorePgSync(workspaceKey);
     const structuredMemoryStore = new ClawtiStructuredMemoryPgStore(workspaceKey);
 
-    // 4. Preload all stores in parallel + load card data
-    await Promise.all([
+    // 4. Preload stores — use cached card data + WI entries when warm
+    const preloadStart = Date.now();
+    const now = Date.now();
+    const cachedCard = this.cardDataCache.get(workspaceKey);
+    const cachedWI = this.wiCache.get(workspaceKey);
+    const cardCacheHit = cachedCard && cachedCard.expiresAt > now;
+    const wiCacheHit = cachedWI && cachedWI.expiresAt > now;
+
+    // Always preload per-request stores; conditionally skip cached ones
+    const preloadTasks: Promise<unknown>[] = [
       emotionStore.preload(workspaceKey),
       chatHistory.preload(workspaceKey, userId),
-      wiStore.preload(),
       structuredMemoryStore.preload(),
-      prepareClawtiCardData(workspacePath, workspaceKey),
-    ]);
+    ];
+
+    if (!wiCacheHit) {
+      preloadTasks.push(wiStore.preload());
+    }
+    if (!cardCacheHit) {
+      preloadTasks.push(prepareClawtiCardData(workspacePath, workspaceKey));
+    }
+
+    await Promise.all(preloadTasks);
+
+    // Apply cached WI entries if cache hit (skip PG query)
+    if (wiCacheHit) {
+      wiStore.setCacheDirectly(cachedWI.data);
+    } else {
+      // Cache the freshly loaded WI entries
+      this.wiCache.set(workspaceKey, {
+        data: wiStore.getAllEntries(),
+        expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
+      });
+    }
+
+    // Apply cached card data if cache hit (write files from cache)
+    if (cardCacheHit) {
+      const internalDir = path.join(workspacePath, 'internal');
+      fs.mkdirSync(internalDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(internalDir, 'card-data.json'),
+        JSON.stringify(cachedCard.data.cardData, null, 2),
+        'utf-8',
+      );
+      fs.writeFileSync(path.join(workspacePath, 'SOUL.md'), cachedCard.data.soul, 'utf-8');
+      fs.writeFileSync(path.join(workspacePath, 'IDENTITY.md'), cachedCard.data.identity, 'utf-8');
+    } else {
+      // Cache the freshly loaded card data by reading back from files
+      try {
+        const cardJson = fs.readFileSync(path.join(workspacePath, 'internal', 'card-data.json'), 'utf-8');
+        const soul = fs.readFileSync(path.join(workspacePath, 'SOUL.md'), 'utf-8');
+        const identity = fs.readFileSync(path.join(workspacePath, 'IDENTITY.md'), 'utf-8');
+        this.cardDataCache.set(workspaceKey, {
+          data: { cardData: JSON.parse(cardJson), soul, identity },
+          expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
+        });
+      } catch {
+        // Card data not available — non-fatal
+      }
+    }
+
+    const cacheInfo = `card:${cardCacheHit ? 'hit' : 'miss'} wi:${wiCacheHit ? 'hit' : 'miss'}`;
+    console.info(`[clawti-engine] preload: ${Date.now() - preloadStart}ms (${cacheInfo})`);
 
     // 5. Initialize emotion state if first interaction
     if (!emotionStore.read(workspaceKey)) {
@@ -236,7 +310,9 @@ export class ClawtiEngine {
     maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
 
     // 9. Run the pipeline
+    const pipelineStart = Date.now();
     const result = await pipeline.run(event, hooks);
+    console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
 
     // 10. Ingest update_memory actions from pipeline results
     ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);

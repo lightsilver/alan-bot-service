@@ -64,6 +64,13 @@ function anthropicToolToOpenAI(tool: AnthropicTool): OpenAIFunction {
   };
 }
 
+function shouldDisableQwenThinking(model: string): boolean {
+  const override = process.env.ALAN_S2_ENABLE_THINKING;
+  if (override === 'true') return false;
+  if (override === 'false') return true;
+  return /qwen3/i.test(model);
+}
+
 // ── Non-streaming call (System 1: tool_use) ──
 
 export interface ToolCallResult {
@@ -252,7 +259,7 @@ async function callOpenAI(opts: {
 // ── Streaming call (System 2: text generation) ──
 
 export interface StreamChunk {
-  type: 'text_delta' | 'stop' | 'error';
+  type: 'text_delta' | 'reasoning_delta' | 'stop' | 'error';
   text?: string;
   usage?: { input_tokens: number; output_tokens: number };
 }
@@ -375,6 +382,10 @@ async function streamAnthropic(opts: {
           if (data === '[DONE]') return;
           try {
             const event = JSON.parse(data);
+            if (event.type === 'content_block_delta' && event.delta?.type === 'thinking_delta') {
+              const text = event.delta.thinking ?? '';
+              if (text) yield { type: 'reasoning_delta', text };
+            }
             if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta') {
               const text = event.delta.text ?? '';
               fullText += text;
@@ -434,6 +445,12 @@ async function streamOpenAI(opts: {
     messages: openaiMessages,
     stream: true,
   };
+  // Qwen3 defaults to reasoning mode on some OpenAI-compatible gateways,
+  // which can hold visible `content` for a long time. Disable thinking so
+  // SSE emits user-visible text deltas immediately.
+  if (shouldDisableQwenThinking(opts.model)) {
+    body.enable_thinking = false;
+  }
   if (opts.sampler) {
     if (opts.sampler.temperature !== undefined) body.temperature = opts.sampler.temperature;
     if (opts.sampler.top_p !== undefined) body.top_p = opts.sampler.top_p;
@@ -480,6 +497,9 @@ async function streamOpenAI(opts: {
             const event = JSON.parse(data);
             // OpenAI streaming: choices[0].delta.content
             const delta = event.choices?.[0]?.delta;
+            if (typeof delta?.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
+              yield { type: 'reasoning_delta', text: delta.reasoning_content };
+            }
             if (delta?.content) {
               fullText += delta.content;
               yield { type: 'text_delta', text: delta.content };

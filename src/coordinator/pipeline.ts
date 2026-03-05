@@ -233,16 +233,14 @@ export class Pipeline {
       apiKey: this.config.embedding_api_key,
       model: this.config.embedding_model,
     };
-    const queryEmbedding = event.content
-      ? await getEmbedding(event.content, embeddingConfig)
-      : null;
 
-    const candidates = preFilter(event.content, queryEmbedding, allWI, this.config.wi_weights);
-    const wiCandidateIds = candidates.map(c => c.id);
+    // Text-only pre-filter for S1 WI candidates (no HTTP latency)
+    const s1Candidates = preFilter(event.content, null, allWI, this.config.wi_weights);
     let wiCandidateScores: TraceWIScore[] = [];
     let wiActivatedIds: string[] = [];
 
-    // (f) System 1 call (with degradation)
+    // (f) System 1 + embedding + social context — fired in parallel
+    //     Overlaps embedding (~100-500ms) and social (~50-200ms) with S1 (~2-8s)
     const s1StartMs = Date.now();
     const s1Config: System1Config = {
       baseUrl: this.config.system1_base_url,
@@ -252,13 +250,32 @@ export class Pipeline {
       timeoutMs: this.config.s1_timeout_ms,
     };
     const identityMd = readFileOr(path.join(this.config.workspace_path, 'IDENTITY.md'), '');
-    const wiCandidateSummaries = candidates.map(c => ({
+    const wiCandidateSummaries = s1Candidates.map(c => ({
       id: c.id,
       summary: c.content.slice(0, 100),
     }));
-    const s1Raw = faultState.enabled && faultState.force_s1_degraded
-      ? null
-      : await callSystem1(
+
+    const embeddingPromise = event.content
+      ? getEmbedding(event.content, embeddingConfig)
+      : Promise.resolve(null as number[] | null);
+
+    const socialFetchPromise: Promise<string | undefined> = this.config.event_bus_url
+      ? fetch(`${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`)
+          .then(async (res) => {
+            if (!res.ok) return undefined;
+            const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
+            if (posts.length > 0) {
+              return '## Recent Social Activity\n' +
+                posts.map(p => `- ${p.agent_id} (${p.mood}): ${p.content}`).join('\n');
+            }
+            return undefined;
+          })
+          .catch(() => undefined)
+      : Promise.resolve(undefined);
+
+    const s1Promise = faultState.enabled && faultState.force_s1_degraded
+      ? Promise.resolve(null as System1Output | null)
+      : callSystem1(
           {
             characterFilter: identityMd,
             emotionState: emotionBefore.current,
@@ -277,12 +294,20 @@ export class Pipeline {
           },
           s1Config,
         );
+
+    const [s1Raw, queryEmbedding, prefetchedSocial] = await Promise.all([
+      s1Promise, embeddingPromise, socialFetchPromise,
+    ]);
     const system1Output = s1Raw ?? makeDegradedSystem1Output();
     const s1Degraded = s1Raw === null;
     if (faultState.enabled && faultState.force_s1_degraded) {
       appliedFaults.push('force_s1_degraded');
     }
     const s1Ms = Date.now() - s1StartMs;
+
+    // Full pre-filter with embedding (for WI activation and trace)
+    const candidates = preFilter(event.content, queryEmbedding, allWI, this.config.wi_weights);
+    const wiCandidateIds = candidates.map(c => c.id);
 
     // Phase 1: Sanitize S1 impulse_narrative — replace absolute-ban words with [...]
     const s1Sanitized = sanitizeS1Output(
@@ -524,24 +549,8 @@ export class Pipeline {
         ? prevReinforcements.join('\n')
         : undefined;
 
-      // Fetch social context if event bus is configured
-      let socialContext: string | undefined;
-      if (this.config.event_bus_url) {
-        try {
-          const res = await fetch(
-            `${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`,
-          );
-          if (res.ok) {
-            const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
-            if (posts.length > 0) {
-              socialContext = '## Recent Social Activity\n' +
-                posts.map(p => `- ${p.agent_id} (${p.mood}): ${p.content}`).join('\n');
-            }
-          }
-        } catch {
-          // Silent — social layer may be unavailable
-        }
-      }
+      // Social context was pre-fetched in parallel with S1
+      const socialContext = prefetchedSocial;
 
       const memoryContext = this.structuredMemoryStore?.getPromptContext();
       const goalContext = buildGoalContextFromMetadata(
@@ -634,7 +643,9 @@ export class Pipeline {
         s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 0 } });
         appliedFaults.push('force_reply_text');
       } else {
+        console.info(`[pipeline] pre-S2 overhead: ${Date.now() - startMs}ms (S1: ${s1Ms}ms)`);
         const s2Start = Date.now();
+        let s2FirstTokenMs: number | null = null;
         try {
           const s2Result = await this.s2Queue.enqueue(async () => {
             return callSystem2(assembled, s2Config);
@@ -642,6 +653,9 @@ export class Pipeline {
 
           // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
           for await (const chunk of s2Result.stream) {
+            if (s2FirstTokenMs === null && chunk.type === 'text_delta') {
+              s2FirstTokenMs = Date.now() - s2Start;
+            }
             s2StreamChunks.push(chunk);
             if (hooks?.onSystem2Chunk) {
               try {
@@ -668,6 +682,7 @@ export class Pipeline {
           });
         }
         s2Ms = Date.now() - s2Start;
+        console.info(`[pipeline] S2 TTFT: ${s2FirstTokenMs ?? 'N/A'}ms, S2 total: ${s2Ms}ms, request total: ${Date.now() - startMs}ms`);
       }
 
       // Strip wrapping quotation marks from S2 reply
