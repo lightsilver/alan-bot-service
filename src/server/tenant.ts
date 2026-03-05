@@ -56,6 +56,25 @@ export function resolveTenantId(headers: Headers): string {
   return 'default';
 }
 
+function restoreConfigOverrides(config: AlanConfig): void {
+  try {
+    const configPath = path.join(config.workspace_path, 'config.json');
+    if (!fs.existsSync(configPath)) return;
+    const overrides = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Record<string, unknown>;
+    const cfg = config as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(overrides)) {
+      // Skip infrastructure keys that shouldn't be overridden
+      if (key === 'port' || key === 'workspace_path' || key === 'agent_id') continue;
+      if (key in cfg) {
+        cfg[key] = value;
+      }
+    }
+    console.log(`[alan] restored ${Object.keys(overrides).length} config override(s) from config.json`);
+  } catch (err) {
+    console.warn('[alan] Failed to restore tenant config overrides:', err);
+  }
+}
+
 function restoreModelRegistry(engine: AlanEngine): void {
   const config = engine.config;
   try {
@@ -103,6 +122,7 @@ export class TenantEngineManager {
       workspace_path: workspacePath,
       agent_id: `${this.baseConfig.agent_id}-${normalized}`,
     };
+    restoreConfigOverrides(tenantConfig);
 
     const engine = new AlanEngine(tenantConfig, {
       proactiveSink: this.proactiveSink,

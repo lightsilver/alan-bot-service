@@ -11,6 +11,9 @@ import { debugRoutes } from './debug.js';
 import { adminRoutes } from './admin.js';
 import { ProactiveMessageStore, proactiveRoutes } from './proactive.js';
 import { buildSchema } from '../schema-registry.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AlanConfig } from '../../types/actions.js';
 
 type ErrorPayload = {
   code: string;
@@ -172,6 +175,97 @@ export function apiV1Routes(
 
   app.get('/api/v1/schema', (c) => {
     return c.json({ ok: true, data: buildSchema(engine.config) });
+  });
+
+  // ---- Config persistence ----
+  const OVERRIDABLE_KEYS: ReadonlySet<keyof AlanConfig> = new Set([
+    'fire_threshold', 'user_message_increment', 'session_timeout_hours',
+    'wi_weights', 'wi_activation_threshold',
+    'system1_base_url', 'system2_base_url', 'system1_model', 'system2_model',
+    's1_api_key', 's1_timeout_ms', 's2_api_key', 's2_timeout_ms',
+    's2_degrade_style', 's2_max_tokens',
+    'character_language', 'output_style', 'companion_mode',
+    'disabled_guards', 'sampling_preset',
+    'system1_api_format', 'system2_api_format',
+    'debug_mode', 'merge_window_ms',
+    'embedding_url', 'embedding_api_key', 'embedding_model',
+    'proactive_base_minutes', 'proactive_timezone_offset_hours',
+    'proactive_min_minutes', 'proactive_max_minutes',
+    'proactive_cooldown_emotion_hours', 'proactive_cooldown_idle_hours',
+    'proactive_cooldown_night_checkin_hours', 'proactive_cooldown_commitment_due_hours',
+    'proactive_quiet_hours_start', 'proactive_quiet_hours_end',
+    'proactive_quiet_hours_urgent_confidence',
+  ] as const);
+
+  function configFilePath(): string {
+    return path.join(engine.config.workspace_path, 'config.json');
+  }
+
+  function readOverrides(): Record<string, unknown> {
+    const fp = configFilePath();
+    if (!fs.existsSync(fp)) return {};
+    try {
+      return JSON.parse(fs.readFileSync(fp, 'utf-8')) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+  }
+
+  function writeOverrides(overrides: Record<string, unknown>): void {
+    const fp = configFilePath();
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, JSON.stringify(overrides, null, 2), 'utf-8');
+  }
+
+  function applyOverridesToEngine(overrides: Record<string, unknown>): void {
+    const cfg = engine.config as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(overrides)) {
+      if (OVERRIDABLE_KEYS.has(key as keyof AlanConfig)) {
+        cfg[key] = value;
+      }
+    }
+  }
+
+  app.get('/api/v1/config', (c) => {
+    return c.json({ ok: true, data: readOverrides() });
+  });
+
+  app.post('/api/v1/config', async (c) => {
+    const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'Request body must be a JSON object' },
+      }, 400);
+    }
+
+    // Filter to only overridable keys
+    const filtered: Record<string, unknown> = {};
+    const rejected: string[] = [];
+    for (const [key, value] of Object.entries(body)) {
+      if (OVERRIDABLE_KEYS.has(key as keyof AlanConfig)) {
+        filtered[key] = value;
+      } else {
+        rejected.push(key);
+      }
+    }
+
+    // Merge with existing overrides
+    const existing = readOverrides();
+    const merged = { ...existing, ...filtered };
+    writeOverrides(merged);
+
+    // Apply to the live engine config
+    applyOverridesToEngine(merged);
+
+    return c.json({
+      ok: true,
+      data: {
+        saved: Object.keys(filtered),
+        rejected,
+        overrides: merged,
+      },
+    });
   });
 
   app.get('/api/v1/metrics', async (c) => {
