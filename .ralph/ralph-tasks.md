@@ -8,7 +8,7 @@
 - [x] US-006: Build login page with nickname input
 - [x] US-007: Build sidebar navigation layout
 - [x] US-008: Build Dashboard page - engine status and emotion radar
-- [ ] US-009: Build Dashboard page - impulse gauge, memory overview, recent activity
+- [x] US-009: Build Dashboard page - impulse gauge, memory overview, recent activity
 - [ ] US-010: Build Setup page - Models tab
 - [ ] US-011: Build Setup page - Assets tab (cards)
 - [ ] US-012: Build Setup page - Assets tab (worldbooks and presets)
