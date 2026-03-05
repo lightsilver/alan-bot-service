@@ -16,14 +16,28 @@
       "errors": [
         "{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"825b9590-f92d-413c-bd7e-a877b0cd82d7\",\"hook_name\":\"SessionStart:startup\",\"hook_event\":\"SessionStart\",\"output\":\"{\\\"hookSpecificOutput\\\":{\\\"hookEven"
       ]
+    },
+    {
+      "iteration": 2,
+      "startedAt": "2026-03-05T16:43:55.623Z",
+      "endedAt": "2026-03-05T16:44:00.150Z",
+      "durationMs": 4170,
+      "agent": "claude-code",
+      "model": "",
+      "toolsUsed": {
+        "skills.": 1,
+        "the": 1
+      },
+      "filesModified": [],
+      "exitCode": 1,
+      "completionDetected": false,
+      "errors": []
     }
   ],
-  "totalDurationMs": 4980,
+  "totalDurationMs": 9150,
   "struggleIndicators": {
-    "repeatedErrors": {
-      "{\"type\":\"system\",\"subtype\":\"hook_response\",\"hook_id\":\"825b9590-f92d-413c-bd7e-a877b0cd82d7\",\"hook_na": 1
-    },
-    "noProgressIterations": 1,
-    "shortIterations": 1
+    "repeatedErrors": {},
+    "noProgressIterations": 2,
+    "shortIterations": 2
   }
 }
