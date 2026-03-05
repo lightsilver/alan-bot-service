@@ -1,6 +1,10 @@
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { serve } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { healthRoutes } from './routes/health.js';
 import { anthropicRoutes } from './routes/anthropic.js';
@@ -66,6 +70,28 @@ internalApp.route('/', worldbookRoutes(engine));
 internalApp.route('/', chatRoutes(engine));
 internalApp.route('/', proactiveRoutes(proactiveStore));
 internalApp.route('/', apiV1Routes(engine, proactiveStore));
+
+// Serve SPA static files from console/dist/ on the internal app
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const consoleDist = path.resolve(__dirname, '../../console/dist');
+const hasConsoleDist = fs.existsSync(consoleDist);
+
+if (hasConsoleDist) {
+  // Serve static assets (JS, CSS, images, etc.)
+  internalApp.use('/*', serveStatic({ root: path.relative(process.cwd(), consoleDist) }));
+
+  // SPA fallback: any non-API route that didn't match a static file returns index.html
+  internalApp.get('*', (c) => {
+    if (c.req.path.startsWith('/api/')) {
+      return c.notFound();
+    }
+    const html = fs.readFileSync(path.join(consoleDist, 'index.html'), 'utf-8');
+    return c.html(html);
+  });
+  console.log(`[alan] serving console SPA from ${consoleDist}`);
+} else {
+  console.log('[alan] console/dist/ not found, skipping SPA static serving');
+}
 
 const internalPort = config.port + 1;
 

@@ -1,7 +1,7 @@
 # Ralph Tasks
 
 - [x] US-001: Scaffold Vite+React SPA project inside alan/console
-- [ ] US-002: Serve SPA static files from Hono server
+- [x] US-002: Serve SPA static files from Hono server
 - [ ] US-003: Add GET /api/v1/schema endpoint
 - [ ] US-004: Add GET/POST /api/v1/config endpoints for tenant config persistence
 - [ ] US-005: Add nickname-based tenant login to backend
