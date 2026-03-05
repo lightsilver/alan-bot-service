@@ -12,7 +12,7 @@
 - [x] US-010: Build Setup page - Models tab
 - [x] US-011: Build Setup page - Assets tab (cards)
 - [x] US-012: Build Setup page - Assets tab (worldbooks and presets)
-- [ ] US-013: Build Setup page - Behavior Params tab (schema-driven)
+- [x] US-013: Build Setup page - Behavior Params tab (schema-driven)
 - [ ] US-014: Build Setup page - Advanced tab
 - [ ] US-015: Build Chat page - dual-pane layout with SSE streaming
 - [ ] US-016: Build Chat page - toolbar (single/multi-turn, sessions, simulate)

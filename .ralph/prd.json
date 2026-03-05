@@ -16,7 +16,7 @@
       ],
       "priority": 1,
       "passes": false,
-      "notes": "seedream.defaults contains resolution:'2K' and aspect_ratio:'9:16'. seedream.model defaults to 'doubao-seedream-5-0-260128'."
+      "notes": "seedream.defaults contains size:'2K' (Seedream API uses 'size' not 'resolution'). seedream.model defaults to 'doubao-seedream-5-0-260128'. seedream.endpoint defaults to 'https://ark.cn-beijing.volces.com/api/v3/images/generations'."
     },
     {
       "id": "US-002",
@@ -56,16 +56,19 @@
       "description": "As a developer, I need an HTTP client to call the Volcengine Seedream 5.0 API for image generation.",
       "acceptanceCriteria": [
         "Create src/image/seedream-client.ts with SeedreamClient class",
-        "Constructor takes: endpoint, apiKey, model, defaults (resolution, aspect_ratio)",
+        "Constructor takes: endpoint, apiKey, model, defaults (size, other seedream params)",
         "Method: generate(structuredPrompt, referenceImageUrl, params?) -> { imageUrl: string }",
+        "Reference image can be passed as URL string or base64 data URI (API supports both formats)",
         "Merges caller params over defaults before sending to API",
-        "Sends POST request to Volcengine endpoint with proper auth headers",
-        "Handles API errors and returns descriptive error messages",
+        "Sends POST to endpoint with headers: Content-Type: application/json, Authorization: Bearer {apiKey}",
+        "Request body format: {model, prompt, image (URL or data URI), size, response_format:'url', watermark:false, sequential_image_generation:'disabled'}",
+        "Parses response: {data: [{url: string}]} and returns first image URL",
+        "Handles API errors (HTTPError body, network errors, timeout at 180s)",
         "Typecheck passes"
       ],
       "priority": 4,
       "passes": false,
-      "notes": "The exact Volcengine Seedream 5.0 API format will need to be confirmed from their docs. For now, implement the client structure with a clear TODO comment at the request format section. The model ID is 'doubao-seedream-5-0-260128'. Use native fetch for HTTP calls."
+      "notes": "API endpoint: https://ark.cn-beijing.volces.com/api/v3/images/generations. Model: 'doubao-seedream-5-0-260128'. Reference images support both URL strings and base64 data URIs. Size options: '2K' (default) or '3K'. Optional params: seed (int), max_images (1-4). Use native fetch. See seedream/scripts/gen.py for working reference implementation."
     },
     {
       "id": "US-005",
@@ -93,7 +96,7 @@
         "Create src/image/index.ts with ImageService class",
         "Constructor takes ImageConfig and database instance, initializes ReferenceImageStore, PromptRewriter, SeedreamClient",
         "Method: generate(request: ImageGenerateRequest) -> ImageGenerateResponse",
-        "generate() flow: validate input -> pick reference image (random or by ID) -> rewrite prompt (or use structured_prompt) -> call Seedream -> return result",
+        "generate() flow: validate input -> pick reference image (random or by ID) -> rewrite prompt (or use structured_prompt) -> call Seedream with reference image URL -> return result",
         "Returns error with code NO_REFERENCE_IMAGES if character has no reference images",
         "Returns error with code NO_PROMPT if neither prompt nor structured_prompt provided",
         "Returns error with code LLM_REWRITE_FAILED if prompt rewriting fails",

@@ -913,6 +913,295 @@ function AssetsTab() {
   );
 }
 
+// ---------- Behavior Params Tab ----------
+
+interface SchemaParam {
+  key: string;
+  group: string;
+  type: 'number' | 'enum' | 'boolean' | 'string';
+  description: string;
+  default: unknown;
+  current?: unknown;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: string[];
+}
+
+const GROUP_LABELS: Record<string, string> = {
+  s1: 'System 1',
+  s2: 'System 2',
+  impulse: 'Impulse',
+  emotion: 'Emotion',
+  wi: 'World Info',
+  proactive: 'Proactive',
+  output: 'Output',
+  general: 'General',
+};
+
+function ParamRenderer({
+  param,
+  value,
+  onChange,
+  onReset,
+}: {
+  param: SchemaParam;
+  value: unknown;
+  onChange: (key: string, val: unknown) => void;
+  onReset: (key: string) => void;
+}) {
+  const isDefault = JSON.stringify(value) === JSON.stringify(param.default);
+
+  return (
+    <div className="flex items-start gap-4 py-3 border-b border-zinc-800/50 last:border-0">
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center gap-2 mb-1">
+          <span className="text-sm font-medium text-zinc-200">{param.key}</span>
+          {!isDefault && (
+            <span className="text-[10px] px-1.5 py-0.5 bg-violet-600/30 text-violet-300 rounded">
+              modified
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-zinc-500 mb-2">{param.description}</p>
+
+        {param.type === 'number' && (
+          <div className="flex items-center gap-3">
+            {param.min !== undefined && param.max !== undefined && (
+              <input
+                type="range"
+                min={param.min}
+                max={param.max}
+                step={param.step ?? 1}
+                value={Number(value ?? param.default)}
+                onChange={(e) => onChange(param.key, parseFloat(e.target.value))}
+                className="flex-1 accent-violet-500"
+              />
+            )}
+            <input
+              type="number"
+              min={param.min}
+              max={param.max}
+              step={param.step ?? 1}
+              value={Number(value ?? param.default)}
+              onChange={(e) => onChange(param.key, parseFloat(e.target.value))}
+              className="w-24 bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-sm text-right focus:outline-none focus:border-violet-500"
+            />
+            {param.min !== undefined && (
+              <span className="text-[10px] text-zinc-600 shrink-0">
+                {param.min}–{param.max}
+              </span>
+            )}
+          </div>
+        )}
+
+        {param.type === 'enum' && (
+          <select
+            value={String(value ?? param.default)}
+            onChange={(e) => onChange(param.key, e.target.value)}
+            className="bg-zinc-800 border border-zinc-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-violet-500"
+          >
+            {param.options?.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {param.type === 'boolean' && (
+          <button
+            type="button"
+            onClick={() => onChange(param.key, !(value ?? param.default))}
+            className={`relative w-10 h-5 rounded-full transition-colors ${
+              (value ?? param.default) ? 'bg-violet-600' : 'bg-zinc-700'
+            }`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+                (value ?? param.default) ? 'translate-x-5' : ''
+              }`}
+            />
+          </button>
+        )}
+
+        {param.type === 'string' && (
+          <input
+            type="text"
+            value={String(value ?? param.default ?? '')}
+            onChange={(e) => onChange(param.key, e.target.value)}
+            className="w-full max-w-md bg-zinc-800 border border-zinc-700 rounded px-3 py-1.5 text-sm focus:outline-none focus:border-violet-500"
+          />
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 pt-1 shrink-0">
+        <span className="text-[10px] text-zinc-600">
+          default: {JSON.stringify(param.default)}
+        </span>
+        {!isDefault && (
+          <button
+            type="button"
+            onClick={() => onReset(param.key)}
+            className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-0.5 border border-zinc-700 rounded transition-colors"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BehaviorParamsTab() {
+  const [groups, setGroups] = useState<Record<string, SchemaParam[]>>({});
+  const [values, setValues] = useState<Record<string, unknown>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  const loadSchema = useCallback(async () => {
+    try {
+      const res = await apiFetch('/schema');
+      if (res.ok) {
+        const data = await res.json();
+        setGroups(data.groups ?? {});
+        // Initialize values from current
+        const vals: Record<string, unknown> = {};
+        for (const params of Object.values(data.groups ?? {})) {
+          for (const p of params as SchemaParam[]) {
+            vals[p.key] = p.current ?? p.default;
+          }
+        }
+        setValues(vals);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSchema();
+  }, [loadSchema]);
+
+  const handleChange = (key: string, val: unknown) => {
+    setValues((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const handleReset = (key: string) => {
+    // Find the default from the schema
+    for (const params of Object.values(groups)) {
+      const param = params.find((p) => p.key === key);
+      if (param) {
+        setValues((prev) => ({ ...prev, [key]: param.default }));
+        break;
+      }
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setSaveMsg(null);
+    try {
+      const res = await apiFetch('/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(values),
+      });
+      if (res.ok) {
+        setSaveMsg('Saved');
+        setTimeout(() => setSaveMsg(null), 2000);
+      } else {
+        const data = await res.json().catch(() => null);
+        setSaveMsg(data?.error ?? 'Save failed');
+      }
+    } catch (err) {
+      setSaveMsg(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleGroup = (group: string) => {
+    setCollapsed((prev) => ({ ...prev, [group]: !prev[group] }));
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="bg-zinc-900 rounded-lg border border-zinc-800 p-5 h-32" />
+        ))}
+      </div>
+    );
+  }
+
+  const groupOrder = ['s1', 's2', 'impulse', 'emotion', 'wi', 'proactive', 'output', 'general'];
+  const sortedGroups = groupOrder.filter((g) => groups[g]?.length);
+
+  return (
+    <div className="space-y-4">
+      {sortedGroups.map((group) => {
+        const params = groups[group]!;
+        return (
+          <div key={group} className="bg-zinc-900 rounded-lg border border-zinc-800">
+            <button
+              type="button"
+              onClick={() => toggleGroup(group)}
+              className="w-full flex items-center justify-between p-4 text-left hover:bg-zinc-800/50 transition-colors rounded-lg"
+            >
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-semibold text-zinc-300 uppercase tracking-wider">
+                  {GROUP_LABELS[group] ?? group}
+                </span>
+                <span className="text-xs text-zinc-600">
+                  {params.length} param{params.length !== 1 ? 's' : ''}
+                </span>
+              </div>
+              <span className="text-zinc-500 text-xs">
+                {collapsed[group] ? '▶' : '▼'}
+              </span>
+            </button>
+
+            {!collapsed[group] && (
+              <div className="px-5 pb-4">
+                {params.map((param) => (
+                  <ParamRenderer
+                    key={param.key}
+                    param={param}
+                    value={values[param.key]}
+                    onChange={handleChange}
+                    onReset={handleReset}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div className="flex items-center gap-3 pt-2">
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          className="px-6 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm font-medium transition-colors"
+        >
+          {saving ? 'Saving...' : 'Save All Parameters'}
+        </button>
+        {saveMsg && (
+          <span className={`text-sm ${saveMsg === 'Saved' ? 'text-green-400' : 'text-red-400'}`}>
+            {saveMsg}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PlaceholderTab({ name }: { name: string }) {
   return (
     <div className="text-zinc-500 py-8 text-center">
@@ -950,7 +1239,7 @@ export function Setup() {
       {/* Tab content */}
       {activeTab === 'Models' && <ModelsTab />}
       {activeTab === 'Assets' && <AssetsTab />}
-      {activeTab === 'Behavior Params' && <PlaceholderTab name="Behavior Params" />}
+      {activeTab === 'Behavior Params' && <BehaviorParamsTab />}
       {activeTab === 'Advanced' && <PlaceholderTab name="Advanced" />}
     </div>
   );
