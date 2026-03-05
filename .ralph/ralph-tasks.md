@@ -9,8 +9,8 @@
 - [x] US-007: Build sidebar navigation layout
 - [x] US-008: Build Dashboard page - engine status and emotion radar
 - [x] US-009: Build Dashboard page - impulse gauge, memory overview, recent activity
-- [ ] US-010: Build Setup page - Models tab
-- [ ] US-011: Build Setup page - Assets tab (cards)
+- [x] US-010: Build Setup page - Models tab
+- [x] US-011: Build Setup page - Assets tab (cards)
 - [ ] US-012: Build Setup page - Assets tab (worldbooks and presets)
 - [ ] US-013: Build Setup page - Behavior Params tab (schema-driven)
 - [ ] US-014: Build Setup page - Advanced tab

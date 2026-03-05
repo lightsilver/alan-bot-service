@@ -1,5 +1,5 @@
-# Ralph Progress: Alan Debug Console v2
+# Ralph Progress: Alan Image Generation
 
 ## Status: Not Started
 
-## Stories: 24 total, 0 complete
+## Stories: 8 total, 0 complete

@@ -1,0 +1,795 @@
+import { useState, useEffect, useCallback, useRef } from 'react';
+import JSZip from 'jszip';
+import { apiFetch } from '../lib/api';
+
+const TABS = ['Models', 'Assets', 'Behavior Params', 'Advanced'] as const;
+type Tab = (typeof TABS)[number];
+
+type ApiFormat = 'anthropic' | 'openai';
+
+interface ModelSectionFields {
+  base_url: string;
+  api_key: string;
+  model: string;
+  api_format: ApiFormat;
+  timeout_ms: number;
+  max_tokens?: number;
+  degrade_style?: string;
+}
+
+const DEFAULT_FIELDS: ModelSectionFields = {
+  base_url: '',
+  api_key: '',
+  model: '',
+  api_format: 'openai',
+  timeout_ms: 30000,
+};
+
+function ModelSection({
+  role,
+  fields,
+  onChange,
+  onProbe,
+  probing,
+  probeResult,
+}: {
+  role: 's1' | 's2';
+  fields: ModelSectionFields;
+  onChange: (f: ModelSectionFields) => void;
+  onProbe: () => void;
+  probing: boolean;
+  probeResult: { status: string; error?: string; detected_format?: string; models?: string[] } | null;
+}) {
+  const [showKey, setShowKey] = useState(false);
+
+  const set = (k: keyof ModelSectionFields, v: string | number) =>
+    onChange({ ...fields, [k]: v });
+
+  return (
+    <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+      <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-4">
+        {role.toUpperCase()} Configuration
+      </h3>
+
+      <div className="space-y-3">
+        <label className="block">
+          <span className="text-xs text-zinc-400">Base URL</span>
+          <input
+            type="text"
+            value={fields.base_url}
+            onChange={(e) => set('base_url', e.target.value)}
+            placeholder="https://api.openai.com"
+            className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-xs text-zinc-400">API Key</span>
+          <div className="relative mt-1">
+            <input
+              type={showKey ? 'text' : 'password'}
+              value={fields.api_key}
+              onChange={(e) => set('api_key', e.target.value)}
+              placeholder="sk-..."
+              className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm pr-16 focus:outline-none focus:border-violet-500"
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey(!showKey)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-zinc-500 hover:text-zinc-300"
+            >
+              {showKey ? 'Hide' : 'Show'}
+            </button>
+          </div>
+        </label>
+
+        <label className="block">
+          <span className="text-xs text-zinc-400">Model Name</span>
+          <input
+            type="text"
+            value={fields.model}
+            onChange={(e) => set('model', e.target.value)}
+            placeholder="gpt-4o / claude-sonnet-4-20250514"
+            className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+          />
+        </label>
+
+        <label className="block">
+          <span className="text-xs text-zinc-400">API Format</span>
+          <select
+            value={fields.api_format}
+            onChange={(e) => set('api_format', e.target.value)}
+            className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+          >
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+          </select>
+        </label>
+
+        <label className="block">
+          <span className="text-xs text-zinc-400">Timeout (ms)</span>
+          <input
+            type="number"
+            value={fields.timeout_ms}
+            onChange={(e) => set('timeout_ms', parseInt(e.target.value) || 30000)}
+            className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+          />
+        </label>
+
+        {role === 's2' && (
+          <>
+            <label className="block">
+              <span className="text-xs text-zinc-400">Max Tokens</span>
+              <input
+                type="number"
+                value={fields.max_tokens ?? 4096}
+                onChange={(e) => set('max_tokens', parseInt(e.target.value) || 4096)}
+                className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+              />
+            </label>
+
+            <label className="block">
+              <span className="text-xs text-zinc-400">Degrade Style</span>
+              <select
+                value={fields.degrade_style ?? 'shorten'}
+                onChange={(e) => set('degrade_style', e.target.value)}
+                className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+              >
+                <option value="shorten">Shorten</option>
+                <option value="summarize">Summarize</option>
+                <option value="drop_context">Drop Context</option>
+              </select>
+            </label>
+          </>
+        )}
+
+        <div className="flex items-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onProbe}
+            disabled={probing || !fields.base_url}
+            className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 rounded text-sm transition-colors"
+          >
+            {probing ? 'Probing...' : 'Probe Connection'}
+          </button>
+          {probeResult && (
+            <span className={`text-sm ${probeResult.status === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
+              {probeResult.status === 'ok'
+                ? `Connected (${probeResult.detected_format}${probeResult.models?.length ? `, ${probeResult.models.length} models` : ''})`
+                : probeResult.error ?? 'Probe failed'}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QuickPastePanel({ onParsed }: { onParsed: (result: { base_url?: string; api_key?: string; model?: string; api_format?: ApiFormat }) => void }) {
+  const [text, setText] = useState('');
+  const [parsing, setParsing] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const handleParse = async () => {
+    if (!text.trim()) return;
+    setParsing(true);
+    setParseError(null);
+    try {
+      const res = await apiFetch('/models/parse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (data.status === 'ok' || data.base_url) {
+        onParsed({
+          base_url: data.base_url ?? undefined,
+          api_key: data.api_key ?? undefined,
+          model: data.model ?? undefined,
+          api_format: data.api_format ?? undefined,
+        });
+        setText('');
+      } else {
+        setParseError(data.error ?? 'Parse failed');
+      }
+    } catch (err) {
+      setParseError(err instanceof Error ? err.message : 'Parse failed');
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  return (
+    <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+      <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-3">
+        Quick Paste
+      </h3>
+      <p className="text-xs text-zinc-500 mb-3">
+        Paste a config snippet, API docs, or curl command — fields will be auto-filled.
+      </p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={4}
+        placeholder="e.g. BASE_URL=https://api.openai.com API_KEY=sk-... model=gpt-4o"
+        className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm font-mono resize-y focus:outline-none focus:border-violet-500"
+      />
+      <div className="flex items-center gap-3 mt-2">
+        <button
+          type="button"
+          onClick={handleParse}
+          disabled={parsing || !text.trim()}
+          className="px-4 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm transition-colors"
+        >
+          {parsing ? 'Parsing...' : 'Parse & Fill'}
+        </button>
+        {parseError && <span className="text-sm text-red-400">{parseError}</span>}
+      </div>
+    </div>
+  );
+}
+
+function ModelsTab() {
+  const [s1, setS1] = useState<ModelSectionFields>({ ...DEFAULT_FIELDS });
+  const [s2, setS2] = useState<ModelSectionFields>({ ...DEFAULT_FIELDS, max_tokens: 4096, degrade_style: 'shorten' });
+  const [s1Probing, setS1Probing] = useState(false);
+  const [s2Probing, setS2Probing] = useState(false);
+  const [s1ProbeResult, setS1ProbeResult] = useState<{ status: string; error?: string; detected_format?: string; models?: string[] } | null>(null);
+  const [s2ProbeResult, setS2ProbeResult] = useState<{ status: string; error?: string; detected_format?: string; models?: string[] } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const loadConfig = useCallback(async () => {
+    try {
+      const res = await apiFetch('/config');
+      if (!res.ok) return;
+      const data = await res.json();
+      const cfg = data.data ?? data;
+
+      if (cfg.s1_base_url || cfg.s1_api_key || cfg.s1_model || cfg.s1_api_format) {
+        setS1((prev) => ({
+          ...prev,
+          base_url: cfg.s1_base_url ?? prev.base_url,
+          api_key: cfg.s1_api_key ?? prev.api_key,
+          model: cfg.s1_model ?? prev.model,
+          api_format: cfg.s1_api_format ?? prev.api_format,
+          timeout_ms: cfg.s1_timeout_ms ?? prev.timeout_ms,
+        }));
+      }
+      if (cfg.s2_base_url || cfg.s2_api_key || cfg.s2_model || cfg.s2_api_format) {
+        setS2((prev) => ({
+          ...prev,
+          base_url: cfg.s2_base_url ?? prev.base_url,
+          api_key: cfg.s2_api_key ?? prev.api_key,
+          model: cfg.s2_model ?? prev.model,
+          api_format: cfg.s2_api_format ?? prev.api_format,
+          timeout_ms: cfg.s2_timeout_ms ?? prev.timeout_ms,
+          max_tokens: cfg.s2_max_tokens ?? prev.max_tokens,
+          degrade_style: cfg.s2_degrade_style ?? prev.degrade_style,
+        }));
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadConfig();
+  }, [loadConfig]);
+
+  const probe = async (role: 's1' | 's2') => {
+    const fields = role === 's1' ? s1 : s2;
+    const setProbing = role === 's1' ? setS1Probing : setS2Probing;
+    const setResult = role === 's1' ? setS1ProbeResult : setS2ProbeResult;
+
+    setProbing(true);
+    setResult(null);
+    try {
+      const res = await apiFetch('/models/probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_url: fields.base_url, api_key: fields.api_key }),
+      });
+      const data = await res.json();
+      setResult(data);
+    } catch (err) {
+      setResult({ status: 'error', error: err instanceof Error ? err.message : 'Probe failed' });
+    } finally {
+      setProbing(false);
+    }
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setSaveMsg(null);
+    try {
+      const config: Record<string, unknown> = {
+        s1_base_url: s1.base_url || undefined,
+        s1_api_key: s1.api_key || undefined,
+        s1_model: s1.model || undefined,
+        s1_api_format: s1.api_format,
+        s1_timeout_ms: s1.timeout_ms,
+        s2_base_url: s2.base_url || undefined,
+        s2_api_key: s2.api_key || undefined,
+        s2_model: s2.model || undefined,
+        s2_api_format: s2.api_format,
+        s2_timeout_ms: s2.timeout_ms,
+        s2_max_tokens: s2.max_tokens,
+        s2_degrade_style: s2.degrade_style,
+      };
+      const res = await apiFetch('/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(config),
+      });
+      if (res.ok) {
+        setSaveMsg('Saved');
+        setTimeout(() => setSaveMsg(null), 2000);
+      } else {
+        const data = await res.json().catch(() => null);
+        setSaveMsg(data?.error ?? 'Save failed');
+      }
+    } catch (err) {
+      setSaveMsg(err instanceof Error ? err.message : 'Save failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleQuickPaste = (result: { base_url?: string; api_key?: string; model?: string; api_format?: ApiFormat }) => {
+    // Apply to S1 first, if S1 already populated then apply to S2
+    const target = s1.base_url ? setS2 : setS1;
+    target((prev) => ({
+      ...prev,
+      base_url: result.base_url ?? prev.base_url,
+      api_key: result.api_key ?? prev.api_key,
+      model: result.model ?? prev.model,
+      api_format: result.api_format ?? prev.api_format,
+    }));
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="bg-zinc-900 rounded-lg border border-zinc-800 p-5 h-40" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <QuickPastePanel onParsed={handleQuickPaste} />
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <ModelSection
+          role="s1"
+          fields={s1}
+          onChange={setS1}
+          onProbe={() => probe('s1')}
+          probing={s1Probing}
+          probeResult={s1ProbeResult}
+        />
+        <ModelSection
+          role="s2"
+          fields={s2}
+          onChange={setS2}
+          onProbe={() => probe('s2')}
+          probing={s2Probing}
+          probeResult={s2ProbeResult}
+        />
+      </div>
+
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="px-6 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm font-medium transition-colors"
+        >
+          {saving ? 'Saving...' : 'Save Configuration'}
+        </button>
+        {saveMsg && (
+          <span className={`text-sm ${saveMsg === 'Saved' ? 'text-green-400' : 'text-red-400'}`}>
+            {saveMsg}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Assets Tab ----------
+
+const REQUIRED_ZIP_FILES = [
+  'IDENTITY.md',
+  'SOUL.md',
+  'emotion_state.md',
+  'IMPULSE.md',
+  'internal/card-data.json',
+];
+
+interface CardEntry {
+  id: string;
+  name: string;
+  file: string;
+  detected_language: string;
+  wi_count: number;
+  active: boolean;
+  imported_at: string;
+}
+
+interface CardDetail extends CardEntry {
+  files: {
+    identity: string | null;
+    soul: string | null;
+    memory: string | null;
+    impulse: string | null;
+    emotion_state: string | null;
+    card_data: Record<string, unknown> | null;
+    greetings: string[];
+  };
+}
+
+function AssetsTab() {
+  const [cards, setCards] = useState<CardEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMsg, setUploadMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [zipWarnings, setZipWarnings] = useState<string[] | null>(null);
+  const [activating, setActivating] = useState<string | null>(null);
+  const [selectedCard, setSelectedCard] = useState<CardDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadCards = useCallback(async () => {
+    try {
+      const res = await apiFetch('/cards');
+      if (res.ok) {
+        const data = await res.json();
+        setCards(data.cards ?? []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadCards();
+  }, [loadCards]);
+
+  const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setUploadMsg(null);
+    setZipWarnings(null);
+
+    // Client-side zip validation
+    if (file.name.endsWith('.zip')) {
+      try {
+        const zip = await JSZip.loadAsync(file);
+        const filenames = Object.keys(zip.files);
+        const missing = REQUIRED_ZIP_FILES.filter(
+          (req) => !filenames.some((f) => f === req || f.endsWith('/' + req))
+        );
+        if (missing.length > 0) {
+          setZipWarnings(missing);
+        }
+      } catch {
+        setUploadMsg({ type: 'err', text: 'Failed to read zip file' });
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        return;
+      }
+    }
+
+    // Upload
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('card', file);
+      const res = await apiFetch('/cards/upload', {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setUploadMsg({ type: 'ok', text: `Imported "${data.card?.name ?? file.name}"` });
+        loadCards();
+      } else {
+        setUploadMsg({ type: 'err', text: data.error ?? 'Upload failed' });
+      }
+    } catch (err) {
+      setUploadMsg({ type: 'err', text: err instanceof Error ? err.message : 'Upload failed' });
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleActivate = async (card: CardEntry) => {
+    setActivating(card.id);
+    try {
+      const res = await apiFetch(`/cards/${card.id}/activate`, { method: 'POST' });
+      if (res.ok) {
+        loadCards();
+        setUploadMsg({ type: 'ok', text: `Activated "${card.name}"` });
+      } else {
+        const data = await res.json().catch(() => null);
+        setUploadMsg({ type: 'err', text: data?.error ?? 'Activation failed' });
+      }
+    } catch (err) {
+      setUploadMsg({ type: 'err', text: err instanceof Error ? err.message : 'Activation failed' });
+    } finally {
+      setActivating(null);
+    }
+  };
+
+  const handleCardClick = async (card: CardEntry) => {
+    if (selectedCard?.id === card.id) {
+      setSelectedCard(null);
+      return;
+    }
+    setLoadingDetail(true);
+    try {
+      const res = await apiFetch(`/cards/${card.id}`);
+      if (res.ok) {
+        setSelectedCard(await res.json());
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        {[1, 2].map((i) => (
+          <div key={i} className="bg-zinc-900 rounded-lg border border-zinc-800 p-5 h-24" />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Character Cards Section */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider">
+            Character Cards
+          </h3>
+          <label className="px-4 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm cursor-pointer transition-colors">
+            {uploading ? 'Uploading...' : 'Upload Card'}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".png,.json,.zip"
+              onChange={handleFileSelect}
+              disabled={uploading}
+              className="hidden"
+            />
+          </label>
+        </div>
+
+        {zipWarnings && (
+          <div className="mb-3 p-3 bg-yellow-900/30 border border-yellow-700/50 rounded text-sm text-yellow-300">
+            <p className="font-medium mb-1">Missing required files in zip:</p>
+            <ul className="list-disc list-inside text-xs space-y-0.5">
+              {zipWarnings.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {uploadMsg && (
+          <div className={`mb-3 text-sm ${uploadMsg.type === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
+            {uploadMsg.text}
+          </div>
+        )}
+
+        {cards.length === 0 ? (
+          <p className="text-zinc-500 text-sm">No cards imported yet. Upload a .png, .json, or .zip card file.</p>
+        ) : (
+          <div className="space-y-2">
+            {cards.map((card) => (
+              <div key={card.id}>
+                <div className={`flex items-center justify-between p-3 rounded border transition-colors ${
+                  card.active
+                    ? 'bg-violet-900/20 border-violet-700/50'
+                    : 'bg-zinc-800/50 border-zinc-700/50 hover:border-zinc-600'
+                }`}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <button
+                      onClick={() => handleCardClick(card)}
+                      className="text-sm font-medium text-left truncate hover:text-violet-400 transition-colors"
+                    >
+                      {card.name}
+                    </button>
+                    {card.active && (
+                      <span className="text-xs px-2 py-0.5 bg-violet-600/40 text-violet-300 rounded shrink-0">
+                        Active
+                      </span>
+                    )}
+                    <span className="text-xs text-zinc-500 shrink-0">
+                      {card.wi_count} WI · {card.detected_language}
+                    </span>
+                  </div>
+                  {!card.active && (
+                    <button
+                      onClick={() => handleActivate(card)}
+                      disabled={activating === card.id}
+                      className="px-3 py-1 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 rounded text-xs transition-colors shrink-0"
+                    >
+                      {activating === card.id ? 'Activating...' : 'Activate'}
+                    </button>
+                  )}
+                </div>
+
+                {/* Detail panel */}
+                {selectedCard?.id === card.id && (
+                  <div className="mt-1 p-4 bg-zinc-800/70 rounded border border-zinc-700/50 space-y-3">
+                    {loadingDetail ? (
+                      <div className="animate-pulse h-20 bg-zinc-700/30 rounded" />
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                          <span className="text-zinc-500">Name</span>
+                          <span>{selectedCard.name}</span>
+                          <span className="text-zinc-500">Language</span>
+                          <span>{selectedCard.detected_language}</span>
+                          <span className="text-zinc-500">WI Count</span>
+                          <span>{selectedCard.wi_count}</span>
+                          <span className="text-zinc-500">Imported</span>
+                          <span>{new Date(selectedCard.imported_at).toLocaleString()}</span>
+                        </div>
+
+                        {selectedCard.files.identity && (
+                          <details className="text-xs">
+                            <summary className="text-zinc-400 cursor-pointer hover:text-zinc-300">
+                              IDENTITY.md
+                            </summary>
+                            <pre className="mt-1 p-2 bg-zinc-900 rounded overflow-auto max-h-40 whitespace-pre-wrap text-zinc-300">
+                              {selectedCard.files.identity}
+                            </pre>
+                          </details>
+                        )}
+
+                        {selectedCard.files.soul && (
+                          <details className="text-xs">
+                            <summary className="text-zinc-400 cursor-pointer hover:text-zinc-300">
+                              SOUL.md
+                            </summary>
+                            <pre className="mt-1 p-2 bg-zinc-900 rounded overflow-auto max-h-40 whitespace-pre-wrap text-zinc-300">
+                              {selectedCard.files.soul}
+                            </pre>
+                          </details>
+                        )}
+
+                        {selectedCard.files.impulse && (
+                          <details className="text-xs">
+                            <summary className="text-zinc-400 cursor-pointer hover:text-zinc-300">
+                              IMPULSE.md
+                            </summary>
+                            <pre className="mt-1 p-2 bg-zinc-900 rounded overflow-auto max-h-40 whitespace-pre-wrap text-zinc-300">
+                              {selectedCard.files.impulse}
+                            </pre>
+                          </details>
+                        )}
+
+                        {selectedCard.files.emotion_state && (
+                          <details className="text-xs">
+                            <summary className="text-zinc-400 cursor-pointer hover:text-zinc-300">
+                              emotion_state.md
+                            </summary>
+                            <pre className="mt-1 p-2 bg-zinc-900 rounded overflow-auto max-h-40 whitespace-pre-wrap text-zinc-300">
+                              {selectedCard.files.emotion_state}
+                            </pre>
+                          </details>
+                        )}
+
+                        {selectedCard.files.card_data && (
+                          <details className="text-xs">
+                            <summary className="text-zinc-400 cursor-pointer hover:text-zinc-300">
+                              card-data.json
+                            </summary>
+                            <pre className="mt-1 p-2 bg-zinc-900 rounded overflow-auto max-h-40 whitespace-pre-wrap text-zinc-300">
+                              {JSON.stringify(selectedCard.files.card_data, null, 2)}
+                            </pre>
+                          </details>
+                        )}
+
+                        {selectedCard.files.greetings.length > 0 && (
+                          <details className="text-xs">
+                            <summary className="text-zinc-400 cursor-pointer hover:text-zinc-300">
+                              Greetings ({selectedCard.files.greetings.length})
+                            </summary>
+                            <div className="mt-1 space-y-1">
+                              {selectedCard.files.greetings.map((g, i) => (
+                                <p key={i} className="p-2 bg-zinc-900 rounded text-zinc-300 whitespace-pre-wrap">
+                                  {g}
+                                </p>
+                              ))}
+                            </div>
+                          </details>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Worldbooks Section - placeholder for US-012 */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-2">
+          Worldbooks
+        </h3>
+        <p className="text-zinc-500 text-sm">Coming soon</p>
+      </div>
+
+      {/* Presets Section - placeholder for US-012 */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-2">
+          Presets
+        </h3>
+        <p className="text-zinc-500 text-sm">Coming soon</p>
+      </div>
+    </div>
+  );
+}
+
+function PlaceholderTab({ name }: { name: string }) {
+  return (
+    <div className="text-zinc-500 py-8 text-center">
+      {name} tab — coming soon
+    </div>
+  );
+}
+
+// ---------- Main Setup Component ----------
+
+export function Setup() {
+  const [activeTab, setActiveTab] = useState<Tab>('Models');
+
+  return (
+    <div className="p-6">
+      <h1 className="text-2xl font-bold mb-4">Configuration</h1>
+
+      {/* Tab bar */}
+      <div className="flex border-b border-zinc-800 mb-6">
+        {TABS.map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px ${
+              activeTab === tab
+                ? 'border-violet-500 text-white font-medium'
+                : 'border-transparent text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      {activeTab === 'Models' && <ModelsTab />}
+      {activeTab === 'Assets' && <AssetsTab />}
+      {activeTab === 'Behavior Params' && <PlaceholderTab name="Behavior Params" />}
+      {activeTab === 'Advanced' && <PlaceholderTab name="Advanced" />}
+    </div>
+  );
+}

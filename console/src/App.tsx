@@ -3,10 +3,7 @@ import { useAuthStore } from './store/auth';
 import { LoginPage } from './pages/Login';
 import { AppLayout } from './components/AppLayout';
 import { Dashboard } from './pages/Dashboard';
-
-function Setup() {
-  return <div className="p-6"><h1 className="text-2xl font-bold">Configuration</h1></div>;
-}
+import { Setup } from './pages/Setup';
 
 function Chat() {
   return <div className="p-6"><h1 className="text-2xl font-bold">Chat</h1></div>;
