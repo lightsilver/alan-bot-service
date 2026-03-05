@@ -11,13 +11,18 @@
  *   ja: "[Xs前に:] msg1\n[続けて:] msg2"
  */
 
-import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
+import type {
+  CoordinatorEvent,
+  ActionList,
+  PipelineRunHooks,
+} from '../coordinator/types.js';
 
 interface PendingMessage {
   event: CoordinatorEvent;
   receivedAt: number;
   resolve: (result: ActionList) => void;
   reject: (err: Error) => void;
+  hooks?: PipelineRunHooks;
 }
 
 export class MessageInbox {
@@ -25,10 +30,16 @@ export class MessageInbox {
   private processing = false;
   private mergeWindowMs: number;
   private language: 'zh' | 'en' | 'ja';
-  private runPipeline: (event: CoordinatorEvent) => Promise<ActionList>;
+  private runPipeline: (
+    event: CoordinatorEvent,
+    hooks?: PipelineRunHooks
+  ) => Promise<ActionList>;
 
   constructor(
-    runPipeline: (event: CoordinatorEvent) => Promise<ActionList>,
+    runPipeline: (
+      event: CoordinatorEvent,
+      hooks?: PipelineRunHooks
+    ) => Promise<ActionList>,
     options: { mergeWindowMs?: number; language?: 'zh' | 'en' | 'ja' } = {},
   ) {
     this.runPipeline = runPipeline;
@@ -41,28 +52,52 @@ export class MessageInbox {
    * If the pipeline is busy, queues the message and returns a promise that
    * resolves when the merged batch completes.
    */
-  async submit(event: CoordinatorEvent): Promise<ActionList> {
+  async submit(
+    event: CoordinatorEvent,
+    hooks?: PipelineRunHooks
+  ): Promise<ActionList> {
     if (!this.processing) {
-      return this.processImmediate(event);
+      return this.processImmediate(event, hooks);
     }
 
     // Pipeline is busy — queue this message
     return new Promise<ActionList>((resolve, reject) => {
-      this.pending.push({ event, receivedAt: Date.now(), resolve, reject });
+      this.pending.push({
+        event,
+        receivedAt: Date.now(),
+        resolve,
+        reject,
+        hooks,
+      });
     });
   }
 
-  private async processImmediate(event: CoordinatorEvent): Promise<ActionList> {
+  private async processImmediate(
+    event: CoordinatorEvent,
+    hooks?: PipelineRunHooks
+  ): Promise<ActionList> {
     this.processing = true;
     try {
-      const result = await this.runPipeline(event);
+      const result = await this.runPipeline(event, hooks);
 
-      // After pipeline completes, check for accumulated messages
-      await this.drainPending();
-
+      // Keep queue processing in the background so the first caller is not
+      // blocked by follow-up merged batches.
+      void this.drainPending()
+        .catch((err) => {
+          console.error('[message-inbox] failed to drain pending queue:', err);
+        })
+        .finally(() => {
+          this.processing = false;
+        });
       return result;
-    } finally {
+    } catch (err) {
+      // If the immediate run failed, reject queued callers for this cycle.
+      const pending = this.pending.splice(0);
+      for (const item of pending) {
+        item.reject(err instanceof Error ? err : new Error(String(err)));
+      }
       this.processing = false;
+      throw err;
     }
   }
 
@@ -78,9 +113,10 @@ export class MessageInbox {
 
     // Merge into a single event
     const mergedEvent = this.mergeEvents(batch);
+    const mergedHooks = this.mergeHooks(batch.map((item) => item.hooks));
 
     try {
-      const result = await this.runPipeline(mergedEvent);
+      const result = await this.runPipeline(mergedEvent, mergedHooks);
       // Tag the result with merge count
       result.merged_messages = batch.length;
 
@@ -148,6 +184,31 @@ export class MessageInbox {
 
   private sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  private mergeHooks(hooks: Array<PipelineRunHooks | undefined>): PipelineRunHooks | undefined {
+    const chunkHandlers = hooks
+      .map((hook) => hook?.onSystem2Chunk)
+      .filter(
+        (
+          fn,
+        ): fn is NonNullable<PipelineRunHooks['onSystem2Chunk']> =>
+          typeof fn === 'function'
+      );
+
+    if (chunkHandlers.length === 0) return undefined;
+
+    return {
+      onSystem2Chunk: async (chunk) => {
+        for (const onChunk of chunkHandlers) {
+          try {
+            await onChunk(chunk);
+          } catch (err) {
+            console.warn('[message-inbox] onSystem2Chunk hook failed:', err);
+          }
+        }
+      },
+    };
   }
 
   /** For testing: current queue depth. */

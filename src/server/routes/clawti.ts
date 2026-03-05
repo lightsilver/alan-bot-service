@@ -16,6 +16,7 @@ import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { ClawtiEngine } from '../../storage/pg/clawti-engine.js';
 import { clawtiQueryOne } from '../../storage/pg/clawti-pool.js';
+import { MessageInbox } from '../message-inbox.js';
 
 function safeCompare(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -69,6 +70,33 @@ async function resolveWorkspaceKey(
 export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
   const app = new Hono();
   const serviceKey = process.env.CLAWTI_SERVICE_KEY ?? process.env.ALAN_SERVICE_KEY ?? '';
+  const inboxes = new Map<string, MessageInbox>();
+  const rawMergeWindowMs = Number(process.env.CLAWTI_MERGE_WINDOW_MS ?? '2000');
+  const mergeWindowMs = Number.isFinite(rawMergeWindowMs) && rawMergeWindowMs >= 0
+    ? rawMergeWindowMs
+    : 2000;
+  const mergeLanguage =
+    process.env.CLAWTI_MERGE_LANGUAGE === 'en'
+      ? 'en'
+      : process.env.CLAWTI_MERGE_LANGUAGE === 'ja'
+        ? 'ja'
+        : 'zh';
+
+  const getInbox = (workspaceKey: string, userId: string): MessageInbox => {
+    const key = `${workspaceKey}:${userId}`;
+    const existing = inboxes.get(key);
+    if (existing) return existing;
+
+    const inbox = new MessageInbox(
+      (event, hooks) => clawtiEngine.run(workspaceKey, event, userId, hooks),
+      {
+        mergeWindowMs,
+        language: mergeLanguage,
+      }
+    );
+    inboxes.set(key, inbox);
+    return inbox;
+  };
 
   // Health check — NO auth, registered BEFORE auth middleware
   app.get('/clawti/health', (c) => {
@@ -118,17 +146,22 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
     const { workspaceKey } = resolved;
 
     try {
-      const result = await clawtiEngine.run(workspaceKey, {
+      const inbox = getInbox(workspaceKey, body.user_id);
+      const result = await inbox.submit({
         trigger: 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
-      }, body.user_id);
+      });
 
       return c.json({
         reply: result.reply ?? '',
         decision: result.decision,
         emotion: result.emotion,
         impulse: result.impulse,
+        merged_messages: result.merged_messages ?? 1,
+        segments: result.segments ?? null,
+        delivery_mode: result.delivery_mode ?? null,
+        metrics: result.metrics,
       });
     } catch (err) {
       console.error('[clawti] pipeline error:', err);
@@ -193,16 +226,15 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
       let outputTokens = 0;
       let result: Awaited<ReturnType<ClawtiEngine['run']>> | null = null;
 
-      // 3. Run pipeline and forward real-time S2 deltas while it executes.
+      // 3. Run pipeline via MessageInbox and forward real-time S2 deltas while it executes.
       try {
-        result = await clawtiEngine.run(
-          workspaceKey,
+        const inbox = getInbox(workspaceKey, body.user_id);
+        result = await inbox.submit(
           {
             trigger: 'user_message',
             content: body.message,
             timestamp: body.timestamp ?? new Date().toISOString(),
           },
-          body.user_id,
           {
             onSystem2Chunk: async (chunk) => {
               if (chunk.type === 'text_delta' && chunk.text) {
@@ -283,6 +315,9 @@ export function clawtiRoutes(clawtiEngine: ClawtiEngine) {
           type: 'message_delta',
           delta: { stop_reason: 'end_turn', stop_sequence: null },
           usage: { output_tokens: outputTokens },
+          merged_messages: result?.merged_messages ?? 1,
+          delivery_mode: result?.delivery_mode ?? null,
+          segments: result?.segments ?? null,
         }),
       });
 
