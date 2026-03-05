@@ -2,10 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './store/auth';
 import { LoginPage } from './pages/Login';
 import { AppLayout } from './components/AppLayout';
-
-function Dashboard() {
-  return <div className="p-6"><h1 className="text-2xl font-bold">Dashboard</h1></div>;
-}
+import { Dashboard } from './pages/Dashboard';
 
 function Setup() {
   return <div className="p-6"><h1 className="text-2xl font-bold">Configuration</h1></div>;
