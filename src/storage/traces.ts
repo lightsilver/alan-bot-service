@@ -16,6 +16,37 @@ export interface TraceWIScore {
   combined: number;
 }
 
+/** Max size (in bytes) for any single prompt field in a trace record. */
+const MAX_PROMPT_BYTES = 100_000;
+
+function truncatePrompt(value: TracePromptMessages): TracePromptMessages {
+  const json = JSON.stringify(value);
+  if (json.length <= MAX_PROMPT_BYTES) return value;
+  // Truncate the system prompt and message contents individually
+  const truncated: TracePromptMessages = {
+    system: value.system.length > MAX_PROMPT_BYTES / 2
+      ? value.system.slice(0, MAX_PROMPT_BYTES / 2) + '...[TRUNCATED]'
+      : value.system,
+    messages: value.messages.map(m => ({
+      role: m.role,
+      content: m.content.length > MAX_PROMPT_BYTES / 4
+        ? m.content.slice(0, MAX_PROMPT_BYTES / 4) + '...[TRUNCATED]'
+        : m.content,
+    })),
+  };
+  return truncated;
+}
+
+function truncateString(value: string): string {
+  if (value.length <= MAX_PROMPT_BYTES) return value;
+  return value.slice(0, MAX_PROMPT_BYTES) + '...[TRUNCATED]';
+}
+
+export interface TracePromptMessages {
+  system: string;
+  messages: Array<{ role: string; content: string }>;
+}
+
 export interface PipelineTraceRecord {
   trace_id: string;
   timestamp: string;
@@ -31,6 +62,12 @@ export interface PipelineTraceRecord {
   emotion_before: EmotionSnapshot;
   emotion_after: EmotionSnapshot;
   system1_output_raw: System1Output;
+  /** Full S1 input prompt (system + messages) */
+  s1_input?: TracePromptMessages;
+  /** Full S2 input prompt (system + messages) */
+  s2_input?: TracePromptMessages;
+  /** Full S2 output (raw reply text) */
+  s2_output?: string;
   wi: {
     total_entries: number;
     candidate_ids: string[];
@@ -57,7 +94,12 @@ export class TraceWriter {
 
   write(record: PipelineTraceRecord): void {
     fs.mkdirSync(this.internalDir, { recursive: true });
-    fs.appendFileSync(this.traceFilePath, `${JSON.stringify(record)}\n`);
+    // Truncate large prompt fields to keep trace storage reasonable
+    const toWrite = { ...record };
+    if (toWrite.s1_input) toWrite.s1_input = truncatePrompt(toWrite.s1_input);
+    if (toWrite.s2_input) toWrite.s2_input = truncatePrompt(toWrite.s2_input);
+    if (toWrite.s2_output) toWrite.s2_output = truncateString(toWrite.s2_output);
+    fs.appendFileSync(this.traceFilePath, `${JSON.stringify(toWrite)}\n`);
   }
 
   getRecent(n: number): PipelineTraceRecord[] {

@@ -22,6 +22,7 @@ import { S2Queue } from './s2-queue.js';
 import { MemoryQueue } from './memory-queue.js';
 import { callSystem1 } from './system1/client.js';
 import type { System1Config } from './system1/client.js';
+import { buildSystem1Prompt } from './system1/prompt.js';
 import { callSystem2 } from './system2/client.js';
 import type { System2Config } from './system2/types.js';
 import { updateEmotion, makeEmotionState, makeDefaultHalfLife } from '../emotion/calculator.js';
@@ -309,6 +310,23 @@ export class Pipeline {
     const candidates = preFilter(event.content, queryEmbedding, allWI, this.config.wi_weights);
     const wiCandidateIds = candidates.map(c => c.id);
 
+    // Capture S1 input prompt for trace storage
+    const s1PromptForTrace = buildSystem1Prompt({
+      characterFilter: identityMd,
+      emotionState: emotionBefore.current,
+      eventContent: event.content,
+      triggerType: event.trigger,
+      wiCandidates: wiCandidateSummaries,
+      language: this.config.character_language,
+      previousImpulse: impulseMd || null,
+      customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
+        name,
+        current: customStateBefore[name],
+        baseline: cfg.baseline,
+        range: cfg.range,
+      })),
+    });
+
     // Phase 1: Sanitize S1 impulse_narrative — replace absolute-ban words with [...]
     const s1Sanitized = sanitizeS1Output(
       system1Output.impulse_narrative,
@@ -468,6 +486,7 @@ export class Pipeline {
     let s2StreamChunks: import('./system2/types.js').System2StreamChunk[] = [];
     let s2BannedWordHits = 0;
     let s2BannedWordsFound: string[] = [];
+    let assembled: { system: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> } | undefined;
 
     if (decision === 'reply') {
       // WI final activation — combine all 4 signals and apply threshold
@@ -549,7 +568,7 @@ export class Pipeline {
         ? prevReinforcements.join('\n')
         : undefined;
 
-      // Social context was pre-fetched in parallel with S1
+      // Social context was pre-fetched in parallel with S1.
       const socialContext = prefetchedSocial;
 
       const memoryContext = this.structuredMemoryStore?.getPromptContext();
@@ -558,7 +577,7 @@ export class Pipeline {
         this.config.character_language,
       );
 
-      const assembled = assemble({
+      assembled = assemble({
         systemPrompt: cardData?.system_prompt ?? '',
         soulMd,
         mesExample: cardData?.mes_example ?? '',
@@ -648,7 +667,7 @@ export class Pipeline {
         let s2FirstTokenMs: number | null = null;
         try {
           const s2Result = await this.s2Queue.enqueue(async () => {
-            return callSystem2(assembled, s2Config);
+            return callSystem2(assembled!, s2Config);
           });
 
           // Consume stream to get full text, collect usage, buffer chunks for SSE passthrough
@@ -773,6 +792,9 @@ export class Pipeline {
       emotion_before: emotionBefore,
       emotion_after: newSnapshot,
       system1_output_raw: system1Output,
+      s1_input: s1PromptForTrace,
+      s2_input: assembled ? { system: assembled.system, messages: assembled.messages } : undefined,
+      s2_output: reply ?? undefined,
       wi: {
         total_entries: allWI.length,
         candidate_ids: wiCandidateIds,

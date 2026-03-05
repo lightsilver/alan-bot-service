@@ -21,6 +21,6 @@
 - [x] US-019: Build Trace detail page - S1/S2 prompts and overview
 - [x] US-020: Build Trace detail page - decision chain, WI explain, metrics
 - [x] US-021: Build Logs page with export
-- [ ] US-022: Ensure full S1/S2 prompts are stored in trace records
+- [x] US-022: Ensure full S1/S2 prompts are stored in trace records
 - [ ] US-023: Add zip workspace upload support to card upload endpoint
 - [ ] US-024: End-to-end smoke test: login -> setup -> chat -> trace
