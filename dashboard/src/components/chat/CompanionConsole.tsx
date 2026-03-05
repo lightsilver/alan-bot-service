@@ -9,11 +9,13 @@ import {
   getMemoryExtractionInfo,
   getProactiveMessages,
   getProactiveStatus,
+  getReplyTestMode,
   markProactiveMessageRead,
   muteProactiveMessage,
   reloadMemoryExtractionProfile,
   setGoalMission,
   setMemoryCommitmentStatus,
+  setReplyTestMode,
   updateGoalConfig,
   validateGoalConfig,
 } from '@/lib/api';
@@ -26,6 +28,7 @@ import type {
   MemoryExtractionProfile,
   ProactiveMessage,
   ProactiveStatus,
+  ReplyTestMode,
 } from '@/lib/types';
 import { timeAgo } from '@/lib/utils';
 
@@ -253,6 +256,10 @@ export function CompanionConsole() {
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [primaryGoalId, setPrimaryGoalId] = useState('');
   const [secondaryGoalId, setSecondaryGoalId] = useState('');
+  const [replyMode, setReplyMode] = useState<ReplyTestMode>('normal');
+  const [cannedReplyText, setCannedReplyText] = useState(
+    '[TestMode] 我在，继续说。',
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -260,13 +267,14 @@ export function CompanionConsole() {
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [statusData, goalData, messageData, commitmentData, profileData, goalConfigData] = await Promise.all([
+      const [statusData, goalData, messageData, commitmentData, profileData, goalConfigData, replyModeData] = await Promise.all([
         getProactiveStatus(),
         getGoalState(),
         getProactiveMessages({ limit: 5 }),
         getMemoryCommitments({ status: 'open', limit: 5 }),
         getMemoryExtractionInfo(),
         getGoalConfig(),
+        getReplyTestMode(),
       ]);
       setStatus(statusData);
       setGoalState(goalData);
@@ -284,6 +292,10 @@ export function CompanionConsole() {
         setGoalConfigWarnings([]);
         setGoalConfigValidation(null);
         setGoalConfigDiffSummary(makeEmptyGoalConfigDiffGroups());
+      }
+      setReplyMode(replyModeData.mode);
+      if (replyModeData.canned_text) {
+        setCannedReplyText(replyModeData.canned_text);
       }
       setError(null);
     } catch (err) {
@@ -414,6 +426,25 @@ export function CompanionConsole() {
       setBusy(null);
     }
   }, [load]);
+
+  const handleApplyReplyMode = useCallback(async () => {
+    setBusy('testing:reply-mode');
+    try {
+      const payload = replyMode === 'force_canned'
+        ? { mode: replyMode, canned_text: cannedReplyText }
+        : { mode: replyMode };
+      const next = await setReplyTestMode(payload);
+      setReplyMode(next.mode);
+      if (next.canned_text) {
+        setCannedReplyText(next.canned_text);
+      }
+      await load(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update reply test mode');
+    } finally {
+      setBusy(null);
+    }
+  }, [cannedReplyText, load, replyMode]);
 
   const handleReloadGoalConfig = useCallback(async () => {
     setBusy('goals:reload-config');
@@ -754,6 +785,46 @@ export function CompanionConsole() {
         <pre className="max-h-44 overflow-auto whitespace-pre-wrap rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-2 text-[11px] text-[var(--text-muted)]">
           {goalPromptPreview}
         </pre>
+      </div>
+
+      <div className="space-y-2">
+        <div className="text-xs font-medium text-[var(--text)]">
+          Reply test mode
+        </div>
+        <div className="text-xs text-[var(--text-muted)]">
+          For QA only. `force_reply` disables ignore/hesitate. `force_canned`
+          always returns fixed text even if LLM times out.
+        </div>
+        <select
+          value={replyMode}
+          onChange={(event) => setReplyMode(event.target.value as ReplyTestMode)}
+          className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)]"
+          disabled={busy !== null}
+        >
+          <option value="normal">normal</option>
+          <option value="force_reply">force_reply (real model)</option>
+          <option value="force_canned">force_canned (guaranteed text)</option>
+        </select>
+        {replyMode === 'force_canned' && (
+          <input
+            type="text"
+            value={cannedReplyText}
+            onChange={(event) => setCannedReplyText(event.target.value)}
+            placeholder="canned reply text"
+            className="w-full rounded border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--text-muted)]"
+            disabled={busy !== null}
+          />
+        )}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-xs px-2 py-1 rounded border border-[var(--border)] hover:bg-[var(--bg-elevated)] disabled:opacity-50"
+            onClick={() => void handleApplyReplyMode()}
+            disabled={busy !== null}
+          >
+            Apply reply mode
+          </button>
+        </div>
       </div>
 
       <div className="space-y-2">

@@ -369,6 +369,19 @@ export interface ProactiveStatus {
   unreadCount: number;
 }
 
+export type ReplyTestMode = 'normal' | 'force_reply' | 'force_canned';
+
+export interface ReplyTestModeState {
+  status: 'ok';
+  mode: ReplyTestMode;
+  canned_text: string | null;
+  faults: {
+    enabled: boolean;
+    force_decision: 'reply' | 'hesitate' | 'suppress' | null;
+    force_reply_text: string | null;
+  };
+}
+
 export type GoalSource = 'baseline' | 'mission';
 
 export interface GoalStack {

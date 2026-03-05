@@ -1,0 +1,22 @@
+{
+  "template_id": "reengage_mode",
+  "cooldown_hours_by_type": {
+    "emotion": 0.5,
+    "idle": 1,
+    "night_checkin": 2,
+    "commitment_due": 0.5
+  },
+  "quiet_hours": {
+    "enabled": false,
+    "start_hour": 23,
+    "end_hour": 7,
+    "urgent_confidence": 0.75,
+    "allow_types": [
+      "emotion",
+      "idle",
+      "night_checkin",
+      "commitment_due"
+    ]
+  },
+  "updated_at": "2026-03-05T12:10:00.000Z"
+}

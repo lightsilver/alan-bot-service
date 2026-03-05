@@ -1,0 +1,30 @@
+{
+  "behavioral_engine": {
+    "schema_version": "1.0",
+    "emotion_baseline": {
+      "joy": 0.28,
+      "sadness": 0.32,
+      "anger": 0.34,
+      "anxiety": 0.48,
+      "longing": 0.68,
+      "trust": 0.36
+    },
+    "sensitivity": {
+      "joy": 0.9,
+      "sadness": 1.0,
+      "anger": 0.85,
+      "anxiety": 1.0,
+      "longing": 1.2,
+      "trust": 1.15
+    },
+    "thresholds": {
+      "fire": 0.28,
+      "suppress_ceiling": 0.18
+    }
+  },
+  "goal_system": {
+    "baseline": {
+      "primary_goal_id": "user_delight"
+    }
+  }
+}
