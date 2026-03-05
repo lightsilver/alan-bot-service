@@ -5,7 +5,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import AdmZip from 'adm-zip';
 import { Hono } from 'hono';
 import { importCard, buildEmotionBaseline } from '../../card-import/index.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
@@ -106,6 +108,113 @@ function resetCharacterSessionState(
   );
 }
 
+const ZIP_REQUIRED_FILES = [
+  'IDENTITY.md',
+  'SOUL.md',
+  'emotion_state.md',
+  'IMPULSE.md',
+  'internal/card-data.json',
+];
+
+async function handleZipUpload(
+  c: import('hono').Context,
+  engine: AlanEngine,
+  workspace: string,
+  filename: string,
+  buffer: Buffer,
+) {
+  const tmpDir = path.join(os.tmpdir(), `alan-zip-${randomUUID()}`);
+  fs.mkdirSync(tmpDir, { recursive: true });
+
+  try {
+    const zip = new AdmZip(buffer);
+    zip.extractAllTo(tmpDir, true);
+
+    // Check for required files
+    const present: string[] = [];
+    const missing: string[] = [];
+    for (const required of ZIP_REQUIRED_FILES) {
+      if (fs.existsSync(path.join(tmpDir, required))) {
+        present.push(required);
+      } else {
+        missing.push(required);
+      }
+    }
+
+    // Copy extracted files into workspace (overwriting existing)
+    copyDirRecursive(tmpDir, workspace);
+
+    // Try to read card name from card-data.json
+    let cardName = filename.replace(/\.zip$/i, '');
+    const cardDataPath = path.join(workspace, 'internal', 'card-data.json');
+    if (fs.existsSync(cardDataPath)) {
+      try {
+        const cardData = JSON.parse(fs.readFileSync(cardDataPath, 'utf-8'));
+        if (cardData.character_name) cardName = cardData.character_name;
+      } catch { /* ignore */ }
+    }
+
+    // Register in manifest
+    const id = randomUUID();
+    const manifest = loadManifest(workspace);
+    for (const card of manifest.cards) card.active = false;
+    manifest.cards.push({
+      id,
+      name: cardName,
+      file: `${id}.zip`,
+      detected_language: 'unknown',
+      wi_count: 0,
+      active: true,
+      imported_at: new Date().toISOString(),
+    });
+    saveManifest(workspace, manifest);
+
+    // Save the zip itself for future re-activation
+    const dir = cardsDir(workspace);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${id}.zip`), buffer);
+
+    // Reload engine state
+    engine.pipeline.invalidateCardDataCache();
+    engine.reloadCardRuntime();
+
+    const warnings: string[] = [];
+    if (missing.length > 0) {
+      warnings.push(`Missing required files: ${missing.join(', ')}`);
+    }
+
+    return c.json({
+      status: 'ok',
+      card: { id, name: cardName },
+      zip_import: {
+        files_present: present,
+        files_missing: missing,
+        all_required_present: missing.length === 0,
+        warnings,
+      },
+    }, 201);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return c.json({ error: `Failed to process zip: ${message}` }, 500);
+  } finally {
+    // Clean up temp dir
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function copyDirRecursive(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
 export function cardRoutes(engine: AlanEngine) {
   const app = new Hono();
   const ws = engine.config.workspace_path;
@@ -126,8 +235,15 @@ export function cardRoutes(engine: AlanEngine) {
     }
 
     const ext = path.extname(file.name).toLowerCase();
-    if (ext !== '.png' && ext !== '.json') {
-      return c.json({ error: 'card must be .png or .json' }, 400);
+    if (ext !== '.png' && ext !== '.json' && ext !== '.zip') {
+      return c.json({ error: 'card must be .png, .json, or .zip' }, 400);
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+
+    // Handle zip workspace upload
+    if (ext === '.zip') {
+      return handleZipUpload(c, engine, ws, file.name, buffer);
     }
 
     // Save uploaded file to cards dir
@@ -136,7 +252,6 @@ export function cardRoutes(engine: AlanEngine) {
     const id = randomUUID();
     const savedName = `${id}${ext}`;
     const savedPath = path.join(dir, savedName);
-    const buffer = Buffer.from(await file.arrayBuffer());
     fs.writeFileSync(savedPath, buffer);
 
     try {
