@@ -1202,10 +1202,460 @@ function BehaviorParamsTab() {
   );
 }
 
-function PlaceholderTab({ name }: { name: string }) {
+// ---------- Advanced Tab ----------
+
+type ReplyMode = 'normal' | 'force_reply' | 'force_canned';
+
+interface FaultPreset {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+interface CustomEmotionDef {
+  range: [number, number];
+  baseline: number;
+  projection?: Record<string, number>;
+}
+
+function AdvancedTab() {
+  // Goals state
+  const [primaryGoal, setPrimaryGoal] = useState('');
+  const [secondaryGoal, setSecondaryGoal] = useState('');
+  const [goalsJsonMode, setGoalsJsonMode] = useState(false);
+  const [goalsJson, setGoalsJson] = useState('');
+  const [goalsJsonError, setGoalsJsonError] = useState<string | null>(null);
+  const [goalsSaving, setGoalsSaving] = useState(false);
+  const [goalsMsg, setGoalsMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Reply mode state
+  const [replyMode, setReplyMode] = useState<ReplyMode>('normal');
+  const [cannedText, setCannedText] = useState('');
+  const [replyModeSaving, setReplyModeSaving] = useState(false);
+  const [replyModeMsg, setReplyModeMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Toggles
+  const [companionMode, setCompanionMode] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
+  const [toggleSaving, setToggleSaving] = useState<string | null>(null);
+
+  // Fault injection
+  const [faultPresets, setFaultPresets] = useState<FaultPreset[]>([]);
+  const [selectedPreset, setSelectedPreset] = useState('');
+  const [faultMsg, setFaultMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Custom emotions
+  const [customEmotions, setCustomEmotions] = useState<Record<string, CustomEmotionDef>>({});
+  const [emotionsLoading, setEmotionsLoading] = useState(true);
+
+  // Load initial data
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [goalsRes, replyRes, configRes, presetsRes, emotionsRes] = await Promise.all([
+          apiFetch('/goals/config').catch(() => null),
+          apiFetch('/testing/reply-mode').catch(() => null),
+          apiFetch('/config').catch(() => null),
+          apiFetch('/debug/faults/presets').catch(() => null),
+          apiFetch('/custom-emotions').catch(() => null),
+        ]);
+
+        if (goalsRes?.ok) {
+          const data = await goalsRes.json();
+          if (data.config) {
+            setGoalsJson(JSON.stringify(data.config, null, 2));
+          }
+        }
+
+        if (replyRes?.ok) {
+          const data = await replyRes.json();
+          if (data.mode) setReplyMode(data.mode);
+          if (data.canned_text) setCannedText(data.canned_text);
+        }
+
+        if (configRes?.ok) {
+          const data = await configRes.json();
+          setCompanionMode(!!data.companion_mode);
+          setDebugMode(!!data.debug_mode);
+        }
+
+        if (presetsRes?.ok) {
+          const data = await presetsRes.json();
+          setFaultPresets(data.presets ?? []);
+        }
+
+        if (emotionsRes?.ok) {
+          const data = await emotionsRes.json();
+          setCustomEmotions(data.custom_emotions ?? {});
+        }
+      } catch {
+        // ignore
+      } finally {
+        setEmotionsLoading(false);
+      }
+    };
+    load();
+  }, []);
+
+  const handleGoalsSave = async () => {
+    setGoalsSaving(true);
+    setGoalsMsg(null);
+    try {
+      if (goalsJsonMode) {
+        // Validate JSON first
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(goalsJson);
+        } catch {
+          setGoalsMsg({ type: 'err', text: 'Invalid JSON' });
+          setGoalsSaving(false);
+          return;
+        }
+        const res = await apiFetch('/goals/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ config: parsed }),
+        });
+        if (res.ok) {
+          setGoalsMsg({ type: 'ok', text: 'Goals config saved' });
+        } else {
+          const data = await res.json().catch(() => null);
+          setGoalsMsg({ type: 'err', text: data?.message ?? 'Save failed' });
+        }
+      } else {
+        if (!primaryGoal.trim()) {
+          setGoalsMsg({ type: 'err', text: 'Primary goal ID is required' });
+          setGoalsSaving(false);
+          return;
+        }
+        const res = await apiFetch('/goals/mission', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            primary_goal_id: primaryGoal.trim(),
+            secondary_goal_id: secondaryGoal.trim() || undefined,
+          }),
+        });
+        if (res.ok) {
+          setGoalsMsg({ type: 'ok', text: 'Mission goals set' });
+        } else {
+          const data = await res.json().catch(() => null);
+          setGoalsMsg({ type: 'err', text: data?.message ?? 'Save failed' });
+        }
+      }
+      setTimeout(() => setGoalsMsg(null), 3000);
+    } catch (err) {
+      setGoalsMsg({ type: 'err', text: err instanceof Error ? err.message : 'Save failed' });
+    } finally {
+      setGoalsSaving(false);
+    }
+  };
+
+  const handleReplyModeChange = async (mode: ReplyMode) => {
+    setReplyModeSaving(true);
+    setReplyModeMsg(null);
+    try {
+      const res = await apiFetch('/testing/reply-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode,
+          ...(mode === 'force_canned' ? { canned_text: cannedText || undefined } : {}),
+        }),
+      });
+      if (res.ok) {
+        setReplyMode(mode);
+        setReplyModeMsg({ type: 'ok', text: 'Reply mode updated' });
+      } else {
+        const data = await res.json().catch(() => null);
+        setReplyModeMsg({ type: 'err', text: data?.message ?? 'Update failed' });
+      }
+      setTimeout(() => setReplyModeMsg(null), 3000);
+    } catch (err) {
+      setReplyModeMsg({ type: 'err', text: err instanceof Error ? err.message : 'Failed' });
+    } finally {
+      setReplyModeSaving(false);
+    }
+  };
+
+  const handleToggle = async (key: string, value: boolean) => {
+    setToggleSaving(key);
+    try {
+      const res = await apiFetch('/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: value }),
+      });
+      if (res.ok) {
+        if (key === 'companion_mode') setCompanionMode(value);
+        if (key === 'debug_mode') setDebugMode(value);
+      }
+    } catch {
+      // revert on error
+      if (key === 'companion_mode') setCompanionMode(!value);
+      if (key === 'debug_mode') setDebugMode(!value);
+    } finally {
+      setToggleSaving(null);
+    }
+  };
+
+  const handleApplyFaultPreset = async () => {
+    if (!selectedPreset) return;
+    setFaultMsg(null);
+    try {
+      const res = await apiFetch(`/debug/faults/presets/${selectedPreset}`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        setFaultMsg({ type: 'ok', text: 'Fault preset applied' });
+      } else {
+        const data = await res.json().catch(() => null);
+        setFaultMsg({ type: 'err', text: data?.message ?? 'Apply failed' });
+      }
+      setTimeout(() => setFaultMsg(null), 3000);
+    } catch (err) {
+      setFaultMsg({ type: 'err', text: err instanceof Error ? err.message : 'Failed' });
+    }
+  };
+
+  const goalsJsonValid = (() => {
+    if (!goalsJsonMode) return true;
+    try { JSON.parse(goalsJson); return true; } catch { return false; }
+  })();
+
+  useEffect(() => {
+    if (goalsJsonMode) {
+      try { JSON.parse(goalsJson); setGoalsJsonError(null); } catch (e) {
+        setGoalsJsonError(e instanceof Error ? e.message : 'Invalid JSON');
+      }
+    } else {
+      setGoalsJsonError(null);
+    }
+  }, [goalsJson, goalsJsonMode]);
+
+  const Toggle = ({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) => (
+    <button
+      type="button"
+      onClick={() => !disabled && onChange(!checked)}
+      disabled={disabled}
+      className={`relative w-10 h-5 rounded-full transition-colors ${
+        checked ? 'bg-violet-600' : 'bg-zinc-700'
+      } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
+    >
+      <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${
+        checked ? 'translate-x-5' : ''
+      }`} />
+    </button>
+  );
+
   return (
-    <div className="text-zinc-500 py-8 text-center">
-      {name} tab — coming soon
+    <div className="space-y-6">
+      {/* Goals Section */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider">Goals</h3>
+          <button
+            type="button"
+            onClick={() => setGoalsJsonMode(!goalsJsonMode)}
+            className="text-xs text-zinc-500 hover:text-zinc-300 px-2 py-1 border border-zinc-700 rounded transition-colors"
+          >
+            {goalsJsonMode ? 'Form Mode' : 'JSON Mode'}
+          </button>
+        </div>
+
+        {goalsJsonMode ? (
+          <div className="space-y-3">
+            <textarea
+              value={goalsJson}
+              onChange={(e) => setGoalsJson(e.target.value)}
+              rows={12}
+              className={`w-full bg-zinc-800 border rounded px-3 py-2 text-sm font-mono focus:outline-none ${
+                goalsJsonError ? 'border-red-500' : 'border-zinc-700 focus:border-violet-500'
+              }`}
+              placeholder='{"goals": { ... }}'
+            />
+            {goalsJsonError && (
+              <p className="text-xs text-red-400">{goalsJsonError}</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <label className="block">
+              <span className="text-xs text-zinc-400">Primary Goal ID</span>
+              <input
+                type="text"
+                value={primaryGoal}
+                onChange={(e) => setPrimaryGoal(e.target.value)}
+                placeholder="e.g., emotional_support"
+                className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs text-zinc-400">Secondary Goal ID</span>
+              <input
+                type="text"
+                value={secondaryGoal}
+                onChange={(e) => setSecondaryGoal(e.target.value)}
+                placeholder="e.g., daily_checkin (optional)"
+                className="mt-1 w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+              />
+            </label>
+          </div>
+        )}
+
+        <div className="flex items-center gap-3 mt-4">
+          <button
+            type="button"
+            onClick={handleGoalsSave}
+            disabled={goalsSaving || (goalsJsonMode && !goalsJsonValid)}
+            className="px-4 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm transition-colors"
+          >
+            {goalsSaving ? 'Saving...' : 'Save Goals'}
+          </button>
+          {goalsMsg && (
+            <span className={`text-sm ${goalsMsg.type === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
+              {goalsMsg.text}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Force Reply Mode */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-4">Force Reply Mode</h3>
+        <div className="space-y-2">
+          {([
+            ['normal', 'Off (Normal)'],
+            ['force_reply', 'Force Reply'],
+            ['force_canned', 'Force Canned Response'],
+          ] as [ReplyMode, string][]).map(([mode, label]) => (
+            <label key={mode} className="flex items-center gap-3 cursor-pointer">
+              <input
+                type="radio"
+                name="reply-mode"
+                checked={replyMode === mode}
+                onChange={() => handleReplyModeChange(mode)}
+                disabled={replyModeSaving}
+                className="accent-violet-500"
+              />
+              <span className="text-sm text-zinc-300">{label}</span>
+            </label>
+          ))}
+        </div>
+
+        {replyMode === 'force_canned' && (
+          <div className="mt-3">
+            <input
+              type="text"
+              value={cannedText}
+              onChange={(e) => setCannedText(e.target.value)}
+              placeholder="Canned response text"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+            />
+            <button
+              type="button"
+              onClick={() => handleReplyModeChange('force_canned')}
+              disabled={replyModeSaving}
+              className="mt-2 px-3 py-1 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 rounded text-xs transition-colors"
+            >
+              Update Text
+            </button>
+          </div>
+        )}
+
+        {replyModeMsg && (
+          <p className={`mt-2 text-sm ${replyModeMsg.type === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
+            {replyModeMsg.text}
+          </p>
+        )}
+      </div>
+
+      {/* Toggles */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-4">Toggles</h3>
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-zinc-200">Companion Mode</p>
+              <p className="text-xs text-zinc-500">Enable companion-style interactions</p>
+            </div>
+            <Toggle
+              checked={companionMode}
+              onChange={(v) => handleToggle('companion_mode', v)}
+              disabled={toggleSaving === 'companion_mode'}
+            />
+          </div>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-zinc-200">Debug Mode</p>
+              <p className="text-xs text-zinc-500">Enable verbose debug logging and trace storage</p>
+            </div>
+            <Toggle
+              checked={debugMode}
+              onChange={(v) => handleToggle('debug_mode', v)}
+              disabled={toggleSaving === 'debug_mode'}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Fault Injection */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-4">Fault Injection</h3>
+        <div className="flex items-center gap-3">
+          <select
+            value={selectedPreset}
+            onChange={(e) => setSelectedPreset(e.target.value)}
+            className="flex-1 bg-zinc-800 border border-zinc-700 rounded px-3 py-2 text-sm focus:outline-none focus:border-violet-500"
+          >
+            <option value="">Select a preset...</option>
+            {faultPresets.map((p) => (
+              <option key={p.id} value={p.id}>{p.name || p.id}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={handleApplyFaultPreset}
+            disabled={!selectedPreset}
+            className="px-4 py-2 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 rounded text-sm transition-colors"
+          >
+            Apply
+          </button>
+        </div>
+        {faultMsg && (
+          <p className={`mt-2 text-sm ${faultMsg.type === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
+            {faultMsg.text}
+          </p>
+        )}
+      </div>
+
+      {/* Custom Emotions */}
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-4">Custom Emotions</h3>
+        {emotionsLoading ? (
+          <div className="animate-pulse h-20 bg-zinc-800 rounded" />
+        ) : Object.keys(customEmotions).length === 0 ? (
+          <p className="text-zinc-500 text-sm">No custom emotions defined. Custom emotions are set in the character card.</p>
+        ) : (
+          <div className="space-y-3">
+            {Object.entries(customEmotions).map(([name, def]) => (
+              <div key={name} className="flex items-center justify-between p-3 bg-zinc-800/50 rounded border border-zinc-700/50">
+                <div>
+                  <p className="text-sm font-medium text-zinc-200">{name}</p>
+                  <p className="text-xs text-zinc-500">
+                    Range: [{def.range[0]}, {def.range[1]}] · Baseline: {def.baseline}
+                  </p>
+                  {def.projection && Object.keys(def.projection).length > 0 && (
+                    <p className="text-xs text-zinc-600 mt-0.5">
+                      Projection: {Object.entries(def.projection).map(([k, v]) => `${k}=${v}`).join(', ')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1240,7 +1690,7 @@ export function Setup() {
       {activeTab === 'Models' && <ModelsTab />}
       {activeTab === 'Assets' && <AssetsTab />}
       {activeTab === 'Behavior Params' && <BehaviorParamsTab />}
-      {activeTab === 'Advanced' && <PlaceholderTab name="Advanced" />}
+      {activeTab === 'Advanced' && <AdvancedTab />}
     </div>
   );
 }

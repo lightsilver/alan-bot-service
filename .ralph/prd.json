@@ -16,7 +16,7 @@
       ],
       "priority": 1,
       "passes": false,
-      "notes": "seedream.defaults contains size:'2K' (Seedream API uses 'size' not 'resolution'). seedream.model defaults to 'doubao-seedream-5-0-260128'. seedream.endpoint defaults to 'https://ark.cn-beijing.volces.com/api/v3/images/generations'."
+      "notes": "seedream.defaults: {size:'1600x2848' (9:16 2K), output_format:'png', response_format:'url', watermark:false, sequential_image_generation:'disabled'}. seedream.model defaults to 'doubao-seedream-5-0-260128'. seedream.endpoint defaults to 'https://ark.cn-beijing.volces.com/api/v3/images/generations'. Size can be '2K'/'3K' (model picks ratio) or exact pixels like '1600x2848'. All defaults overridable via seedreamParams."
     },
     {
       "id": "US-002",
@@ -61,14 +61,14 @@
         "Reference image can be passed as URL string or base64 data URI (API supports both formats)",
         "Merges caller params over defaults before sending to API",
         "Sends POST to endpoint with headers: Content-Type: application/json, Authorization: Bearer {apiKey}",
-        "Request body format: {model, prompt, image (URL or data URI), size, response_format:'url', watermark:false, sequential_image_generation:'disabled'}",
+        "Request body format: {model, prompt, image (URL or data URI), size (default '1600x2848'), output_format (default 'png'), response_format:'url', watermark:false, sequential_image_generation:'disabled'}",
         "Parses response: {data: [{url: string}]} and returns first image URL",
         "Handles API errors (HTTPError body, network errors, timeout at 180s)",
         "Typecheck passes"
       ],
       "priority": 4,
       "passes": false,
-      "notes": "API endpoint: https://ark.cn-beijing.volces.com/api/v3/images/generations. Model: 'doubao-seedream-5-0-260128'. Reference images support both URL strings and base64 data URIs. Size options: '2K' (default) or '3K'. Optional params: seed (int), max_images (1-4). Use native fetch. See seedream/scripts/gen.py for working reference implementation."
+      "notes": "API endpoint: https://ark.cn-beijing.volces.com/api/v3/images/generations. Model: 'doubao-seedream-5-0-260128'. Auth: 'Authorization: Bearer {apiKey}'. Reference images support both URL strings and base64 data URIs. Size: '2K'/'3K' (auto ratio) or exact pixels '1600x2848'. output_format: 'png'|'jpeg'. response_format: 'url'|'b64_json'. Optional: seed (int), sequential_image_generation ('disabled'|'auto'), sequential_image_generation_options.max_images, stream (bool), watermark (bool). Input limits: max 14 ref images, <=10MB each, <=6000x6000px. Result URLs expire after 24h. Use native fetch, timeout 180s. See seedream/scripts/gen.py for reference."
     },
     {
       "id": "US-005",

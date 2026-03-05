@@ -799,5 +799,16 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  // ---- Custom Emotions ----
+  app.get('/api/v1/custom-emotions', async (c) => {
+    const res = await forward(adminApp, '/admin/custom-emotions', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/custom-emotions', async (c) => {
+    const res = await forward(adminApp, '/admin/custom-emotions', c, 'POST');
+    return wrapForward(c, res);
+  });
+
   return app;
 }
