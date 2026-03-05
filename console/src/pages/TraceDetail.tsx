@@ -2,6 +2,29 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
 
+interface WIEntry {
+  key: string;
+  keyword?: string;
+  text_score?: number;
+  semantic_score?: number;
+  state_score?: number;
+  temporal_score?: number;
+  combined_score?: number;
+  activated?: boolean;
+}
+
+interface SocialAction {
+  type: string;
+  target?: string;
+  content?: string;
+  timestamp?: string;
+}
+
+interface PipelineStep {
+  name: string;
+  output?: unknown;
+}
+
 interface TraceData {
   trace_id: string;
   timestamp: string;
@@ -18,6 +41,13 @@ interface TraceData {
   s1_output?: unknown;
   s2_input?: unknown;
   s2_output?: unknown;
+  emotion_delta?: Record<string, number>;
+  impulse_value?: number;
+  impulse_components?: Record<string, number>;
+  wi_entries?: WIEntry[];
+  social_actions?: SocialAction[];
+  pipeline?: PipelineStep[];
+  actions?: string[];
 }
 
 const DECISION_COLORS: Record<string, string> = {
@@ -254,6 +284,36 @@ export function TraceDetail() {
         )}
       </div>
 
+      {/* Decision Chain */}
+      <CollapsibleSection title="Decision Chain" defaultOpen={true}>
+        <div className="p-4">
+          <DecisionChain trace={trace} />
+        </div>
+      </CollapsibleSection>
+
+      {/* WI Explain */}
+      <CollapsibleSection title="World Info Scoring" defaultOpen={false}>
+        <div className="p-4">
+          <WIExplainTable entries={trace.wi_entries} />
+        </div>
+      </CollapsibleSection>
+
+      {/* Social Actions */}
+      {trace.social_actions && trace.social_actions.length > 0 && (
+        <CollapsibleSection title="Social Actions" defaultOpen={false}>
+          <div className="p-4">
+            <SocialActionsTable actions={trace.social_actions} />
+          </div>
+        </CollapsibleSection>
+      )}
+
+      {/* Metrics */}
+      <CollapsibleSection title="Performance Metrics" defaultOpen={true}>
+        <div className="p-4">
+          <MetricsPanel trace={trace} />
+        </div>
+      </CollapsibleSection>
+
       {/* S1 Block */}
       <CollapsibleSection title="S1 (System 1) - Decision Prompt" defaultOpen={false}>
         <PromptBlock label="Input Prompt" data={trace.s1_input} />
@@ -267,6 +327,181 @@ export function TraceDetail() {
         <div className="border-t border-zinc-800" />
         <PromptBlock label="Output (Reply)" data={trace.s2_output} />
       </CollapsibleSection>
+    </div>
+  );
+}
+
+/* ---- Decision Chain Pipeline ---- */
+
+const PIPELINE_STEPS = [
+  { key: 'trigger', label: 'Trigger', color: 'bg-blue-600' },
+  { key: 's1', label: 'S1', color: 'bg-violet-600' },
+  { key: 'emotion', label: 'Emotion Update', color: 'bg-pink-600' },
+  { key: 'impulse', label: 'Impulse Calc', color: 'bg-orange-600' },
+  { key: 'decision', label: 'Decision', color: 'bg-green-600' },
+  { key: 's2', label: 'S2', color: 'bg-teal-600' },
+  { key: 'actions', label: 'Actions', color: 'bg-cyan-600' },
+];
+
+function DecisionChain({ trace }: { trace: TraceData }) {
+  const stepData: Record<string, string | undefined> = {
+    trigger: trace.event?.trigger?.replace(/_/g, ' ') ?? '-',
+    s1: trace.metrics?.s1_ms != null ? `${trace.metrics.s1_ms}ms` : 'skipped',
+    emotion: trace.emotion_delta
+      ? Object.entries(trace.emotion_delta)
+          .filter(([, v]) => v !== 0)
+          .map(([k, v]) => `${k}: ${v > 0 ? '+' : ''}${v.toFixed(2)}`)
+          .join(', ') || 'no change'
+      : 'n/a',
+    impulse: trace.impulse_value != null ? String(trace.impulse_value.toFixed(2)) : 'n/a',
+    decision: trace.decision ?? '-',
+    s2: trace.metrics?.s2_ms != null ? `${trace.metrics.s2_ms}ms` : trace.decision === 'reply' ? 'pending' : 'skipped',
+    actions: trace.actions?.length
+      ? trace.actions.join(', ')
+      : trace.social_actions?.length
+        ? trace.social_actions.map((a) => a.type).join(', ')
+        : 'none',
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {PIPELINE_STEPS.map((step, i) => (
+        <div key={step.key} className="flex items-center">
+          <div className="flex flex-col items-center">
+            <div className={`${step.color} text-white text-xs font-medium px-3 py-1.5 rounded`}>
+              {step.label}
+            </div>
+            <div className="text-[10px] text-zinc-500 mt-1 max-w-[120px] truncate text-center" title={stepData[step.key]}>
+              {stepData[step.key]}
+            </div>
+          </div>
+          {i < PIPELINE_STEPS.length - 1 && (
+            <span className="text-zinc-600 mx-1 text-lg">&rarr;</span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/* ---- WI Explain Table ---- */
+
+function WIExplainTable({ entries }: { entries?: WIEntry[] }) {
+  if (!entries || entries.length === 0) {
+    return <div className="text-zinc-500 text-sm italic">No WI scoring data available for this trace.</div>;
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-zinc-500 text-xs uppercase tracking-wider border-b border-zinc-800">
+            <th className="text-left py-2 px-2">Entry</th>
+            <th className="text-right py-2 px-2">Text</th>
+            <th className="text-right py-2 px-2">Semantic</th>
+            <th className="text-right py-2 px-2">State</th>
+            <th className="text-right py-2 px-2">Temporal</th>
+            <th className="text-right py-2 px-2">Combined</th>
+            <th className="text-center py-2 px-2">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((entry, i) => (
+            <tr
+              key={i}
+              className={`border-b border-zinc-800/50 ${entry.activated ? 'bg-green-900/10' : ''}`}
+            >
+              <td className="py-2 px-2 text-zinc-300 font-mono text-xs">
+                {entry.key || entry.keyword || `entry-${i}`}
+              </td>
+              <td className="py-2 px-2 text-right font-mono text-zinc-400">
+                {entry.text_score?.toFixed(3) ?? '-'}
+              </td>
+              <td className="py-2 px-2 text-right font-mono text-zinc-400">
+                {entry.semantic_score?.toFixed(3) ?? '-'}
+              </td>
+              <td className="py-2 px-2 text-right font-mono text-zinc-400">
+                {entry.state_score?.toFixed(3) ?? '-'}
+              </td>
+              <td className="py-2 px-2 text-right font-mono text-zinc-400">
+                {entry.temporal_score?.toFixed(3) ?? '-'}
+              </td>
+              <td className="py-2 px-2 text-right font-mono text-zinc-300 font-medium">
+                {entry.combined_score?.toFixed(3) ?? '-'}
+              </td>
+              <td className="py-2 px-2 text-center">
+                <span
+                  className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
+                    entry.activated
+                      ? 'bg-green-700 text-green-100'
+                      : 'bg-zinc-700 text-zinc-400'
+                  }`}
+                >
+                  {entry.activated ? 'activated' : 'rejected'}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---- Social Actions Table ---- */
+
+function SocialActionsTable({ actions }: { actions: SocialAction[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-zinc-500 text-xs uppercase tracking-wider border-b border-zinc-800">
+            <th className="text-left py-2 px-2">Type</th>
+            <th className="text-left py-2 px-2">Target</th>
+            <th className="text-left py-2 px-2">Content</th>
+          </tr>
+        </thead>
+        <tbody>
+          {actions.map((action, i) => (
+            <tr key={i} className="border-b border-zinc-800/50">
+              <td className="py-2 px-2 text-zinc-300 font-mono text-xs">{action.type}</td>
+              <td className="py-2 px-2 text-zinc-400 text-xs">{action.target ?? '-'}</td>
+              <td className="py-2 px-2 text-zinc-400 text-xs max-w-xs truncate">{action.content ?? '-'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---- Metrics Panel ---- */
+
+function MetricsPanel({ trace }: { trace: TraceData }) {
+  const m = trace.metrics;
+  const tokens = m?.tokens;
+
+  const rows: { label: string; value: string; highlight?: boolean }[] = [
+    { label: 'Total Duration', value: `${m?.duration_ms ?? '-'}ms` },
+    { label: 'S1 Latency', value: m?.s1_ms != null ? `${m.s1_ms}ms` : '-' },
+    { label: 'S2 Latency', value: m?.s2_ms != null ? `${m.s2_ms}ms` : '-' },
+    { label: 'S1 Tokens In', value: tokens?.s1_in?.toLocaleString() ?? '-' },
+    { label: 'S1 Tokens Out', value: tokens?.s1_out?.toLocaleString() ?? '-' },
+    { label: 'S2 Tokens In', value: tokens?.s2_in?.toLocaleString() ?? '-' },
+    { label: 'S2 Tokens Out', value: tokens?.s2_out?.toLocaleString() ?? '-' },
+    { label: 'Degraded', value: trace.degraded ? 'Yes' : 'No', highlight: trace.degraded },
+  ];
+
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      {rows.map((row) => (
+        <div key={row.label} className="bg-zinc-800/50 rounded p-3">
+          <div className="text-zinc-500 text-xs mb-1">{row.label}</div>
+          <div className={`font-mono text-sm ${row.highlight ? 'text-yellow-400' : 'text-zinc-200'}`}>
+            {row.value}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

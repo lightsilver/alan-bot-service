@@ -19,7 +19,7 @@
 - [x] US-017: Build Chat page - per-message status and trace links
 - [x] US-018: Build Traces list page with filters
 - [x] US-019: Build Trace detail page - S1/S2 prompts and overview
-- [ ] US-020: Build Trace detail page - decision chain, WI explain, metrics
+- [x] US-020: Build Trace detail page - decision chain, WI explain, metrics
 - [ ] US-021: Build Logs page with export
 - [ ] US-022: Ensure full S1/S2 prompts are stored in trace records
 - [ ] US-023: Add zip workspace upload support to card upload endpoint
