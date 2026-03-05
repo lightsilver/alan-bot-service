@@ -435,6 +435,168 @@ interface CardDetail extends CardEntry {
   };
 }
 
+interface AssetEntry {
+  id: string;
+  name: string;
+  file: string;
+  active: boolean;
+  enabled: boolean;
+}
+
+function AssetListSection({
+  title,
+  endpoint,
+  accept,
+  emptyText,
+}: {
+  title: string;
+  endpoint: string;
+  accept: string;
+  emptyText: string;
+}) {
+  const [items, setItems] = useState<AssetEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadItems = useCallback(async () => {
+    try {
+      const res = await apiFetch(`/${endpoint}`);
+      if (res.ok) {
+        const data = await res.json();
+        setItems(data[endpoint] ?? data.items ?? []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, [endpoint]);
+
+  useEffect(() => {
+    loadItems();
+  }, [loadItems]);
+
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setMsg(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await apiFetch(`/${endpoint}/upload`, {
+        method: 'POST',
+        body: formData,
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setMsg({ type: 'ok', text: `Imported "${data.name ?? file.name}"` });
+        loadItems();
+      } else {
+        setMsg({ type: 'err', text: data.error ?? 'Upload failed' });
+      }
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : 'Upload failed' });
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleToggle = async (item: AssetEntry) => {
+    setTogglingId(item.id);
+    const action = item.enabled ? 'disable' : 'enable';
+    try {
+      const res = await apiFetch(`/${endpoint}/${item.id}/${action}`, { method: 'POST' });
+      if (res.ok) {
+        loadItems();
+      } else {
+        const data = await res.json().catch(() => null);
+        setMsg({ type: 'err', text: data?.error ?? `Failed to ${action}` });
+      }
+    } catch (err) {
+      setMsg({ type: 'err', text: err instanceof Error ? err.message : `Failed to ${action}` });
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5 animate-pulse h-24" />
+    );
+  }
+
+  return (
+    <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider">
+          {title}
+        </h3>
+        <label className="px-4 py-2 bg-violet-600 hover:bg-violet-500 disabled:opacity-50 rounded text-sm cursor-pointer transition-colors">
+          {uploading ? 'Uploading...' : `Upload ${title.slice(0, -1)}`}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={accept}
+            onChange={handleUpload}
+            disabled={uploading}
+            className="hidden"
+          />
+        </label>
+      </div>
+
+      {msg && (
+        <div className={`mb-3 text-sm ${msg.type === 'ok' ? 'text-green-400' : 'text-red-400'}`}>
+          {msg.text}
+        </div>
+      )}
+
+      {items.length === 0 ? (
+        <p className="text-zinc-500 text-sm">{emptyText}</p>
+      ) : (
+        <div className="space-y-2">
+          {items.map((item) => (
+            <div
+              key={item.id}
+              className={`flex items-center justify-between p-3 rounded border transition-colors ${
+                item.active
+                  ? 'bg-violet-900/20 border-violet-700/50'
+                  : 'bg-zinc-800/50 border-zinc-700/50'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="text-sm font-medium truncate">{item.name}</span>
+                {item.active && (
+                  <span className="text-xs px-2 py-0.5 bg-violet-600/40 text-violet-300 rounded shrink-0">
+                    Active
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => handleToggle(item)}
+                  disabled={togglingId === item.id}
+                  className={`px-3 py-1 rounded text-xs transition-colors ${
+                    item.enabled
+                      ? 'bg-green-700/40 text-green-300 hover:bg-green-700/60'
+                      : 'bg-zinc-700 text-zinc-400 hover:bg-zinc-600'
+                  } disabled:opacity-50`}
+                >
+                  {togglingId === item.id ? '...' : item.enabled ? 'Enabled' : 'Disabled'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AssetsTab() {
   const [cards, setCards] = useState<CardEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -732,21 +894,21 @@ function AssetsTab() {
         )}
       </div>
 
-      {/* Worldbooks Section - placeholder for US-012 */}
-      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
-        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-2">
-          Worldbooks
-        </h3>
-        <p className="text-zinc-500 text-sm">Coming soon</p>
-      </div>
+      {/* Worldbooks Section */}
+      <AssetListSection
+        title="Worldbooks"
+        endpoint="worldbooks"
+        accept=".json"
+        emptyText="No worldbooks imported yet. Upload a .json worldbook file."
+      />
 
-      {/* Presets Section - placeholder for US-012 */}
-      <div className="bg-zinc-900 rounded-lg border border-zinc-800 p-5">
-        <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-wider mb-2">
-          Presets
-        </h3>
-        <p className="text-zinc-500 text-sm">Coming soon</p>
-      </div>
+      {/* Presets Section */}
+      <AssetListSection
+        title="Presets"
+        endpoint="presets"
+        accept=".json"
+        emptyText="No presets imported yet. Upload a .json preset file."
+      />
     </div>
   );
 }

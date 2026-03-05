@@ -11,7 +11,7 @@
 - [x] US-009: Build Dashboard page - impulse gauge, memory overview, recent activity
 - [x] US-010: Build Setup page - Models tab
 - [x] US-011: Build Setup page - Assets tab (cards)
-- [ ] US-012: Build Setup page - Assets tab (worldbooks and presets)
+- [x] US-012: Build Setup page - Assets tab (worldbooks and presets)
 - [ ] US-013: Build Setup page - Behavior Params tab (schema-driven)
 - [ ] US-014: Build Setup page - Advanced tab
 - [ ] US-015: Build Chat page - dual-pane layout with SSE streaming
