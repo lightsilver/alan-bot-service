@@ -1,25 +1,26 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './store/auth';
 import { LoginPage } from './pages/Login';
+import { AppLayout } from './components/AppLayout';
 
 function Dashboard() {
-  return <div className="p-4"><h1 className="text-2xl font-bold">Dashboard</h1></div>;
+  return <div className="p-6"><h1 className="text-2xl font-bold">Dashboard</h1></div>;
 }
 
 function Setup() {
-  return <div className="p-4"><h1 className="text-2xl font-bold">Setup</h1></div>;
+  return <div className="p-6"><h1 className="text-2xl font-bold">Configuration</h1></div>;
 }
 
 function Chat() {
-  return <div className="p-4"><h1 className="text-2xl font-bold">Chat</h1></div>;
+  return <div className="p-6"><h1 className="text-2xl font-bold">Chat</h1></div>;
 }
 
 function Traces() {
-  return <div className="p-4"><h1 className="text-2xl font-bold">Traces</h1></div>;
+  return <div className="p-6"><h1 className="text-2xl font-bold">Traces</h1></div>;
 }
 
 function Logs() {
-  return <div className="p-4"><h1 className="text-2xl font-bold">Logs</h1></div>;
+  return <div className="p-6"><h1 className="text-2xl font-bold">Logs</h1></div>;
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -38,11 +39,20 @@ export function App() {
           path="/login"
           element={nickname ? <Navigate to="/" replace /> : <LoginPage />}
         />
-        <Route path="/" element={<RequireAuth><Dashboard /></RequireAuth>} />
-        <Route path="/setup" element={<RequireAuth><Setup /></RequireAuth>} />
-        <Route path="/chat" element={<RequireAuth><Chat /></RequireAuth>} />
-        <Route path="/traces" element={<RequireAuth><Traces /></RequireAuth>} />
-        <Route path="/logs" element={<RequireAuth><Logs /></RequireAuth>} />
+        <Route
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/setup" element={<Setup />} />
+          <Route path="/chat" element={<Chat />} />
+          <Route path="/traces" element={<Traces />} />
+          <Route path="/traces/:id" element={<Traces />} />
+          <Route path="/logs" element={<Logs />} />
+        </Route>
       </Routes>
     </BrowserRouter>
   );
