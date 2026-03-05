@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../lib/api';
 import { useChatStore } from '../store/chat';
+
+interface EmotionDelta {
+  [dimension: string]: number;
+}
 
 interface ChatMessage {
   id: string;
@@ -9,10 +14,13 @@ interface ChatMessage {
   fragments: string[];
   traceId?: string;
   decision?: string;
-  impulse?: unknown;
-  emotion?: unknown;
+  impulseValue?: number;
+  emotionDelta?: EmotionDelta;
+  wiHits?: number;
   metrics?: { duration_ms?: number };
   streaming?: boolean;
+  isProactive?: boolean;
+  triggerReason?: string;
 }
 
 interface SessionInfo {
@@ -42,6 +50,7 @@ export function Chat() {
   const rightPaneRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const navigate = useNavigate();
   const { multiTurn, toggleMultiTurn, currentSessionId, setCurrentSessionId } = useChatStore();
 
   const scrollToBottom = useCallback((ref: React.RefObject<HTMLDivElement | null>) => {
@@ -70,6 +79,44 @@ export function Chat() {
   useEffect(() => {
     fetchSessions();
   }, [fetchSessions]);
+
+  // Poll for proactive messages
+  const lastProactiveCheckRef = useRef<number>(0);
+  useEffect(() => {
+    const pollProactive = async () => {
+      try {
+        const res = await apiFetch('/proactive/messages');
+        if (!res.ok) return;
+        const data = await res.json();
+        const msgs = Array.isArray(data) ? data : data.messages ?? [];
+        const newMsgs = msgs.filter(
+          (m: Record<string, unknown>) =>
+            typeof m.timestamp === 'number' && m.timestamp > lastProactiveCheckRef.current,
+        );
+        if (newMsgs.length > 0) {
+          lastProactiveCheckRef.current = Math.max(
+            ...newMsgs.map((m: Record<string, unknown>) => m.timestamp as number),
+          );
+          const chatMsgs: ChatMessage[] = newMsgs.map((m: Record<string, unknown>) => ({
+            id: generateId(),
+            role: 'assistant' as const,
+            content: (m.content as string) ?? (m.reply as string) ?? '',
+            fragments: [(m.content as string) ?? (m.reply as string) ?? ''],
+            traceId: m.trace_id as string | undefined,
+            decision: (m.decision as string) ?? 'reply',
+            isProactive: true,
+            triggerReason: (m.trigger as string) ?? (m.trigger_reason as string) ?? 'proactive',
+            streaming: false,
+          }));
+          setMessages((prev) => [...prev, ...chatMsgs]);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    const interval = setInterval(pollProactive, 5000);
+    return () => clearInterval(interval);
+  }, []);
 
   const createNewSession = useCallback(async () => {
     setMessages([]);
@@ -221,8 +268,9 @@ export function Chat() {
       const fragments: string[] = [];
       let traceId: string | undefined;
       let decision: string | undefined;
-      let impulse: unknown;
-      let emotion: unknown;
+      let impulseValue: number | undefined;
+      let emotionDelta: EmotionDelta | undefined;
+      let wiHits: number | undefined;
       let metrics: { duration_ms?: number } | undefined;
 
       while (true) {
@@ -259,8 +307,21 @@ export function Chat() {
               } else if (data.type === 'done') {
                 traceId = data.trace_id ?? traceId;
                 decision = data.decision ?? decision;
-                impulse = data.impulse;
-                emotion = data.emotion;
+                if (typeof data.impulse === 'number') {
+                  impulseValue = data.impulse;
+                } else if (data.impulse && typeof data.impulse === 'object' && typeof data.impulse.value === 'number') {
+                  impulseValue = data.impulse.value;
+                }
+                if (data.emotion_delta && typeof data.emotion_delta === 'object') {
+                  emotionDelta = data.emotion_delta;
+                } else if (data.emotion && typeof data.emotion === 'object') {
+                  emotionDelta = data.emotion;
+                }
+                if (typeof data.wi_hits === 'number') {
+                  wiHits = data.wi_hits;
+                } else if (typeof data.wi_count === 'number') {
+                  wiHits = data.wi_count;
+                }
                 metrics = data.metrics;
                 if (data.reply) fullReply = data.reply;
               }
@@ -280,8 +341,9 @@ export function Chat() {
                 fragments,
                 traceId,
                 decision,
-                impulse,
-                emotion,
+                impulseValue,
+                emotionDelta,
+                wiHits,
                 metrics,
                 streaming: false,
               }
@@ -449,13 +511,26 @@ export function Chat() {
             {messages.map((msg) => (
               <div key={`right-${msg.id}`} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className="max-w-[85%]">
+                  {/* Proactive label */}
+                  {msg.isProactive && (
+                    <div className="mb-1 flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-cyan-700 text-cyan-100">
+                        proactive
+                      </span>
+                      {msg.triggerReason && (
+                        <span className="text-[10px] text-cyan-400">{msg.triggerReason}</span>
+                      )}
+                    </div>
+                  )}
                   <div
                     className={`rounded-lg px-3 py-2 text-sm whitespace-pre-wrap ${
                       msg.role === 'user'
                         ? 'bg-violet-600/30 text-violet-100'
                         : msg.role === 'system'
                           ? 'bg-amber-900/30 text-amber-200 border border-amber-800/50'
-                          : 'bg-zinc-800 text-zinc-200'
+                          : msg.isProactive
+                            ? 'bg-cyan-900/30 text-cyan-100 border border-cyan-800/50'
+                            : 'bg-zinc-800 text-zinc-200'
                     }`}
                   >
                     {msg.role === 'assistant' && msg.streaming ? (
@@ -465,45 +540,62 @@ export function Chat() {
                     )}
                   </div>
                   {/* Metadata for assistant messages */}
-                  {msg.role === 'assistant' && !msg.streaming && msg.decision && (
-                    <div className="mt-1 flex items-center gap-2 text-xs text-zinc-500">
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium text-white ${
-                        msg.decision === 'reply' ? 'bg-green-600' :
-                        msg.decision === 'hesitate' ? 'bg-yellow-600' :
-                        msg.decision === 'suppress' ? 'bg-red-600' : 'bg-zinc-600'
-                      }`}>
-                        {msg.decision}
-                      </span>
+                  {msg.role === 'assistant' && !msg.streaming && (
+                    <div className="mt-1 flex items-center gap-2 text-xs text-zinc-500 flex-wrap">
+                      {msg.decision && (
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium text-white ${
+                          msg.decision === 'reply' ? 'bg-green-600' :
+                          msg.decision === 'hesitate' ? 'bg-yellow-600' :
+                          msg.decision === 'suppress' ? 'bg-red-600' : 'bg-zinc-600'
+                        }`}>
+                          {msg.decision}
+                        </span>
+                      )}
+                      {msg.impulseValue != null && (
+                        <span className="font-mono" title="Impulse value">
+                          imp:{msg.impulseValue.toFixed(2)}
+                        </span>
+                      )}
+                      {msg.wiHits != null && (
+                        <span className="font-mono" title="World Info hits">
+                          WI:{msg.wiHits}
+                        </span>
+                      )}
+                      {msg.emotionDelta && Object.keys(msg.emotionDelta).length > 0 && (
+                        <span className="font-mono" title="Emotion deltas">
+                          {Object.entries(msg.emotionDelta)
+                            .filter(([, v]) => v !== 0)
+                            .slice(0, 3)
+                            .map(([k, v]) => `${k}:${v > 0 ? '+' : ''}${v.toFixed(1)}`)
+                            .join(' ')}
+                        </span>
+                      )}
                       {msg.metrics?.duration_ms != null && (
                         <span className="font-mono">{msg.metrics.duration_ms}ms</span>
                       )}
                       {msg.traceId && (
-                        <a
-                          href={`/traces/${msg.traceId}`}
-                          className="text-violet-400 hover:text-violet-300"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            window.location.href = `/traces/${msg.traceId}`;
-                          }}
+                        <button
+                          onClick={() => navigate(`/traces/${msg.traceId}`)}
+                          className="text-violet-400 hover:text-violet-300 inline-flex items-center gap-0.5"
+                          title="View trace details"
                         >
+                          <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                          </svg>
                           trace
-                        </a>
+                        </button>
                       )}
                     </div>
                   )}
                   {/* Trace link for system messages */}
                   {msg.role === 'system' && !msg.streaming && msg.traceId && (
                     <div className="mt-1 text-xs">
-                      <a
-                        href={`/traces/${msg.traceId}`}
+                      <button
+                        onClick={() => navigate(`/traces/${msg.traceId}`)}
                         className="text-violet-400 hover:text-violet-300"
-                        onClick={(e) => {
-                          e.preventDefault();
-                          window.location.href = `/traces/${msg.traceId}`;
-                        }}
                       >
                         view trace
-                      </a>
+                      </button>
                     </div>
                   )}
                 </div>
