@@ -10,6 +10,7 @@ import { chatRoutes } from './chat.js';
 import { debugRoutes } from './debug.js';
 import { adminRoutes } from './admin.js';
 import { ProactiveMessageStore, proactiveRoutes } from './proactive.js';
+import { buildSchema } from '../schema-registry.js';
 
 type ErrorPayload = {
   code: string;
@@ -167,6 +168,10 @@ export function apiV1Routes(
   app.get('/api/v1/state', async (c) => {
     const res = await forward(debugApp, '/debug/state', c, 'GET');
     return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/schema', (c) => {
+    return c.json({ ok: true, data: buildSchema(engine.config) });
   });
 
   app.get('/api/v1/metrics', async (c) => {
