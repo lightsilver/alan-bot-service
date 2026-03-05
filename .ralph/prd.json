@@ -1,154 +1,441 @@
 {
-  "project": "Alan Image Generation",
-  "branchName": "ralph/image-generation",
-  "description": "Add character image generation capability to Alan engine. v1: REST API for reference-image + prompt based generation via Volcengine Seedream 5.0, with LLM prompt rewriting and transparent parameter passthrough.",
+  "project": "Alan Debug Console v2",
+  "branchName": "ralph/debug-console-v2",
+  "description": "Rebuild the Alan debug console as a Vite+React SPA embedded in the Hono server. Single-process deployment, schema-driven parameter UI, multi-user isolation via nickname, 100% engine capability coverage.",
   "userStories": [
     {
       "id": "US-001",
-      "title": "Add image module types and configuration schema",
-      "description": "As a developer, I need type definitions and config schema for the image module so subsequent stories can reference them.",
+      "title": "Scaffold Vite+React SPA project inside alan/console",
+      "description": "As a developer, I need the frontend project scaffolded so that subsequent stories can add pages and components.",
       "acceptanceCriteria": [
-        "Create src/image/types.ts with ImageGenerateRequest, ImageGenerateResponse, ReferenceImage, ImageConfig interfaces",
-        "ImageGenerateRequest has: characterId (required), prompt (optional), structuredPrompt (optional), referenceImageId (optional), conversationContext (optional), seedreamParams (optional Record<string, unknown>)",
-        "ImageConfig has: enabled, llm (baseUrl, apiKey, model, systemPrompt), seedream (apiKey, endpoint, model, defaults)",
-        "Add 'image' optional section to server config type in src/server/config.ts",
+        "Create alan/console/ with Vite+React+TypeScript config",
+        "Install dependencies: react, react-dom, react-router-dom, zustand, tailwindcss, @tailwindcss/vite",
+        "Add vite.config.ts with proxy: /api/v1/* -> http://127.0.0.1:7089",
+        "Add tailwind CSS setup with globals.css",
+        "Add basic App.tsx with react-router BrowserRouter and placeholder routes for /, /setup, /chat, /traces, /logs",
+        "Add package.json scripts: dev, build, preview",
+        "npm run build produces dist/ with static files",
         "Typecheck passes"
       ],
       "priority": 1,
-      "passes": false,
-      "notes": "seedream.defaults: {size:'1600x2848' (9:16 2K), output_format:'png', response_format:'url', watermark:false, sequential_image_generation:'disabled'}. seedream.model defaults to 'doubao-seedream-5-0-260128'. seedream.endpoint defaults to 'https://ark.cn-beijing.volces.com/api/v3/images/generations'. Size can be '2K'/'3K' (model picks ratio) or exact pixels like '1600x2848'. All defaults overridable via seedreamParams."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-002",
-      "title": "Add reference_images table to database",
-      "description": "As a developer, I need a database table to store character reference images for image generation.",
+      "title": "Serve SPA static files from Hono server",
+      "description": "As a developer, I need the Alan Hono server to serve the built SPA so that production runs as a single process.",
       "acceptanceCriteria": [
-        "Add CREATE TABLE reference_images (id TEXT PRIMARY KEY, character_id TEXT NOT NULL, url TEXT NOT NULL, description TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) to database schema",
-        "Add index on character_id column",
-        "Table is created on database initialization alongside existing tables",
+        "In src/server/index.ts, add static file serving from alan/console/dist/ for non-API routes",
+        "Fallback: any non-/api/ route returns index.html (SPA client-side routing)",
+        "GET / returns the SPA index.html when console/dist/ exists",
+        "GET /api/v1/health still works (API routes take priority over static)",
+        "If console/dist/ does not exist, server starts normally without static serving (graceful fallback)",
         "Typecheck passes"
       ],
       "priority": 2,
-      "passes": false,
-      "notes": "Check existing database setup in src/storage/database.ts for the pattern used to create tables."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-003",
-      "title": "Implement ReferenceImageStore for CRUD and random pick",
-      "description": "As a developer, I need a data access layer for reference images so the image service can query and manage them.",
+      "title": "Add GET /api/v1/schema endpoint",
+      "description": "As a frontend developer, I need the engine to describe its configurable parameters so the UI can render controls automatically.",
       "acceptanceCriteria": [
-        "Create src/image/reference-store.ts with ReferenceImageStore class",
-        "Method: add(characterId, url, description?) -> ReferenceImage (generates UUID id)",
-        "Method: list(characterId) -> ReferenceImage[]",
-        "Method: getById(id) -> ReferenceImage | null",
-        "Method: remove(id) -> boolean",
-        "Method: pickRandom(characterId) -> ReferenceImage | null (random selection from character's images)",
-        "All methods use the existing database instance from src/storage/database.ts",
+        "GET /api/v1/schema returns JSON with grouped parameters",
+        "Each parameter has: key, type (number/enum/boolean/string), default, description, current value",
+        "Number params have min, max, step fields",
+        "Enum params have options array",
+        "Groups: s1, s2, impulse, emotion, wi, proactive, output, general",
+        "Response includes at least: fire_threshold, base_impulse, half_life, wi_activation_threshold, sampling_preset, output_style, character_language, companion_mode, proactive_quiet_hours_start/end",
+        "Current values reflect the tenant's active config",
         "Typecheck passes"
       ],
       "priority": 3,
-      "passes": false,
-      "notes": "Use crypto.randomUUID() for ID generation. pickRandom should return null if no images exist for the character."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-004",
-      "title": "Implement SeedreamClient for Volcengine API calls",
-      "description": "As a developer, I need an HTTP client to call the Volcengine Seedream 5.0 API for image generation.",
+      "title": "Add GET/POST /api/v1/config endpoints for tenant config persistence",
+      "description": "As a user, I need my configuration changes to persist so they survive browser refresh and device switch.",
       "acceptanceCriteria": [
-        "Create src/image/seedream-client.ts with SeedreamClient class",
-        "Constructor takes: endpoint, apiKey, model, defaults (size, other seedream params)",
-        "Method: generate(structuredPrompt, referenceImageUrl, params?) -> { imageUrl: string }",
-        "Reference image can be passed as URL string or base64 data URI (API supports both formats)",
-        "Merges caller params over defaults before sending to API",
-        "Sends POST to endpoint with headers: Content-Type: application/json, Authorization: Bearer {apiKey}",
-        "Request body format: {model, prompt, image (URL or data URI), size (default '1600x2848'), output_format (default 'png'), response_format:'url', watermark:false, sequential_image_generation:'disabled'}",
-        "Parses response: {data: [{url: string}]} and returns first image URL",
-        "Handles API errors (HTTPError body, network errors, timeout at 180s)",
+        "GET /api/v1/config returns the tenant's persisted config overrides as JSON",
+        "POST /api/v1/config accepts partial config object and merges into tenant config",
+        "Config is saved to {tenant_workspace}/config.json",
+        "After POST, the tenant's engine instance reloads the affected config values",
+        "New tenant starts with empty overrides (all defaults)",
         "Typecheck passes"
       ],
       "priority": 4,
-      "passes": false,
-      "notes": "API endpoint: https://ark.cn-beijing.volces.com/api/v3/images/generations. Model: 'doubao-seedream-5-0-260128'. Auth: 'Authorization: Bearer {apiKey}'. Reference images support both URL strings and base64 data URIs. Size: '2K'/'3K' (auto ratio) or exact pixels '1600x2848'. output_format: 'png'|'jpeg'. response_format: 'url'|'b64_json'. Optional: seed (int), sequential_image_generation ('disabled'|'auto'), sequential_image_generation_options.max_images, stream (bool), watermark (bool). Input limits: max 14 ref images, <=10MB each, <=6000x6000px. Result URLs expire after 24h. Use native fetch, timeout 180s. See seedream/scripts/gen.py for reference."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-005",
-      "title": "Implement PromptRewriter for LLM-based prompt conversion",
-      "description": "As a developer, I need a module that calls an LLM to convert natural language descriptions into Seedream-optimized structured prompts.",
+      "title": "Add nickname-based tenant login to backend",
+      "description": "As a user, I want to log in with just a nickname so I get an isolated workspace without passwords.",
       "acceptanceCriteria": [
-        "Create src/image/prompt-rewriter.ts with PromptRewriter class",
-        "Constructor takes: baseUrl, apiKey, model, systemPrompt",
-        "Method: rewrite(naturalLanguage, conversationContext?) -> string",
-        "Calls configured LLM with system prompt optimized for Seedream 5.0 prompt engineering",
-        "System prompt instructs LLM to output English structured prompts with visual details (composition, lighting, colors, outfit, pose, background)",
-        "If conversationContext is provided, includes it in the LLM call for context-aware rewriting",
-        "Returns the raw LLM output as the structured prompt string",
+        "x-alan-tenant-id header with a nickname string is accepted as tenant ID",
+        "Tenant ID is sanitized: lowercase, alphanumeric + hyphens only, max 32 chars",
+        "Workspace created at {workspace}/tenants/{nickname}/ on first request",
+        "GET /api/v1/config for a new nickname returns empty overrides",
+        "Two different nicknames get completely isolated state",
         "Typecheck passes"
       ],
       "priority": 5,
-      "passes": false,
-      "notes": "Use OpenAI-compatible API format (POST /v1/chat/completions) for the LLM call since most providers support it. Keep the system prompt concise but effective."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-006",
-      "title": "Implement ImageService orchestrator",
-      "description": "As a developer, I need the core orchestration service that ties together reference images, prompt rewriting, and Seedream API calls.",
+      "title": "Build login page with nickname input",
+      "description": "As a user, I want to enter my nickname on first visit to get my isolated workspace.",
       "acceptanceCriteria": [
-        "Create src/image/index.ts with ImageService class",
-        "Constructor takes ImageConfig and database instance, initializes ReferenceImageStore, PromptRewriter, SeedreamClient",
-        "Method: generate(request: ImageGenerateRequest) -> ImageGenerateResponse",
-        "generate() flow: validate input -> pick reference image (random or by ID) -> rewrite prompt (or use structured_prompt) -> call Seedream with reference image URL -> return result",
-        "Returns error with code NO_REFERENCE_IMAGES if character has no reference images",
-        "Returns error with code NO_PROMPT if neither prompt nor structured_prompt provided",
-        "Returns error with code LLM_REWRITE_FAILED if prompt rewriting fails",
-        "Returns error with code SEEDREAM_ERROR if image generation fails",
-        "Exposes referenceStore for direct access by API routes",
-        "Typecheck passes"
+        "Login page shows centered card with nickname text input and Enter button",
+        "Pressing Enter or clicking button saves nickname to zustand persisted store",
+        "After login, redirects to / (dashboard)",
+        "On subsequent visits, auto-login if nickname exists in localStorage",
+        "Logout clears stored nickname and returns to login page",
+        "All API calls include x-alan-tenant-id header with the stored nickname",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 6,
-      "passes": false,
-      "notes": "This is the main entry point. The generate() method is also the internal interface that Alan's conversation module can call in the future."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-007",
-      "title": "Add image API routes to Hono server",
-      "description": "As a frontend developer, I need HTTP endpoints to generate images and manage reference images.",
+      "title": "Build sidebar navigation layout",
+      "description": "As a user, I want a persistent sidebar to navigate between pages.",
       "acceptanceCriteria": [
-        "Create src/server/routes/image.ts with Hono route group",
-        "POST /api/v1/image/generate: accepts ImageGenerateRequest body, calls ImageService.generate(), returns ImageGenerateResponse",
-        "GET /api/v1/image/references?character_id=X: returns list of reference images for character",
-        "POST /api/v1/image/references: accepts {character_id, url, description?}, adds reference image, returns created record",
-        "DELETE /api/v1/image/references/:id: removes reference image, returns success/failure",
-        "Returns IMAGE_DISABLED error if image config not enabled",
-        "All endpoints return proper JSON error responses with error codes",
-        "Routes registered in src/server/index.ts when image config is present",
-        "Typecheck passes"
+        "Sidebar on the left with links: Dashboard (/), Configuration (/setup), Chat (/chat), Traces (/traces), Logs (/logs)",
+        "Active link is visually highlighted",
+        "Top of sidebar shows current nickname",
+        "Bottom of sidebar shows active character name (fetched from GET /api/v1/state, or 'No character' if none)",
+        "Main content area renders the current route's page component",
+        "Sidebar is always visible on all pages except login",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 7,
-      "passes": false,
-      "notes": "Follow the pattern of existing route files in src/server/routes/. Image module should only initialize if config.image.enabled is true."
+      "passes": true,
+      "notes": ""
     },
     {
       "id": "US-008",
-      "title": "Add unit tests for ImageService and ReferenceImageStore",
-      "description": "As a developer, I need tests to verify the image module works correctly.",
+      "title": "Build Dashboard page - engine status and emotion radar",
+      "description": "As a user, I want to see engine health, current character, and emotion state at a glance.",
       "acceptanceCriteria": [
-        "Create src/image/__tests__/reference-store.test.ts",
-        "Test: add and list reference images for a character",
-        "Test: pickRandom returns null for character with no images",
-        "Test: pickRandom returns an image for character with images",
-        "Test: remove deletes image and subsequent list excludes it",
-        "Create src/image/__tests__/image-service.test.ts",
-        "Test: generate returns NO_PROMPT error when no prompt provided",
-        "Test: generate returns NO_REFERENCE_IMAGES error when character has no refs",
-        "Test: generate calls PromptRewriter when prompt (not structured_prompt) is provided",
-        "Test: generate skips PromptRewriter when structured_prompt is provided",
-        "Test: generate passes seedream_params merged over defaults to SeedreamClient",
-        "Tests pass",
-        "Typecheck passes"
+        "Engine Status card: uptime, agent_id, active character name, S1/S2 model names",
+        "Emotion Radar: 6-dimension spider/radar chart showing current values vs baseline",
+        "Data fetched from GET /api/v1/health and GET /api/v1/state",
+        "Auto-refresh every 3 seconds",
+        "Shows loading skeleton while fetching",
+        "Handles error state gracefully (e.g., engine not running)",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
       ],
       "priority": 8,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-009",
+      "title": "Build Dashboard page - impulse gauge, memory overview, recent activity",
+      "description": "As a user, I want to see impulse components, recent memories, and latest traces on the dashboard.",
+      "acceptanceCriteria": [
+        "Impulse Gauge: current impulse value with fire_threshold indicator, 7-component horizontal bar chart",
+        "Memory Overview: list of recent commitments (up to 5), total fact count",
+        "Recent Activity: last 5 traces showing time, trigger type, decision, duration_ms",
+        "Each trace row links to /traces/:id",
+        "Data from GET /api/v1/state, GET /api/v1/memory/commitments, GET /api/v1/debug/traces?last=5",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 9,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-010",
+      "title": "Build Setup page - Models tab",
+      "description": "As a user, I want to configure S1/S2 model endpoints and test connectivity from the UI.",
+      "acceptanceCriteria": [
+        "Tab navigation with 4 tabs: Models, Assets, Behavior Params, Advanced",
+        "Models tab shows S1 section and S2 section",
+        "Each section has fields: base_url, api_key (masked input), model name, api_format dropdown (anthropic/openai), timeout_ms",
+        "S2 section additionally has: max_tokens, degrade_style dropdown",
+        "Probe button per section calls POST /api/v1/models/probe and shows success/failure",
+        "Quick paste textarea: paste config text, calls POST /api/v1/models/parse, fills fields automatically",
+        "Save button calls POST /api/v1/config to persist changes",
+        "On page load, fields populated from GET /api/v1/config",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 10,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-011",
+      "title": "Build Setup page - Assets tab (cards)",
+      "description": "As a user, I want to upload and activate character cards including zip workspace bundles.",
+      "acceptanceCriteria": [
+        "Assets tab has three sections: Character Cards, Worldbooks, Presets",
+        "Character Cards section: file upload accepting .png, .json, .zip",
+        "For .zip uploads: client-side check for required files (IDENTITY.md, SOUL.md, emotion_state.md, IMPULSE.md, internal/card-data.json); show warning listing missing files",
+        "Upload calls POST /api/v1/cards/upload with multipart form data",
+        "Card list fetched from GET /api/v1/cards, each row shows name and Activate button",
+        "Click card name shows detail panel with parsed fields (from GET /api/v1/cards/:id)",
+        "Activate button calls POST /api/v1/cards/:id/activate",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 11,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-012",
+      "title": "Build Setup page - Assets tab (worldbooks and presets)",
+      "description": "As a user, I want to upload, activate, and toggle worldbooks and presets.",
+      "acceptanceCriteria": [
+        "Worldbooks section: upload button, list with name/activate/enable/disable toggles",
+        "Upload calls POST /api/v1/worldbooks/upload",
+        "Enable/disable toggles call POST /api/v1/worldbooks/:id/enable or /disable",
+        "Presets section: same pattern as worldbooks",
+        "Upload calls POST /api/v1/presets/upload",
+        "Enable/disable toggles call POST /api/v1/presets/:id/enable or /disable",
+        "Active item visually highlighted in each list",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 12,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-013",
+      "title": "Build Setup page - Behavior Params tab (schema-driven)",
+      "description": "As a user, I want to adjust all engine parameters through auto-generated controls.",
+      "acceptanceCriteria": [
+        "Fetches GET /api/v1/schema on tab mount",
+        "Renders parameter groups as collapsible sections",
+        "number params: slider + number input, shows min/max/default",
+        "enum params: dropdown select with options",
+        "boolean params: toggle switch",
+        "Each control shows: label, current value, default value, description tooltip",
+        "Reset to default button per parameter",
+        "Changes call POST /api/v1/config and update local state",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 13,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-014",
+      "title": "Build Setup page - Advanced tab",
+      "description": "As a user, I want to set goals, force reply mode, toggle proactive, and configure advanced debug options.",
+      "acceptanceCriteria": [
+        "Goals section: form with primary/secondary goal text inputs + raw JSON editor toggle",
+        "Form mode calls POST /api/v1/goals/mission; JSON mode calls POST /api/v1/goals/config",
+        "Force Reply Mode: radio group (off / force-reply / force-hesitate / force-suppress) calling POST /api/v1/testing/reply-mode",
+        "Proactive Toggle: on/off switch",
+        "Companion Mode toggle calling POST /api/v1/config",
+        "Fault Injection: dropdown of presets from GET /api/v1/debug/faults/presets, apply button",
+        "Debug Mode toggle",
+        "Custom Emotions: list of current dimensions from GET /api/v1/custom-emotions with edit capability",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 14,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-015",
+      "title": "Build Chat page - dual-pane layout with SSE streaming",
+      "description": "As a user, I want to chat with the character and see both fragmented delivery and full reply.",
+      "acceptanceCriteria": [
+        "Dual-pane layout: left = fragmented preview, right = full reply + status",
+        "Message input at bottom with send button",
+        "Send calls POST /api/v1/chat/messages/stream",
+        "Left pane renders SSE delta events with simulated typing delays between segments",
+        "Right pane waits for done event, then shows complete reply text",
+        "User messages appear in both panes",
+        "Scroll to bottom on new messages",
+        "Loading indicator while waiting for response",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 15,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-016",
+      "title": "Build Chat page - toolbar (single/multi-turn, sessions, simulate)",
+      "description": "As a user, I want to switch between single-turn and multi-turn mode, manage sessions, and simulate events.",
+      "acceptanceCriteria": [
+        "Toggle button: Single-turn / Multi-turn (stored in zustand)",
+        "Single-turn mode: each message sent with a fresh session (no history context)",
+        "Session management: dropdown listing sessions from GET /api/v1/chat/sessions",
+        "New Session button creates a new session and clears the chat",
+        "Delete Session button removes the selected session",
+        "Event Simulate dropdown: heartbeat, cron, social_notification, system_event",
+        "Selecting an event type calls POST /api/v1/debug/simulate with that trigger",
+        "Simulate result appears in chat as a system message with trace link",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 16,
+      "passes": true,
+      "notes": ""
+    },
+    {
+      "id": "US-017",
+      "title": "Build Chat page - per-message status and trace links",
+      "description": "As a user, I want to see decision info per message and link to full trace details.",
+      "acceptanceCriteria": [
+        "Right pane: each assistant message shows metadata below the text",
+        "Metadata includes: decision badge (reply/hesitate/suppress), impulse value, emotion delta summary, WI hits count",
+        "Trace link button/icon that navigates to /traces/:trace_id",
+        "Proactive messages shown with distinct styling and trigger reason label",
+        "Proactive messages fetched from GET /api/v1/proactive/messages and merged into timeline",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 17,
       "passes": false,
-      "notes": "Mock PromptRewriter and SeedreamClient in ImageService tests. Use in-memory SQLite for ReferenceImageStore tests. Follow existing test patterns in src/."
+      "notes": ""
+    },
+    {
+      "id": "US-018",
+      "title": "Build Traces list page with filters",
+      "description": "As a user, I want to browse recent traces and filter by trigger type and decision.",
+      "acceptanceCriteria": [
+        "Table showing: timestamp, trigger type, decision, duration_ms, token usage, degraded flag",
+        "Fetched from GET /api/v1/debug/traces with pagination",
+        "Filter dropdowns: trigger type (all/user_message/heartbeat/cron/social_notification), decision (all/reply/hesitate/suppress)",
+        "Clicking a row navigates to /traces/:id",
+        "Auto-refresh toggle (default off)",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 18,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-019",
+      "title": "Build Trace detail page - S1/S2 prompts and overview",
+      "description": "As a user, I want to see the full S1 and S2 prompts for a specific trace.",
+      "acceptanceCriteria": [
+        "Page at /traces/:id fetches GET /api/v1/debug/traces/:id",
+        "Overview section: trigger type, timestamp, decision, total duration",
+        "S1 Block: collapsible section showing full S1 input prompt and full S1 output (JSON formatted)",
+        "S2 Block: collapsible section showing full S2 input prompt and full S2 output (reply text)",
+        "Prompts displayed in monospace with copy-to-clipboard button",
+        "Back button returns to /traces list",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 19,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-020",
+      "title": "Build Trace detail page - decision chain, WI explain, metrics",
+      "description": "As a user, I want to see the full decision pipeline, WI scoring breakdown, and performance metrics for a trace.",
+      "acceptanceCriteria": [
+        "Decision Chain section: visual pipeline showing trigger -> S1 -> emotion update -> impulse calc -> decision -> S2 -> actions",
+        "Each pipeline step shows its output summary (e.g., emotion deltas, impulse value, action list)",
+        "WI Explain section: table of WI entries considered, with 4-channel scores (text/semantic/state/temporal), combined score, activated/rejected status",
+        "Social Actions section: list any post_moment/like/comment actions produced",
+        "Metrics section: S1 latency, S2 latency, token usage (s1_in/out, s2_in/out), degraded flag",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 20,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-021",
+      "title": "Build Logs page with export",
+      "description": "As a user, I want to browse coordinator metrics and export a full debug bundle.",
+      "acceptanceCriteria": [
+        "Table of recent coordinator metrics from GET /api/v1/metrics",
+        "Columns: timestamp, trigger, decision, duration_ms, s1_ms, s2_ms, token counts, degraded flag",
+        "Filter by: trigger type, decision type",
+        "Export button calls POST /api/v1/debug/export and triggers browser download of the zip",
+        "Shows export contents description (traces, emotion history, config snapshot, memory dump, chat history)",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 21,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-022",
+      "title": "Ensure full S1/S2 prompts are stored in trace records",
+      "description": "As a developer, I need the backend to capture and store complete S1 and S2 prompts in trace records for the trace detail page.",
+      "acceptanceCriteria": [
+        "Coordinator stores the full S1 input messages array in the trace record",
+        "Coordinator stores the full S1 output (parsed result) in the trace record",
+        "Coordinator stores the full S2 input messages array in the trace record",
+        "Coordinator stores the full S2 output (raw reply text) in the trace record",
+        "GET /api/v1/debug/traces/:id returns these fields",
+        "Trace storage size is reasonable (truncate if prompt exceeds 100KB)",
+        "Typecheck passes"
+      ],
+      "priority": 22,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-023",
+      "title": "Add zip workspace upload support to card upload endpoint",
+      "description": "As a user, I want to upload a zip file containing a full Alan workspace to import a character.",
+      "acceptanceCriteria": [
+        "POST /api/v1/cards/upload accepts .zip files in addition to .png and .json",
+        "Backend extracts zip contents to tenant workspace",
+        "Validates required files exist: IDENTITY.md, SOUL.md, emotion_state.md, IMPULSE.md, internal/card-data.json",
+        "Returns validation result with list of present/missing files",
+        "If all required files present, card is registered and can be activated",
+        "If files missing, returns warning but still registers (allows partial import)",
+        "Typecheck passes"
+      ],
+      "priority": 23,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "US-024",
+      "title": "End-to-end smoke test: login -> setup -> chat -> trace",
+      "description": "As a developer, I need to verify the complete user flow works end-to-end.",
+      "acceptanceCriteria": [
+        "Start alan server with npm start",
+        "Open browser to http://127.0.0.1:7089",
+        "Login page appears, enter nickname, redirected to dashboard",
+        "Navigate to /setup, Models tab loads with current config",
+        "Navigate to /chat, send a message, see response in both panes",
+        "Click trace link, /traces/:id page shows S1/S2 prompts",
+        "Navigate to /logs, metrics table shows the recent request",
+        "Refresh browser - still logged in with same nickname, config preserved",
+        "npm run build completes without errors",
+        "Typecheck passes",
+        "Verify in browser using dev-browser skill"
+      ],
+      "priority": 24,
+      "passes": false,
+      "notes": ""
     }
   ]
 }

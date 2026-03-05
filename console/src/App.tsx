@@ -5,10 +5,7 @@ import { AppLayout } from './components/AppLayout';
 import { Dashboard } from './pages/Dashboard';
 import { Setup } from './pages/Setup';
 import { Chat } from './pages/Chat';
-
-function Traces() {
-  return <div className="p-6"><h1 className="text-2xl font-bold">Traces</h1></div>;
-}
+import { Traces } from './pages/Traces';
 
 function Logs() {
   return <div className="p-6"><h1 className="text-2xl font-bold">Logs</h1></div>;
