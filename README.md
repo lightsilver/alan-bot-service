@@ -83,3 +83,26 @@ To configure per-goal proactive motivation hints (`prompt_guidance`), see:
 - Each tenant gets an isolated workspace under:
   - `${ALAN_WORKSPACE}/tenants/<tenant-id>`
 - Dashboard API client automatically sends `x-alan-client-id` (browser-persistent UUID).
+
+## One-Click Local Startup
+
+Use the unified local stack script:
+
+```bash
+cd /path/to/alan
+./scripts/local-stack.sh start
+```
+
+Useful commands:
+
+```bash
+./scripts/local-stack.sh status
+./scripts/local-stack.sh logs alan
+./scripts/local-stack.sh stop
+```
+
+If you only need backend services (no dashboard):
+
+```bash
+./scripts/local-stack.sh start --no-dashboard
+```

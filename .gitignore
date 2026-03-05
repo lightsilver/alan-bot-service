@@ -3,12 +3,16 @@ dist/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
 *.jsonl
 test-workspace/data/internal/
 .env
 .env.*
 .env
 
+.run/
 .worktrees/
 character_import/output/
 test-reports/
