@@ -97,6 +97,62 @@ describe('llm adapter (openai path)', () => {
     });
   });
 
+  it('uses BytePlus ModelArk chat path when baseUrl ends with /api/v3', async () => {
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      expect(req.url).toBe('https://ark.cn-beijing.volces.com/api/v3/chat/completions');
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    function: {
+                      name: 'process_event',
+                      arguments: {
+                        event_classification: { type: 'user_message', importance: 0.6 },
+                        emotional_interpretation: { joy: 0.1 },
+                        cognitive_projection: 'test',
+                        wi_expansion: [],
+                        impulse_narrative: 'n/a',
+                        memory_consolidation: { should_save: false, summary: '' },
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+
+    const result = await callLLM({
+      baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      apiKey: 'ark-test',
+      model: 'ep-test',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 64,
+      tools: [
+        {
+          name: 'process_event',
+          description: 'Process event',
+          input_schema: { type: 'object', properties: {} },
+        },
+      ],
+      toolChoice: { type: 'auto' },
+    });
+
+    expect(result?.content[0]).toMatchObject({
+      type: 'tool_use',
+      name: 'process_event',
+    });
+  });
+
   it('skips malformed openai tool_call arguments', async () => {
     vi.stubGlobal('fetch', async () =>
       new Response(

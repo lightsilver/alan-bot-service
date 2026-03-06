@@ -171,6 +171,26 @@ describe('callSystem2', () => {
     expect(result.usage.output_tokens).toBe(1);
   });
 
+  it('does not retry on abort-like timeout failures', async () => {
+    let callCount = 0;
+    vi.stubGlobal('fetch', async () => {
+      callCount++;
+      const err = new Error('This operation was aborted');
+      err.name = 'AbortError';
+      throw err;
+    });
+
+    const result = await callSystem2(prompt, makeConfig('http://mock-s2-timeout.local'));
+    const chunks: System2StreamChunk[] = [];
+    for await (const chunk of result.stream) {
+      chunks.push(chunk);
+    }
+
+    expect(callCount).toBe(1);
+    expect(result.text).toBe('...');
+    expect(chunks[0].type).toBe('text_delta');
+  });
+
   it('uses kaomoji degrade style when configured', async () => {
     vi.stubGlobal('fetch', async () => {
       throw new TypeError('fetch failed');

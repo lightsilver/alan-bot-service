@@ -37,17 +37,86 @@ interface ClawtiChatBody {
   character_id: string;
 }
 
+interface WorkspaceKeyCacheEntry {
+  workspaceKey: string;
+  expiresAt: number;
+  source: 'db' | 'body';
+}
+
 /**
  * In-memory TTL cache for resolveWorkspaceKey.
  * character_id+user_id → workspace_key mapping rarely changes.
  */
-const workspaceKeyCache = new Map<string, { workspaceKey: string; expiresAt: number }>();
-const WORKSPACE_KEY_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const workspaceKeyCache = new Map<string, WorkspaceKeyCacheEntry>();
+const workspaceKeyValidationInFlight = new Map<string, Promise<void>>();
+const WORKSPACE_KEY_TTL_MS = Number(process.env.CLAWTI_WORKSPACE_KEY_CACHE_TTL_MS ?? 30 * 60 * 1000);
+const TRUST_BODY_WORKSPACE_KEY_TTL_MS = Number(
+  process.env.CLAWTI_TRUST_BODY_WORKSPACE_KEY_TTL_MS ?? 30 * 60 * 1000,
+);
+
+function isSafeWorkspaceKey(value: string): boolean {
+  return /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
+function cacheWorkspaceKey(
+  cacheKey: string,
+  workspaceKey: string,
+  ttlMs: number,
+  source: WorkspaceKeyCacheEntry['source'],
+): WorkspaceKeyCacheEntry {
+  const entry: WorkspaceKeyCacheEntry = {
+    workspaceKey,
+    expiresAt: Date.now() + Math.max(1_000, ttlMs),
+    source,
+  };
+  workspaceKeyCache.set(cacheKey, entry);
+  return entry;
+}
+
+function validateWorkspaceKeyCacheInBackground(
+  cacheKey: string,
+  characterId: string,
+  userId: string,
+  workspaceKey: string,
+): void {
+  if (workspaceKeyValidationInFlight.has(cacheKey)) return;
+  const validation = (async () => {
+    try {
+      const row = await clawtiQueryOne<{ workspace_key: string }>(
+        `SELECT workspace_key FROM clawti.vibe_agent
+         WHERE id = $1 AND owner_user_id = $2`,
+        [characterId, userId],
+      );
+      if (!row) {
+        console.warn(
+          `[clawti] workspace validation miss for ${cacheKey} body=${workspaceKey}`,
+        );
+        return;
+      }
+      if (row.workspace_key !== workspaceKey) {
+        console.warn(
+          `[clawti] workspace validation mismatch for ${cacheKey} body=${workspaceKey} canonical=${row.workspace_key}`,
+        );
+      }
+      cacheWorkspaceKey(cacheKey, row.workspace_key, WORKSPACE_KEY_TTL_MS, 'db');
+    } catch (err) {
+      console.warn(
+        `[clawti] workspace validation skipped for ${cacheKey}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    } finally {
+      workspaceKeyValidationInFlight.delete(cacheKey);
+    }
+  })();
+  workspaceKeyValidationInFlight.set(cacheKey, validation);
+}
 
 /**
  * Resolve canonical workspace_key from character_id + user_id.
  * Returns workspace_key or null if not found / owner mismatch.
- * Uses in-memory cache with 5 minute TTL.
+ * Uses in-memory cache and trusts caller-supplied workspace_key on the authenticated
+ * internal bridge to avoid remote PG lookups on the hot path.
  */
 async function resolveWorkspaceKey(
   characterId: string,
@@ -67,11 +136,47 @@ async function resolveWorkspaceKey(
     return { workspaceKey: cached.workspaceKey };
   }
 
-  const row = await clawtiQueryOne<{ workspace_key: string }>(
-    `SELECT workspace_key FROM clawti.vibe_agent
-     WHERE id = $1 AND owner_user_id = $2`,
-    [characterId, userId],
-  );
+  if (bodyWorkspaceKey) {
+    if (!isSafeWorkspaceKey(bodyWorkspaceKey)) {
+      return { error: 'workspace_key contains unsafe characters', status: 400 };
+    }
+    if (cached && bodyWorkspaceKey !== cached.workspaceKey) {
+      return {
+        error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${cached.workspaceKey}`,
+        status: 400,
+      };
+    }
+    cacheWorkspaceKey(
+      cacheKey,
+      bodyWorkspaceKey,
+      cached?.source === 'db' ? WORKSPACE_KEY_TTL_MS : TRUST_BODY_WORKSPACE_KEY_TTL_MS,
+      cached?.source === 'db' ? 'db' : 'body',
+    );
+    if (!cached || cached.source !== 'db') {
+      validateWorkspaceKeyCacheInBackground(cacheKey, characterId, userId, bodyWorkspaceKey);
+    }
+    return { workspaceKey: bodyWorkspaceKey };
+  }
+
+  let row: { workspace_key: string } | null = null;
+  try {
+    row = await clawtiQueryOne<{ workspace_key: string }>(
+      `SELECT workspace_key FROM clawti.vibe_agent
+       WHERE id = $1 AND owner_user_id = $2`,
+      [characterId, userId],
+    );
+  } catch (err) {
+    if (cached) {
+      console.warn(
+        `[clawti] workspace lookup failed for ${cacheKey}, using stale cache: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      cacheWorkspaceKey(cacheKey, cached.workspaceKey, WORKSPACE_KEY_TTL_MS, cached.source);
+      return { workspaceKey: cached.workspaceKey };
+    }
+    throw err;
+  }
 
   if (!row) {
     return { error: 'Agent not found or owner mismatch', status: 404 };
@@ -86,10 +191,7 @@ async function resolveWorkspaceKey(
   }
 
   // Cache the result
-  workspaceKeyCache.set(cacheKey, {
-    workspaceKey: row.workspace_key,
-    expiresAt: Date.now() + WORKSPACE_KEY_TTL_MS,
-  });
+  cacheWorkspaceKey(cacheKey, row.workspace_key, WORKSPACE_KEY_TTL_MS, 'db');
 
   return { workspaceKey: row.workspace_key };
 }

@@ -10,6 +10,8 @@
 import type { ChatMessage } from './chat-history-pg.js';
 import { clawtiQuery } from './clawti-pool.js';
 
+export type { ChatMessage } from './chat-history-pg.js';
+
 export class ClawtiChatHistoryPgStoreAsync {
   private cache = new Map<string, ChatMessage[]>();
 
@@ -52,6 +54,14 @@ export class ClawtiChatHistoryPgStoreAsync {
     }));
 
     this.cache.set(workspaceKey, messages);
+  }
+
+  setCacheDirectly(workspaceKey: string, messages: ChatMessage[]): void {
+    this.cache.set(workspaceKey, messages.map((message) => ({ ...message })));
+  }
+
+  getCachedMessages(workspaceKey: string): ChatMessage[] {
+    return (this.cache.get(workspaceKey) ?? []).map((message) => ({ ...message }));
   }
 
   /** No-op — clawti's backend chat route writes messages directly */

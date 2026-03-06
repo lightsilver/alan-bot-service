@@ -107,6 +107,54 @@ export class ClawtiStructuredMemoryPgStore {
     await this.persistSnapshotToPg();
   }
 
+  primeFromSnapshot(snapshot: StructuredMemorySnapshot): void {
+    clearStructuredTables(this.db);
+
+    const insertFact = this.db.prepare(`
+      INSERT INTO companion_facts (id, key, value, confidence, source, updated_at, expires_at)
+      VALUES (@id, @key, @value, @confidence, @source, @updated_at, @expires_at)
+    `);
+    for (const fact of snapshot.facts) {
+      insertFact.run(fact);
+    }
+
+    const insertEpisode = this.db.prepare(`
+      INSERT INTO companion_episodes (id, summary, salience, tags, created_at, last_recalled_at, source)
+      VALUES (@id, @summary, @salience, @tags, @created_at, @last_recalled_at, @source)
+    `);
+    for (const episode of snapshot.episodes) {
+      insertEpisode.run({
+        ...episode,
+        tags: JSON.stringify(episode.tags),
+      });
+    }
+
+    const insertAffective = this.db.prepare(`
+      INSERT INTO companion_affective_traces (id, emotion, valence, intensity, summary, created_at, source)
+      VALUES (@id, @emotion, @valence, @intensity, @summary, @created_at, @source)
+    `);
+    for (const item of snapshot.affective) {
+      insertAffective.run(item);
+    }
+
+    const insertCommitment = this.db.prepare(`
+      INSERT INTO companion_commitments (
+        id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+      ) VALUES (
+        @id, @content, @due_at, @status, @created_at, @completed_at, @source, @last_reminded_at
+      )
+    `);
+    for (const commitment of snapshot.commitments) {
+      insertCommitment.run(commitment);
+    }
+
+    this.lastPersistedSnapshot = cloneSnapshot(snapshot);
+  }
+
+  exportSnapshot(): StructuredMemorySnapshot {
+    return cloneSnapshot(readLocalSnapshot(this.db));
+  }
+
   ingest(content: string, options?: { timestamp?: string; source?: string }): void {
     const trimmed = content.trim();
     if (!trimmed) return;

@@ -27,6 +27,34 @@ function resolveDegradeText(style?: 'legacy' | 'kaomoji'): string {
   return '...';
 }
 
+function getErrorName(err: unknown): string {
+  return err instanceof Error ? err.name : '';
+}
+
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  return '';
+}
+
+function shouldRetrySystem2(err: unknown): boolean {
+  const name = getErrorName(err);
+  const message = getErrorMessage(err);
+
+  if (name === 'AbortError') return false;
+  if (/\b(aborted|aborterror|timeout|timed out)\b/i.test(message)) return false;
+
+  const httpStatus = message.match(/\bHTTP\s+(\d{3})\b/i)?.[1];
+  if (httpStatus) {
+    const statusCode = Number(httpStatus);
+    if (statusCode >= 400 && statusCode < 500 && statusCode !== 429) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 /**
  * Call System 2 LLM with streaming.
  * Returns an async iterator of chunks + final text accumulator.
@@ -42,6 +70,10 @@ export async function callSystem2(
       return await doCall(prompt, config);
     } catch (err) {
       lastError = err;
+      if (!shouldRetrySystem2(err)) {
+        console.warn('[system2] Non-retryable failure, degrading immediately', err);
+        break;
+      }
       if (attempt === 0) {
         console.warn('[system2] First attempt failed, retrying...', err);
       }

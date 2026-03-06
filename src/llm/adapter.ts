@@ -30,6 +30,11 @@ function resolveApiPath(baseUrl: string, path: string): string {
   if (normalizedBase.endsWith('/v1') && normalizedPath.startsWith('/v1/')) {
     return `${normalizedBase}${normalizedPath.slice(3)}`;
   }
+  // BytePlus ModelArk exposes OpenAI-compatible chat APIs under `/api/v3/chat/completions`
+  // instead of `/api/v3/v1/chat/completions`.
+  if (/\/api\/v\d+$/.test(normalizedBase) && normalizedPath.startsWith('/v1/')) {
+    return `${normalizedBase}${normalizedPath.slice(3)}`;
+  }
   return `${normalizedBase}${normalizedPath}`;
 }
 
