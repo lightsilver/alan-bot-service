@@ -7,10 +7,12 @@ import type { AlanConfig } from '../../types/actions.js';
 import type { EmotionDimension } from '../../types/index.js';
 import type { ExtractedFields, LLMStats } from './types.js';
 import { detectLanguage } from '../index.js';
+import { callGeneratorLLM } from './llm-client.js';
+import type { ToolDefinition } from './llm-client.js';
 
 const EMOTION_DIMENSIONS: EmotionDimension[] = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'];
 
-function buildToolDefinition(lang: string) {
+function buildToolDefinition(lang: string): ToolDefinition {
   const descriptions = lang === 'zh' ? {
     tool: '从用户提供的角色设定文档中提取结构化字段。仔细阅读全文，识别角色的核心属性。',
     name: '角色名称。如有多个名字/别名，取最常用的。',
@@ -94,9 +96,10 @@ export async function extractCharacterFields(
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
   const apiKey = config.import_llm_api_key ?? config.s1_api_key;
+  const format = config.import_llm_api_format ?? config.system1_api_format ?? 'anthropic';
 
   const lang = detectLanguage(sourceText);
-  const tool = buildToolDefinition(lang);
+  const toolDef = buildToolDefinition(lang);
 
   const systemPrompt = [
     'You are a character card extraction engine. Given a free-form character description document,',
@@ -112,63 +115,28 @@ export async function extractCharacterFields(
     '- detected_language: The primary language of the source text.',
   ].join('\n');
 
-  const url = `${baseUrl.replace(/\/$/, '')}/v1/messages`;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  };
-  if (apiKey) {
-    headers['x-api-key'] = apiKey;
-  }
-
-  const body = {
+  const result = await callGeneratorLLM({
+    baseUrl,
     model,
-    max_tokens: 4096,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: sourceText }],
-    tools: [tool],
-    tool_choice: { type: 'tool', name: 'extract_character_fields' },
+    apiKey,
+    format,
+    systemPrompt,
+    userMessage: sourceText,
+    toolName: 'extract_character_fields',
+    toolDef,
+    logPrefix: '[extractor]',
+  });
+
+  if (!result) return null;
+
+  return {
+    fields: sanitizeExtractedFields(result.input),
+    stats: {
+      calls: 1,
+      total_input_tokens: result.usage.input_tokens,
+      total_output_tokens: result.usage.output_tokens,
+    },
   };
-
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      console.error(`[extractor] LLM returned ${response.status}`);
-      return null;
-    }
-
-    const data = await response.json() as {
-      content?: Array<{ type: string; name?: string; input?: Record<string, unknown> }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    if (!data.content || !Array.isArray(data.content)) return null;
-
-    const toolBlock = data.content.find(
-      b => b.type === 'tool_use' && b.name === 'extract_character_fields',
-    );
-    if (!toolBlock?.input) return null;
-
-    const fields = sanitizeExtractedFields(toolBlock.input);
-
-    return {
-      fields,
-      stats: {
-        calls: 1,
-        total_input_tokens: data.usage?.input_tokens ?? 0,
-        total_output_tokens: data.usage?.output_tokens ?? 0,
-      },
-    };
-  } catch (err) {
-    console.error('[extractor] LLM call failed:', err);
-    return null;
-  }
 }
 
 function sanitizeExtractedFields(raw: Record<string, unknown>): ExtractedFields {

@@ -5,8 +5,10 @@
 
 import type { AlanConfig } from '../../types/actions.js';
 import type { ExtractedFields, GeneratedWIEntry, LLMStats } from './types.js';
+import { callGeneratorLLM } from './llm-client.js';
+import type { ToolDefinition } from './llm-client.js';
 
-function buildToolDefinition(lang: string) {
+function buildToolDefinition(lang: string): ToolDefinition {
   const descriptions = lang === 'zh' ? {
     tool: '分析角色的描述、性格、场景，提取值得记录的知识单元生成 World Info 条目。每个条目应覆盖一个独立概念（角色、地点、物品、关系、事件）。',
     entries: '生成的 World Info 条目列表。数量取决于原文复杂度，通常 5-20 条。',
@@ -76,9 +78,10 @@ export async function generateWorldInfo(
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
   const apiKey = config.import_llm_api_key ?? config.s1_api_key;
+  const format = config.import_llm_api_format ?? config.system1_api_format ?? 'anthropic';
 
   const lang = fields.detected_language;
-  const tool = buildToolDefinition(lang);
+  const toolDef = buildToolDefinition(lang);
 
   const systemPrompt = [
     'You are a World Info generator for a character roleplay system.',
@@ -103,63 +106,28 @@ export async function generateWorldInfo(
     `Scenario: ${fields.scenario}`,
   ].join('\n');
 
-  const url = `${baseUrl.replace(/\/$/, '')}/v1/messages`;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  };
-  if (apiKey) {
-    headers['x-api-key'] = apiKey;
-  }
-
-  const body = {
+  const result = await callGeneratorLLM({
+    baseUrl,
     model,
-    max_tokens: 4096,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userMessage }],
-    tools: [tool],
-    tool_choice: { type: 'tool', name: 'generate_world_info' },
+    apiKey,
+    format,
+    systemPrompt,
+    userMessage,
+    toolName: 'generate_world_info',
+    toolDef,
+    logPrefix: '[wi-generator]',
+  });
+
+  if (!result) return null;
+
+  return {
+    entries: sanitizeWIEntries(result.input),
+    stats: {
+      calls: 1,
+      total_input_tokens: result.usage.input_tokens,
+      total_output_tokens: result.usage.output_tokens,
+    },
   };
-
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      console.error(`[wi-generator] LLM returned ${response.status}`);
-      return null;
-    }
-
-    const data = await response.json() as {
-      content?: Array<{ type: string; name?: string; input?: Record<string, unknown> }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    if (!data.content || !Array.isArray(data.content)) return null;
-
-    const toolBlock = data.content.find(
-      b => b.type === 'tool_use' && b.name === 'generate_world_info',
-    );
-    if (!toolBlock?.input) return null;
-
-    const entries = sanitizeWIEntries(toolBlock.input);
-
-    return {
-      entries,
-      stats: {
-        calls: 1,
-        total_input_tokens: data.usage?.input_tokens ?? 0,
-        total_output_tokens: data.usage?.output_tokens ?? 0,
-      },
-    };
-  } catch (err) {
-    console.error('[wi-generator] LLM call failed:', err);
-    return null;
-  }
 }
 
 function sanitizeWIEntries(raw: Record<string, unknown>): GeneratedWIEntry[] {

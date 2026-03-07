@@ -86,6 +86,8 @@ export function loadConfig(): AlanConfig {
       || env('ALAN_S1_MODEL', 'gemini-2.5-flash'),
     import_llm_api_key: process.env.ALAN_IMPORT_LLM_API_KEY
       || process.env.ALAN_S1_API_KEY || undefined,
+    import_llm_api_format: (process.env.ALAN_IMPORT_LLM_API_FORMAT as 'anthropic' | 'openai' | undefined)
+      ?? (env('ALAN_S1_API_FORMAT', 'anthropic') as 'anthropic' | 'openai'),
     output_style: (process.env.ALAN_OUTPUT_STYLE as 'default' | 'casual' | undefined) ?? undefined,
     companion_mode: env('ALAN_COMPANION_MODE', 'false') === 'true',
     disabled_guards: process.env.ALAN_DISABLED_GUARDS
