@@ -5,8 +5,10 @@
 
 import type { AlanConfig } from '../../types/actions.js';
 import type { ExtractedFields, GeneratedGreetings, LLMStats } from './types.js';
+import { callGeneratorLLM } from './llm-client.js';
+import type { ToolDefinition } from './llm-client.js';
 
-function buildToolDefinition(lang: string) {
+function buildToolDefinition(lang: string): ToolDefinition {
   const descriptions = lang === 'zh' ? {
     tool: '为角色创作开场白和对话范例。开场白应展现角色性格和场景氛围，对话范例应展示角色的说话风格和互动模式。',
     first_mes: '主要开场白。角色向用户（{{user}}）打招呼或引入场景。应包含动作描写和对话。',
@@ -55,9 +57,10 @@ export async function writeGreetings(
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
   const apiKey = config.import_llm_api_key ?? config.s1_api_key;
+  const format = config.import_llm_api_format ?? config.system1_api_format ?? 'anthropic';
 
   const lang = fields.detected_language;
-  const tool = buildToolDefinition(lang);
+  const toolDef = buildToolDefinition(lang);
 
   const systemPrompt = [
     'You are a character greeting writer for a roleplay system.',
@@ -82,63 +85,28 @@ export async function writeGreetings(
     `Scenario: ${fields.scenario}`,
   ].join('\n');
 
-  const url = `${baseUrl.replace(/\/$/, '')}/v1/messages`;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  };
-  if (apiKey) {
-    headers['x-api-key'] = apiKey;
-  }
-
-  const body = {
+  const result = await callGeneratorLLM({
+    baseUrl,
     model,
-    max_tokens: 4096,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userMessage }],
-    tools: [tool],
-    tool_choice: { type: 'tool', name: 'write_greetings' },
+    apiKey,
+    format,
+    systemPrompt,
+    userMessage,
+    toolName: 'write_greetings',
+    toolDef,
+    logPrefix: '[greeting-writer]',
+  });
+
+  if (!result) return null;
+
+  return {
+    greetings: sanitizeGreetings(result.input),
+    stats: {
+      calls: 1,
+      total_input_tokens: result.usage.input_tokens,
+      total_output_tokens: result.usage.output_tokens,
+    },
   };
-
-  try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      console.error(`[greeting-writer] LLM returned ${response.status}`);
-      return null;
-    }
-
-    const data = await response.json() as {
-      content?: Array<{ type: string; name?: string; input?: Record<string, unknown> }>;
-      usage?: { input_tokens?: number; output_tokens?: number };
-    };
-
-    if (!data.content || !Array.isArray(data.content)) return null;
-
-    const toolBlock = data.content.find(
-      b => b.type === 'tool_use' && b.name === 'write_greetings',
-    );
-    if (!toolBlock?.input) return null;
-
-    const greetings = sanitizeGreetings(toolBlock.input);
-
-    return {
-      greetings,
-      stats: {
-        calls: 1,
-        total_input_tokens: data.usage?.input_tokens ?? 0,
-        total_output_tokens: data.usage?.output_tokens ?? 0,
-      },
-    };
-  } catch (err) {
-    console.error('[greeting-writer] LLM call failed:', err);
-    return null;
-  }
 }
 
 function sanitizeGreetings(raw: Record<string, unknown>): GeneratedGreetings {

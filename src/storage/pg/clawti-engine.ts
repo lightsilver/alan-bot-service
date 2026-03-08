@@ -25,13 +25,14 @@ import type { EmotionSnapshot } from '../../types/index.js';
 import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { ClawtiChatHistoryPgStoreAsync } from './clawti-chat-history-pg.js';
+import type { ChatMessage } from './clawti-chat-history-pg.js';
 import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
 import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
 import { ClawtiStructuredMemoryPgStore } from './clawti-memory-pg.js';
 import { prepareClawtiCardData } from './clawti-card-data-pg.js';
 import { getClawtiPool } from './clawti-pool.js';
 import type { Action } from '../../types/actions.js';
-import type { CommitmentMemory } from '../../memory/types.js';
+import type { CommitmentMemory, StructuredMemorySnapshot } from '../../memory/types.js';
 import { ActionDispatcher } from '../../action/dispatcher.js';
 import { DeliveryAdapter } from '../../action/adapters/delivery.js';
 import type { DeliveryPayload } from '../../action/adapters/delivery.js';
@@ -94,8 +95,15 @@ interface CacheEntry<T> {
   expiresAt: number;
 }
 
-/** TTL for semi-static data: card data, WI entries (5 minutes) */
-const STATIC_CACHE_TTL_MS = 5 * 60 * 1000;
+function readCacheTtlMs(envName: string, fallbackMs: number): number {
+  const raw = Number(process.env[envName] ?? fallbackMs);
+  return Number.isFinite(raw) && raw > 0 ? raw : fallbackMs;
+}
+
+/** TTL for semi-static data: card data, WI entries */
+const STATIC_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_STATIC_CACHE_TTL_MS', 15 * 60 * 1000);
+/** TTL for hot runtime data: emotion, chat history, structured memory */
+const RUNTIME_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_RUNTIME_CACHE_TTL_MS', 3 * 60 * 1000);
 
 export class ClawtiEngine {
   private workspaceRoot: string;
@@ -109,6 +117,15 @@ export class ClawtiEngine {
 
   /** Cached WI entries per workspace_key (rarely changes) */
   private wiCache = new Map<string, CacheEntry<import('../../types/actions.js').WIEntry[]>>();
+
+  /** Cached emotion snapshot per workspace_key */
+  private emotionCache = new Map<string, CacheEntry<EmotionSnapshot | null>>();
+
+  /** Cached chat history query result per workspace_key + user */
+  private chatHistoryCache = new Map<string, CacheEntry<ChatMessage[]>>();
+
+  /** Cached structured memory snapshot per workspace_key */
+  private structuredMemoryCache = new Map<string, CacheEntry<StructuredMemorySnapshot>>();
 
   constructor(private baseConfig: AlanConfig) {
     this.workspaceRoot = path.join(os.tmpdir(), 'alan-clawti-workspaces');
@@ -219,15 +236,37 @@ export class ClawtiEngine {
     const now = Date.now();
     const cachedCard = this.cardDataCache.get(workspaceKey);
     const cachedWI = this.wiCache.get(workspaceKey);
+    const historyCacheKey = `${workspaceKey}:${userId ?? 'anon'}`;
+    const cachedEmotion = this.emotionCache.get(workspaceKey);
+    const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
+    const cachedStructuredMemory = this.structuredMemoryCache.get(workspaceKey);
     const cardCacheHit = cachedCard && cachedCard.expiresAt > now;
     const wiCacheHit = cachedWI && cachedWI.expiresAt > now;
+    const emotionCacheHit = cachedEmotion && cachedEmotion.expiresAt > now;
+    const historyCacheHit = cachedHistory && cachedHistory.expiresAt > now;
+    const structuredMemoryCacheHit =
+      cachedStructuredMemory && cachedStructuredMemory.expiresAt > now;
 
     // Always preload per-request stores; conditionally skip cached ones
-    const preloadTasks: Promise<unknown>[] = [
-      emotionStore.preload(workspaceKey),
-      chatHistory.preload(workspaceKey, userId),
-      structuredMemoryStore.preload(),
-    ];
+    const preloadTasks: Promise<unknown>[] = [];
+
+    if (emotionCacheHit) {
+      emotionStore.setCacheDirectly(workspaceKey, cachedEmotion.data);
+    } else {
+      preloadTasks.push(emotionStore.preload(workspaceKey));
+    }
+
+    if (historyCacheHit) {
+      chatHistory.setCacheDirectly(workspaceKey, cachedHistory.data);
+    } else {
+      preloadTasks.push(chatHistory.preload(workspaceKey, userId));
+    }
+
+    if (structuredMemoryCacheHit) {
+      structuredMemoryStore.primeFromSnapshot(cachedStructuredMemory.data);
+    } else {
+      preloadTasks.push(structuredMemoryStore.preload());
+    }
 
     if (!wiCacheHit) {
       preloadTasks.push(wiStore.preload());
@@ -237,6 +276,27 @@ export class ClawtiEngine {
     }
 
     await Promise.all(preloadTasks);
+
+    if (!emotionCacheHit) {
+      this.emotionCache.set(workspaceKey, {
+        data: emotionStore.getCachedSnapshot(workspaceKey),
+        expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+      });
+    }
+
+    if (!historyCacheHit) {
+      this.chatHistoryCache.set(historyCacheKey, {
+        data: chatHistory.getCachedMessages(workspaceKey),
+        expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+      });
+    }
+
+    if (!structuredMemoryCacheHit) {
+      this.structuredMemoryCache.set(workspaceKey, {
+        data: structuredMemoryStore.exportSnapshot(),
+        expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+      });
+    }
 
     // Apply cached WI entries if cache hit (skip PG query)
     if (wiCacheHit) {
@@ -275,7 +335,12 @@ export class ClawtiEngine {
       }
     }
 
-    const cacheInfo = `card:${cardCacheHit ? 'hit' : 'miss'} wi:${wiCacheHit ? 'hit' : 'miss'}`;
+    const cacheInfo =
+      `card:${cardCacheHit ? 'hit' : 'miss'} ` +
+      `wi:${wiCacheHit ? 'hit' : 'miss'} ` +
+      `emotion:${emotionCacheHit ? 'hit' : 'miss'} ` +
+      `history:${historyCacheHit ? 'hit' : 'miss'} ` +
+      `memory:${structuredMemoryCacheHit ? 'hit' : 'miss'}`;
     console.info(`[clawti-engine] preload: ${Date.now() - preloadStart}ms (${cacheInfo})`);
 
     // 5. Initialize emotion state if first interaction
@@ -338,7 +403,41 @@ export class ClawtiEngine {
     const updatedSnapshot = fileStore.read(workspacePath);
     if (updatedSnapshot) {
       await emotionStore.flush(workspaceKey, updatedSnapshot);
+      this.emotionCache.set(workspaceKey, {
+        data: updatedSnapshot,
+        expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+      });
     }
+
+    this.structuredMemoryCache.set(workspaceKey, {
+      data: structuredMemoryStore.exportSnapshot(),
+      expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+    });
+
+    const cachedHistoryMessages = chatHistory.getCachedMessages(workspaceKey);
+    const nextHistory = [
+      ...cachedHistoryMessages,
+      {
+        id: cachedHistoryMessages.length,
+        session_id: workspaceKey,
+        role: 'user',
+        content: event.content,
+        timestamp: event.timestamp,
+      },
+    ];
+    if (result.reply) {
+      nextHistory.push({
+        id: nextHistory.length,
+        session_id: workspaceKey,
+        role: 'assistant',
+        content: result.reply,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    this.chatHistoryCache.set(historyCacheKey, {
+      data: nextHistory.slice(-50),
+      expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+    });
 
     return result;
   }

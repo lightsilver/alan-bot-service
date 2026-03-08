@@ -198,6 +198,8 @@ export interface AlanConfig {
   import_llm_model?: string;
   /** API key for card import LLM (falls back to s1_api_key) */
   import_llm_api_key?: string;
+  /** API format for card import LLM (falls back to system1_api_format) */
+  import_llm_api_format?: 'anthropic' | 'openai';
   /** Writing quality output style — 'default' injects quality rules, 'casual' skips them (PRD §2.1.3) */
   output_style?: 'default' | 'casual';
   /** Companion mode relaxes non-safety writing guards for intimacy-focused experience */

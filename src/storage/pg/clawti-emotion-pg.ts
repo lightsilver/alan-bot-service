@@ -18,6 +18,14 @@ export class ClawtiEmotionStatePgStoreAsync {
     this.cache.set(workspaceKey, row?.snapshot ?? null);
   }
 
+  setCacheDirectly(workspaceKey: string, snapshot: EmotionSnapshot | null): void {
+    this.cache.set(workspaceKey, cloneEmotionSnapshot(snapshot));
+  }
+
+  getCachedSnapshot(workspaceKey: string): EmotionSnapshot | null {
+    return cloneEmotionSnapshot(this.cache.get(workspaceKey) ?? null);
+  }
+
   /** Synchronous read from cache (must call preload first) */
   read(workspaceKey: string): EmotionSnapshot | null {
     return this.cache.get(workspaceKey) ?? null;
@@ -44,4 +52,11 @@ export class ClawtiEmotionStatePgStoreAsync {
       [workspaceKey, JSON.stringify(snapshot)],
     );
   }
+}
+
+function cloneEmotionSnapshot(
+  snapshot: EmotionSnapshot | null,
+): EmotionSnapshot | null {
+  if (!snapshot) return null;
+  return JSON.parse(JSON.stringify(snapshot)) as EmotionSnapshot;
 }
