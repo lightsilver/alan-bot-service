@@ -1726,6 +1726,132 @@ describe('api-v1 routes', () => {
     expect(payload.error?.message).toContain('goal_audit_reason is invalid');
   });
 
+
+  it('returns runtime control-plane debug summary via api-v1 debug route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/debug/control-plane/runtime?user_id=user-a&session_id=session-1&domain_profile=companion_safe',
+    );
+    const payload = await res.json() as Envelope<{
+      path_kind: string;
+      request: { user_id: string; session_id: string; domain_profile: string };
+      bootstrap: {
+        package_source: { package_class: string; runtime_domain_profile: string };
+        policy_resolution: { relationship_seed: string; boundary_profile: string };
+        activation_readiness: { lifecycle_state: string };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.path_kind).toBe('runtime');
+    expect(payload.data.request).toEqual({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    expect(payload.data.bootstrap.package_source.package_class).toBe('standard_character');
+    expect(typeof payload.data.bootstrap.policy_resolution.relationship_seed).toBe('string');
+    expect(typeof payload.data.bootstrap.activation_readiness.lifecycle_state).toBe('string');
+  });
+
+  it('returns public-profile control-plane debug summary via api-v1 debug route', async () => {
+    const creatorEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+        public_profile_external_agent_identity: {
+          did: 'did:wba:awiki.ai:cgw:abc',
+          handle: 'cgw.awiki.ai',
+          provider: 'awiki',
+          public_profile_url: 'https://cgw.awiki.ai',
+          mailbox_address: 'cgw.awiki.ai',
+          verification_method: 'did-wba',
+          status: 'linked',
+        },
+      } as any),
+    });
+
+    try {
+      const app = createApiV1TestApp(creatorEngine);
+      const res = await app.request('http://local/api/v1/debug/control-plane/public-profile');
+      const payload = await res.json() as Envelope<{
+        path_kind: string;
+        bootstrap: {
+          package_source: {
+            package_class: string;
+            runtime_domain_profile: string;
+            external_agent_identity?: { handle: string };
+          };
+          policy_resolution: { relationship_seed: string; boundary_profile: string };
+          activation_readiness: { lifecycle_state: string };
+        };
+      }>;
+
+      expect(res.status).toBe(200);
+      expect(payload.ok).toBe(true);
+      expect(payload.data.path_kind).toBe('public_profile');
+      expect(payload.data.bootstrap.package_source.package_class).toBe('creator_twin');
+      expect(payload.data.bootstrap.package_source.runtime_domain_profile).toBe('creator_adult');
+      expect(payload.data.bootstrap.package_source.external_agent_identity?.handle).toBe('cgw.awiki.ai');
+      expect(typeof payload.data.bootstrap.policy_resolution.relationship_seed).toBe('string');
+      expect(typeof payload.data.bootstrap.activation_readiness.lifecycle_state).toBe('string');
+    } finally {
+      creatorEngine.destroy();
+    }
+  });
+
+  it('returns control-plane comparison via api-v1 debug route', async () => {
+    const creatorEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+        public_profile_external_agent_identity: {
+          did: 'did:wba:awiki.ai:cgw:abc',
+          handle: 'cgw.awiki.ai',
+          provider: 'awiki',
+          public_profile_url: 'https://cgw.awiki.ai',
+          mailbox_address: 'cgw.awiki.ai',
+          verification_method: 'did-wba',
+          status: 'linked',
+        },
+      } as any),
+    });
+
+    try {
+      const app = createApiV1TestApp(creatorEngine);
+      const res = await app.request(
+        'http://local/api/v1/debug/control-plane/compare?user_id=user-a&session_id=session-1&domain_profile=companion_safe',
+      );
+      const payload = await res.json() as Envelope<{
+        path_kind: string;
+        runtime: {
+          package_source: { package_class: string; runtime_domain_profile: string };
+          policy_resolution: { relationship_seed: string; boundary_profile: string };
+        };
+        public_profile: {
+          package_source: { package_class: string; runtime_domain_profile: string };
+          policy_resolution: { relationship_seed: string; boundary_profile: string };
+        };
+        comparison: {
+          matches: boolean;
+          differences: string[];
+        };
+      }>;
+
+      expect(res.status).toBe(200);
+      expect(payload.ok).toBe(true);
+      expect(payload.data.path_kind).toBe('compare');
+      expect(typeof payload.data.comparison.matches).toBe('boolean');
+      expect(Array.isArray(payload.data.comparison.differences)).toBe(true);
+    } finally {
+      creatorEngine.destroy();
+    }
+  });
+
+
   it('normalizes debug simulate server errors with v1 error envelope', async () => {
     const app = createApiV1TestApp(engine);
     const originalRun = engine.run;

@@ -47,3 +47,32 @@ export function buildControlPlaneDebugSummaryFromBootstrap(input: {
     activation_readiness: input.activation_readiness,
   });
 }
+
+
+export function compareControlPlaneDebugSummaries(input: {
+  runtime: ReturnType<typeof buildControlPlaneDebugSummary>;
+  public_profile: ReturnType<typeof buildControlPlaneDebugSummary>;
+}) {
+  const differences: string[] = [];
+
+  if (input.runtime.package_source.package_class !== input.public_profile.package_source.package_class) {
+    differences.push('package_class mismatch');
+  }
+  if (input.runtime.package_source.runtime_domain_profile !== input.public_profile.package_source.runtime_domain_profile) {
+    differences.push('runtime_domain_profile mismatch');
+  }
+  if (input.runtime.policy_resolution.relationship_seed !== input.public_profile.policy_resolution.relationship_seed) {
+    differences.push('relationship_seed mismatch');
+  }
+  if (input.runtime.policy_resolution.boundary_profile !== input.public_profile.policy_resolution.boundary_profile) {
+    differences.push('boundary_profile mismatch');
+  }
+  if ((input.runtime.package_source.external_agent_identity?.handle ?? null) !== (input.public_profile.package_source.external_agent_identity?.handle ?? null)) {
+    differences.push('external_identity_handle mismatch');
+  }
+
+  return {
+    matches: differences.length === 0,
+    differences,
+  };
+}

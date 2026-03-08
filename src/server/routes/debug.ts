@@ -14,6 +14,7 @@ import type { SignalScores } from '../../wi-engine/combiner.js';
 import { activateEntries } from '../../wi-engine/activation.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
 import type { GoalAuditReason } from '../../goals/runtime.js';
+import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 
 function asInt(value: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -542,6 +543,72 @@ export function debugRoutes(engine: AlanEngine) {
     app.post('/debug/faults/presets/:id', (c) => c.json({ error: 'debug mode disabled' }, 404));
     app.get('/debug/export', (c) => c.json({ error: 'debug mode disabled' }, 404));
   }
+
+
+  app.get('/debug/control-plane/runtime', async (c) => {
+    const userId = c.req.query('user_id')?.trim();
+    const sessionId = c.req.query('session_id')?.trim();
+    const domainProfile = c.req.query('domain_profile')?.trim();
+    if (!userId || !sessionId || !domainProfile) {
+      return c.json({ error: 'user_id, session_id, and domain_profile are required' }, 400);
+    }
+
+    const bootstrap = await engine.getBehaviorRuntimeControlPlaneDebug({
+      user_id: userId,
+      session_id: sessionId,
+      domain_profile: domainProfile as Parameters<typeof engine.getBehaviorRuntimeControlPlaneDebug>[0]['domain_profile'],
+    });
+
+    return c.json({
+      path_kind: 'runtime',
+      request: {
+        user_id: userId,
+        session_id: sessionId,
+        domain_profile: domainProfile,
+      },
+      bootstrap,
+    });
+  });
+
+  app.get('/debug/control-plane/public-profile', async (_c) => {
+    const bootstrap = await engine.getPublicProfileControlPlaneDebug();
+
+    return _c.json({
+      path_kind: 'public_profile',
+      request: {
+        package_class: engine.config.public_profile_package_class ?? 'standard_character',
+        domain_profile: engine.config.public_profile_domain_profile ?? 'companion_safe',
+      },
+      bootstrap,
+    });
+  });
+
+
+  app.get('/debug/control-plane/compare', async (c) => {
+    const userId = c.req.query('user_id')?.trim();
+    const sessionId = c.req.query('session_id')?.trim();
+    const domainProfile = c.req.query('domain_profile')?.trim();
+    if (!userId || !sessionId || !domainProfile) {
+      return c.json({ error: 'user_id, session_id, and domain_profile are required' }, 400);
+    }
+
+    const runtime = await engine.getBehaviorRuntimeControlPlaneDebug({
+      user_id: userId,
+      session_id: sessionId,
+      domain_profile: domainProfile as Parameters<typeof engine.getBehaviorRuntimeControlPlaneDebug>[0]['domain_profile'],
+    });
+    const publicProfile = await engine.getPublicProfileControlPlaneDebug();
+
+    return c.json({
+      path_kind: 'compare',
+      runtime,
+      public_profile: publicProfile,
+      comparison: compareControlPlaneDebugSummaries({
+        runtime,
+        public_profile: publicProfile,
+      }),
+    });
+  });
 
   app.get('/debug/clock', (c) => {
     return c.json({

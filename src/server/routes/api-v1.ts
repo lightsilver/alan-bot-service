@@ -794,6 +794,25 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+
+  app.get('/api/v1/debug/control-plane/runtime', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(debugApp, `/debug/control-plane/runtime${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/debug/control-plane/public-profile', async (c) => {
+    const res = await forward(debugApp, '/debug/control-plane/public-profile', c, 'GET');
+    return wrapForward(c, res);
+  });
+
+
+  app.get('/api/v1/debug/control-plane/compare', async (c) => {
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(debugApp, `/debug/control-plane/compare${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
   app.get('/api/v1/debug/traces', async (c) => {
     const search = new URL(c.req.raw.url).search;
     const res = await forward(debugApp, `/debug/traces${search}`, c, 'GET');
