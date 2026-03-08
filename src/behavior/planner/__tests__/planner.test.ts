@@ -1,0 +1,581 @@
+import { describe, expect, it } from 'vitest';
+import { planReplyBehavior } from '../index.js';
+import type { RuntimeState } from '../../state/types.js';
+import type { EventInterpretationOutput } from '../../event-processor/index.js';
+import type { RetellingHook } from '../../../public-life/retelling-hook.js';
+
+function makeBaseState(): RuntimeState {
+  return {
+    schema_version: 1,
+    identity: {
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    },
+    temporal_context: {
+      last_user_message_at: '2026-03-07T10:00:00.000Z',
+      last_character_message_at: '2026-03-07T10:00:00.000Z',
+      last_state_settled_at: '2026-03-07T10:00:00.000Z',
+      awaiting_reply_from: 'none',
+      turn_count: 12,
+      cadence_baseline_hours: 4,
+      interaction_momentum: 54,
+    },
+    relationship_profile: {
+      familiarity_score: 72,
+      trust_score: 81,
+      attachment_score: 78,
+      safety_score: 58,
+      initiative_habit: 57,
+      rupture_load: 28,
+      power_dynamic: 0,
+    },
+    personality_profile: {
+      initiative: 18,
+      inhibition: 82,
+      expressivity: 34,
+      attachment_need: 68,
+      boundary_sensitivity: 62,
+      conflict_reactivity: 27,
+    },
+    goal_stack: {
+      domain_goals: ['maintain_engagement'],
+      character_goals: ['preserve_connection'],
+      turn_goals: [],
+    },
+    current_emotion_state: {
+      valence: -26,
+      arousal: 68,
+      sparse_tags: {
+        anxiety: 61,
+        hurt: 36,
+      },
+    },
+    cognitive_modifiers: [],
+    threshold_overrides: {},
+    await_contract: { status: 'none' },
+  };
+}
+
+describe('planReplyBehavior', () => {
+
+function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHook {
+  return {
+    hook_id: 'retelling:dispatch:ella:001',
+    dispatch_instance_id: 'dispatch:ella:001',
+    character_id: 'creator_twin_ella',
+    user_id: 'user-a',
+    created_at: '2026-03-08T10:20:00.000Z',
+    source_type: 'social_echo_return',
+    event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+    tellable_summary: 'met a stranger and exchanged a few words',
+    retelling_pressure: 'medium',
+    consumed: false,
+    ...overrides,
+  };
+}
+
+
+  it('always includes outing_offer_blueprint and defaults it to disabled', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'on_time',
+        interaction_read: 'neutral_reply',
+        primary_meaning: 'neutral_reply',
+        significance: 0.2,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: {
+        valence: 0,
+        arousal: 0,
+        tags: {},
+      },
+      relationship_delta_hint: {
+        trust: 0,
+        safety: 0,
+        rupture_load: 0,
+        interaction_momentum: 0,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'withdraw_after_injury',
+        urgency: 0,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: false,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    });
+
+    expect(plan.outing_offer_blueprint).toBeDefined();
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('can emit a low-pressure public dispatch proposal when turn goals and safety allow it', () => {
+    const state = {
+      ...makeBaseState(),
+      identity: {
+        ...makeBaseState().identity,
+        domain_profile: 'creator_adult',
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'on_time',
+        interaction_read: 'gentle_safe_reach_out',
+        primary_meaning: 'gentle_safe_reach_out',
+        significance: 0.58,
+      },
+      signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+      affect_delta_hint: {
+        valence: 4,
+        arousal: 2,
+        tags: { anticipation: 6 },
+      },
+      relationship_delta_hint: {
+        trust: 0,
+        safety: 2,
+        rupture_load: 0,
+        interaction_momentum: 5,
+        initiative_habit: 1,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 28,
+        reply_pressure: 'low',
+        delivery_bias: 'short_split',
+        await_reply_from_user: true,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'proactive_authorized',
+      interpretation,
+    });
+
+    expect(plan.outing_offer_blueprint.enabled).toBe(true);
+    expect(plan.outing_offer_blueprint.offer_type).toBe('public_dispatch');
+    expect(plan.outing_offer_blueprint.tone_profile).toBe('share_not_beg');
+    expect(plan.outing_offer_blueprint.candidate_hubs.length).toBeGreaterThan(0);
+  });
+
+
+  it('does not emit public dispatch proposal when no relevant goal is present', () => {
+    const state = {
+      ...makeBaseState(),
+      identity: { ...makeBaseState().identity, domain_profile: 'creator_adult' },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: [],
+      },
+    } satisfies RuntimeState;
+
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'on_time',
+        interaction_read: 'gentle_safe_reach_out',
+        primary_meaning: 'gentle_safe_reach_out',
+        significance: 0.58,
+      },
+      signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+      affect_delta_hint: { valence: 4, arousal: 2, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 2, rupture_load: 0, interaction_momentum: 5, initiative_habit: 1 },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 28,
+        reply_pressure: 'low',
+        delivery_bias: 'short_split',
+        await_reply_from_user: true,
+      },
+    };
+
+    const plan = planReplyBehavior({ state, trigger: 'proactive_authorized', interpretation });
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('does not emit public dispatch proposal when safety is too low', () => {
+    const state = {
+      ...makeBaseState(),
+      identity: { ...makeBaseState().identity, domain_profile: 'creator_adult' },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 40,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'gentle_safe_reach_out', primary_meaning: 'gentle_safe_reach_out', significance: 0.58 },
+      signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+      affect_delta_hint: { valence: 4, arousal: 2, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 2, rupture_load: 0, interaction_momentum: 5, initiative_habit: 1 },
+      behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+    const plan = planReplyBehavior({ state, trigger: 'proactive_authorized', interpretation });
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('does not emit public dispatch proposal when rupture is too high', () => {
+    const state = {
+      ...makeBaseState(),
+      identity: { ...makeBaseState().identity, domain_profile: 'creator_adult' },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 35,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'gentle_safe_reach_out', primary_meaning: 'gentle_safe_reach_out', significance: 0.58 },
+      signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+      affect_delta_hint: { valence: 4, arousal: 2, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 2, rupture_load: 0, interaction_momentum: 5, initiative_habit: 1 },
+      behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+    const plan = planReplyBehavior({ state, trigger: 'proactive_authorized', interpretation });
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+
+  it('keeps behavior unchanged when no retelling hook is present', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({ state, trigger: 'user_message', interpretation });
+
+    expect(plan.retelling_hook_consumed).toBe(false);
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+  });
+
+  it('can consume a medium retelling hook as a low-pressure retelling reply without creating a new await contract', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook(),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(true);
+    expect(plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.interaction_constraints.question_count_max).toBeLessThanOrEqual(1);
+  });
+
+
+  it('does not consume an already consumed retelling hook twice', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ consumed: true }),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(false);
+    expect(plan.speech_act_blueprint.act_type).not.toBe('retelling_update');
+  });
+
+  it('does not create await semantics when consuming a high-pressure retelling hook', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ retelling_pressure: 'high', source_type: 'primary_encounter_return' }),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(true);
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.interaction_constraints.question_count_max).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps ambient return retelling understated rather than over-dramatized', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ source_type: 'ambient_return', retelling_pressure: 'low', tellable_summary: '看了一眼街景。' }),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(true);
+    expect(plan.interaction_constraints.max_emotional_intensity).toBeLessThanOrEqual(2);
+    expect(plan.content_strategy.emotional_tone).not.toContain('dramatic');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+  });
+
+  it('produces a withdrawal blueprint for delayed dismissive replies', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'hard_breach',
+        interaction_read: 'dismissive_reply',
+        primary_meaning: 'low_warmth_no_repair_after_significant_delay',
+        significance: 0.91,
+      },
+      signals: { warmth: -2, engagement: -2, repair: -2, boundary: -1 },
+      affect_delta_hint: {
+        valence: -12,
+        arousal: 8,
+        tags: { hurt: 18, resentment: 14, anger: 8 },
+      },
+      relationship_delta_hint: {
+        trust: -7,
+        safety: -15,
+        rupture_load: 18,
+        interaction_momentum: -14,
+        initiative_habit: -4,
+      },
+      behavior_hint: {
+        stance: 'withdraw_after_injury',
+        urgency: 22,
+        reply_pressure: 'low',
+        delivery_bias: 'minimal',
+        await_reply_from_user: false,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    });
+
+    expect(plan.action_decision.suggest_will_reply).toBe(true);
+    expect(plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('minimal');
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.max_submission_level).toBe(0);
+    expect(plan.interaction_constraints.ending_shape).toBe('hard_close');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.media_payload_blueprint.enabled).toBe(false);
+    expect(plan.tool_orchestration_blueprint.tool_needed).toBe(false);
+  });
+
+
+  it('produces a repair acknowledgement blueprint for delayed repair without reopening pressure', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'hard_breach',
+        interaction_read: 'delayed_repair',
+        primary_meaning: 'repair_attempt_after_significant_delay',
+        significance: 0.78,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+      affect_delta_hint: {
+        valence: 6,
+        arousal: -10,
+        tags: { anxiety: -14, hurt: -5, relief: 16 },
+      },
+      relationship_delta_hint: {
+        trust: 1,
+        safety: 6,
+        rupture_load: -8,
+        interaction_momentum: 5,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'accept_repair_but_mark_hurt',
+        urgency: 34,
+        reply_pressure: 'medium',
+        delivery_bias: 'short_split',
+        await_reply_from_user: false,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+  });
+
+  it('produces a low-pressure proactive checkin without rewriting personality', () => {
+    const state = {
+      ...makeBaseState(),
+      personality_profile: {
+        ...makeBaseState().personality_profile,
+        initiative: 18,
+        inhibition: 82,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 87,
+        safety_score: 84,
+        rupture_load: 6,
+        initiative_habit: 38,
+      },
+      current_emotion_state: {
+        valence: 6,
+        arousal: 34,
+        sparse_tags: {
+          longing: 41,
+          anticipation: 16,
+        },
+      },
+    } satisfies RuntimeState;
+
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'on_time',
+        interaction_read: 'gentle_safe_reach_out',
+        primary_meaning: 'gentle_safe_reach_out',
+        significance: 0.58,
+      },
+      signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+      affect_delta_hint: {
+        valence: 4,
+        arousal: 2,
+        tags: { anticipation: 6 },
+      },
+      relationship_delta_hint: {
+        trust: 0,
+        safety: 2,
+        rupture_load: 0,
+        interaction_momentum: 5,
+        initiative_habit: 1,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 28,
+        reply_pressure: 'low',
+        delivery_bias: 'short_split',
+        await_reply_from_user: true,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'proactive_authorized',
+      interpretation,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.interaction_constraints.question_count_max).toBeLessThanOrEqual(1);
+    expect(plan.await_contract_blueprint.expects_reply).toBe(true);
+    expect(plan.await_contract_blueprint.urgency).toBeLessThanOrEqual(1);
+  });
+
+  it('normalizes contradictory delivery combinations before S2 sees them', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'hard_breach',
+        interaction_read: 'dismissive_reply',
+        primary_meaning: 'compressed_withdrawal',
+        significance: 0.95,
+      },
+      signals: { warmth: -2, engagement: -2, repair: -2, boundary: -1 },
+      affect_delta_hint: {
+        valence: -15,
+        arousal: 6,
+        tags: {},
+      },
+      relationship_delta_hint: {
+        trust: -4,
+        safety: -8,
+        rupture_load: 10,
+        interaction_momentum: -8,
+        initiative_habit: -2,
+      },
+      behavior_hint: {
+        stance: 'withdraw_after_injury',
+        urgency: 10,
+        reply_pressure: 'low',
+        delivery_bias: 'burst_candidate',
+        await_reply_from_user: false,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    });
+
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
+  });
+});

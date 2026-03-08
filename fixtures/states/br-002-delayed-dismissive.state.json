@@ -1,0 +1,26 @@
+{
+  "case_id": "BR-002",
+  "description": "Delayed dismissive pre-event state",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 81,
+      "safety_score": 58,
+      "rupture_load": 28,
+      "initiative_habit": 57,
+      "attachment_score": 78
+    },
+    "current_emotion_state": {
+      "valence": -26,
+      "arousal": 68,
+      "sparse_tags": {
+        "anxiety": 61,
+        "hurt": 36,
+        "disappointment": 22
+      }
+    },
+    "await_contract": {
+      "status": "active",
+      "kind": "emotional_bid"
+    }
+  }
+}

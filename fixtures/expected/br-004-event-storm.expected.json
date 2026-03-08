@@ -1,0 +1,12 @@
+{
+  "case_id": "BR-004",
+  "expected_directions": {
+    "relationship_profile.rupture_load": "decrease",
+    "relationship_profile.safety_score": "increase"
+  },
+  "structural_output": {
+    "requires_merged_turn": true,
+    "preserve_first_arrival": true,
+    "allowed_act_types": ["repair_acknowledgement"]
+  }
+}

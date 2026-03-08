@@ -1,6 +1,8 @@
 // Types continued — Actions, Triggers, Config
 
 import type { EmotionDimension, EmotionState } from './index.js';
+import type { CharacterPackageClass, ExternalAgentIdentity } from '../character-compilation/types.js';
+import type { DomainProfile } from '../behavior/state/types.js';
 
 // ============================================================
 // Trigger Types
@@ -25,8 +27,22 @@ export type DeliveryMode = 'burst' | 'fragmented' | 'minimal' | 'single';
 // Action System (8.3)
 // ============================================================
 
+
+export type ArtifactType = 'image' | 'voice_note' | 'link';
+
+export interface ArtifactDescriptor {
+  type: ArtifactType;
+  intent: string;
+  source_mode: 'asset_library' | 'tool_result' | 'external_link';
+}
+
+export interface ArtifactBundle {
+  presentation: 'in_character_message';
+  artifacts: ArtifactDescriptor[];
+}
+
 export type Action =
-  | { type: 'reply'; content: string; delay?: number; delivery_mode?: DeliveryMode }
+  | { type: 'reply'; content: string; delay?: number; delivery_mode?: DeliveryMode; artifact_bundle?: ArtifactBundle | null }
   | { type: 'hesitate' }
   | { type: 'suppress' }
   | { type: 'post_moment'; content: string; mood: string }
@@ -204,6 +220,12 @@ export interface AlanConfig {
   output_style?: 'default' | 'casual';
   /** Companion mode relaxes non-safety writing guards for intimacy-focused experience */
   companion_mode?: boolean;
+  /** Optional package class for the public-profile read path */
+  public_profile_package_class?: CharacterPackageClass;
+  /** Optional domain profile for the public-profile read path */
+  public_profile_domain_profile?: DomainProfile;
+  /** Optional creator-twin external identity for the public-profile read path */
+  public_profile_external_agent_identity?: ExternalAgentIdentity;
   /** Guard IDs to disable (PRD §2.2.1) */
   disabled_guards?: string[];
   /** Sampling preset for S2 (PRD §2.3.1) */

@@ -2,7 +2,7 @@
  * Coordinator types — events, pipeline context, action list.
  */
 
-import type { TriggerType, Action, BehaviorDecision, CoordinatorMetrics, DeliveryMode } from '../types/actions.js';
+import type { TriggerType, Action, ArtifactBundle, BehaviorDecision, CoordinatorMetrics, DeliveryMode } from '../types/actions.js';
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
 import type { System2StreamChunk } from './system2/types.js';
 import type { Segment } from '../action/adapters/message-splitter.js';
@@ -31,6 +31,8 @@ export interface ActionList {
   delivery_mode?: DeliveryMode;
   /** Number of user messages merged into this pipeline run (Feature 2) */
   merged_messages?: number;
+  /** Optional committed artifact bundle for transport/client handoff */
+  artifact_bundle?: ArtifactBundle | null;
   /** Goal runtime transition summary for auditability */
   goal_runtime?: {
     user_id: string;

@@ -1,0 +1,12 @@
+{
+  "case_id": "BR-001",
+  "expected_directions": {
+    "relationship_profile.safety_score": "increase",
+    "relationship_profile.rupture_load": "decrease"
+  },
+  "structural_output": {
+    "must_not_have_question": true,
+    "reply_length": ["short"],
+    "allowed_act_types": ["repair_acknowledgement"]
+  }
+}

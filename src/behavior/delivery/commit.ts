@@ -1,0 +1,68 @@
+import { activateAwaitContractInState, materializeAwaitContract } from '../await-contract/manager.js';
+import { buildArtifactBundle, type ArtifactBundle } from '../artifacts/types.js';
+import type { ReplyBehaviorPlan } from '../planner/index.js';
+import type { RuntimeState } from '../state/types.js';
+
+export interface CommittedDeliveryPayload {
+  message_text: string;
+  artifact_bundle: ArtifactBundle | null;
+}
+
+export interface DeliveryAttempt {
+  base_state: RuntimeState;
+  next_state: RuntimeState;
+  staged: {
+    await_contract: ReturnType<typeof materializeAwaitContract>;
+    artifact_bundle: ArtifactBundle | null;
+    message_text: string;
+    created_at: string;
+  };
+}
+
+export function beginDeliveryAttempt(input: {
+  state: RuntimeState;
+  plan: ReplyBehaviorPlan;
+  created_at: string;
+  message_text: string;
+}): DeliveryAttempt {
+  const nextState = structuredClone(input.state);
+  const stagedContract = materializeAwaitContract(input.plan.await_contract_blueprint, {
+    created_at: input.created_at,
+    cadence_baseline_hours: input.state.temporal_context.cadence_baseline_hours,
+    sleep_pause_enabled: true,
+    target: 'user',
+  });
+
+  return {
+    base_state: structuredClone(input.state),
+    next_state: nextState,
+    staged: {
+      await_contract: stagedContract,
+      artifact_bundle: buildArtifactBundle(input.plan),
+      message_text: input.message_text,
+      created_at: input.created_at,
+    },
+  };
+}
+
+export function commitDeliveryAttempt(
+  attempt: DeliveryAttempt,
+  input: { committed_at: string },
+): { next_state: RuntimeState; committed_delivery: CommittedDeliveryPayload } {
+  let nextState = structuredClone(attempt.next_state);
+  nextState.temporal_context.last_character_message_at = input.committed_at;
+  if (attempt.staged.await_contract.status === 'staged') {
+    nextState = activateAwaitContractInState(nextState, attempt.staged.await_contract);
+  }
+  return {
+    next_state: nextState,
+    committed_delivery: {
+      message_text: attempt.staged.message_text,
+      artifact_bundle: attempt.staged.artifact_bundle,
+    },
+  };
+}
+
+export function rollbackDeliveryAttempt(attempt: DeliveryAttempt): { next_state: RuntimeState } {
+  return { next_state: structuredClone(attempt.base_state) };
+}

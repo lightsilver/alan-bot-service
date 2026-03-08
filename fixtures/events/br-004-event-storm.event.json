@@ -1,0 +1,39 @@
+{
+  "case_id": "BR-004",
+  "trigger": "user_message",
+  "now": "2026-03-07T15:00:10.000Z",
+  "fragments": [
+    { "type": "user_message", "content": "哦", "timestamp": "2026-03-07T15:00:00.000Z" },
+    { "type": "user_message", "content": "刚才有点事", "timestamp": "2026-03-07T15:00:05.000Z" },
+    { "type": "user_message", "content": "别生气", "timestamp": "2026-03-07T15:00:10.000Z" }
+  ],
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "hard_breach",
+      "interaction_read": "delayed_repair",
+      "primary_meaning": "repair_attempt_after_significant_delay",
+      "significance": 0.72
+    },
+    "signals": { "warmth": 1, "engagement": 1, "repair": 2, "boundary": 1 },
+    "affect_delta_hint": {
+      "valence": 4,
+      "arousal": -6,
+      "tags": { "anxiety": -8, "relief": 12 }
+    },
+    "relationship_delta_hint": {
+      "trust": 1,
+      "safety": 4,
+      "rupture_load": -5,
+      "interaction_momentum": 3,
+      "initiative_habit": 0
+    },
+    "behavior_hint": {
+      "stance": "accept_repair_but_mark_hurt",
+      "urgency": 20,
+      "reply_pressure": "low",
+      "delivery_bias": "short_split",
+      "await_reply_from_user": false
+    }
+  },
+  "candidate_output": "好，我知道了。[SPLIT]下次早点说。"
+}

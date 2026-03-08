@@ -3,7 +3,7 @@
  * Uses smart message splitter for natural segmentation.
  */
 
-import type { Action, DeliveryMode } from '../../types/actions.js';
+import type { Action, ArtifactBundle, DeliveryMode } from '../../types/actions.js';
 import type { ActionAdapter, ActionResult } from './base.js';
 import { splitSegments, computeSegmentDelays } from './message-splitter.js';
 import type { Segment } from './message-splitter.js';
@@ -16,6 +16,8 @@ export interface DeliveryPayload {
   segments?: Segment[];
   /** Active delivery mode */
   delivery_mode?: DeliveryMode;
+  /** Optional committed artifact bundle to pass to transport/client */
+  artifact_bundle?: ArtifactBundle | null;
 }
 
 export class DeliveryAdapter implements ActionAdapter {
@@ -35,9 +37,9 @@ export class DeliveryAdapter implements ActionAdapter {
   async execute(action: Action): Promise<ActionResult> {
     switch (action.type) {
       case 'reply': {
-        const mode: DeliveryMode = ('delivery_mode' in action ? action.delivery_mode : undefined) ?? 'fragmented';
+        const mode: DeliveryMode = action.delivery_mode ?? 'fragmented';
+        const artifactBundle = action.artifact_bundle ?? null;
 
-        // Use smart splitter for all modes
         const rawSegments = splitSegments(action.content);
         const segments = computeSegmentDelays(rawSegments, mode);
 
@@ -47,6 +49,7 @@ export class DeliveryAdapter implements ActionAdapter {
             delayed: [...this.delayed],
             segments,
             delivery_mode: mode,
+            artifact_bundle: artifactBundle,
           };
           this.delayed = [];
           return { success: true, payload };
@@ -58,24 +61,24 @@ export class DeliveryAdapter implements ActionAdapter {
             delayed: [...this.delayed],
             segments,
             delivery_mode: mode,
+            artifact_bundle: artifactBundle,
           };
           this.delayed = [];
           return { success: true, payload };
         }
 
-        // burst and fragmented
         if (segments.length === 1) {
           const payload: DeliveryPayload = {
             content: segments[0].content,
             delayed: [...this.delayed],
             segments,
             delivery_mode: mode,
+            artifact_bundle: artifactBundle,
           };
           this.delayed = [];
           return { success: true, payload };
         }
 
-        // Build delayed[] from segments (legacy format for backward compatibility)
         const delayed = segments.slice(1).map(seg => ({
           content: seg.content,
           delay: seg.delay_ms,
@@ -86,6 +89,7 @@ export class DeliveryAdapter implements ActionAdapter {
           delayed: [...delayed, ...this.delayed],
           segments,
           delivery_mode: mode,
+          artifact_bundle: artifactBundle,
         };
         this.delayed = [];
         return { success: true, payload };
@@ -100,6 +104,7 @@ export class DeliveryAdapter implements ActionAdapter {
             retraction: { delay_ms },
             segments: [{ content: '...', delay_ms: 0 }],
             delivery_mode: 'single' as DeliveryMode,
+            artifact_bundle: null,
           } as DeliveryPayload,
         };
       }
@@ -111,6 +116,7 @@ export class DeliveryAdapter implements ActionAdapter {
             delayed: [],
             segments: [{ content: 'HEARTBEAT_OK', delay_ms: 0 }],
             delivery_mode: 'single' as DeliveryMode,
+            artifact_bundle: null,
           } as DeliveryPayload,
         };
       default:
@@ -118,12 +124,10 @@ export class DeliveryAdapter implements ActionAdapter {
     }
   }
 
-  /** Called by the transport layer after delay_ms to retract the hesitation message. */
   retractHesitation(messageId: string): { action: 'delete' | 'edit'; content: string } {
     return { action: 'edit', content: '' };
   }
 
-  /** Queue a delayed reply (called by dispatcher for multi-message sequences). */
   queueDelayed(content: string, delay: number): void {
     this.delayed.push({ content, delay });
   }

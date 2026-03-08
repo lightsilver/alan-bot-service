@@ -6,7 +6,7 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const MIGRATIONS: Record<number, string[]> = {
   1: [
@@ -81,6 +81,73 @@ const MIGRATIONS: Record<number, string[]> = {
       last_reminded_at TEXT
     )`,
     `CREATE INDEX IF NOT EXISTS idx_companion_commitments_due ON companion_commitments(status, due_at)`,
+  ],
+  3: [
+    `CREATE TABLE IF NOT EXISTS public_life_offers (
+      offer_id TEXT PRIMARY KEY,
+      character_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      offer_type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      dispatch_intent TEXT NOT NULL,
+      intent_summary TEXT NOT NULL,
+      candidate_hubs_json TEXT NOT NULL,
+      tone_profile TEXT NOT NULL,
+      user_visible_pitch TEXT NOT NULL,
+      shadow_ref TEXT,
+      public_identity_handle TEXT
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_offers_scope_created ON public_life_offers(character_id, user_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_offers_scope_status_created ON public_life_offers(character_id, user_id, status, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS public_life_dispatch_instances (
+      dispatch_instance_id TEXT PRIMARY KEY,
+      character_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      source_offer_id TEXT NOT NULL,
+      dispatch_type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      completed_at TEXT,
+      dispatch_intent TEXT NOT NULL,
+      intent_summary TEXT NOT NULL,
+      candidate_hubs_json TEXT NOT NULL,
+      selected_hub TEXT,
+      public_shadow_id TEXT,
+      outcome_level TEXT,
+      primary_outcome_id TEXT,
+      created_from TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_dispatch_scope_created ON public_life_dispatch_instances(character_id, user_id, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_dispatch_scope_completed ON public_life_dispatch_instances(character_id, user_id, completed_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_dispatch_scope_status_completed ON public_life_dispatch_instances(character_id, user_id, status, completed_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS public_life_plaza_placements (
+      placement_id TEXT PRIMARY KEY,
+      dispatch_instance_id TEXT NOT NULL,
+      character_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      plaza_id TEXT NOT NULL,
+      visibility_state TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_placements_scope_plaza ON public_life_plaza_placements(character_id, user_id, plaza_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_placements_dispatch ON public_life_plaza_placements(dispatch_instance_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_placements_scope_id ON public_life_plaza_placements(character_id, user_id, placement_id)`,
+    `CREATE TABLE IF NOT EXISTS public_life_retelling_hooks (
+      hook_id TEXT PRIMARY KEY,
+      dispatch_instance_id TEXT NOT NULL,
+      character_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      source_type TEXT NOT NULL,
+      event_anchor_summary TEXT NOT NULL,
+      tellable_summary TEXT NOT NULL,
+      retelling_pressure TEXT NOT NULL,
+      consumed INTEGER NOT NULL DEFAULT 0
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_hooks_scope_created ON public_life_retelling_hooks(character_id, user_id, created_at ASC)`,
+    `CREATE INDEX IF NOT EXISTS idx_public_life_hooks_scope_pending_created ON public_life_retelling_hooks(character_id, user_id, consumed, created_at ASC)`,
   ],
 };
 

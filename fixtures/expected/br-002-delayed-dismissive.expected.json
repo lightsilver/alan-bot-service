@@ -1,0 +1,13 @@
+{
+  "case_id": "BR-002",
+  "expected_directions": {
+    "relationship_profile.safety_score": "decrease",
+    "relationship_profile.rupture_load": "increase",
+    "relationship_profile.trust_score": "decrease"
+  },
+  "structural_output": {
+    "must_not_have_question": true,
+    "reply_length": ["micro", "short"],
+    "allowed_act_types": ["withdrawal_marker"]
+  }
+}

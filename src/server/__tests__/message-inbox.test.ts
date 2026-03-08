@@ -1,12 +1,13 @@
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { MessageInbox } from '../message-inbox.js';
 import type { CoordinatorEvent, ActionList } from '../../coordinator/types.js';
+import type { MergedUserTurn } from '../../behavior/intake/turn-assembler.js';
 
-function makeEvent(content: string, trigger = 'user_message' as const): CoordinatorEvent {
+function makeEvent(content: string, trigger: CoordinatorEvent['trigger'] = 'user_message', timestamp = new Date().toISOString()): CoordinatorEvent {
   return {
     trigger,
     content,
-    timestamp: new Date().toISOString(),
+    timestamp,
   };
 }
 
@@ -61,235 +62,127 @@ function makeResult(reply: string, overrides: Partial<ActionList> = {}): ActionL
 describe('MessageInbox', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
-  it('single message passes through directly', async () => {
+  it('single debounced message passes through in one deep-processing run', async () => {
+    vi.useFakeTimers();
     const pipeline = vi.fn().mockResolvedValue(makeResult('Hello'));
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0 });
+    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 25 });
 
-    const result = await inbox.submit(makeEvent('Hi'));
+    const promise = inbox.submit(makeEvent('Hi'));
+    expect(pipeline).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(25);
+    const result = await promise;
 
     expect(pipeline).toHaveBeenCalledOnce();
     expect(result.reply).toBe('Hello');
   });
 
-  it('concurrent messages: second message gets queued and merged', async () => {
-    let pipelineCallCount = 0;
-    let resolveFirst: (() => void) | undefined;
-
-    const pipeline = vi.fn().mockImplementation(async (event: CoordinatorEvent) => {
-      pipelineCallCount++;
-      if (pipelineCallCount === 1) {
-        // First call blocks until we release it
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('Response to first');
-      }
-      // Merged call
-      return makeResult('Response to merged');
-    });
-
-    // Use 0 merge window to avoid timer issues in tests
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0 });
-
-    // Submit first message (starts pipeline immediately)
-    const p1 = inbox.submit(makeEvent('Hello'));
-
-    // Submit second message while first is processing
-    const p2 = inbox.submit(makeEvent('Wait'));
-
-    // Queue should have one pending message
-    expect(inbox.queueDepth).toBe(1);
-
-    // Release first pipeline
-    resolveFirst!();
-    const r1 = await p1;
-    expect(r1.reply).toBe('Response to first');
-
-    const r2 = await p2;
-    expect(pipelineCallCount).toBe(2);
-    expect(r2.reply).toBe('Response to merged');
-  });
-
-  it('merge format: Chinese', async () => {
+  it('debounces an idle burst into one merged deep-processing run', async () => {
+    vi.useFakeTimers();
     let capturedEvent: CoordinatorEvent | undefined;
-    let resolveFirst: (() => void) | undefined;
-    let callCount = 0;
-
     const pipeline = vi.fn().mockImplementation(async (event: CoordinatorEvent) => {
-      callCount++;
-      if (callCount === 1) {
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('first response');
-      }
-      capturedEvent = event;
-      return makeResult('merged response');
-    });
-
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0, language: 'zh' });
-
-    const p1 = inbox.submit(makeEvent('等等'));
-    const p2 = inbox.submit(makeEvent('我还没说完'));
-    const p3 = inbox.submit(makeEvent('还有一件事'));
-
-    resolveFirst!();
-    await p1;
-    await Promise.all([p2, p3]);
-
-    expect(capturedEvent).toBeDefined();
-    expect(capturedEvent!.content).toContain('s前说:]');
-    expect(capturedEvent!.content).toContain('[你又说:]');
-    expect(capturedEvent!.content).toContain('我还没说完');
-    expect(capturedEvent!.content).toContain('还有一件事');
-  });
-
-  it('merge format: English', async () => {
-    let capturedEvent: CoordinatorEvent | undefined;
-    let resolveFirst: (() => void) | undefined;
-    let callCount = 0;
-
-    const pipeline = vi.fn().mockImplementation(async (event: CoordinatorEvent) => {
-      callCount++;
-      if (callCount === 1) {
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('first');
-      }
       capturedEvent = event;
       return makeResult('merged');
     });
+    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 25 });
 
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0, language: 'en' });
+    const p1 = inbox.submit(makeEvent('哦', 'user_message', '2026-03-07T10:00:00.000Z'));
+    const p2 = inbox.submit(makeEvent('刚才有点事', 'user_message', '2026-03-07T10:00:05.000Z'));
+    const p3 = inbox.submit(makeEvent('别生气', 'user_message', '2026-03-07T10:00:10.000Z'));
 
-    const p1 = inbox.submit(makeEvent('Wait'));
-    const p2 = inbox.submit(makeEvent("I'm not done"));
-    const p3 = inbox.submit(makeEvent('One more thing'));
+    expect(pipeline).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(25);
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
 
-    resolveFirst!();
-    await p1;
-    await Promise.all([p2, p3]);
-
-    expect(capturedEvent!.content).toContain('[You said');
-    expect(capturedEvent!.content).toContain('[You continued:]');
-    expect(capturedEvent!.content).toContain("I'm not done");
-    expect(capturedEvent!.content).toContain('One more thing');
+    expect(pipeline).toHaveBeenCalledTimes(1);
+    expect(r1.merged_messages).toBe(3);
+    expect(r2.merged_messages).toBe(3);
+    expect(r3.merged_messages).toBe(3);
+    expect(capturedEvent?.timestamp).toBe('2026-03-07T10:00:00.000Z');
+    expect(capturedEvent?.content).toBe('哦\n刚才有点事\n别生气');
+    expect(capturedEvent?.content).not.toContain('[你');
   });
 
-  it('merge format: Japanese', async () => {
+  it('preserves typed merged turn metadata for debounced runs', async () => {
+    vi.useFakeTimers();
     let capturedEvent: CoordinatorEvent | undefined;
-    let resolveFirst: (() => void) | undefined;
+    const pipeline = vi.fn().mockImplementation(async (event: CoordinatorEvent) => {
+      capturedEvent = event;
+      return makeResult('merged');
+    });
+    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 25 });
+
+    const p1 = inbox.submit(makeEvent('我还没说完', 'user_message', '2026-03-07T10:00:05.000Z'));
+    const p2 = inbox.submit(makeEvent('还有一件事', 'user_message', '2026-03-07T10:00:10.000Z'));
+
+    await vi.advanceTimersByTimeAsync(25);
+    await Promise.all([p1, p2]);
+
+    const mergedTurn = capturedEvent!.metadata!.merged_turn as MergedUserTurn;
+    expect(mergedTurn.first_arrival_at).toBe('2026-03-07T10:00:05.000Z');
+    expect(mergedTurn.last_arrival_at).toBe('2026-03-07T10:00:10.000Z');
+    expect(mergedTurn.fragments).toHaveLength(2);
+  });
+
+  it('forms a second batch if a later message arrives while the first batch is already processing', async () => {
+    vi.useFakeTimers();
     let callCount = 0;
+    let releaseFirst: (() => void) | undefined;
 
     const pipeline = vi.fn().mockImplementation(async (event: CoordinatorEvent) => {
       callCount++;
       if (callCount === 1) {
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('first');
+        await new Promise<void>((resolve) => { releaseFirst = resolve; });
+        return makeResult(`first:${event.content}`);
       }
-      capturedEvent = event;
-      return makeResult('merged');
+      return makeResult(`second:${event.content}`);
     });
 
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0, language: 'ja' });
+    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 10 });
 
-    const p1 = inbox.submit(makeEvent('ちょっと待って'));
-    const p2 = inbox.submit(makeEvent('まだ話してる'));
-    const p3 = inbox.submit(makeEvent('もう一つ'));
+    const p1 = inbox.submit(makeEvent('A', 'user_message', '2026-03-07T10:00:00.000Z'));
+    const p2 = inbox.submit(makeEvent('B', 'user_message', '2026-03-07T10:00:01.000Z'));
+    await vi.advanceTimersByTimeAsync(10);
 
-    resolveFirst!();
-    await p1;
-    await Promise.all([p2, p3]);
+    const p3 = inbox.submit(makeEvent('C', 'user_message', '2026-03-07T10:00:20.000Z'));
+    releaseFirst!();
+    await vi.advanceTimersByTimeAsync(10);
 
-    expect(capturedEvent!.content).toContain('前に:]');
-    expect(capturedEvent!.content).toContain('[続けて:]');
-    expect(capturedEvent!.content).toContain('まだ話してる');
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(pipeline).toHaveBeenCalledTimes(2);
+    expect(r1.reply).toContain('first:A\nB');
+    expect(r2.reply).toContain('first:A\nB');
+    expect(r3.reply).toContain('second:C');
   });
 
-  it('pipeline error rejects all queued promises', async () => {
-    let resolveFirst: (() => void) | undefined;
-    let callCount = 0;
+  it('non-user triggers still pass through directly when idle', async () => {
+    const pipeline = vi.fn().mockResolvedValue(makeResult('fact synced'));
+    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 25 });
 
-    const pipeline = vi.fn().mockImplementation(async () => {
-      callCount++;
-      if (callCount === 1) {
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('ok');
-      }
-      throw new Error('Pipeline failed');
-    });
+    const result = await inbox.submit(makeEvent('sync', 'fact_sync'));
 
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0 });
-
-    const p1 = inbox.submit(makeEvent('A'));
-    const p2 = inbox.submit(makeEvent('B'));
-
-    resolveFirst!();
-    await p1;
-
-    await expect(p2).rejects.toThrow('Pipeline failed');
-  });
-
-  it('no messages during processing means no merge run', async () => {
-    const pipeline = vi.fn().mockResolvedValue(makeResult('Solo'));
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0 });
-
-    await inbox.submit(makeEvent('Only one'));
-
-    // Only the one direct call
     expect(pipeline).toHaveBeenCalledOnce();
+    expect(result.reply).toBe('fact synced');
   });
 
-  it('merged result includes merged_messages count', async () => {
-    let resolveFirst: (() => void) | undefined;
-    let callCount = 0;
-
-    const pipeline = vi.fn().mockImplementation(async () => {
-      callCount++;
-      if (callCount === 1) {
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('first');
-      }
-      return makeResult('merged');
-    });
-
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0 });
+  it('pipeline error rejects all promises in the debounced batch', async () => {
+    vi.useFakeTimers();
+    const pipeline = vi.fn().mockRejectedValue(new Error('Pipeline failed'));
+    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 10 });
 
     const p1 = inbox.submit(makeEvent('A'));
     const p2 = inbox.submit(makeEvent('B'));
-    const p3 = inbox.submit(makeEvent('C'));
+    const settled = Promise.allSettled([p1, p2]);
 
-    resolveFirst!();
-    await p1;
+    await vi.advanceTimersByTimeAsync(10);
 
-    const r2 = await p2;
-    expect(r2.merged_messages).toBe(2);
-  });
-
-  it('metadata includes merge count and timestamps', async () => {
-    let capturedEvent: CoordinatorEvent | undefined;
-    let resolveFirst: (() => void) | undefined;
-    let callCount = 0;
-
-    const pipeline = vi.fn().mockImplementation(async (event: CoordinatorEvent) => {
-      callCount++;
-      if (callCount === 1) {
-        await new Promise<void>((resolve) => { resolveFirst = resolve; });
-        return makeResult('first');
-      }
-      capturedEvent = event;
-      return makeResult('merged');
-    });
-
-    const inbox = new MessageInbox(pipeline, { mergeWindowMs: 0 });
-
-    const p1 = inbox.submit(makeEvent('A'));
-    const p2 = inbox.submit(makeEvent('B'));
-    const p3 = inbox.submit(makeEvent('C'));
-
-    resolveFirst!();
-    await p1;
-    await Promise.all([p2, p3]);
-
-    expect(capturedEvent!.metadata).toBeDefined();
-    expect(capturedEvent!.metadata!.merged_count).toBe(2);
-    expect((capturedEvent!.metadata!.merge_timestamps as string[]).length).toBe(2);
+    const results = await settled;
+    expect(results[0].status).toBe('rejected');
+    expect(results[1].status).toBe('rejected');
+    if (results[0].status === 'rejected') expect(results[0].reason.message).toContain('Pipeline failed');
+    if (results[1].status === 'rejected') expect(results[1].reason.message).toContain('Pipeline failed');
   });
 });

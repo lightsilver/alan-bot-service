@@ -12,6 +12,8 @@ import type { CommitmentMemory } from '../../memory/types.js';
 import type { EmotionDimension } from '../../types/index.js';
 import type { GoalAuditReason, GoalConfig } from '../../goals/runtime.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
+import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
+import type { DomainProfile } from '../../behavior/state/types.js';
 
 interface QuickEvalRequest {
   prompts?: string[];
@@ -102,6 +104,15 @@ export function adminRoutes(engine: AlanEngine) {
     content?: string;
     timestamp?: string;
     metadata?: Record<string, unknown>;
+  };
+
+  type BehaviorPublicLifeSimulateBody = {
+    user_id?: string;
+    session_id?: string;
+    domain_profile?: DomainProfile;
+    content?: string;
+    timestamp?: string;
+    s1_output?: EventInterpretationOutput;
   };
 
   type CommitmentStatusBody = {
@@ -473,6 +484,38 @@ export function adminRoutes(engine: AlanEngine) {
         status: 'ok',
         decision: result.decision,
         actions: result.actions.map(a => a.type),
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ status: 'error', message }, 500);
+    }
+  });
+
+  app.post('/admin/behavior/public-life/simulate', async (c) => {
+    const body = await c.req.json<BehaviorPublicLifeSimulateBody>().catch(() => null);
+    if (!body?.content || body.content.trim().length === 0) {
+      return c.json({ status: 'error', message: 'content is required' }, 400);
+    }
+    if (!body?.s1_output) {
+      return c.json({ status: 'error', message: 's1_output is required' }, 400);
+    }
+
+    try {
+      const result = await engine.runBehaviorPublicLifeBridge({
+        user_id: resolveUserId(body.user_id),
+        session_id: body.session_id?.trim() || 'session-1',
+        domain_profile: body.domain_profile ?? 'companion_safe',
+        event: {
+          type: 'user_message',
+          content: body.content,
+          timestamp: body.timestamp ?? new Date().toISOString(),
+        },
+        s1_output: body.s1_output,
+      });
+
+      return c.json({
+        status: 'ok',
+        ...result,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

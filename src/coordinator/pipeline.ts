@@ -577,13 +577,8 @@ export class Pipeline {
         this.config.character_language,
       );
 
-<<<<<<< HEAD
       assembled = assemble({
-        systemPrompt: cardData?.system_prompt ?? '',
-=======
-      const assembled = assemble({
         systemPrompt: expandMacros(cardData?.system_prompt ?? '', charName, userName),
->>>>>>> origin/main
         soulMd,
         mesExample: expandMacros(cardData?.mes_example ?? '', charName, userName),
         constantWI: [],

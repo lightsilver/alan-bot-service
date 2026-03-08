@@ -1,0 +1,21 @@
+{
+  "case_id": "BR-003",
+  "description": "Safe proactive growth state",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 87,
+      "safety_score": 84,
+      "rupture_load": 6,
+      "initiative_habit": 38,
+      "attachment_score": 72
+    },
+    "personality_profile": {
+      "initiative": 18,
+      "inhibition": 82,
+      "expressivity": 34
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

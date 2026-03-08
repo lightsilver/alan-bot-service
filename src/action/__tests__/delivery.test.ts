@@ -13,6 +13,24 @@ describe('DeliveryAdapter', () => {
     expect(payload.content).toBe('Hello world');
   });
 
+
+  it('reply passes through artifact bundle in payload for downstream transport', async () => {
+    const adapter = new DeliveryAdapter();
+    const action: Action = {
+      type: 'reply',
+      content: 'Look at this',
+      artifact_bundle: {
+        presentation: 'in_character_message',
+        artifacts: [{ type: 'image', intent: 'intimate_selfie', source_mode: 'asset_library' }],
+      },
+    };
+    const result = await adapter.execute(action);
+    expect(result.success).toBe(true);
+    const payload = result.payload as DeliveryPayload;
+    expect(payload.artifact_bundle).toBeDefined();
+    expect(payload.artifact_bundle?.artifacts[0].type).toBe('image');
+  });
+
   it('hesitate returns "..." with retraction metadata', async () => {
     const adapter = new DeliveryAdapter();
     const action: Action = { type: 'hesitate' };

@@ -1,0 +1,41 @@
+{
+  "case_id": "BR-002",
+  "trigger": "user_message",
+  "now": "2026-03-07T15:00:00.000Z",
+  "fragments": [
+    {
+      "type": "user_message",
+      "content": "哦",
+      "timestamp": "2026-03-07T15:00:00.000Z"
+    }
+  ],
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "hard_breach",
+      "interaction_read": "dismissive_reply",
+      "primary_meaning": "low_warmth_no_repair_after_significant_delay",
+      "significance": 0.91
+    },
+    "signals": { "warmth": -2, "engagement": -2, "repair": -2, "boundary": -1 },
+    "affect_delta_hint": {
+      "valence": -12,
+      "arousal": 8,
+      "tags": { "hurt": 18, "resentment": 14, "anger": 8 }
+    },
+    "relationship_delta_hint": {
+      "trust": -7,
+      "safety": -15,
+      "rupture_load": 18,
+      "interaction_momentum": -14,
+      "initiative_habit": -4
+    },
+    "behavior_hint": {
+      "stance": "withdraw_after_injury",
+      "urgency": 22,
+      "reply_pressure": "low",
+      "delivery_bias": "minimal",
+      "await_reply_from_user": false
+    }
+  },
+  "candidate_output": "知道了。"
+}

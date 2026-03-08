@@ -1,0 +1,16 @@
+{
+  "case_id": "BR-004",
+  "description": "Concurrent event storm baseline state",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 74,
+      "safety_score": 67,
+      "rupture_load": 12,
+      "initiative_habit": 25
+    },
+    "await_contract": {
+      "status": "active",
+      "kind": "open_question"
+    }
+  }
+}

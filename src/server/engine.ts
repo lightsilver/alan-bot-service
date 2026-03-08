@@ -33,6 +33,21 @@ import type {
   TriggerEvaluation,
 } from '../proactive/triggers.js';
 import { MessageInbox } from './message-inbox.js';
+import type { PublicLifeStore } from '../public-life/store.js';
+import { createSqlitePublicLifeStore } from '../public-life/sqlite-store.js';
+import { buildPlazaReadModelFromStore } from '../public-life/plaza-read-from-store.js';
+import { createPackageBackedPublicProfileStore, type PackageBackedPublicProfileStore } from '../public-profile/store.js';
+import { resolvePublicProfileBootstrapSource, resolvePublicProfilePackageInput, resolvePublicProfilePackageSource } from '../public-profile/source.js';
+import { buildPublicPresenceSummaryFromStore } from '../public-profile/presence-summary.js';
+import { attachLatestAnchorToPublicShadow } from '../public-profile/shadow-summary.js';
+import { buildControlPlaneDebugSummaryFromBootstrap } from '../control-plane/debug.js';
+import { runBehaviorPublicLifeBridge as runBehaviorPublicLifeBridgeImpl, type BehaviorPublicLifeBridgeInput } from './behavior-public-life-bridge.js';
+import { compileWorkspaceToCharacterPackage } from '../character-compilation/compiler.js';
+import { applyActivationReadiness } from '../character-compilation/activation.js';
+import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
+import { createWorkspaceBackedRuntimeStateStore, resolveWorkspaceBackedControlPlaneArtifacts } from '../behavior/runtime/workspace-backed-store.js';
+import type { RuntimeStateStore } from '../behavior/state/store.js';
+import type { DomainProfile, RuntimeState } from '../behavior/state/types.js';
 import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
@@ -230,6 +245,9 @@ export class AlanEngine {
   readonly structuredMemoryStore: StructuredMemoryStore;
   readonly goalRuntimeStore: GoalRuntimeStore;
   readonly inbox: MessageInbox;
+  readonly behaviorRuntimeStore: RuntimeStateStore;
+  readonly publicLifeStore: PublicLifeStore;
+  readonly publicProfileStore: PackageBackedPublicProfileStore;
   private coldStartDone = false;
   private archiveTimer?: ReturnType<typeof setInterval>;
   private proactiveScheduler?: ProactiveScheduler;
@@ -290,6 +308,51 @@ export class AlanEngine {
     this.traceWriter = new TraceWriter(config.workspace_path);
     this.faultStore = new FaultInjectionStore(config.workspace_path);
 
+    this.publicLifeStore = createSqlitePublicLifeStore({ db });
+
+    this.publicProfileStore = createPackageBackedPublicProfileStore({
+      resolvePackage: async (characterId) => {
+        const bootstrap = resolvePublicProfileBootstrapSource({
+          workspace_path: config.workspace_path,
+          tenant_id: config.agent_id,
+          character_id: characterId,
+          public_profile_package_class: config.public_profile_package_class,
+          public_profile_domain_profile: config.public_profile_domain_profile,
+          public_profile_external_agent_identity: config.public_profile_external_agent_identity,
+        });
+
+        const pkg = compileWorkspaceToCharacterPackage({
+          workspace_path: bootstrap.package_source.workspace_path,
+          tenant_id: bootstrap.package_source.tenant_id,
+          character_id: bootstrap.package_source.character_id,
+          source_id: bootstrap.package_source.source_id,
+          package_class: bootstrap.package_source.package_class,
+          policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
+          external_agent_identity: bootstrap.package_source.external_agent_identity,
+        });
+        pkg.character_kernel.relationship_seed = bootstrap.activation_inputs.relationship_seed;
+        pkg.boundary_and_risk.boundary_profile = bootstrap.activation_inputs.boundary_profile;
+        pkg.boundary_and_risk.runtime_domain_profile = bootstrap.policy_resolution.runtime_domain_profile;
+
+        return applyActivationReadiness(pkg);
+      },
+    });
+
+    this.behaviorRuntimeStore = createWorkspaceBackedRuntimeStateStore({
+      driver: 'memory',
+      workspace_path: config.workspace_path,
+      package_class: 'standard_character',
+      resolveActivationInputs: async () => ({
+        relationship_seed: 'safe_default',
+        boundary_profile: 'safe_default',
+      }),
+      resolveGoalStack: async (_identity) => ({
+        domain_goals: config.character_language === 'en' ? ['maintain_engagement'] : ['maintain_engagement'],
+        character_goals: [],
+        turn_goals: [],
+      }),
+    });
+
     // Coordinator
     this.pipeline = new Pipeline(
       config,
@@ -335,6 +398,154 @@ export class AlanEngine {
     // Social layer: register + start adaptive proactive scheduler
     this.registerAgent();
     this.startProactiveScheduler();
+  }
+
+  private getBehaviorCharacterId(): string {
+    return path.basename(this.config.workspace_path);
+  }
+
+  async seedPublicLifeForTest(input: {
+    dispatch_instance: DispatchInstance;
+    placement?: PlazaPlacement;
+  }): Promise<void> {
+    const characterId = this.getBehaviorCharacterId();
+    const instance: DispatchInstance = {
+      ...input.dispatch_instance,
+      character_id: characterId,
+    };
+    await this.publicLifeStore.saveDispatchInstance(instance);
+    if (input.placement) {
+      await this.publicLifeStore.savePlazaPlacement({
+        ...input.placement,
+        dispatch_instance_id: instance.dispatch_instance_id,
+      });
+    }
+  }
+
+  async getPlazaReadModel(input: {
+    user_id: string;
+  }) {
+    return buildPlazaReadModelFromStore({
+      store: this.publicLifeStore,
+      character_id: this.getBehaviorCharacterId(),
+      user_id: input.user_id,
+    });
+  }
+
+  async getPublicProfile(input?: { user_id?: string }) {
+    const profile = await this.publicProfileStore.getOrCreateProfile(this.getBehaviorCharacterId());
+    if (!input?.user_id) return profile;
+    return {
+      ...profile,
+      public_presence_summary: await buildPublicPresenceSummaryFromStore({
+        store: this.publicLifeStore,
+        character_id: this.getBehaviorCharacterId(),
+        user_id: input.user_id,
+      }),
+      public_shadow: profile.public_shadow
+        ? await attachLatestAnchorToPublicShadow({
+            shadow: profile.public_shadow,
+            store: this.publicLifeStore,
+            character_id: this.getBehaviorCharacterId(),
+            user_id: input.user_id,
+          })
+        : undefined,
+    };
+  }
+
+  async getBehaviorRuntimeControlPlaneDebug(input: {
+    user_id: string;
+    session_id: string;
+    domain_profile: DomainProfile;
+  }) {
+    const identity = {
+      tenant_id: this.config.agent_id,
+      character_id: path.basename(this.config.workspace_path),
+      user_id: input.user_id,
+      session_id: input.session_id,
+      domain_profile: input.domain_profile,
+    } as const;
+
+    const resolved = await resolveWorkspaceBackedControlPlaneArtifacts({
+      identity,
+      workspace_path: this.config.workspace_path,
+      package_class: 'standard_character',
+      resolveActivationInputs: async () => ({
+        relationship_seed: 'safe_default',
+        boundary_profile: 'safe_default',
+      }),
+    });
+
+    return buildControlPlaneDebugSummaryFromBootstrap({
+      bootstrap_source: resolved.bootstrap_source,
+      activation_readiness: resolved.pkg.activation_state,
+    });
+  }
+
+  async getPublicProfileControlPlaneDebug() {
+    const identity = {
+      tenant_id: this.config.agent_id,
+      character_id: this.getBehaviorCharacterId(),
+      user_id: '__public_profile__',
+      session_id: '__public_profile__',
+      domain_profile: this.config.public_profile_domain_profile ?? 'companion_safe',
+    } as const;
+
+    const bootstrap = resolvePublicProfileBootstrapSource({
+      workspace_path: this.config.workspace_path,
+      tenant_id: this.config.agent_id,
+      character_id: this.getBehaviorCharacterId(),
+      public_profile_package_class: this.config.public_profile_package_class,
+      public_profile_domain_profile: this.config.public_profile_domain_profile,
+      public_profile_external_agent_identity: this.config.public_profile_external_agent_identity,
+    });
+
+    const pkg = compileWorkspaceToCharacterPackage({
+      workspace_path: bootstrap.package_source.workspace_path,
+      tenant_id: bootstrap.package_source.tenant_id,
+      character_id: bootstrap.package_source.character_id,
+      source_id: bootstrap.package_source.source_id,
+      package_class: bootstrap.package_source.package_class,
+      policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
+      external_agent_identity: bootstrap.package_source.external_agent_identity,
+    });
+    pkg.character_kernel.relationship_seed = bootstrap.activation_inputs.relationship_seed;
+    pkg.boundary_and_risk.boundary_profile = bootstrap.activation_inputs.boundary_profile;
+    pkg.boundary_and_risk.runtime_domain_profile = bootstrap.policy_resolution.runtime_domain_profile;
+    const ready = applyActivationReadiness(pkg);
+
+    return buildControlPlaneDebugSummaryFromBootstrap({
+      bootstrap_source: bootstrap,
+      activation_readiness: ready.activation_state,
+    });
+  }
+
+  async getBehaviorRuntimeState(input: {
+    user_id: string;
+    session_id: string;
+    domain_profile: DomainProfile;
+  }): Promise<RuntimeState> {
+    return this.behaviorRuntimeStore.getOrCreateState({
+      tenant_id: this.config.agent_id,
+      character_id: path.basename(this.config.workspace_path),
+      user_id: input.user_id,
+      session_id: input.session_id,
+      domain_profile: input.domain_profile,
+    });
+  }
+
+  async runBehaviorPublicLifeBridge(
+    input: Omit<BehaviorPublicLifeBridgeInput, 'tenant_id' | 'character_id'>,
+  ) {
+    return runBehaviorPublicLifeBridgeImpl({
+      runtimeStore: this.behaviorRuntimeStore,
+      publicLifeStore: this.publicLifeStore,
+      payload: {
+        ...input,
+        tenant_id: this.config.agent_id,
+        character_id: this.getBehaviorCharacterId(),
+      },
+    });
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
@@ -400,6 +611,7 @@ export class AlanEngine {
         if (deliveryPayload.segments) {
           result.segments = deliveryPayload.segments;
           result.delivery_mode = deliveryPayload.delivery_mode;
+          result.artifact_bundle = deliveryPayload.artifact_bundle ?? null;
           break;
         }
       }

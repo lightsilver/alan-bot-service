@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import type { ReplyBehaviorPlan } from '../../planner/index.js';
+import { validateS2Output } from '../validator.js';
+
+function makePlan(overrides?: Partial<ReplyBehaviorPlan>): ReplyBehaviorPlan {
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 8,
+    },
+    speech_act_blueprint: {
+      act_type: 'low_pressure_checkin',
+      delivery_style: 'single',
+    },
+    content_strategy: {
+      core_message: 'gently_reach_out_without_pressure',
+      emotional_tone: 'shy_but_warm',
+      must_include: [],
+      must_avoid: [],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 1,
+      ending_shape: 'soft_close',
+      reply_length: 'short',
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    outing_offer_blueprint: {
+      enabled: false,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'none',
+      intent_summary: '',
+      candidate_hubs: [],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: '',
+      shadow_ref: null,
+      public_identity_handle: null,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    retelling_hook_consumed: false,
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    ...overrides,
+  };
+}
+
+describe('validateS2Output', () => {
+  it('rejects outputs that exceed the question budget', () => {
+    const plan = makePlan();
+    const result = validateS2Output(plan, '今天还好吗？');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject questions');
+    expect(result.errors).toContain('QUESTION_BUDGET_EXCEEDED');
+  });
+
+  it('rejects outputs whose split count is incompatible with delivery style', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'short_split',
+      },
+    });
+    const result = validateS2Output(plan, '今天有点安静。');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject split mismatch');
+    expect(result.errors).toContain('SPLIT_COUNT_MISMATCH');
+  });
+
+  it('rejects outputs that violate hard_close ending shape by reopening the conversation', () => {
+    const plan = makePlan({
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        ending_shape: 'hard_close',
+      },
+    });
+    const result = validateS2Output(plan, '知道了，你忙吧。那你晚点再跟我说？');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject hard close violation');
+    expect(result.errors).toContain('ENDING_SHAPE_VIOLATION');
+  });
+
+  it('rejects semantic budget growth that exceeds the allowed information shape', () => {
+    const plan = makePlan({
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        reply_length: 'micro',
+      },
+    });
+    const result = validateS2Output(plan, '我知道了，不过其实我刚才很难受，而且我一直在想你为什么现在才回我。');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject overgrown output');
+    expect(result.errors).toContain('INFORMATION_BUDGET_EXCEEDED');
+  });
+
+  it('rejects malformed outputs that leak JSON or markdown wrappers', () => {
+    const plan = makePlan();
+    const result = validateS2Output(plan, '```json\n{"text":"你好"}\n```');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject malformed output');
+    expect(result.errors).toContain('MALFORMED_OUTPUT');
+  });
+});

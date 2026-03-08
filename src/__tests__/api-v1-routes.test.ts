@@ -174,6 +174,149 @@ describe('api-v1 routes', () => {
     }
   });
 
+
+  it('returns a scoped plaza read model via api-v1', async () => {
+    const app = createApiV1TestApp(engine);
+    await engine.seedPublicLifeForTest?.({
+      dispatch_instance: {
+        dispatch_instance_id: 'dispatch:a',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        source_offer_id: 'offer:a',
+        dispatch_type: 'public_dispatch',
+        status: 'completed',
+        created_at: '2026-03-08T10:12:00.000Z',
+        started_at: '2026-03-08T10:12:00.000Z',
+        completed_at: '2026-03-08T10:20:00.000Z',
+        dispatch_intent: 'gentle_public_presence',
+        intent_summary: 'summary:dispatch:a',
+        candidate_hubs: ['the_midnight_convenience_store'],
+        selected_hub: 'the_midnight_convenience_store',
+        public_shadow_id: 'shadow:creator_twin_ella',
+        outcome_level: 'social_echo_return',
+        primary_outcome_id: 'outcome:dispatch:a',
+        created_from: 'accepted_offer',
+      },
+      placement: {
+        placement_id: 'placement:a:midnight',
+        dispatch_instance_id: 'dispatch:a',
+        plaza_id: 'the_midnight_convenience_store',
+        visibility_state: 'queued',
+      },
+    });
+
+    const res = await app.request('http://local/api/v1/plaza/read?user_id=user-a');
+    const payload = await res.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.plazas).toHaveLength(1);
+    expect(payload.data.plazas[0].plaza_id).toBe('the_midnight_convenience_store');
+  });
+
+  it('creates scoped public-life activity through an internal behavior bridge route and exposes it via public-profile and plaza APIs', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const state = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.goal_stack.turn_goals = ['propose_public_dispatch'];
+    state.relationship_profile.safety_score = 84;
+    state.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(state);
+
+    const simulateRes = await app.request('http://local/api/v1/debug/behavior/public-life/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+        content: '我们去哪里转转？',
+        timestamp: '2026-03-08T12:00:00.000Z',
+        s1_output: {
+          event_interpretation: {
+            timing_read: 'steady',
+            interaction_read: 'open',
+            primary_meaning: 'gentle reconnection',
+            significance: 72,
+          },
+          signals: {
+            warmth: 76,
+            engagement: 68,
+            repair: 12,
+            boundary: 10,
+          },
+          affect_delta_hint: {
+            valence: 8,
+            arousal: 4,
+            tags: { curious: 12 },
+          },
+          relationship_delta_hint: {
+            trust: 4,
+            safety: 3,
+            rupture_load: -2,
+            interaction_momentum: 8,
+            initiative_habit: 1,
+          },
+          behavior_hint: {
+            stance: 'soft_approach',
+            urgency: 24,
+            reply_pressure: 'low',
+            delivery_bias: 'short_split',
+            await_reply_from_user: true,
+          },
+        },
+      }),
+    });
+
+    expect(simulateRes.status).toBe(200);
+    const simulatePayload = await simulateRes.json() as Envelope<{
+      public_life: {
+        created_offer: boolean;
+        created_dispatch: boolean;
+        created_retelling_hook: boolean;
+      };
+    }>;
+    expect(simulatePayload.ok).toBe(true);
+    expect(simulatePayload.data.public_life.created_offer).toBe(true);
+    expect(simulatePayload.data.public_life.created_dispatch).toBe(true);
+    expect(simulatePayload.data.public_life.created_retelling_hook).toBe(true);
+
+    const profileRes = await app.request('http://local/api/v1/public-profile?user_id=user-a');
+    const profilePayload = await profileRes.json() as Envelope<{
+      public_presence_summary: {
+        status: string;
+        latest_plaza_id: string | null;
+        latest_outcome_level: string | null;
+        recent_public_activity: {
+          activity_count: number;
+          latest_plaza_id: string | null;
+          latest_outcome_level: string | null;
+        };
+      };
+    }>;
+    expect(profileRes.status).toBe(200);
+    expect(profilePayload.data.public_presence_summary).toEqual({
+      status: 'recent_activity',
+      latest_plaza_id: 'the_midnight_convenience_store',
+      latest_outcome_level: 'social_echo_return',
+      recent_public_activity: {
+        activity_count: 1,
+        latest_plaza_id: 'the_midnight_convenience_store',
+        latest_outcome_level: 'social_echo_return',
+      },
+    });
+
+    const plazaRes = await app.request('http://local/api/v1/plaza/read?user_id=user-a');
+    const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;
+    expect(plazaRes.status).toBe(200);
+    expect(plazaPayload.data.plazas).toHaveLength(1);
+    expect(plazaPayload.data.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
+  });
+
   it('returns 400 for chat/messages/stream when message is missing', async () => {
     const app = createApiV1TestApp(engine);
     const res = await app.request('http://local/api/v1/chat/messages/stream', {
@@ -186,6 +329,129 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(400);
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
+  });
+
+
+  it('returns artifact_bundle in chat/messages JSON when inbox result carries it', async () => {
+    const app = createApiV1TestApp(engine);
+    const originalSubmit = engine.inbox.submit.bind(engine.inbox);
+    (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
+      trace_id: 'trace-artifact',
+      decision: 'reply',
+      reply: '给你看一张。',
+      artifact_bundle: {
+        presentation: 'in_character_message',
+        artifacts: [{ type: 'image', intent: 'intimate_selfie', source_mode: 'asset_library' }],
+      },
+      actions: [],
+      impulse: {
+        value: 0.5,
+        components: { base_impulse: 0.5, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 },
+        fire_threshold: 0.6,
+        fired: false,
+      },
+      emotion: {
+        current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: new Date().toISOString(),
+        session_start: new Date().toISOString(),
+      },
+      system1: {
+        event_classification: { type: 'casual', importance: 0.3 },
+        emotional_interpretation: {},
+        cognitive_projection: '',
+        wi_expansion: [],
+        impulse_narrative: '',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      metrics: {
+        timestamp: new Date().toISOString(),
+        trigger: 'user_message',
+        duration_ms: 10,
+        system1_ms: 5,
+        system2_ms: 5,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+    } as any);
+
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'show me' }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect((payload.data as any).artifact_bundle).toBeDefined();
+    expect(((payload.data as any).artifact_bundle.artifacts[0]).type).toBe('image');
+  });
+
+  it('returns artifact_bundle in chat/messages/stream done event when inbox result carries it', async () => {
+    const app = createApiV1TestApp(engine);
+    const originalSubmit = engine.inbox.submit.bind(engine.inbox);
+    (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
+      trace_id: 'trace-artifact',
+      decision: 'reply',
+      reply: '给你听一个。',
+      artifact_bundle: {
+        presentation: 'in_character_message',
+        artifacts: [{ type: 'voice_note', intent: 'voice_reassurance', source_mode: 'tool_result' }],
+      },
+      actions: [],
+      impulse: {
+        value: 0.5,
+        components: { base_impulse: 0.5, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 },
+        fire_threshold: 0.6,
+        fired: false,
+      },
+      emotion: {
+        current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: new Date().toISOString(),
+        session_start: new Date().toISOString(),
+      },
+      system1: {
+        event_classification: { type: 'casual', importance: 0.3 },
+        emotional_interpretation: {},
+        cognitive_projection: '',
+        wi_expansion: [],
+        impulse_narrative: '',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      metrics: {
+        timestamp: new Date().toISOString(),
+        trigger: 'user_message',
+        duration_ms: 10,
+        system1_ms: 5,
+        system2_ms: 5,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+    } as any);
+
+    const res = await app.request('http://local/api/v1/chat/messages/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'voice please' }),
+    });
+    const body = await res.text();
+    const doneMatch = body.match(/event: done\ndata: (.+)\n/);
+    expect(doneMatch).not.toBeNull();
+    const doneData = JSON.parse(doneMatch![1]);
+    expect(doneData.artifact_bundle).toBeDefined();
+    expect(doneData.artifact_bundle.artifacts[0].type).toBe('voice_note');
   });
 
   it('includes goal runtime metadata in chat response payload', async () => {
@@ -1486,4 +1752,364 @@ describe('api-v1 routes', () => {
       (engine as { run: typeof engine.run }).run = originalRun;
     }
   });
+});
+
+  it('returns a public profile with presence summary when user scope is provided', async () => {
+    const app = createApiV1TestApp(engine);
+    await engine.seedPublicLifeForTest?.({
+      dispatch_instance: {
+        dispatch_instance_id: 'dispatch:presence',
+        character_id: 'character',
+        user_id: 'user-a',
+        source_offer_id: 'offer:presence',
+        dispatch_type: 'public_dispatch',
+        status: 'completed',
+        created_at: '2026-03-08T10:12:00.000Z',
+        started_at: '2026-03-08T10:13:00.000Z',
+        completed_at: '2026-03-08T10:20:00.000Z',
+        dispatch_intent: 'gentle_public_presence',
+        intent_summary: 'summary:dispatch:presence',
+        candidate_hubs: ['the_midnight_convenience_store'],
+        selected_hub: 'the_midnight_convenience_store',
+        public_shadow_id: 'shadow:character',
+        outcome_level: 'social_echo_return',
+        primary_outcome_id: 'outcome:presence',
+        created_from: 'accepted_offer',
+      },
+      placement: {
+        placement_id: 'placement:presence',
+        dispatch_instance_id: 'dispatch:presence',
+        plaza_id: 'the_midnight_convenience_store',
+        visibility_state: 'live',
+      },
+    });
+
+    const res = await app.request('http://local/api/v1/public-profile?user_id=user-a');
+    const payload = await res.json() as Envelope<{
+      public_presence_summary: {
+        status: string;
+        latest_plaza_id: string | null;
+        latest_outcome_level: string | null;
+        recent_public_activity: {
+          activity_count: number;
+          latest_plaza_id: string | null;
+          latest_outcome_level: string | null;
+        };
+      };
+      public_shadow?: {
+        shadow_id: string;
+        status: string;
+        public_identity_handle: string | null;
+        latest_anchor?: { plaza_id: string | null; outcome_level: string | null };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.public_presence_summary).toEqual({
+      status: 'recent_activity',
+      latest_plaza_id: 'the_midnight_convenience_store',
+      latest_outcome_level: 'social_echo_return',
+      recent_public_activity: {
+        activity_count: 1,
+        latest_plaza_id: 'the_midnight_convenience_store',
+        latest_outcome_level: 'social_echo_return',
+      },
+    });
+    expect(payload.data.public_shadow).toBeDefined();
+    expect(typeof payload.data.public_shadow?.shadow_id).toBe('string');
+    expect(typeof payload.data.public_shadow?.status).toBe('string');
+    expect(payload.data.public_shadow?.public_identity_handle ?? null).toBe(null);
+    expect(payload.data.public_shadow?.latest_anchor).toEqual({
+      plaza_id: 'the_midnight_convenience_store',
+      outcome_level: 'social_echo_return',
+    });
+  });
+
+  it('uses the latest completed scoped dispatch for public profile summary and shadow anchor', async () => {
+    const isolatedDir = createTempWorkspace('alan-api-v1-public-profile-latest-');
+    const isolatedEngine = createTestAlanEngine({ workspacePath: isolatedDir });
+
+    try {
+      const app = createApiV1TestApp(isolatedEngine);
+      await isolatedEngine.seedPublicLifeForTest?.({
+        dispatch_instance: {
+          dispatch_instance_id: 'dispatch:older-created-later-completed',
+          character_id: 'character',
+          user_id: 'user-a',
+          source_offer_id: 'offer:older-created-later-completed',
+          dispatch_type: 'public_dispatch',
+          status: 'completed',
+          created_at: '2026-03-08T10:12:00.000Z',
+          started_at: '2026-03-08T10:13:00.000Z',
+          completed_at: '2026-03-08T11:20:00.000Z',
+          dispatch_intent: 'gentle_public_presence',
+          intent_summary: 'late completion wins',
+          candidate_hubs: ['the_midnight_convenience_store'],
+          selected_hub: 'the_midnight_convenience_store',
+          public_shadow_id: 'shadow:character',
+          outcome_level: 'social_echo_return',
+          primary_outcome_id: 'outcome:late',
+          created_from: 'accepted_offer',
+        },
+        placement: {
+          placement_id: 'placement:late-completion',
+          dispatch_instance_id: 'dispatch:older-created-later-completed',
+          plaza_id: 'the_midnight_convenience_store',
+          visibility_state: 'live',
+        },
+      });
+      await isolatedEngine.seedPublicLifeForTest?.({
+        dispatch_instance: {
+          dispatch_instance_id: 'dispatch:newer-created-earlier-completed',
+          character_id: 'character',
+          user_id: 'user-a',
+          source_offer_id: 'offer:newer-created-earlier-completed',
+          dispatch_type: 'public_dispatch',
+          status: 'completed',
+          created_at: '2026-03-08T11:00:00.000Z',
+          started_at: '2026-03-08T11:01:00.000Z',
+          completed_at: '2026-03-08T11:10:00.000Z',
+          dispatch_intent: 'gentle_public_presence',
+          intent_summary: 'earlier completion loses',
+          candidate_hubs: ['tea_party_above_the_clouds'],
+          selected_hub: 'tea_party_above_the_clouds',
+          public_shadow_id: 'shadow:character',
+          outcome_level: 'primary_encounter_return',
+          primary_outcome_id: 'outcome:earlier',
+          created_from: 'accepted_offer',
+        },
+        placement: {
+          placement_id: 'placement:earlier-completion',
+          dispatch_instance_id: 'dispatch:newer-created-earlier-completed',
+          plaza_id: 'tea_party_above_the_clouds',
+          visibility_state: 'live',
+        },
+      });
+
+      const res = await app.request('http://local/api/v1/public-profile?user_id=user-a');
+      const payload = await res.json() as Envelope<{
+        public_presence_summary: {
+          status: string;
+          latest_plaza_id: string | null;
+          latest_outcome_level: string | null;
+          recent_public_activity: {
+            activity_count: number;
+            latest_plaza_id: string | null;
+            latest_outcome_level: string | null;
+          };
+        };
+        public_shadow?: {
+          latest_anchor?: { plaza_id: string | null; outcome_level: string | null };
+        };
+      }>;
+
+      expect(res.status).toBe(200);
+      expect(payload.ok).toBe(true);
+      expect(payload.data.public_presence_summary).toEqual({
+        status: 'recent_activity',
+        latest_plaza_id: 'the_midnight_convenience_store',
+        latest_outcome_level: 'social_echo_return',
+        recent_public_activity: {
+          activity_count: 2,
+          latest_plaza_id: 'the_midnight_convenience_store',
+          latest_outcome_level: 'social_echo_return',
+        },
+      });
+      expect(payload.data.public_shadow?.latest_anchor).toEqual({
+        plaza_id: 'the_midnight_convenience_store',
+        outcome_level: 'social_echo_return',
+      });
+    } finally {
+      isolatedEngine.destroy();
+      removeTempWorkspace(isolatedDir);
+    }
+  });
+
+  it('returns a creator-twin-aware public profile via api-v1', async () => {
+    const creatorEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+        public_profile_external_agent_identity: {
+          did: 'did:wba:awiki.ai:cgw:abc',
+          handle: 'cgw.awiki.ai',
+          provider: 'awiki',
+          public_profile_url: 'https://cgw.awiki.ai',
+          mailbox_address: 'cgw.awiki.ai',
+          verification_method: 'did-wba',
+          status: 'linked',
+        },
+      } as any),
+    });
+    const app = createApiV1TestApp(creatorEngine);
+
+    const res = await app.request('http://local/api/v1/public-profile');
+    const payload = await res.json() as Envelope<{
+      public_identity?: { handle: string; profile_url: string; mailbox_address: string };
+      public_capabilities: { domain_profile: string };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.public_identity).toEqual({
+      handle: 'cgw.awiki.ai',
+      profile_url: 'https://cgw.awiki.ai',
+      mailbox_address: 'cgw.awiki.ai',
+    });
+    expect(payload.data.public_capabilities.domain_profile).toBe('creator_adult');
+
+    creatorEngine.destroy();
+  });
+
+  it('returns a public profile via api-v1', async () => {
+    const app = createApiV1TestApp(engine);
+
+    const res = await app.request('http://local/api/v1/public-profile');
+    const payload = await res.json() as Envelope<{
+      character_id: string;
+      display_name: string;
+      summary: string;
+      public_identity?: { handle: string; profile_url: string; mailbox_address: string };
+      public_capabilities: {
+        domain_profile: string;
+        public_life_enabled: boolean;
+        delegated_public_shadow_ready: boolean;
+      };
+      public_presence: { status: string; handle: string | null };
+      public_presence_summary?: { status: string; latest_plaza_id: string | null; latest_outcome_level: string | null; recent_public_activity: { activity_count: number; latest_plaza_id: string | null; latest_outcome_level: string | null } };
+      public_shadow?: {
+        shadow_id: string;
+        status: string;
+        public_identity_handle: string | null;
+        latest_anchor?: { plaza_id: string | null; outcome_level: string | null };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(typeof payload.data.character_id).toBe('string');
+    expect(payload.data.character_id.length).toBeGreaterThan(0);
+    expect(typeof payload.data.display_name).toBe('string');
+    expect(typeof payload.data.summary).toBe('string');
+    if (payload.data.public_identity) {
+      expect(typeof payload.data.public_identity.mailbox_address).toBe('string');
+      expect(payload.data.public_identity.mailbox_address.length).toBeGreaterThan(0);
+    }
+    expect(typeof payload.data.public_capabilities.domain_profile).toBe('string');
+    expect(typeof payload.data.public_capabilities.public_life_enabled).toBe('boolean');
+    expect(typeof payload.data.public_capabilities.delegated_public_shadow_ready).toBe('boolean');
+    expect(typeof payload.data.public_presence.status).toBe('string');
+    if (payload.data.public_shadow) {
+      expect(typeof payload.data.public_shadow.shadow_id).toBe('string');
+      expect(typeof payload.data.public_shadow.status).toBe('string');
+    }
+  });
+
+
+it('keeps public-profile and plaza api data across engine recreation for the same workspace', async () => {
+  const isolatedDir = createTempWorkspace('alan-api-v1-persisted-public-life-');
+  const makeEngine = () => createTestAlanEngine({
+    workspacePath: isolatedDir,
+    config: ({
+      public_profile_package_class: 'creator_twin',
+      public_profile_domain_profile: 'creator_adult',
+    } as any),
+  });
+
+  try {
+    const engineA = makeEngine();
+    const state = await engineA.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.goal_stack.turn_goals = ['propose_public_dispatch'];
+    state.relationship_profile.safety_score = 84;
+    state.relationship_profile.rupture_load = 8;
+    await engineA.behaviorRuntimeStore.saveState(state);
+
+    const appA = createApiV1TestApp(engineA);
+    const simulateRes = await appA.request('http://local/api/v1/debug/behavior/public-life/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+        content: '我们去哪里转转？',
+        timestamp: '2026-03-08T12:00:00.000Z',
+        s1_output: {
+          event_interpretation: {
+            timing_read: 'steady',
+            interaction_read: 'open',
+            primary_meaning: 'gentle reconnection',
+            significance: 72,
+          },
+          signals: {
+            warmth: 76,
+            engagement: 68,
+            repair: 12,
+            boundary: 10,
+          },
+          affect_delta_hint: {
+            valence: 8,
+            arousal: 4,
+            tags: { curious: 12 },
+          },
+          relationship_delta_hint: {
+            trust: 4,
+            safety: 3,
+            rupture_load: -2,
+            interaction_momentum: 8,
+            initiative_habit: 1,
+          },
+          behavior_hint: {
+            stance: 'soft_approach',
+            urgency: 24,
+            reply_pressure: 'low',
+            delivery_bias: 'short_split',
+            await_reply_from_user: true,
+          },
+        },
+      }),
+    });
+    expect(simulateRes.status).toBe(200);
+    engineA.destroy();
+
+    const engineB = makeEngine();
+    const appB = createApiV1TestApp(engineB);
+
+    const profileRes = await appB.request('http://local/api/v1/public-profile?user_id=user-a');
+    const profilePayload = await profileRes.json() as Envelope<{
+      public_presence_summary: {
+        status: string;
+        latest_plaza_id: string | null;
+        latest_outcome_level: string | null;
+        recent_public_activity: { activity_count: number; latest_plaza_id: string | null; latest_outcome_level: string | null };
+      };
+    }>;
+    expect(profileRes.status).toBe(200);
+    expect(profilePayload.data.public_presence_summary).toEqual({
+      status: 'recent_activity',
+      latest_plaza_id: 'the_midnight_convenience_store',
+      latest_outcome_level: 'social_echo_return',
+      recent_public_activity: {
+        activity_count: 1,
+        latest_plaza_id: 'the_midnight_convenience_store',
+        latest_outcome_level: 'social_echo_return',
+      },
+    });
+
+    const plazaRes = await appB.request('http://local/api/v1/plaza/read?user_id=user-a');
+    const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;
+    expect(plazaRes.status).toBe(200);
+    expect(plazaPayload.data.plazas).toHaveLength(1);
+    expect(plazaPayload.data.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
+
+    engineB.destroy();
+  } finally {
+    removeTempWorkspace(isolatedDir);
+  }
 });

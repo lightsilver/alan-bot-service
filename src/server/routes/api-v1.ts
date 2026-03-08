@@ -438,6 +438,7 @@ export function apiV1Routes(
           segments: result.segments,
           delivery_mode: result.delivery_mode,
           merged_messages: result.merged_messages,
+          artifact_bundle: result.artifact_bundle,
           actions: result.actions,
           impulse: result.impulse,
           emotion: result.emotion,
@@ -453,6 +454,38 @@ export function apiV1Routes(
           code: 'ENGINE_ERROR',
           message: err instanceof Error ? err.message : String(err),
         },
+      }, 500);
+    }
+  });
+
+  app.get('/api/v1/public-profile', async (c) => {
+    try {
+      const userId = c.req.query('user_id')?.trim() || undefined;
+      const result = await engine.getPublicProfile({ user_id: userId });
+      return c.json({ ok: true, data: result });
+    } catch (err) {
+      console.error('[api-v1] /public-profile failed:', err);
+      return c.json({
+        ok: false,
+        error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) },
+      }, 500);
+    }
+  });
+
+  app.get('/api/v1/plaza/read', async (c) => {
+    const userId = c.req.query('user_id');
+    if (!userId || userId.trim().length === 0) {
+      return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'user_id is required' } }, 400);
+    }
+
+    try {
+      const result = await engine.getPlazaReadModel({ user_id: userId });
+      return c.json({ ok: true, data: result });
+    } catch (err) {
+      console.error('[api-v1] /plaza/read failed:', err);
+      return c.json({
+        ok: false,
+        error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) },
       }, 500);
     }
   });
@@ -525,6 +558,7 @@ export function apiV1Routes(
             segments: result.segments,
             delivery_mode: result.delivery_mode,
             merged_messages: result.merged_messages,
+            artifact_bundle: result.artifact_bundle,
             usage,
             actions: result.actions,
             impulse: result.impulse,
@@ -752,6 +786,11 @@ export function apiV1Routes(
   // ---- Debug ----
   app.post('/api/v1/debug/simulate', async (c) => {
     const res = await forward(adminApp, '/admin/simulate', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/behavior/public-life/simulate', async (c) => {
+    const res = await forward(adminApp, '/admin/behavior/public-life/simulate', c, 'POST');
     return wrapForward(c, res);
   });
 
