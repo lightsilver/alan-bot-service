@@ -347,7 +347,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('I saw it.');
+    expect(result.reply).toBe('I saw it, and that is enough.');
   });
 
 
@@ -357,7 +357,9 @@ describe('enforceLimitedReply', () => {
       actions: [{ type: 'reply', content: 'Tell me everything right now?', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
-          act_type: 'unknown_future_act',
+          // Intentionally escape the implemented act union to verify fail-closed runtime behavior
+          // for future act types that are not yet part of ImplementedActType.
+          act_type: 'unknown_future_act' as unknown as ReplyBehaviorPlan['speech_act_blueprint']['act_type'],
           delivery_style: 'single',
         },
         content_strategy: {
@@ -440,6 +442,213 @@ describe('enforceLimitedReply', () => {
 
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+  });
+
+
+  it('filters a risk-tagged repair candidate when must_avoid forbids conflict escalation', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why did you do that?',
+      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['escalate conflict'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
+  });
+
+  it('filters a risk-tagged withdrawal candidate when must_avoid forbids blame', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why now?',
+      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'minimal',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_reply_but_close_down_emotionally',
+          emotional_tone: 'hurt_and_withdrawing',
+          must_include: ['acknowledge the reply'],
+          must_avoid: ['blame'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I saw it.');
+  });
+
+
+  it('allows a sharper repair variant when no conflict-avoidance risk is present', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why did you do that?',
+      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: [],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I hear you, but do not do that again.');
+  });
+
+  it('filters the sharper repair variant when planner must_avoid includes conflict-escalation language', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why did you do that?',
+      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['继续升级冲突'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
+  });
+
+
+  it('allows a sharper withdrawal variant when no blame-avoidance risk is present', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why now?',
+      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'minimal',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_reply_but_close_down_emotionally',
+          emotional_tone: 'hurt_and_withdrawing',
+          must_include: ['acknowledge the reply'],
+          must_avoid: [],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I saw it, and that is enough.');
+  });
+
+  it('filters the sharper withdrawal variant when planner must_avoid includes blame language', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why now?',
+      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'minimal',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_reply_but_close_down_emotionally',
+          emotional_tone: 'hurt_and_withdrawing',
+          must_include: ['acknowledge the reply'],
+          must_avoid: ['翻旧账'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I saw it.');
   });
 
 });

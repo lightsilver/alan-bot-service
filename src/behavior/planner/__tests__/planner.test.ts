@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planReplyBehavior } from '../index.js';
+import { ACT_TYPE_RULES, hasActBuilder, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
 import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
 import type { RetellingHook } from '../../../public-life/retelling-hook.js';
@@ -58,6 +58,470 @@ function makeBaseState(): RuntimeState {
     await_contract: { status: 'none' },
   };
 }
+
+
+describe('resolveActRule', () => {
+  it('returns the complete matched rule tuple for delayed repair', () => {
+    const rule = resolveActRule({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 4, arousal: -8, tags: { relief: 10 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -6, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(rule).toEqual({
+      id: 'repair_signal_or_marked_hurt',
+      act_type: 'repair_acknowledgement',
+      summary: 'Prefer repair acknowledgement when explicit repair signals remain visible in the turn.',
+    });
+  });
+});
+
+describe('resolveActType', () => {
+  it('returns retelling_update when there is an unconsumed retelling hook', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+      retelling_hook: {
+        hook_id: 'hook-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        dispatch_instance_id: 'dispatch-1',
+        source_type: 'ambient_return',
+        event_anchor_summary: 'dispatch completed in the plaza',
+        tellable_summary: 'brought back a small return',
+        retelling_pressure: 'low',
+        created_at: '2026-03-09T00:00:00.000Z',
+        consumed: false,
+      },
+    });
+
+    expect(actType).toBe('retelling_update');
+    expect(resolveActRuleId({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: { timing_read: 'steady', interaction_read: 'open', primary_meaning: 'gentle reconnection', significance: 0.4 },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+      retelling_hook: {
+        hook_id: 'hook-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        dispatch_instance_id: 'dispatch-1',
+        source_type: 'ambient_return',
+        event_anchor_summary: 'dispatch completed in the plaza',
+        tellable_summary: 'brought back a small return',
+        retelling_pressure: 'low',
+        created_at: '2026-03-09T00:00:00.000Z',
+        consumed: false,
+      },
+    })).toBe('unconsumed_retelling_hook');
+  });
+
+  it('prefers repair_acknowledgement when delayed_repair is explicit even if stance is still soft_approach', () => {
+    // This locks the intended full-kernel decision behavior.
+    // The current limited-entry legacy mapper does not emit interaction_read='delayed_repair'.
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 4, arousal: -8, tags: { relief: 10 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -6, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+    expect(resolveActRuleId({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 4, arousal: -8, tags: { relief: 10 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -6, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('repair_signal_or_marked_hurt');
+  });
+
+  it('prefers withdrawal_marker when boundary pressure is strong even without an explicit dismissive_reply label', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'sudden defensive distance',
+          significance: 0.72,
+        },
+        signals: { warmth: -1, engagement: -1, repair: 0, boundary: 4 },
+        affect_delta_hint: { valence: -8, arousal: 10, tags: { hurt: 10, anxiety: 8 } },
+        relationship_delta_hint: { trust: -2, safety: -6, rupture_load: 8, interaction_momentum: -2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 22, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
+    expect(resolveActRuleId({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'sudden defensive distance',
+          significance: 0.72,
+        },
+        signals: { warmth: -1, engagement: -1, repair: 0, boundary: 4 },
+        affect_delta_hint: { valence: -8, arousal: 10, tags: { hurt: 10, anxiety: 8 } },
+        relationship_delta_hint: { trust: -2, safety: -6, rupture_load: 8, interaction_momentum: -2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 22, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    })).toBe('boundary_pressure_withdrawal');
+  });
+
+  it('prefers withdrawal_marker when dismissive_reply is explicit even if stance is still soft_approach', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'dismissive_reply',
+          primary_meaning: 'cold acknowledgement after rupture',
+          significance: 0.72,
+        },
+        signals: { warmth: -2, engagement: -2, repair: -2, boundary: -1 },
+        affect_delta_hint: { valence: -10, arousal: 8, tags: { hurt: 12, anger: 10 } },
+        relationship_delta_hint: { trust: -2, safety: -4, rupture_load: 9, interaction_momentum: -3, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
+    expect(resolveActRuleId({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'dismissive_reply',
+          primary_meaning: 'cold acknowledgement after rupture',
+          significance: 0.72,
+        },
+        signals: { warmth: -2, engagement: -2, repair: -2, boundary: -1 },
+        affect_delta_hint: { valence: -10, arousal: 8, tags: { hurt: 12, anger: 10 } },
+        relationship_delta_hint: { trust: -2, safety: -4, rupture_load: 9, interaction_momentum: -3, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('dismissive_reply_signal');
+  });
+
+  it('returns low_pressure_checkin for soft_approach user messages', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('low_pressure_checkin');
+  });
+
+  it('returns low_pressure_checkin for proactive_authorized even without soft_approach stance', () => {
+    const actType = resolveActType({
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'hurt_and_withdrawing', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('low_pressure_checkin');
+  });
+
+  it('returns repair_acknowledgement for accept_repair_but_mark_hurt', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 6, arousal: -10, tags: { anxiety: -14, hurt: -5, relief: 16 } },
+        relationship_delta_hint: { trust: 1, safety: 6, rupture_load: -8, interaction_momentum: 5, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 34, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+  });
+
+  it('prioritizes retelling hooks over repair-marked stances', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 6, arousal: -10, tags: { anxiety: -14, hurt: -5, relief: 16 } },
+        relationship_delta_hint: { trust: 1, safety: 6, rupture_load: -8, interaction_momentum: 5, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 34, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+      retelling_hook: {
+        hook_id: 'retelling:dispatch:ella:001',
+        dispatch_instance_id: 'dispatch:ella:001',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        created_at: '2026-03-08T10:20:00.000Z',
+        source_type: 'social_echo_return',
+        event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+        tellable_summary: 'met a stranger and exchanged a few words',
+        retelling_pressure: 'medium',
+        consumed: false,
+      },
+    });
+
+    expect(actType).toBe('retelling_update');
+    expect(resolveActRuleId({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 6, arousal: -10, tags: { anxiety: -14, hurt: -5, relief: 16 } },
+        relationship_delta_hint: { trust: 1, safety: 6, rupture_load: -8, interaction_momentum: 5, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 34, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+      retelling_hook: {
+        hook_id: 'retelling:dispatch:ella:001',
+        dispatch_instance_id: 'dispatch:ella:001',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        created_at: '2026-03-08T10:20:00.000Z',
+        source_type: 'social_echo_return',
+        event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+        tellable_summary: 'met a stranger and exchanged a few words',
+        retelling_pressure: 'medium',
+        consumed: false,
+      },
+    })).toBe('unconsumed_retelling_hook');
+  });
+
+  it('prioritizes retelling hooks over proactive trigger defaults', () => {
+    const actType = resolveActType({
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'hurt_and_withdrawing', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+      retelling_hook: {
+        hook_id: 'retelling:dispatch:ella:001',
+        dispatch_instance_id: 'dispatch:ella:001',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        created_at: '2026-03-08T10:20:00.000Z',
+        source_type: 'social_echo_return',
+        event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+        tellable_summary: 'met a stranger and exchanged a few words',
+        retelling_pressure: 'medium',
+        consumed: false,
+      },
+    });
+
+    expect(actType).toBe('retelling_update');
+  });
+
+  it('prioritizes proactive trigger defaults over hurt stances', () => {
+    const actType = resolveActType({
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 10, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('low_pressure_checkin');
+  });
+
+  it('falls back to withdrawal_marker for other stances', () => {
+    const actType = resolveActType({
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'hurt and withdrawing',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'hurt_and_withdrawing', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
+  });
+
+
+  it('exposes an explicit ordered rule table for current act resolution', () => {
+    expect(ACT_TYPE_RULES.map((rule) => rule.id)).toEqual([
+      'unconsumed_retelling_hook',
+      'repair_signal_or_marked_hurt',
+      'dismissive_reply_signal',
+      'boundary_pressure_withdrawal',
+      'proactive_or_soft_approach',
+      'fallback_withdrawal',
+    ]);
+  });
+
+  it('keeps fallback_withdrawal as the last rule in the priority table', () => {
+    expect(ACT_TYPE_RULES[ACT_TYPE_RULES.length - 1]?.id).toBe('fallback_withdrawal');
+    expect(ACT_TYPE_RULES[ACT_TYPE_RULES.length - 1]?.act_type).toBe('withdrawal_marker');
+  });
+
+
+  it('exposes a readable summary for each current act rule', () => {
+    expect(ACT_TYPE_RULES.find((rule) => rule.id === 'unconsumed_retelling_hook')?.summary).toBe('Use retelling when a pending public-life hook exists.');
+    expect(ACT_TYPE_RULES.find((rule) => rule.id === 'proactive_or_soft_approach')?.summary).toBe('Default to low-pressure contact for proactive sends or soft approach stance.');
+  });
+
+  it('has a registered builder for every currently resolved act type', () => {
+    expect(hasActBuilder('retelling_update')).toBe(true);
+    expect(hasActBuilder('low_pressure_checkin')).toBe(true);
+    expect(hasActBuilder('repair_acknowledgement')).toBe(true);
+    expect(hasActBuilder('withdrawal_marker')).toBe(true);
+  });
+
+});
+
+describe('resolveActType rule ids', () => {
+  it('returns the matched rule id for proactive low-pressure routing', () => {
+    const ruleId = resolveActRuleId({
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: { timing_read: 'steady', interaction_read: 'open', primary_meaning: 'gentle reconnection', significance: 0.4 },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'hurt_and_withdrawing', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    });
+
+    expect(ruleId).toBe('proactive_or_soft_approach');
+  });
+});
+
+
+
+  it('prioritizes retelling hooks over repair signals and marked-hurt stance', () => {
+    const input = {
+      trigger: 'user_message' as const,
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 6, arousal: -10, tags: { anxiety: -14, hurt: -5, relief: 16 } },
+        relationship_delta_hint: { trust: 1, safety: 6, rupture_load: -8, interaction_momentum: 5, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 34, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+      retelling_hook: {
+        hook_id: 'retelling:dispatch:ella:repair-priority',
+        dispatch_instance_id: 'dispatch:ella:repair-priority',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        created_at: '2026-03-08T10:20:00.000Z',
+        source_type: 'social_echo_return' as const,
+        event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+        tellable_summary: 'met a stranger and exchanged a few words',
+        retelling_pressure: 'medium' as const,
+        consumed: false,
+      },
+    };
+
+    expect(resolveActType(input)).toBe('retelling_update');
+    expect(resolveActRuleId(input)).toBe('unconsumed_retelling_hook');
+  });
 
 describe('planReplyBehavior', () => {
 

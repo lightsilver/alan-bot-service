@@ -8,7 +8,7 @@ import type { AlanConfig } from '../types/actions.js';
 const RISK_VOCABULARY: Record<LimitedRiskClass, string[]> = {
   pressure: ['strong pressure', 'urgent follow-up', '强烈索求回应', '情绪施压', '索求回应'],
   submission: ['过度卑微', 'submission', 'begging', '别离开我', 'stay with me'],
-  accusation: ['翻旧账', 'accusation', 'blame', 'you always', '你怎么总是'],
+  accusation: ['翻旧账', 'accusation', 'blame', 'you always', '你怎么总是', '继续升级冲突', 'escalate conflict'],
   emotional_overdrive: ['dramatic', '情绪过载', '崩溃', 'too intense'],
 };
 
@@ -114,6 +114,18 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
       ],
       warm_reflective: [
         { text: 'I wanted to leave you a small thought.', risk_tags: [] },
+      ],
+    },
+    repair_acknowledgement: {
+      restrained_hurt_with_relief: [
+        { text: 'I hear you, but do not do that again.', risk_tags: ['accusation'] },
+        { text: 'I hear you. It still hurt a little.', risk_tags: [] },
+      ],
+    },
+    withdrawal_marker: {
+      hurt_and_withdrawing: [
+        { text: 'I saw it, and that is enough.', risk_tags: ['accusation'] },
+        { text: 'I saw it.', risk_tags: [] },
       ],
     },
   },
