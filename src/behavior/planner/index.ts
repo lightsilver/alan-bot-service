@@ -2,13 +2,20 @@ import type { EventInterpretationOutput } from '../event-processor/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import type { RuntimeState } from '../state/types.js';
 
+
+export type ImplementedActType =
+  | 'retelling_update'
+  | 'low_pressure_checkin'
+  | 'repair_acknowledgement'
+  | 'withdrawal_marker';
+
 export interface ReplyBehaviorPlan {
   action_decision: {
     suggest_will_reply: boolean;
     suggest_delay_seconds: number;
   };
   speech_act_blueprint: {
-    act_type: string;
+    act_type: ImplementedActType;
     delivery_style: 'single' | 'short_split' | 'burst_candidate' | 'minimal';
   };
   content_strategy: {
@@ -342,6 +349,135 @@ function buildSafeProactivePlan(): ReplyBehaviorPlan {
   };
 }
 
+
+
+const ACT_PLAN_BUILDERS: Record<ImplementedActType, (interpretation: EventInterpretationOutput) => ReplyBehaviorPlan> = {
+  retelling_update: (_interpretation) => buildRetellingPlan(),
+  low_pressure_checkin: (_interpretation) => buildSafeProactivePlan(),
+  repair_acknowledgement: (_interpretation) => buildRepairAcknowledgementPlan(),
+  withdrawal_marker: (interpretation) => buildDismissiveWithdrawalPlan(interpretation),
+};
+
+export function hasActBuilder(actType: ImplementedActType): boolean {
+  return actType in ACT_PLAN_BUILDERS;
+}
+
+
+export const ACT_TYPE_RULES = [
+  {
+    id: 'unconsumed_retelling_hook',
+    act_type: 'retelling_update' as const,
+    summary: 'Use retelling when a pending public-life hook exists.',
+    when: (input: {
+      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+      interpretation: EventInterpretationOutput;
+      retelling_hook?: RetellingHook | null;
+    }) => Boolean(input.retelling_hook && !input.retelling_hook.consumed),
+  },
+  {
+    id: 'repair_signal_or_marked_hurt',
+    act_type: 'repair_acknowledgement' as const,
+    summary: 'Prefer repair acknowledgement when explicit repair signals remain visible in the turn.',
+    when: (input: {
+      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+      interpretation: EventInterpretationOutput;
+      retelling_hook?: RetellingHook | null;
+    }) => input.trigger !== 'proactive_authorized' && (
+      input.interpretation.behavior_hint.stance === 'accept_repair_but_mark_hurt'
+      || input.interpretation.event_interpretation.interaction_read === 'delayed_repair'
+    ),
+  },
+  {
+    id: 'dismissive_reply_signal',
+    act_type: 'withdrawal_marker' as const,
+    summary: 'Prefer withdrawal when the turn explicitly reads as dismissive, unless this is a proactive send.',
+    when: (input: {
+      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+      interpretation: EventInterpretationOutput;
+      retelling_hook?: RetellingHook | null;
+    }) => input.trigger !== 'proactive_authorized' && input.interpretation.event_interpretation.interaction_read === 'dismissive_reply',
+  },
+  {
+    id: 'boundary_pressure_withdrawal',
+    act_type: 'withdrawal_marker' as const,
+    summary: 'Prefer withdrawal when boundary pressure is high and perceived safety drops, unless this is proactive.',
+    when: (input: {
+      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+      interpretation: EventInterpretationOutput;
+      retelling_hook?: RetellingHook | null;
+    }) => input.trigger !== 'proactive_authorized'
+      && input.interpretation.signals.boundary >= 4
+      && input.interpretation.relationship_delta_hint.safety <= -4,
+  },
+  {
+    id: 'proactive_or_soft_approach',
+    act_type: 'low_pressure_checkin' as const,
+    summary: 'Default to low-pressure contact for proactive sends or soft approach stance.',
+    // Proactive sends always stay low-pressure, even if the carried stance is hurt-leaning.
+    when: (input: {
+      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+      interpretation: EventInterpretationOutput;
+      retelling_hook?: RetellingHook | null;
+    }) => input.interpretation.behavior_hint.stance === 'soft_approach' || input.trigger === 'proactive_authorized',
+  },
+  {
+    id: 'fallback_withdrawal',
+    act_type: 'withdrawal_marker' as const,
+    summary: 'Fall back to withdrawal when no softer rule applies.',
+    when: (_input: {
+      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+      interpretation: EventInterpretationOutput;
+      retelling_hook?: RetellingHook | null;
+    }) => true,
+  },
+] as const;
+
+
+
+
+export function resolveActRule(input: {
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  interpretation: EventInterpretationOutput;
+  retelling_hook?: RetellingHook | null;
+}): {
+  id: (typeof ACT_TYPE_RULES)[number]['id'];
+  act_type: ImplementedActType;
+  summary: string;
+} {
+  const matchedRule = ACT_TYPE_RULES.find((rule) => rule.when(input));
+  const fallbackRule = ACT_TYPE_RULES[ACT_TYPE_RULES.length - 1]!;
+  const rule = matchedRule ?? fallbackRule;
+  return {
+    id: rule.id,
+    act_type: rule.act_type,
+    summary: rule.summary,
+  };
+}
+
+export function resolveActRuleSummary(input: {
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  interpretation: EventInterpretationOutput;
+  retelling_hook?: RetellingHook | null;
+}): string {
+  return resolveActRule(input).summary;
+}
+
+export function resolveActRuleId(input: {
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  interpretation: EventInterpretationOutput;
+  retelling_hook?: RetellingHook | null;
+}): (typeof ACT_TYPE_RULES)[number]['id'] {
+  return resolveActRule(input).id;
+}
+
+export function resolveActType(input: {
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  interpretation: EventInterpretationOutput;
+  retelling_hook?: RetellingHook | null;
+}): ImplementedActType {
+  return resolveActRule(input).act_type;
+}
+
 export function planReplyBehavior(input: {
   state: RuntimeState;
   trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
@@ -353,13 +489,14 @@ export function planReplyBehavior(input: {
 }): ReplyBehaviorPlan {
   const { interpretation, trigger, override } = input;
 
-  let plan = input.retelling_hook && !input.retelling_hook.consumed
-    ? buildRetellingPlan()
-    : interpretation.behavior_hint.stance === 'soft_approach' || trigger === 'proactive_authorized'
-      ? buildSafeProactivePlan()
-      : interpretation.behavior_hint.stance === 'accept_repair_but_mark_hurt'
-        ? buildRepairAcknowledgementPlan()
-        : buildDismissiveWithdrawalPlan(interpretation);
+  const actType = resolveActType({
+    trigger,
+    interpretation,
+    retelling_hook: input.retelling_hook,
+  });
+
+  const buildPlan = ACT_PLAN_BUILDERS[actType];
+  let plan = buildPlan(interpretation);
 
   if (override?.interaction_constraints) {
     plan = {

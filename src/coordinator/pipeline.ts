@@ -11,6 +11,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { EmotionDimension, EmotionSnapshot, MemoryPools, System1Output } from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
+import type { BehaviorKernelEntryRejectReason } from '../behavior/entry-guard.js';
 import type {
   CoordinatorEvent,
   ActionList,
@@ -818,9 +819,20 @@ export class Pipeline {
         };
         if (typeof entry.accepted !== 'boolean') return undefined;
         if (entry.entry_mode !== 'full' && entry.entry_mode !== 'limited' && entry.entry_mode !== 'reject') return undefined;
-        if (!Array.isArray(entry.reject_reasons) || !entry.reject_reasons.every((item) => typeof item === 'string')) {
+        const validRejectReasons = [
+          'mode_disabled',
+          'unsupported_trigger',
+          'runtime_state_unavailable',
+          'planner_contract_unavailable',
+          's2_execution_unavailable',
+          'policy_blocked',
+          'state_integrity_risk',
+          'execution_reliability_risk',
+        ] as const satisfies readonly BehaviorKernelEntryRejectReason[];
+        if (!Array.isArray(entry.reject_reasons) || !entry.reject_reasons.every((item) => typeof item === 'string' && validRejectReasons.includes(item as BehaviorKernelEntryRejectReason))) {
           return undefined;
         }
+        const reject_reasons = entry.reject_reasons as BehaviorKernelEntryRejectReason[];
         const capabilities = (() => {
           if (!entry.capabilities || typeof entry.capabilities !== 'object') return undefined;
           const c = entry.capabilities as Record<string, unknown>;

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Action, BehaviorDecision, CoordinatorMetrics, TriggerType } from '../types/actions.js';
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
+import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
 
 export interface TraceWIScore {
   id: string;
@@ -80,21 +81,7 @@ export interface PipelineTraceRecord {
   };
   metrics: CoordinatorMetrics;
   reply: string | null;
-  kernel_entry?: {
-    accepted: boolean;
-    entry_mode: 'full' | 'limited' | 'reject';
-    reject_reasons: string[];
-    capabilities?: {
-      state_update_allowed: boolean;
-      planner_allowed: boolean;
-      s2_execution_allowed: boolean;
-      public_life_side_effects_allowed: boolean;
-      tool_side_effects_allowed: boolean;
-      media_side_effects_allowed: boolean;
-    };
-    limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
-    limited_reply_validation_errors?: string[];
-  };
+  kernel_entry?: BehaviorKernelEntryAudit;
 }
 
 export class TraceWriter {

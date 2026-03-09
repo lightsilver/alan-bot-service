@@ -463,19 +463,7 @@ describe('api-v1 routes', () => {
       body: JSON.stringify({ message: 'hi' }),
     });
     const payload = await res.json() as Envelope<{
-      kernel_entry?: {
-        accepted: boolean;
-        entry_mode: string;
-        reject_reasons: string[];
-        capabilities?: {
-          state_update_allowed: boolean;
-          planner_allowed: boolean;
-          s2_execution_allowed: boolean;
-          public_life_side_effects_allowed: boolean;
-          tool_side_effects_allowed: boolean;
-          media_side_effects_allowed: boolean;
-        };
-      };
+      kernel_entry?: import('../behavior/entry-guard.js').BehaviorKernelEntryAudit;
     }>;
 
     expect(res.status).toBe(200);
@@ -487,8 +475,10 @@ describe('api-v1 routes', () => {
     expect(payload.data.kernel_entry?.capabilities).toBeDefined();
     expect(typeof payload.data.kernel_entry?.capabilities?.state_update_allowed).toBe('boolean');
     expect(typeof payload.data.kernel_entry?.capabilities?.public_life_side_effects_allowed).toBe('boolean');
-    expect(typeof (payload.data.kernel_entry as any)?.limited_reply_enforcement).toBe('string');
-    expect(Array.isArray((payload.data.kernel_entry as any)?.limited_reply_validation_errors)).toBe(true);
+    expect(typeof payload.data.kernel_entry?.limited_behavior_stance).toBe('string');
+    expect(typeof payload.data.kernel_entry?.limited_act_type).toBe('string');
+    expect(typeof payload.data.kernel_entry?.limited_reply_enforcement).toBe('string');
+    expect(Array.isArray(payload.data.kernel_entry?.limited_reply_validation_errors)).toBe(true);
   });
 
   it('includes goal runtime metadata in chat response payload', async () => {
@@ -1523,11 +1513,7 @@ describe('api-v1 routes', () => {
     const detailPayload = await detailRes.json() as Envelope<{
       trace_id: string;
       event: { content: string };
-      kernel_entry?: {
-        accepted: boolean;
-        entry_mode: string;
-        reject_reasons: string[];
-      };
+      kernel_entry?: import('../behavior/entry-guard.js').BehaviorKernelEntryAudit;
     }>;
     expect(detailRes.status).toBe(200);
     expect(detailPayload.ok).toBe(true);
@@ -1537,7 +1523,9 @@ describe('api-v1 routes', () => {
     expect(typeof detailPayload.data.kernel_entry?.accepted).toBe('boolean');
     expect(typeof detailPayload.data.kernel_entry?.entry_mode).toBe('string');
     expect(Array.isArray(detailPayload.data.kernel_entry?.reject_reasons)).toBe(true);
-    expect(typeof (detailPayload.data.kernel_entry as any)?.limited_reply_enforcement).toBe('string');
+    expect(typeof detailPayload.data.kernel_entry?.limited_behavior_stance).toBe('string');
+    expect(typeof detailPayload.data.kernel_entry?.limited_act_type).toBe('string');
+    expect(typeof detailPayload.data.kernel_entry?.limited_reply_enforcement).toBe('string');
   });
 
   it('supports fault injection management via api-v1 debug routes', async () => {

@@ -1,4 +1,5 @@
 import type { TriggerType } from '../types/actions.js';
+import type { ImplementedActType } from '../behavior/planner/index.js';
 
 export type BehaviorKernelEntryMode = 'off' | 'canary' | 'primary';
 export type BehaviorKernelEntryDecisionMode = 'full' | 'limited' | 'reject';
@@ -12,7 +13,7 @@ export type BehaviorKernelEntryRejectReason =
   | 'state_integrity_risk'
   | 'execution_reliability_risk';
 
-export interface BehaviorKernelEntryDecision {
+export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
@@ -24,7 +25,16 @@ export interface BehaviorKernelEntryDecision {
     tool_side_effects_allowed: boolean;
     media_side_effects_allowed: boolean;
   };
+  limited_behavior_stance?: string;
+  limited_act_type?: ImplementedActType;
+  limited_rule_id?: string;
+  limited_rule_summary?: string;
+  limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
+  limited_reply_validation_errors?: string[];
 }
+
+// Keep decision distinct from the shared audit shape so future entry-only fields can diverge
+export interface BehaviorKernelEntryDecision extends BehaviorKernelEntryAudit {}
 
 export function decideBehaviorKernelEntry(input: {
   mode: BehaviorKernelEntryMode;
