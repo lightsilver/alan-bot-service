@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AlanConfig } from '../types/actions.js';
+import type { AlanConfig, DeliveryMode } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
@@ -42,6 +42,9 @@ import { buildPublicPresenceSummaryFromStore } from '../public-profile/presence-
 import { attachLatestAnchorToPublicShadow } from '../public-profile/shadow-summary.js';
 import { buildControlPlaneDebugSummaryFromBootstrap } from '../control-plane/debug.js';
 import { runBehaviorPublicLifeBridge as runBehaviorPublicLifeBridgeImpl, type BehaviorPublicLifeBridgeInput } from './behavior-public-life-bridge.js';
+import { runBehaviorKernelLimitedEntry } from './behavior-kernel-limited-entry.js';
+import { enforceLimitedReply } from './behavior-kernel-limited-reply.js';
+import { beginDeliveryAttempt, commitDeliveryAttempt } from '../behavior/delivery/commit.js';
 import { compileWorkspaceToCharacterPackage } from '../character-compilation/compiler.js';
 import { applyActivationReadiness } from '../character-compilation/activation.js';
 import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
@@ -52,7 +55,16 @@ import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
+import { decideBehaviorKernelEntry } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
+
+
+function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' | 'burst_candidate' | 'minimal'): DeliveryMode {
+  if (style === 'single') return 'single';
+  if (style === 'minimal') return 'minimal';
+  if (style === 'burst_candidate') return 'burst';
+  return 'fragmented';
+}
 
 export interface ProactiveMessageSink {
   enqueue(msg: {
@@ -554,6 +566,18 @@ export class AlanEngine {
       goalUserId,
       this.config.character_language ?? 'en',
     );
+    const faultState = this.faultStore.get();
+    const kernelEntry = decideBehaviorKernelEntry({
+      mode: this.config.behavior_kernel_entry_mode ?? 'off',
+      trigger: event.trigger === 'heartbeat' ? 'heartbeat' : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
+      runtime_state_available: this.behaviorRuntimeStore !== undefined && goalUserId.trim().length > 0,
+      planner_contract_available: typeof runBehaviorKernelLimitedEntry === 'function',
+      s2_execution_available: !(faultState.enabled && faultState.force_s2_degraded),
+      policy_allows_entry: !(faultState.enabled && faultState.force_decision !== null && faultState.force_decision !== 'reply'),
+      state_integrity_safe: goalUserId.trim().length > 0 && (event.trigger !== 'user_message' || event.content.trim().length > 0),
+      execution_reliability_safe: !(faultState.enabled && (faultState.force_s1_degraded || faultState.force_s2_degraded)),
+    });
+
     const enrichedEvent: CoordinatorEvent = {
       ...event,
       metadata: {
@@ -564,6 +588,7 @@ export class AlanEngine {
         goal_source: goalStateBefore.source,
         goal_primary_hint: goalStateBefore.primary_prompt_hint,
         goal_secondary_hint: goalStateBefore.secondary_prompt_hint,
+        kernel_entry: kernelEntry,
       },
     };
 
@@ -600,6 +625,76 @@ export class AlanEngine {
 
     // Run coordinator pipeline
     const result = await this.pipeline.run(enrichedEvent);
+    result.kernel_entry = kernelEntry;
+
+    let limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null = null;
+    let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
+    if (
+      result.kernel_entry?.accepted === true
+      && result.kernel_entry.entry_mode === 'limited'
+      && result.kernel_entry.capabilities?.state_update_allowed === true
+      && enrichedEvent.trigger === 'user_message'
+    ) {
+      const sessionIdForKernel = typeof enrichedEvent.metadata?.session_id === 'string'
+        && enrichedEvent.metadata.session_id.trim().length > 0
+        ? enrichedEvent.metadata.session_id.trim()
+        : this.chatHistory.getOrCreateSession(prevLastInteraction, this.config.session_timeout_hours);
+      const domainProfileForKernel = typeof enrichedEvent.metadata?.domain_profile === 'string'
+        && enrichedEvent.metadata.domain_profile.trim().length > 0
+        ? enrichedEvent.metadata.domain_profile.trim() as DomainProfile
+        : 'companion_safe';
+
+      limitedPlan = await runBehaviorKernelLimitedEntry({
+        runtimeStore: this.behaviorRuntimeStore,
+        tenant_id: this.config.agent_id,
+        character_id: this.getBehaviorCharacterId(),
+        user_id: goalUserId,
+        session_id: sessionIdForKernel,
+        domain_profile: domainProfileForKernel,
+        event: {
+          type: 'user_message',
+          content: enrichedEvent.content,
+          timestamp: enrichedEvent.timestamp,
+        },
+        system1: result.system1,
+      });
+
+      const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
+        limitedPlan.plan.speech_act_blueprint.delivery_style,
+      );
+      const enforced = enforceLimitedReply({
+        reply: result.reply,
+        actions: result.actions,
+        plan: limitedPlan.plan,
+        language: this.config.character_language,
+      });
+      result.reply = enforced.reply;
+      result.actions = enforced.actions.map((action) =>
+        action.type === 'reply'
+          ? { ...action, delivery_mode: plannerDeliveryMode }
+          : action,
+      );
+      result.kernel_entry = {
+        ...result.kernel_entry,
+        limited_reply_enforcement: enforced.enforcement,
+        limited_reply_validation_errors: enforced.validation_errors,
+      };
+
+      const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
+        ? result.reply
+        : (() => {
+            const replyAction = result.actions.find((action) => action.type === 'reply');
+            return replyAction && 'content' in replyAction ? replyAction.content : '';
+          })();
+      if (finalReplyText.trim().length > 0) {
+        limitedDeliveryAttempt = beginDeliveryAttempt({
+          state: limitedPlan.base_state,
+          plan: limitedPlan.plan,
+          created_at: enrichedEvent.timestamp,
+          message_text: finalReplyText,
+        });
+      }
+    }
 
     // Dispatch actions and extract delivery segments
     const dispatchResult = await this.dispatcher.dispatch(result.actions);
@@ -615,6 +710,22 @@ export class AlanEngine {
           break;
         }
       }
+    }
+
+    if (limitedDeliveryAttempt && dispatchResult.success) {
+      const committed = commitDeliveryAttempt(limitedDeliveryAttempt, {
+        committed_at: enrichedEvent.timestamp,
+      });
+      await this.behaviorRuntimeStore.saveState(committed.next_state);
+    }
+
+    if (result.trace_id) {
+      this.traceWriter.patchById(result.trace_id, {
+        actions: result.actions,
+        action_types: result.actions.map((action) => action.type),
+        reply: result.reply ?? null,
+        kernel_entry: result.kernel_entry,
+      });
     }
 
     // Write chat history
@@ -645,6 +756,8 @@ export class AlanEngine {
         `[alan-engine] goal mission completed for user=${goalUserId}, switched to baseline`,
       );
     }
+
+
 
     // Reschedule proactive check based on post-run emotional state
     this.proactiveScheduler?.reschedule(result.impulse, result.emotion, result.decision);

@@ -226,4 +226,902 @@ describe('AlanEngine behavior runtime wiring', () => {
 
     engineB.destroy();
   });
+
+
+  it('records entry-guard audit metadata for unsupported triggers on engine.run', async () => {
+    workspacePath = createTempWorkspace('alan-engine-entry-guard-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const result = await engine.run({
+      trigger: 'heartbeat',
+      content: 'tick',
+      timestamp: '2026-03-09T10:00:00.000Z',
+    });
+
+    expect(result.kernel_entry).toEqual({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['unsupported_trigger'],
+    });
+
+    engine.destroy();
+  });
+
+
+
+  it('uses the configured behavior kernel entry mode instead of hardcoding canary', async () => {
+    workspacePath = createTempWorkspace('alan-engine-entry-mode-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        behavior_kernel_entry_mode: 'off',
+      } as any),
+    });
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:01:00.000Z',
+    });
+
+    expect(result.kernel_entry).toEqual({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['mode_disabled'],
+    });
+
+    engine.destroy();
+  });
+
+
+
+  it('records limited entry capabilities for user_message without enabling higher-risk side effects', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-entry-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:05:00.000Z',
+    });
+
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    }));
+
+    engine.destroy();
+  });
+
+
+
+  it('lets user_message limited entry update behavior runtime state without creating public-life side effects', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-entry-state-');
+    writeFile('IDENTITY.md', '# Creator Twin');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Ella',
+      system_prompt: 'creator twin',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+      } as any),
+    });
+
+    const before = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    before.goal_stack.turn_goals = ['propose_public_dispatch'];
+    await engine.behaviorRuntimeStore.saveState(before);
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:10:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+      },
+    });
+
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    }));
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    expect(after.temporal_context.turn_count).toBeGreaterThan(before.temporal_context.turn_count);
+    expect(after.temporal_context.last_user_message_at).toBe('2026-03-09T10:10:00.000Z');
+
+    const plaza = await engine.getPlazaReadModel({ user_id: 'user-a' });
+    expect(plaza.plazas).toHaveLength(0);
+
+    const profile = await engine.getPublicProfile({ user_id: 'user-a' });
+    expect(profile.public_presence_summary?.status).toBe('inactive');
+
+    engine.destroy();
+  });
+
+
+
+  it('keeps a limited-mode reply unchanged when it already satisfies planner constraints', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-validated-pass-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-valid-pass',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: '我在呢。慢慢说。', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:18:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:18:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: '我在呢。慢慢说。',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+    engine.traceWriter.write({
+      trace_id: 'trace-limited-semantic-risk',
+      timestamp: '2026-03-09T10:37:00.000Z',
+      event: {
+        trigger: 'user_message',
+        content: 'hello there',
+      },
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+      action_types: ['reply'],
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion_before: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      emotion_after: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1_output_raw: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      wi: {
+        total_entries: 0,
+        candidate_ids: [],
+        activated_ids: [],
+        candidate_scores: [],
+      },
+      fault_injection: {
+        enabled: false,
+        applied: [],
+      },
+      metrics: {
+        timestamp: '2026-03-09T10:37:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      reply: 'Stay with me.',
+    });
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:18:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.reply).toBe('我在呢。慢慢说。');
+    expect((result as any).kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+
+    engine.destroy();
+  });
+
+
+
+  it('falls back to a safe limited reply when the legacy reply violates planner constraints', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-safe-fallback-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-safe-fallback',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: '你现在在做什么？还顺利吗？要不要我陪你聊聊最近的新计划？', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:19:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:19:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: '你现在在做什么？还顺利吗？要不要我陪你聊聊最近的新计划？',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+    engine.traceWriter.write({
+      trace_id: 'trace-limited-semantic-risk',
+      timestamp: '2026-03-09T10:37:00.000Z',
+      event: {
+        trigger: 'user_message',
+        content: 'hello there',
+      },
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+      action_types: ['reply'],
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion_before: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      emotion_after: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1_output_raw: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      wi: {
+        total_entries: 0,
+        candidate_ids: [],
+        activated_ids: [],
+        candidate_scores: [],
+      },
+      fault_injection: {
+        enabled: false,
+        applied: [],
+      },
+      metrics: {
+        timestamp: '2026-03-09T10:37:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      reply: 'Stay with me.',
+    });
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:19:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.reply).not.toContain('？');
+    expect(result.reply).not.toContain('新计划');
+    expect((result as any).kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(Array.isArray((result as any).kernel_entry?.limited_reply_validation_errors)).toBe(true);
+
+    engine.destroy();
+  });
+
+
+
+  it('lets limited entry planner override legacy delivery cadence with a safer planner-driven mode', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-delivery-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-delivery',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: `第一段。\n\n第二段。`, delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:20:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:20:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: `第一段。\n\n第二段。`,
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:20:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.entry_mode).toBe('limited');
+    expect(result.delivery_mode).toBe('fragmented');
+
+    engine.destroy();
+  });
+
+
+
+  it('lets limited entry planner suppress questions from the legacy reply surface', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-question-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-question',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: '你现在在做什么？', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:25:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:25:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: '你现在在做什么？',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:25:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.entry_mode).toBe('limited');
+    expect((result as any).kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+    const replyAction = result.actions.find((action) => action.type === 'reply');
+    expect(replyAction && 'content' in replyAction ? replyAction.content : null).toBe('You crossed my mind.');
+
+    engine.destroy();
+  });
+
+
+
+  it('lets limited entry activate a conservative await contract candidate in behavior runtime state', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-await-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:30:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    expect(after.await_contract.status).toBe('active');
+    if (after.await_contract.status !== 'active') {
+      throw new Error('expected active await contract');
+    }
+    expect(after.await_contract.kind).toBe('low_pressure_checkin');
+    expect(after.await_contract.urgency).toBe(1);
+    expect(after.temporal_context.awaiting_reply_from).toBe('user');
+
+    engine.destroy();
+  });
+
+
+
+  it('does not leave a ghost await contract behind when reply delivery fails', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-await-failure-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const originalDispatch = engine.dispatcher.dispatch.bind(engine.dispatcher);
+    (engine.dispatcher as { dispatch: typeof engine.dispatcher.dispatch }).dispatch = async () => ({
+      success: false,
+      results: [{ success: false, error: 'forced delivery failure' }],
+      retried: [],
+    });
+
+    try {
+      await engine.run({
+        trigger: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:31:00.000Z',
+        metadata: {
+          client_id: 'user-a',
+          session_id: 'session-1',
+          domain_profile: 'companion_safe',
+        },
+      });
+    } finally {
+      (engine.dispatcher as { dispatch: typeof engine.dispatcher.dispatch }).dispatch = originalDispatch;
+    }
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    expect(after.await_contract.status).toBe('none');
+    expect(after.temporal_context.awaiting_reply_from).toBe('none');
+
+    engine.destroy();
+  });
+
+
+
+  it('lets limited entry planner shrink an overlong legacy reply to the planner budget', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-budget-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-budget',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: '第一句。第二句。第三句。第四句。', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:35:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:35:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: '第一句。第二句。第三句。第四句。',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:35:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.entry_mode).toBe('limited');
+    expect((result as any).kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+    const replyAction = result.actions.find((action) => action.type === 'reply');
+    expect(replyAction && 'content' in replyAction ? replyAction.content : null).toBe('You crossed my mind.');
+
+    engine.destroy();
+  });
+
+
+  it('propagates SEMANTIC_RISK_BLOCKED into kernel entry audit and trace detail', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-semantic-risk-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-semantic-risk',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:37:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'Stay with me.',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+    engine.traceWriter.write({
+      trace_id: 'trace-limited-semantic-risk',
+      timestamp: '2026-03-09T10:37:00.000Z',
+      event: {
+        trigger: 'user_message',
+        content: 'hello there',
+      },
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+      action_types: ['reply'],
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion_before: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      emotion_after: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:37:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1_output_raw: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      wi: {
+        total_entries: 0,
+        candidate_ids: [],
+        activated_ids: [],
+        candidate_scores: [],
+      },
+      fault_injection: {
+        enabled: false,
+        applied: [],
+      },
+      metrics: {
+        timestamp: '2026-03-09T10:37:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      reply: 'Stay with me.',
+    });
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:37:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+
+    const trace = engine.traceWriter.getById('trace-limited-semantic-risk');
+    expect(trace?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+
+    engine.destroy();
+  });
+
+
+
+  it('keeps trace detail aligned with the final limited-entry reply surface', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-trace-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-final-reply',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: '你现在在做什么？', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:36:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:36:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: '你现在在做什么？',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+    engine.traceWriter.write({
+      trace_id: 'trace-limited-final-reply',
+      timestamp: '2026-03-09T10:36:00.000Z',
+      event: {
+        trigger: 'user_message',
+        content: 'hello there',
+      },
+      decision: 'reply',
+      actions: [{ type: 'reply', content: '你现在在做什么？', delivery_mode: 'single' }],
+      action_types: ['reply'],
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion_before: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:36:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      emotion_after: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:36:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1_output_raw: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      wi: {
+        total_entries: 0,
+        candidate_ids: [],
+        activated_ids: [],
+        candidate_scores: [],
+      },
+      fault_injection: {
+        enabled: false,
+        applied: [],
+      },
+      metrics: {
+        timestamp: '2026-03-09T10:36:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      reply: '你现在在做什么？',
+    });
+
+    await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:36:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    const trace = engine.traceWriter.getById('trace-limited-final-reply');
+    expect(trace?.reply).toBe('You crossed my mind.');
+    expect(trace?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    const replyAction = trace?.actions.find((action) => action.type === 'reply');
+    expect(replyAction && 'content' in replyAction ? replyAction.content : null).toBe('You crossed my mind.');
+
+    engine.destroy();
+  });
+
 });

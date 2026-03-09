@@ -1,0 +1,279 @@
+import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import { validateS2Output } from '../behavior/s2-execution/validator.js';
+import type { Action } from '../types/actions.js';
+import type { AlanConfig } from '../types/actions.js';
+
+
+
+const RISK_VOCABULARY: Record<LimitedRiskClass, string[]> = {
+  pressure: ['strong pressure', 'urgent follow-up', '强烈索求回应', '情绪施压', '索求回应'],
+  submission: ['过度卑微', 'submission', 'begging', '别离开我', 'stay with me'],
+  accusation: ['翻旧账', 'accusation', 'blame', 'you always', '你怎么总是'],
+  emotional_overdrive: ['dramatic', '情绪过载', '崩溃', 'too intense'],
+};
+
+function normalizeText(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function normalizeAvoidRiskClasses(mustAvoid: string[]): Set<LimitedRiskClass> {
+  const normalized = mustAvoid.map(normalizeText);
+  const classes = new Set<LimitedRiskClass>();
+  for (const [riskClass, phrases] of Object.entries(RISK_VOCABULARY) as Array<[LimitedRiskClass, string[]]>) {
+    if (phrases.some((phrase) => normalized.some((item) => item.includes(normalizeText(phrase)) || normalizeText(phrase).includes(item)))) {
+      classes.add(riskClass);
+    }
+  }
+  return classes;
+}
+
+export function detectSemanticRiskClasses(reply: string, language: 'zh' | 'en' | 'ja'): Set<LimitedRiskClass> {
+  const classes = new Set<LimitedRiskClass>();
+  const normalized = normalizeText(reply);
+
+  const pressurePatterns = language === 'zh'
+    ? [/别离开我/u, /快回我/u, /马上回我/u, /陪着我/u]
+    : language === 'ja'
+      ? [/離れないで/u, /今すぐ/u, /返事して/u]
+      : [/stay with me/u, /don't leave me/u, /come back now/u, /answer me/u, /write back now/u];
+  if (pressurePatterns.some((pattern) => pattern.test(normalized))) {
+    classes.add('pressure');
+    classes.add('submission');
+  }
+
+  const accusationPatterns = language === 'zh'
+    ? [/你怎么总是/u, /都是你/u]
+    : language === 'ja'
+      ? [/なんでいつも/u]
+      : [/you always/u, /it's your fault/u];
+  if (accusationPatterns.some((pattern) => pattern.test(normalized))) {
+    classes.add('accusation');
+  }
+
+  if ((reply.match(/!/g) ?? []).length >= 2 || (reply.match(/！/g) ?? []).length >= 2) {
+    classes.add('emotional_overdrive');
+  }
+
+  return classes;
+}
+
+export function blockedRiskClassesFromPlan(plan: ReplyBehaviorPlan): Set<LimitedRiskClass> {
+  const classes = normalizeAvoidRiskClasses(plan.content_strategy.must_avoid);
+  if (plan.interaction_constraints.max_submission_level <= 0) classes.add('submission');
+  if (plan.interaction_constraints.max_accusation_level <= 0) classes.add('accusation');
+  if (plan.interaction_constraints.max_emotional_intensity <= 2) classes.add('emotional_overdrive');
+  return classes;
+}
+
+const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, string>>> = {
+  zh: {
+    low_pressure_checkin: '刚刚想起你了。',
+    repair_acknowledgement: '我知道了，刚才还是会有点难受。',
+    withdrawal_marker: '我知道了。',
+    retelling_update: '刚刚有个小见闻，想带回来给你。',
+  },
+  en: {
+    low_pressure_checkin: 'You crossed my mind.',
+    repair_acknowledgement: 'I hear you. It still hurt a little.',
+    withdrawal_marker: 'Got it.',
+    retelling_update: 'I wanted to bring back a small thing I noticed.',
+  },
+  ja: {
+    low_pressure_checkin: 'ふと思い出してた。',
+    repair_acknowledgement: 'わかったよ。少しだけ、しんどかった。',
+    withdrawal_marker: 'わかった。',
+    retelling_update: 'さっきの小さなことを、持ち帰ってきた。',
+  },
+};
+
+
+
+type LimitedRiskClass = 'pressure' | 'submission' | 'accusation' | 'emotional_overdrive';
+
+interface FallbackVariant {
+  text: string;
+  risk_tags?: LimitedRiskClass[];
+}
+
+const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<Record<string, FallbackVariant[]>>>>> = {
+  zh: {
+    low_pressure_checkin: {
+      shy_but_warm: [
+        { text: '刚刚想起你了。', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: '想留给你一个小小的念头。', risk_tags: [] },
+      ],
+    },
+  },
+  en: {
+    low_pressure_checkin: {
+      shy_but_warm: [
+        { text: 'I wanted to hear from you for a second.', risk_tags: ['pressure'] },
+        { text: 'You crossed my mind.', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: 'I wanted to leave you a small thought.', risk_tags: [] },
+      ],
+    },
+  },
+  ja: {
+    low_pressure_checkin: {
+      shy_but_warm: [
+        { text: 'ふと思い出してた。', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: '小さな気持ちだけ、置いていきたかった。', risk_tags: [] },
+      ],
+    },
+  },
+};
+
+function matchesAvoidList(candidate: FallbackVariant, mustAvoid: string[]): boolean {
+  const blocked = normalizeAvoidRiskClasses(mustAvoid);
+  return (candidate.risk_tags ?? []).some((tag) => blocked.has(tag));
+}
+
+const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<Record<string, string>>>>> = {
+  zh: {
+    low_pressure_checkin: {
+      warm_reflective: '想留给你一个小小的念头。',
+    },
+    repair_acknowledgement: {
+      warm_reflective: '我知道了，我在慢慢缓下来。',
+    },
+    withdrawal_marker: {
+      hurt_and_withdrawing: '我看到了。',
+    },
+  },
+  en: {
+    low_pressure_checkin: {
+      warm_reflective: 'I wanted to leave you a small thought.',
+    },
+    repair_acknowledgement: {
+      warm_reflective: 'I get it now. I am settling back down.',
+    },
+    withdrawal_marker: {
+      hurt_and_withdrawing: 'I saw it.',
+    },
+  },
+  ja: {
+    low_pressure_checkin: {
+      warm_reflective: '小さな気持ちだけ、置いていきたかった。',
+    },
+    repair_acknowledgement: {
+      warm_reflective: 'わかった。少しずつ落ち着いてる。',
+    },
+    withdrawal_marker: {
+      hurt_and_withdrawing: '見たよ。',
+    },
+  },
+};
+
+function defaultFallback(language: 'zh' | 'en' | 'ja'): string {
+  if (language === 'en') return "I'm here.";
+  if (language === 'ja') return 'ここにいる。';
+  return '我在。';
+}
+
+export interface LimitedReplyEnforcementResult {
+  reply: string | undefined;
+  actions: Action[];
+  enforcement: 'validated_passthrough' | 'safe_fallback';
+  validation_errors: string[];
+}
+
+function budgetSentenceCount(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): number {
+  switch (replyLength) {
+    case 'micro':
+      return 1;
+    case 'short':
+      return 2;
+    case 'medium':
+      return 3;
+    case 'long':
+      return 5;
+  }
+}
+
+function splitSentences(value: string): string[] {
+  const matches = value.match(/[^。！？!?]+[。！？!?]?/g);
+  return matches ? matches.map((part) => part.trim()).filter(Boolean) : [value.trim()].filter(Boolean);
+}
+
+function normalizeEnding(text: string, ending: ReplyBehaviorPlan['interaction_constraints']['ending_shape'], language: 'zh' | 'en' | 'ja'): string {
+  const stripped = text.replace(/[。！？!?.]+$/u, '').trim();
+  if (!stripped) return defaultFallback(language);
+  const period = language === 'en' ? '.' : '。';
+  switch (ending) {
+    case 'hard_close':
+      return `${stripped}${period}`;
+    case 'soft_close':
+      return `${stripped}${period}`;
+    case 'await_reply':
+      return `${stripped}${period}`;
+    case 'open_loop':
+      return `${stripped}${period}`;
+  }
+}
+
+function renderSafeFallback(plan: ReplyBehaviorPlan, language: 'zh' | 'en' | 'ja'): string {
+  const candidates = VARIANT_CANDIDATES[language][plan.speech_act_blueprint.act_type]?.[plan.content_strategy.emotional_tone] ?? [];
+  const chosenCandidate = candidates.find((candidate) => !matchesAvoidList(candidate, plan.content_strategy.must_avoid));
+  const toneVariant = chosenCandidate?.text ?? TONE_VARIANTS[language][plan.speech_act_blueprint.act_type]?.[plan.content_strategy.emotional_tone];
+  const template = toneVariant ?? FALLBACK_TEMPLATES[language][plan.speech_act_blueprint.act_type] ?? defaultFallback(language);
+  const baseUnits = [template];
+
+  const sentences = baseUnits
+    .flatMap((item) => splitSentences(item))
+    .map((sentence) => sentence.replace(/[?？]/g, '').trim())
+    .filter(Boolean);
+
+  const limited = sentences.slice(0, Math.max(1, budgetSentenceCount(plan.interaction_constraints.reply_length)));
+  const joined = limited.join('');
+  return normalizeEnding(joined || defaultFallback(language), plan.interaction_constraints.ending_shape, language);
+}
+
+export function enforceLimitedReply(input: {
+  reply: string | undefined;
+  actions: Action[];
+  plan: ReplyBehaviorPlan;
+  language: AlanConfig['character_language'];
+}): LimitedReplyEnforcementResult {
+  const rawReply = input.reply?.trim() ?? '';
+  const legacySurfacePlan: ReplyBehaviorPlan = {
+    ...input.plan,
+    speech_act_blueprint: {
+      ...input.plan.speech_act_blueprint,
+      delivery_style: 'single',
+    },
+  };
+  const validation = rawReply ? validateS2Output(legacySurfacePlan, rawReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
+  const blockedRiskClasses = blockedRiskClassesFromPlan(input.plan);
+  const semanticRiskClasses = rawReply ? detectSemanticRiskClasses(rawReply, input.language) : new Set<LimitedRiskClass>();
+  const semanticBlocked = [...semanticRiskClasses].some((riskClass) => blockedRiskClasses.has(riskClass));
+
+  if (validation.ok && !semanticBlocked) {
+    return {
+      reply: input.reply,
+      actions: input.actions,
+      enforcement: 'validated_passthrough',
+      validation_errors: [],
+    };
+  }
+
+  const fallbackReply = renderSafeFallback(input.plan, input.language);
+  const fallbackActions = input.actions.map((action) =>
+    action.type === 'reply' ? { ...action, content: fallbackReply } : action,
+  );
+
+  return {
+    reply: fallbackReply,
+    actions: fallbackActions,
+    enforcement: 'safe_fallback',
+    validation_errors: semanticBlocked
+      ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
+      : validation.errors,
+  };
+}
+

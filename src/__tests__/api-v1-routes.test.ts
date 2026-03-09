@@ -454,6 +454,43 @@ describe('api-v1 routes', () => {
     expect(doneData.artifact_bundle.artifacts[0].type).toBe('voice_note');
   });
 
+
+  it('includes kernel entry audit metadata in chat response payload', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'hi' }),
+    });
+    const payload = await res.json() as Envelope<{
+      kernel_entry?: {
+        accepted: boolean;
+        entry_mode: string;
+        reject_reasons: string[];
+        capabilities?: {
+          state_update_allowed: boolean;
+          planner_allowed: boolean;
+          s2_execution_allowed: boolean;
+          public_life_side_effects_allowed: boolean;
+          tool_side_effects_allowed: boolean;
+          media_side_effects_allowed: boolean;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.kernel_entry).toBeDefined();
+    expect(typeof payload.data.kernel_entry?.accepted).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.entry_mode).toBe('string');
+    expect(Array.isArray(payload.data.kernel_entry?.reject_reasons)).toBe(true);
+    expect(payload.data.kernel_entry?.capabilities).toBeDefined();
+    expect(typeof payload.data.kernel_entry?.capabilities?.state_update_allowed).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.capabilities?.public_life_side_effects_allowed).toBe('boolean');
+    expect(typeof (payload.data.kernel_entry as any)?.limited_reply_enforcement).toBe('string');
+    expect(Array.isArray((payload.data.kernel_entry as any)?.limited_reply_validation_errors)).toBe(true);
+  });
+
   it('includes goal runtime metadata in chat response payload', async () => {
     const app = createApiV1TestApp(engine);
     const res = await app.request('http://local/api/v1/chat/messages', {
@@ -1486,11 +1523,21 @@ describe('api-v1 routes', () => {
     const detailPayload = await detailRes.json() as Envelope<{
       trace_id: string;
       event: { content: string };
+      kernel_entry?: {
+        accepted: boolean;
+        entry_mode: string;
+        reject_reasons: string[];
+      };
     }>;
     expect(detailRes.status).toBe(200);
     expect(detailPayload.ok).toBe(true);
     expect(detailPayload.data.trace_id).toBe(traceId);
     expect(detailPayload.data.event.content).toBe('trace test message');
+    expect(detailPayload.data.kernel_entry).toBeDefined();
+    expect(typeof detailPayload.data.kernel_entry?.accepted).toBe('boolean');
+    expect(typeof detailPayload.data.kernel_entry?.entry_mode).toBe('string');
+    expect(Array.isArray(detailPayload.data.kernel_entry?.reject_reasons)).toBe(true);
+    expect(typeof (detailPayload.data.kernel_entry as any)?.limited_reply_enforcement).toBe('string');
   });
 
   it('supports fault injection management via api-v1 debug routes', async () => {
@@ -1625,6 +1672,16 @@ describe('api-v1 routes', () => {
     });
     expect(setMissionRes.status).toBe(200);
 
+    const simulateRes = await app.request('http://local/api/v1/debug/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trigger: 'user_message',
+        content: 'export trace message',
+      }),
+    });
+    expect(simulateRes.status).toBe(200);
+
     const res = await app.request(
       'http://local/api/v1/debug/export?metrics_last=1&traces_last=1&sessions_limit=1&messages_limit=1&goal_user_id=export-goal-user&goal_audit_limit=5',
     );
@@ -1634,6 +1691,14 @@ describe('api-v1 routes', () => {
       runtime: { uptime_s: number };
       config: { api_keys_masked?: { parse_llm?: string } };
       manifests: Record<string, unknown>;
+      traces: Array<{
+        trace_id: string;
+        kernel_entry?: {
+          accepted: boolean;
+          entry_mode: string;
+          reject_reasons: string[];
+        };
+      }>;
       goals: {
         user_id: string;
         active: { source: string; primary_goal_id: string; secondary_goal_id?: string };
@@ -1648,6 +1713,8 @@ describe('api-v1 routes', () => {
     expect(typeof payload.data.runtime.uptime_s).toBe('number');
     expect(payload.data.manifests).toHaveProperty('cards');
     expect(payload.data.manifests).toHaveProperty('models');
+    expect(payload.data.traces[0]?.kernel_entry).toBeDefined();
+    expect(typeof payload.data.traces[0]?.kernel_entry?.accepted).toBe('boolean');
     expect(payload.data.goals.user_id).toBe('export-goal-user');
     expect(payload.data.goals.active.source).toBe('mission');
     expect(payload.data.goals.active.primary_goal_id).toBe('pet_bonding');

@@ -33,6 +33,23 @@ export interface ActionList {
   merged_messages?: number;
   /** Optional committed artifact bundle for transport/client handoff */
   artifact_bundle?: ArtifactBundle | null;
+  /** Behavior-kernel entry guard audit summary */
+  kernel_entry?: {
+    accepted: boolean;
+    entry_mode: 'full' | 'limited' | 'reject';
+    reject_reasons: string[];
+    capabilities?: {
+      state_update_allowed: boolean;
+      planner_allowed: boolean;
+      s2_execution_allowed: boolean;
+      public_life_side_effects_allowed: boolean;
+      tool_side_effects_allowed: boolean;
+      media_side_effects_allowed: boolean;
+    };
+    limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
+    limited_reply_validation_errors?: string[];
+  };
+
   /** Goal runtime transition summary for auditability */
   goal_runtime?: {
     user_id: string;

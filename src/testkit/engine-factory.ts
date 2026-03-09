@@ -33,6 +33,7 @@ export function createTestAlanConfig(
     s2_max_tokens: 300,
     character_language: 'en',
     debug_mode: true,
+    behavior_kernel_entry_mode: 'canary',
   };
 
   return {

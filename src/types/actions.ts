@@ -226,6 +226,8 @@ export interface AlanConfig {
   public_profile_domain_profile?: DomainProfile;
   /** Optional creator-twin external identity for the public-profile read path */
   public_profile_external_agent_identity?: ExternalAgentIdentity;
+  /** Controls which admission mode the behavior kernel may use for private-chat entry */
+  behavior_kernel_entry_mode?: 'off' | 'canary' | 'primary';
   /** Guard IDs to disable (PRD §2.2.1) */
   disabled_guards?: string[];
   /** Sampling preset for S2 (PRD §2.3.1) */

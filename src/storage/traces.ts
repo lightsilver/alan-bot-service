@@ -80,6 +80,21 @@ export interface PipelineTraceRecord {
   };
   metrics: CoordinatorMetrics;
   reply: string | null;
+  kernel_entry?: {
+    accepted: boolean;
+    entry_mode: 'full' | 'limited' | 'reject';
+    reject_reasons: string[];
+    capabilities?: {
+      state_update_allowed: boolean;
+      planner_allowed: boolean;
+      s2_execution_allowed: boolean;
+      public_life_side_effects_allowed: boolean;
+      tool_side_effects_allowed: boolean;
+      media_side_effects_allowed: boolean;
+    };
+    limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
+    limited_reply_validation_errors?: string[];
+  };
 }
 
 export class TraceWriter {
@@ -92,14 +107,47 @@ export class TraceWriter {
     fs.mkdirSync(this.internalDir, { recursive: true });
   }
 
-  write(record: PipelineTraceRecord): void {
-    fs.mkdirSync(this.internalDir, { recursive: true });
-    // Truncate large prompt fields to keep trace storage reasonable
+  private serialize(record: PipelineTraceRecord): string {
     const toWrite = { ...record };
     if (toWrite.s1_input) toWrite.s1_input = truncatePrompt(toWrite.s1_input);
     if (toWrite.s2_input) toWrite.s2_input = truncatePrompt(toWrite.s2_input);
     if (toWrite.s2_output) toWrite.s2_output = truncateString(toWrite.s2_output);
-    fs.appendFileSync(this.traceFilePath, `${JSON.stringify(toWrite)}\n`);
+    return JSON.stringify(toWrite);
+  }
+
+  write(record: PipelineTraceRecord): void {
+    fs.mkdirSync(this.internalDir, { recursive: true });
+    fs.appendFileSync(this.traceFilePath, `${this.serialize(record)}\n`);
+  }
+
+  patchById(traceId: string, patch: Partial<PipelineTraceRecord>): boolean {
+    if (!traceId || !fs.existsSync(this.traceFilePath)) return false;
+    const content = fs.readFileSync(this.traceFilePath, 'utf-8');
+    if (!content.trim()) return false;
+
+    const lines = content.split('\n');
+    let patched = false;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]?.trim();
+      if (!line) continue;
+      try {
+        const record = JSON.parse(line) as PipelineTraceRecord;
+        if (record.trace_id !== traceId) continue;
+        lines[i] = this.serialize({
+          ...record,
+          ...patch,
+        } as PipelineTraceRecord);
+        patched = true;
+        break;
+      } catch {
+        // Ignore malformed JSONL lines.
+      }
+    }
+
+    if (!patched) return false;
+    const next = lines.filter((line, index, arr) => line.length > 0 || index < arr.length - 1).join('\n');
+    fs.writeFileSync(this.traceFilePath, next.endsWith('\n') ? next : `${next}\n`);
+    return true;
   }
 
   getRecent(n: number): PipelineTraceRecord[] {

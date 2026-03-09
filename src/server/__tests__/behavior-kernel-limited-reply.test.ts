@@ -1,0 +1,445 @@
+import { describe, expect, it } from 'vitest';
+import { enforceLimitedReply } from '../behavior-kernel-limited-reply.js';
+import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
+
+function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan {
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 8,
+    },
+    speech_act_blueprint: {
+      act_type: 'low_pressure_checkin',
+      delivery_style: 'short_split',
+      ...(overrides.speech_act_blueprint ?? {}),
+    },
+    content_strategy: {
+      core_message: 'gently_reach_out_without_pressure',
+      emotional_tone: 'shy_but_warm',
+      must_include: ['轻微表达想起对方'],
+      must_avoid: ['强烈索求回应'],
+      ...(overrides.content_strategy ?? {}),
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 1,
+      ending_shape: 'soft_close',
+      reply_length: 'short',
+      ...(overrides.interaction_constraints ?? {}),
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+      ...(overrides.tool_orchestration_blueprint ?? {}),
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+      ...(overrides.media_payload_blueprint ?? {}),
+    },
+    outing_offer_blueprint: {
+      enabled: false,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'none',
+      intent_summary: '',
+      candidate_hubs: [],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: '',
+      shadow_ref: null,
+      public_identity_handle: null,
+      ...(overrides.outing_offer_blueprint ?? {}),
+    },
+    await_contract_blueprint: {
+      expects_reply: true,
+      kind: 'low_pressure_checkin',
+      urgency: 1,
+      response_weight: 0.25,
+      ...(overrides.await_contract_blueprint ?? {}),
+    },
+    retelling_hook_consumed: false,
+    ...overrides,
+  };
+}
+
+describe('enforceLimitedReply', () => {
+  it('keeps compliant legacy-surface replies unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'I was thinking of you.',
+      actions: [{ type: 'reply', content: 'I was thinking of you.', delivery_mode: 'single' }],
+      plan: makePlan(),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('I was thinking of you.');
+    expect(result.validation_errors).toEqual([]);
+  });
+
+  it('uses an english act-type-aware fallback for low-pressure checkins', () => {
+    const result = enforceLimitedReply({
+      reply: 'What are you doing? Want to tell me every detail of the new plan?',
+      actions: [{ type: 'reply', content: 'What are you doing? Want to tell me every detail of the new plan?', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: ['strong pressure'],
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(result.reply).not.toContain('轻微表达想起对方');
+  });
+
+
+  it('treats real planner chinese must_avoid labels as the same pressure class for english fallback filtering', () => {
+    const result = enforceLimitedReply({
+      reply: 'What are you doing? Want to tell me every detail of the new plan?',
+      actions: [{ type: 'reply', content: 'What are you doing? Want to tell me every detail of the new plan?', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['轻微表达想起对方'],
+          must_avoid: ['强烈索求回应', '突然告白', '情绪施压'],
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+  });
+
+  it('blocks short but clingy english replies from validated passthrough', () => {
+    const result = enforceLimitedReply({
+      reply: 'Stay with me.',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: ['强烈索求回应'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(result.validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+  });
+
+  it('uses a harder closed fallback for withdrawal markers', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why now?',
+      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'minimal',
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'zh',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('我知道了。');
+    expect(result.reply).not.toContain('？');
+  });
+
+
+  it('uses a warmer english variant when emotional_tone is shy_but_warm', () => {
+    const result = enforceLimitedReply({
+      reply: 'What are you doing? Want to tell me everything?',
+      actions: [{ type: 'reply', content: 'What are you doing? Want to tell me everything?', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: [],
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted to hear from you for a second.');
+  });
+
+  it('falls back to the safer shy_warm variant when must_avoid forbids pressure', () => {
+    const result = enforceLimitedReply({
+      reply: 'Tell me everything right now?',
+      actions: [{ type: 'reply', content: 'Tell me everything right now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: ['strong pressure', 'urgent follow-up'],
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(result.reply).not.toContain('right now');
+  });
+
+  it('uses a more reflective english variant for the same act type when emotional_tone changes', () => {
+    const result = enforceLimitedReply({
+      reply: 'What are you doing? Want to tell me everything?',
+      actions: [{ type: 'reply', content: 'What are you doing? Want to tell me everything?', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'warm_reflective',
+          must_include: ['bring back a small thought'],
+          must_avoid: ['strong pressure'],
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted to leave you a small thought.');
+  });
+
+  it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why did you do that?',
+      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['escalate conflict'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
+    expect(result.reply).not.toContain('?');
+  });
+
+
+  it('uses a warmer repair variant when the same act becomes reflective', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why did you do that?',
+      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'warm_reflective',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['escalate conflict'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I get it now. I am settling back down.');
+  });
+
+  it('uses a more distant withdrawal variant when tone is hurt_and_withdrawing', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why now?',
+      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'minimal',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_reply_but_close_down_emotionally',
+          emotional_tone: 'hurt_and_withdrawing',
+          must_include: ['acknowledge the reply'],
+          must_avoid: ['keep explaining pain'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I saw it.');
+  });
+
+
+  it('falls closed to the generic default when act_type has no template or variant', () => {
+    const result = enforceLimitedReply({
+      reply: 'Tell me everything right now?',
+      actions: [{ type: 'reply', content: 'Tell me everything right now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'unknown_future_act',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'future_internal_strategy_key',
+          emotional_tone: 'future_tone',
+          must_include: ['内部提示语不应直接泄漏'],
+          must_avoid: ['强烈索求回应'],
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe("I'm here.");
+    expect(result.reply).not.toContain('内部提示语');
+    expect(result.reply).not.toContain('future_internal_strategy_key');
+  });
+
+
+  it('does not block emphatic replies on emotional_overdrive alone when max_emotional_intensity is raised', () => {
+    const result = enforceLimitedReply({
+      reply: 'I hear you!!',
+      actions: [{ type: 'reply', content: 'I hear you!!', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['escalate conflict'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.validation_errors).toEqual([]);
+  });
+
+
+  it('blocks clingy japanese replies through the semantic risk gate', () => {
+    const result = enforceLimitedReply({
+      reply: '離れないで。',
+      actions: [{ type: 'reply', content: '離れないで。', delivery_mode: 'single' }],
+      plan: makePlan({
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['軽く思い出したことを伝える'],
+          must_avoid: ['強い圧をかける'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'ja',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+  });
+
+});

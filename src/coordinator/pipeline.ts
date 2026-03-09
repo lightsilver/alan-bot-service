@@ -807,6 +807,48 @@ export class Pipeline {
       },
       metrics,
       reply: reply ?? null,
+      kernel_entry: (() => {
+        const raw = event.metadata?.kernel_entry;
+        if (!raw || typeof raw !== 'object') return undefined;
+        const entry = raw as {
+          accepted?: unknown;
+          entry_mode?: unknown;
+          reject_reasons?: unknown;
+          capabilities?: unknown;
+        };
+        if (typeof entry.accepted !== 'boolean') return undefined;
+        if (entry.entry_mode !== 'full' && entry.entry_mode !== 'limited' && entry.entry_mode !== 'reject') return undefined;
+        if (!Array.isArray(entry.reject_reasons) || !entry.reject_reasons.every((item) => typeof item === 'string')) {
+          return undefined;
+        }
+        const capabilities = (() => {
+          if (!entry.capabilities || typeof entry.capabilities !== 'object') return undefined;
+          const c = entry.capabilities as Record<string, unknown>;
+          const keys = [
+            'state_update_allowed',
+            'planner_allowed',
+            's2_execution_allowed',
+            'public_life_side_effects_allowed',
+            'tool_side_effects_allowed',
+            'media_side_effects_allowed',
+          ] as const;
+          if (!keys.every((key) => typeof c[key] === 'boolean')) return undefined;
+          return {
+            state_update_allowed: c.state_update_allowed as boolean,
+            planner_allowed: c.planner_allowed as boolean,
+            s2_execution_allowed: c.s2_execution_allowed as boolean,
+            public_life_side_effects_allowed: c.public_life_side_effects_allowed as boolean,
+            tool_side_effects_allowed: c.tool_side_effects_allowed as boolean,
+            media_side_effects_allowed: c.media_side_effects_allowed as boolean,
+          };
+        })();
+        return {
+          accepted: entry.accepted,
+          entry_mode: entry.entry_mode,
+          reject_reasons: [...entry.reject_reasons],
+          capabilities,
+        };
+      })(),
     });
 
     return {

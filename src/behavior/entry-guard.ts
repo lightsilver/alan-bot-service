@@ -1,0 +1,100 @@
+import type { TriggerType } from '../types/actions.js';
+
+export type BehaviorKernelEntryMode = 'off' | 'canary' | 'primary';
+export type BehaviorKernelEntryDecisionMode = 'full' | 'limited' | 'reject';
+export type BehaviorKernelEntryRejectReason =
+  | 'mode_disabled'
+  | 'unsupported_trigger'
+  | 'runtime_state_unavailable'
+  | 'planner_contract_unavailable'
+  | 's2_execution_unavailable'
+  | 'policy_blocked'
+  | 'state_integrity_risk'
+  | 'execution_reliability_risk';
+
+export interface BehaviorKernelEntryDecision {
+  accepted: boolean;
+  entry_mode: BehaviorKernelEntryDecisionMode;
+  reject_reasons: BehaviorKernelEntryRejectReason[];
+  capabilities?: {
+    state_update_allowed: boolean;
+    planner_allowed: boolean;
+    s2_execution_allowed: boolean;
+    public_life_side_effects_allowed: boolean;
+    tool_side_effects_allowed: boolean;
+    media_side_effects_allowed: boolean;
+  };
+}
+
+export function decideBehaviorKernelEntry(input: {
+  mode: BehaviorKernelEntryMode;
+  trigger: TriggerType | 'proactive_authorized';
+  runtime_state_available: boolean;
+  planner_contract_available: boolean;
+  s2_execution_available: boolean;
+  policy_allows_entry: boolean;
+  state_integrity_safe: boolean;
+  execution_reliability_safe: boolean;
+}): BehaviorKernelEntryDecision {
+  if (input.mode === 'off') {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['mode_disabled'],
+    };
+  }
+
+  if (input.trigger !== 'user_message') {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['unsupported_trigger'],
+    };
+  }
+
+  const reasons: BehaviorKernelEntryRejectReason[] = [];
+  if (!input.runtime_state_available) reasons.push('runtime_state_unavailable');
+  if (!input.planner_contract_available) reasons.push('planner_contract_unavailable');
+  if (!input.s2_execution_available) reasons.push('s2_execution_unavailable');
+  if (!input.policy_allows_entry) reasons.push('policy_blocked');
+  if (!input.state_integrity_safe) reasons.push('state_integrity_risk');
+  if (!input.execution_reliability_safe) reasons.push('execution_reliability_risk');
+
+  if (reasons.length > 0) {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: reasons,
+    };
+  }
+
+  if (input.mode === 'canary') {
+    return {
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    };
+  }
+
+  return {
+    accepted: true,
+    entry_mode: 'full',
+    reject_reasons: [],
+    capabilities: {
+      state_update_allowed: true,
+      planner_allowed: true,
+      s2_execution_allowed: true,
+      public_life_side_effects_allowed: true,
+      tool_side_effects_allowed: true,
+      media_side_effects_allowed: true,
+    },
+  };
+}

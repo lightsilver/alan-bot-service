@@ -100,6 +100,8 @@ export function loadConfig(): AlanConfig {
     parse_llm_api_key: process.env.ALAN_PARSE_LLM_API_KEY || undefined,
     parse_llm_model: env('ALAN_PARSE_LLM_MODEL', 'Pro/moonshotai/Kimi-K2.5'),
     debug_mode: env('ALAN_DEBUG_MODE', 'false') === 'true',
+    behavior_kernel_entry_mode: (process.env.ALAN_BEHAVIOR_KERNEL_ENTRY_MODE as 'off' | 'canary' | 'primary' | undefined)
+      ?? 'off',
     proactive_cooldown_emotion_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_EMOTION_HOURS'),
     proactive_cooldown_idle_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_IDLE_HOURS'),
     proactive_cooldown_night_checkin_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_NIGHT_CHECKIN_HOURS'),

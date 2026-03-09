@@ -443,6 +443,7 @@ export function apiV1Routes(
           impulse: result.impulse,
           emotion: result.emotion,
           goal_runtime: result.goal_runtime,
+          kernel_entry: result.kernel_entry,
           metrics: result.metrics,
         },
       });
@@ -564,6 +565,7 @@ export function apiV1Routes(
             impulse: result.impulse,
             emotion: result.emotion,
             goal_runtime: result.goal_runtime,
+            kernel_entry: result.kernel_entry,
             metrics: result.metrics,
           }),
         });
