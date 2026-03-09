@@ -812,7 +812,11 @@ export function apiV1Routes(
               timestamp: body.timestamp ?? new Date().toISOString(),
               metadata: eventMetadata,
             },
-            clawtiScope.userId,
+            {
+              userId: clawtiScope.userId,
+              characterId: clawtiScope.characterId,
+              domainProfile: 'companion_safe',
+            },
           )
         : await engine.inbox.submit({
             trigger: body.trigger ?? 'user_message',
@@ -965,7 +969,11 @@ export function apiV1Routes(
               timestamp: body.timestamp ?? new Date().toISOString(),
               metadata: eventMetadata,
             },
-            clawtiScope.userId,
+            {
+              userId: clawtiScope.userId,
+              characterId: clawtiScope.characterId,
+              domainProfile: 'companion_safe',
+            },
           )
         : await engine.inbox.submit({
             trigger: body.trigger ?? 'user_message',
@@ -1645,7 +1653,11 @@ export function apiV1Routes(
             timestamp: body.timestamp ?? new Date().toISOString(),
             metadata: eventMetadata,
           },
-          clawtiScope.userId,
+          {
+            userId: clawtiScope.userId,
+            characterId: clawtiScope.characterId,
+            domainProfile: 'companion_safe',
+          },
         );
         return c.json({
           ok: true,
@@ -1658,6 +1670,7 @@ export function apiV1Routes(
             impulse: result.impulse,
             emotion: result.emotion,
             goal_runtime: result.goal_runtime,
+            kernel_entry: result.kernel_entry,
             metrics: result.metrics,
             reply: result.reply ?? null,
           },

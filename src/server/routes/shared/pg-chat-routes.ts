@@ -212,13 +212,26 @@ export function createPgChatRoutes(input: {
   const generateId = (): string =>
     input.messageIdPrefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-  const getInbox = (workspaceKey: string, userId: string): MessageInbox => {
-    const key = `${workspaceKey}:${userId}`;
+  const getInbox = (
+    workspaceKey: string,
+    userId: string,
+    characterId: string,
+  ): MessageInbox => {
+    const key = `${workspaceKey}:${userId}:${characterId}`;
     const existing = inboxes.get(key);
     if (existing) return existing;
 
     const inbox = new MessageInbox(
-      (event, hooks) => input.engine.run(workspaceKey, event, userId, hooks),
+      (event, hooks) => input.engine.run(
+        workspaceKey,
+        event,
+        {
+          userId,
+          characterId,
+          domainProfile: 'companion_safe',
+        },
+        hooks,
+      ),
       {
         mergeWindowMs,
         language: mergeLanguage,
@@ -285,7 +298,7 @@ export function createPgChatRoutes(input: {
     }
 
     try {
-      const inbox = getInbox(resolved.workspaceKey, body.user_id);
+      const inbox = getInbox(resolved.workspaceKey, body.user_id, body.character_id);
       const result = await inbox.submit({
         trigger: 'user_message',
         content: body.message,
@@ -302,6 +315,7 @@ export function createPgChatRoutes(input: {
         merged_messages: result.merged_messages ?? 1,
         segments: result.segments ?? null,
         delivery_mode: result.delivery_mode ?? null,
+        kernel_entry: result.kernel_entry ?? null,
         metrics: result.metrics,
       });
     } catch (err) {
@@ -340,7 +354,7 @@ export function createPgChatRoutes(input: {
     let firstTokenAt: number | null = null;
 
     return streamSSE(c, async (stream) => {
-      const inbox = getInbox(workspaceKey, body.user_id);
+      const inbox = getInbox(workspaceKey, body.user_id, body.character_id);
 
       const contentBlockIndex = 0;
       await stream.writeSSE({
@@ -436,6 +450,7 @@ export function createPgChatRoutes(input: {
           merged_messages: result.merged_messages ?? 1,
           segments: result.segments ?? null,
           delivery_mode: result.delivery_mode ?? null,
+          kernel_entry: result.kernel_entry ?? null,
           metrics: result.metrics,
         }),
       });

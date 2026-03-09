@@ -74,6 +74,13 @@ import {
   type FaultPreset,
   type ReplyTestMode,
 } from '../../server/routes/shared/fault-injection.js';
+import { decideBehaviorKernelEntry } from '../../behavior/entry-guard.js';
+import { runBehaviorKernelLimitedEntry } from '../../server/behavior-kernel-limited-entry.js';
+import { enforceLimitedReply } from '../../server/behavior-kernel-limited-reply.js';
+import {
+  beginDeliveryAttempt,
+  commitDeliveryAttempt,
+} from '../../behavior/delivery/commit.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -202,6 +209,25 @@ export class ClawtiEngine {
 
   /** Cached fault injection state per workspace_key */
   private faultCache = new Map<string, CacheEntry<FaultInjectionState>>();
+
+  private normalizeRunContext(
+    userIdOrContext?: string | {
+      userId?: string;
+      characterId?: string;
+      sessionId?: string;
+      domainProfile?: DomainProfile;
+    },
+  ): {
+    userId?: string;
+    characterId?: string;
+    sessionId?: string;
+    domainProfile?: DomainProfile;
+  } {
+    if (typeof userIdOrContext === 'string') {
+      return { userId: userIdOrContext };
+    }
+    return userIdOrContext ?? {};
+  }
 
   constructor(private baseConfig: AlanConfig) {
     this.workspaceRoot = path.join(os.tmpdir(), 'alan-clawti-workspaces');
@@ -509,16 +535,22 @@ export class ClawtiEngine {
   async run(
     workspaceKey: string,
     event: CoordinatorEvent,
-    userId?: string,
+    userIdOrContext?: string | {
+      userId?: string;
+      characterId?: string;
+      sessionId?: string;
+      domainProfile?: DomainProfile;
+    },
     hooks?: PipelineRunHooks,
   ): Promise<ActionList> {
+    const runContext = this.normalizeRunContext(userIdOrContext);
     return this.withWorkspaceLease(
       workspaceKey,
       async (workspacePath) => this.runPipeline(
         workspaceKey,
         workspacePath,
         event,
-        userId,
+        runContext,
         hooks,
       ),
     );
@@ -528,7 +560,12 @@ export class ClawtiEngine {
     workspaceKey: string,
     workspacePath: string,
     event: CoordinatorEvent,
-    userId?: string,
+    runContext: {
+      userId?: string;
+      characterId?: string;
+      sessionId?: string;
+      domainProfile?: DomainProfile;
+    },
     hooks?: PipelineRunHooks,
   ): Promise<ActionList> {
     // 1. Prepare workspace directory
@@ -557,7 +594,7 @@ export class ClawtiEngine {
     const now = Date.now();
     const cachedCard = this.cardDataCache.get(workspaceKey);
     const cachedWI = this.wiCache.get(workspaceKey);
-    const historyCacheKey = `${workspaceKey}:${userId ?? 'anon'}`;
+    const historyCacheKey = `${workspaceKey}:${runContext.userId ?? 'anon'}`;
     const cachedEmotion = this.emotionCache.get(workspaceKey);
     const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
     const cachedStructuredMemory = this.structuredMemoryCache.get(workspaceKey);
@@ -591,7 +628,7 @@ export class ClawtiEngine {
     } else {
       optionalPreloadTasks.push({
         key: 'history',
-        task: chatHistory.preload(workspaceKey, userId),
+        task: chatHistory.preload(workspaceKey, runContext.userId),
       });
     }
 
@@ -729,6 +766,33 @@ export class ClawtiEngine {
       await emotionStore.flush(workspaceKey, emotionStore.read(workspaceKey)!);
     }
     const previousLastInteraction = emotionStore.read(workspaceKey)?.last_interaction ?? null;
+    const faultState = faultStore.get();
+    const kernelEntry = decideBehaviorKernelEntry({
+      mode: config.behavior_kernel_entry_mode ?? 'off',
+      trigger: event.trigger === 'heartbeat'
+        ? 'heartbeat'
+        : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
+      runtime_state_available: Boolean(runContext.userId && runContext.characterId),
+      planner_contract_available: typeof runBehaviorKernelLimitedEntry === 'function',
+      s2_execution_available: !(faultState.enabled && faultState.force_s2_degraded),
+      policy_allows_entry: !(
+        faultState.enabled
+        && faultState.force_decision !== null
+        && faultState.force_decision !== 'reply'
+      ),
+      state_integrity_safe: Boolean(runContext.userId) && event.content.trim().length > 0,
+      execution_reliability_safe: !(
+        faultState.enabled
+        && (faultState.force_s1_degraded || faultState.force_s2_degraded)
+      ),
+    });
+    const enrichedEvent: CoordinatorEvent = {
+      ...event,
+      metadata: {
+        ...(event.metadata ?? {}),
+        kernel_entry: kernelEntry,
+      },
+    };
 
     // 6. Create Pipeline with PG stores (duck typing via `as any`)
     const pipeline = new Pipeline(
@@ -743,25 +807,83 @@ export class ClawtiEngine {
     this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
 
     // 8. Auto-close commitments from user message (before pipeline)
-    maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
+    maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
 
     // 9. Run the pipeline
     const pipelineStart = Date.now();
-    const result = await pipeline.run(event, hooks);
+    const result = await pipeline.run(enrichedEvent, hooks);
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
+    result.kernel_entry = kernelEntry;
 
-    const traceRecord = result.trace_id
-      ? new TraceWriter(workspacePath).getById(result.trace_id)
+    const runtimeStore = runContext.characterId
+      ? this.createBehaviorRuntimeStore({
+          workspaceKey,
+          workspacePath,
+          characterId: runContext.characterId,
+        })
       : null;
-    await persistClawtiObservability({
-      workspaceKey,
-      traceId: result.trace_id ?? null,
-      metrics: result.metrics ?? null,
-      traceRecord,
-    });
+    let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
+    if (
+      result.kernel_entry?.accepted === true
+      && result.kernel_entry.entry_mode === 'limited'
+      && result.kernel_entry.capabilities?.state_update_allowed === true
+      && runtimeStore
+      && runContext.userId
+      && runContext.characterId
+      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
+    ) {
+      const sessionIdForKernel = runContext.sessionId?.trim()
+        || chatHistory.getOrCreateSession(
+          previousLastInteraction,
+          config.session_timeout_hours,
+        );
+      const domainProfileForKernel = runContext.domainProfile ?? 'companion_safe';
+      const limitedPlan = await runBehaviorKernelLimitedEntry({
+        runtimeStore,
+        tenant_id: workspaceKey,
+        character_id: runContext.characterId,
+        user_id: runContext.userId,
+        session_id: sessionIdForKernel,
+        domain_profile: domainProfileForKernel,
+        event: {
+          type: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+          content: enrichedEvent.content,
+          timestamp: enrichedEvent.timestamp,
+        },
+        system1: result.system1,
+      });
+      const enforced = enforceLimitedReply({
+        reply: result.reply,
+        actions: result.actions,
+        plan: limitedPlan.plan,
+        language: config.character_language,
+      });
+      result.reply = enforced.reply;
+      result.actions = enforced.actions;
+      result.kernel_entry = {
+        ...result.kernel_entry,
+        limited_reply_enforcement: enforced.enforcement,
+        limited_reply_validation_errors: enforced.validation_errors,
+      };
+
+      const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
+        ? result.reply
+        : (() => {
+            const replyAction = result.actions.find((action) => action.type === 'reply');
+            return replyAction && 'content' in replyAction ? replyAction.content : '';
+          })();
+      if (finalReplyText.trim().length > 0) {
+        limitedDeliveryAttempt = beginDeliveryAttempt({
+          state: limitedPlan.base_state,
+          plan: limitedPlan.plan,
+          created_at: enrichedEvent.timestamp,
+          message_text: finalReplyText,
+        });
+      }
+    }
 
     // 10. Ingest update_memory actions from pipeline results
-    ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
+    ingestUpdateMemoryActions(structuredMemoryStore, result.actions, enrichedEvent.timestamp);
 
     // 11. Extract delivery segments (one-send multi-touch metadata)
     const dispatcher = new ActionDispatcher(workspacePath);
@@ -776,6 +898,13 @@ export class ClawtiEngine {
           break;
         }
       }
+    }
+
+    if (limitedDeliveryAttempt && dispatchResult.success && runtimeStore) {
+      const committed = commitDeliveryAttempt(limitedDeliveryAttempt, {
+        committed_at: enrichedEvent.timestamp,
+      });
+      await runtimeStore.saveState(committed.next_state);
     }
 
     // 12. Post-run: flush updated emotion state back to PG
@@ -801,14 +930,14 @@ export class ClawtiEngine {
     );
     const assistantTimestamp = new Date().toISOString();
     let persistedSessionId = proposedSessionId;
-    if (userId) {
+    if (runContext.userId) {
       persistedSessionId = await this.persistChatTurn({
         workspaceKey,
-        userId,
+        userId: runContext.userId,
         sessionId: proposedSessionId,
         sessionTimeoutHours: config.session_timeout_hours,
-        userMessage: event.content,
-        userTimestamp: event.timestamp,
+        userMessage: enrichedEvent.content,
+        userTimestamp: enrichedEvent.timestamp,
         assistantMessage: result.reply ?? null,
         assistantTimestamp,
         assistantModel: config.system2_model,
@@ -824,8 +953,8 @@ export class ClawtiEngine {
         id: cachedHistoryMessages.length,
         session_id: persistedSessionId,
         role: 'user',
-        content: event.content,
-        timestamp: event.timestamp,
+        content: enrichedEvent.content,
+        timestamp: enrichedEvent.timestamp,
       },
     ];
     if (result.reply) {
@@ -842,6 +971,30 @@ export class ClawtiEngine {
       data: nextHistory.slice(-50),
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
+
+    if (result.trace_id) {
+      const traceWriter = new TraceWriter(workspacePath);
+      traceWriter.patchById(result.trace_id, {
+        actions: result.actions,
+        action_types: result.actions.map((action) => action.type),
+        reply: result.reply ?? null,
+        kernel_entry: result.kernel_entry,
+      });
+      const traceRecord = traceWriter.getById(result.trace_id);
+      await persistClawtiObservability({
+        workspaceKey,
+        traceId: result.trace_id ?? null,
+        metrics: result.metrics ?? null,
+        traceRecord,
+      });
+    } else {
+      await persistClawtiObservability({
+        workspaceKey,
+        traceId: null,
+        metrics: result.metrics ?? null,
+        traceRecord: null,
+      });
+    }
 
     return result;
   }

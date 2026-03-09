@@ -39,6 +39,21 @@ describe('soulvai2 routes contract', () => {
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
+      kernel_entry: {
+        accepted: true,
+        entry_mode: 'limited',
+        reject_reasons: [],
+        capabilities: {
+          state_update_allowed: true,
+          planner_allowed: true,
+          s2_execution_allowed: true,
+          public_life_side_effects_allowed: false,
+          tool_side_effects_allowed: false,
+          media_side_effects_allowed: false,
+        },
+        limited_reply_enforcement: 'safe_fallback',
+        limited_reply_validation_errors: ['SEMANTIC_RISK_BLOCKED'],
+      },
       merged_messages: 2,
       segments: [{ text: 'hello', delay_ms: 0 }],
       delivery_mode: 'single',
@@ -67,6 +82,8 @@ describe('soulvai2 routes contract', () => {
     expect(body.merged_messages).toBe(2);
     expect(body.delivery_mode).toBe('single');
     expect(body.segments).toBeTruthy();
+    expect(body.kernel_entry).toBeTruthy();
+    expect((body.kernel_entry as Record<string, unknown>).entry_mode).toBe('limited');
     expect(body.metrics).toBeTruthy();
   });
 
@@ -77,6 +94,19 @@ describe('soulvai2 routes contract', () => {
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
+      kernel_entry: {
+        accepted: true,
+        entry_mode: 'limited',
+        reject_reasons: [],
+        capabilities: {
+          state_update_allowed: true,
+          planner_allowed: true,
+          s2_execution_allowed: true,
+          public_life_side_effects_allowed: false,
+          tool_side_effects_allowed: false,
+          media_side_effects_allowed: false,
+        },
+      },
       merged_messages: 1,
       segments: [{ text: 'hello world', delay_ms: 0 }],
       delivery_mode: 'single',
@@ -107,5 +137,7 @@ describe('soulvai2 routes contract', () => {
     expect(text).toContain('event: message_stop');
     expect(text).toContain('"trace_id":"trace-1"');
     expect(text).toContain('"delivery_mode":"single"');
+    expect(text).toContain('"kernel_entry"');
+    expect(text).toContain('"entry_mode":"limited"');
   });
 });

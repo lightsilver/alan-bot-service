@@ -218,6 +218,11 @@ describe('api-v1 routes', () => {
     expect(payload.data.reply).toBe('pg hello');
     expect(payload.data.trace_id).toBe('trace-pg');
     expect(clawtiRun).toHaveBeenCalledTimes(1);
+    expect(clawtiRun.mock.calls[0]?.[2]).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
     expect(alanSubmitSpy).not.toHaveBeenCalled();
   });
 
@@ -470,6 +475,11 @@ describe('api-v1 routes', () => {
     expect(payload.data.reply).toBe('pg debug hello');
     expect(payload.data.action_types).toEqual(['reply']);
     expect(clawtiRun).toHaveBeenCalledTimes(1);
+    expect(clawtiRun.mock.calls[0]?.[2]).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
     expect(alanRunSpy).not.toHaveBeenCalled();
   });
 
@@ -552,6 +562,11 @@ describe('api-v1 routes', () => {
     expect(text).toContain('"trace_id":"trace-pg-stream"');
     expect(text).toContain('"reply":"pg stream hello"');
     expect(clawtiRun).toHaveBeenCalledTimes(1);
+    expect(clawtiRun.mock.calls[0]?.[2]).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
     expect(alanSubmitSpy).not.toHaveBeenCalled();
   });
 
