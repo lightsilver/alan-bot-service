@@ -25,6 +25,8 @@
     "test:companion:smoke": "bash scripts/eval-harness-smoke.sh",
     "test:companion:exit-codes": "bash scripts/verify-gate-exit-codes.sh",
     "test:companion:nightly": "bash scripts/nightly-companion-regression.sh",
+    "test:public-life:conformance": "vitest run src/public-life/__tests__/sqlite-store.conformance.test.ts src/storage/pg/__tests__/public-life-pg-store.conformance.test.ts",
+    "drill:restart-persistence": "node --import tsx scripts/restart-persistence-drill.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "typecheck:eval-harness": "tsc --noEmit --project tsconfig.eval-harness.json",
