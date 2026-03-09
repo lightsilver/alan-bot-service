@@ -110,6 +110,11 @@ describe('soulvai routes contract', () => {
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
+      kernel_entry: {
+        accepted: false,
+        entry_mode: 'reject',
+        reject_reasons: ['runtime_state_unavailable', 'planner_contract_unavailable'],
+      },
       merged_messages: 2,
       segments: [{ content: 'hello', delay_ms: 0 }],
       delivery_mode: 'single',
@@ -132,6 +137,8 @@ describe('soulvai routes contract', () => {
     expect(body.decision).toBe('reply');
     expect(body.emotion).toBeTruthy();
     expect(body.impulse).toBeTruthy();
+    expect(body.kernel_entry).toBeTruthy();
+    expect((body.kernel_entry as Record<string, unknown>).entry_mode).toBe('reject');
     expect(body.merged_messages).toBe(2);
     expect(body.segments).toBeTruthy();
     expect(body.delivery_mode).toBe('single');
@@ -148,6 +155,11 @@ describe('soulvai routes contract', () => {
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
+      kernel_entry: {
+        accepted: false,
+        entry_mode: 'reject',
+        reject_reasons: ['runtime_state_unavailable', 'planner_contract_unavailable'],
+      },
       merged_messages: 1,
       segments: [{ content: 'hello world', delay_ms: 0 }],
       delivery_mode: 'single',
@@ -176,5 +188,7 @@ describe('soulvai routes contract', () => {
     expect(text).toContain('"text":"world"');
     expect(text).toContain('"trace_id":"trace-1"');
     expect(text).toContain('"delivery_mode":"single"');
+    expect(text).toContain('"kernel_entry"');
+    expect(text).toContain('"entry_mode":"reject"');
   });
 });

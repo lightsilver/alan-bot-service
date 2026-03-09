@@ -31,6 +31,7 @@ import { ActionDispatcher } from '../../action/dispatcher.js';
 import { DeliveryAdapter } from '../../action/adapters/delivery.js';
 import type { DeliveryPayload } from '../../action/adapters/delivery.js';
 import { WorkspaceSerialQueue } from './workspace-serial-queue.js';
+import { decideBehaviorKernelEntry } from '../../behavior/entry-guard.js';
 
 type CommitmentAutoCloseStore = Pick<
   StructuredMemoryPgStore,
@@ -164,15 +165,36 @@ export class SoulvaiEngine {
         structuredMemoryStore as any,
       );
 
+      const kernelEntry = decideBehaviorKernelEntry({
+        mode: config.behavior_kernel_entry_mode ?? 'off',
+        trigger: event.trigger === 'heartbeat'
+          ? 'heartbeat'
+          : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
+        runtime_state_available: false,
+        planner_contract_available: false,
+        s2_execution_available: true,
+        policy_allows_entry: true,
+        state_integrity_safe: event.content.trim().length > 0,
+        execution_reliability_safe: true,
+      });
+      const enrichedEvent: CoordinatorEvent = {
+        ...event,
+        metadata: {
+          ...(event.metadata ?? {}),
+          kernel_entry: kernelEntry,
+        },
+      };
+
       // 6. Override the internal emotion store with our PG-backed one
       this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
 
-      maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
+      maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
 
       // 7. Run the pipeline
-      const result = await pipeline.run(event, hooks);
+      const result = await pipeline.run(enrichedEvent, hooks);
+      result.kernel_entry = kernelEntry;
 
-      ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
+      ingestUpdateMemoryActions(structuredMemoryStore, result.actions, enrichedEvent.timestamp);
 
       const dispatcher = new ActionDispatcher(workspacePath);
       dispatcher.registerAdapter(new DeliveryAdapter());

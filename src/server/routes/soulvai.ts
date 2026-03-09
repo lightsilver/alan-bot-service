@@ -103,6 +103,7 @@ export function soulvaiRoutes(soulvaiEngine: SoulvaiEngine) {
         merged_messages: result.merged_messages ?? 1,
         segments: result.segments ?? null,
         delivery_mode: result.delivery_mode ?? null,
+        kernel_entry: result.kernel_entry ?? null,
         metrics: result.metrics,
       });
     } catch (err) {
@@ -259,6 +260,7 @@ export function soulvaiRoutes(soulvaiEngine: SoulvaiEngine) {
           merged_messages: result?.merged_messages ?? 1,
           delivery_mode: result?.delivery_mode ?? null,
           segments: result?.segments ?? null,
+          kernel_entry: result?.kernel_entry ?? null,
         }),
       });
 
