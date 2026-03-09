@@ -97,6 +97,7 @@ export class ProactiveScheduler {
   private callback: TickCallback;
   private config: ProactiveConfig;
   private _lastScheduledMs?: number;
+  private destroyed = false;
 
   constructor(callback: TickCallback, config: ProactiveConfig = {}) {
     this.callback = callback;
@@ -108,13 +109,16 @@ export class ProactiveScheduler {
    * Call this after every pipeline run.
    */
   reschedule(impulse: ImpulseResult, emotion: EmotionSnapshot, decision: BehaviorDecision): void {
+    if (this.destroyed) return;
     this.clear();
     const nextMs = computeNextInterval(impulse, emotion, decision, this.config);
     this._lastScheduledMs = nextMs;
     this.timer = setTimeout(async () => {
+      if (this.destroyed) return;
       try {
         await this.callback();
       } catch (err) {
+        if (this.destroyed) return;
         console.error('[proactive-scheduler] tick failed:', err);
       }
     }, nextMs);
@@ -134,6 +138,7 @@ export class ProactiveScheduler {
   }
 
   destroy(): void {
+    this.destroyed = true;
     this.clear();
   }
 }

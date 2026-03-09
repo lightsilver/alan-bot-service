@@ -1,29 +1,18 @@
 /**
  * Model Registry — CRUD for S1/S2 model configurations.
- * Stored in workspace/internal/models.json.
+ * Stored in PG when available, mirrored to workspace/internal/models.json as cache.
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import type { AlanEngine } from '../engine.js';
-
-export interface ModelEntry {
-  id: string;
-  label: string;
-  base_url: string;
-  api_key?: string;
-  model_id: string;
-  api_format?: 'anthropic' | 'openai';
-  role: 's1' | 's2';
-  added_at: string;
-}
-
-interface ModelRegistry {
-  models: ModelEntry[];
-  active: { s1?: string; s2?: string };
-}
+import {
+  applyModelRegistryToEngine,
+  type ModelEntry,
+  loadModelRegistry,
+  opsStoreScopeForEngine,
+  saveModelRegistry,
+} from '../ops-state.js';
 
 type ApiFormat = 'anthropic' | 'openai';
 
@@ -47,24 +36,6 @@ type ProbeProviderResult = {
 };
 
 const PROBE_TIMEOUT_MS = 8_000;
-
-function registryPath(workspace: string): string {
-  return path.join(workspace, 'internal', 'models.json');
-}
-
-function loadRegistry(workspace: string): ModelRegistry {
-  const p = registryPath(workspace);
-  if (fs.existsSync(p)) {
-    return JSON.parse(fs.readFileSync(p, 'utf-8')) as ModelRegistry;
-  }
-  return { models: [], active: {} };
-}
-
-function saveRegistry(workspace: string, registry: ModelRegistry): void {
-  const p = registryPath(workspace);
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-  fs.writeFileSync(p, JSON.stringify(registry, null, 2), 'utf-8');
-}
 
 function normalizeBaseUrl(raw: string | undefined): string | null {
   const value = raw?.trim() ?? '';
@@ -299,11 +270,11 @@ async function probeAnthropic(baseUrl: string, apiKey?: string): Promise<ProbePr
 
 export function modelRoutes(engine: AlanEngine) {
   const app = new Hono();
-  const ws = engine.config.workspace_path;
+  const scope = opsStoreScopeForEngine(engine);
 
   // List all models + active info
-  app.get('/admin/models', (c) => {
-    const registry = loadRegistry(ws);
+  app.get('/admin/models', async (c) => {
+    const registry = await loadModelRegistry(scope);
     return c.json(registry);
   });
 
@@ -377,9 +348,9 @@ export function modelRoutes(engine: AlanEngine) {
       added_at: new Date().toISOString(),
     };
 
-    const registry = loadRegistry(ws);
+    const registry = await loadModelRegistry(scope);
     registry.models.push(entry);
-    saveRegistry(ws, registry);
+    await saveModelRegistry(scope, registry);
 
     return c.json({ status: 'ok', model: entry }, 201);
   });
@@ -392,7 +363,7 @@ export function modelRoutes(engine: AlanEngine) {
       return c.json({ error: 'role and id are required' }, 400);
     }
 
-    const registry = loadRegistry(ws);
+    const registry = await loadModelRegistry(scope);
     const model = registry.models.find(m => m.id === body.id);
     if (!model) {
       return c.json({ error: 'model not found' }, 404);
@@ -402,18 +373,18 @@ export function modelRoutes(engine: AlanEngine) {
     }
 
     registry.active[body.role] = body.id;
-    saveRegistry(ws, registry);
+    await saveModelRegistry(scope, registry);
 
     // Apply to running engine
-    engine.applyModelOverride(body.role, model);
+    applyModelRegistryToEngine(engine, registry);
 
     return c.json({ status: 'ok', active: registry.active });
   });
 
   // Delete a model
-  app.delete('/admin/models/:id', (c) => {
+  app.delete('/admin/models/:id', async (c) => {
     const id = c.req.param('id');
-    const registry = loadRegistry(ws);
+    const registry = await loadModelRegistry(scope);
     const idx = registry.models.findIndex(m => m.id === id);
     if (idx === -1) {
       return c.json({ error: 'model not found' }, 404);
@@ -425,7 +396,8 @@ export function modelRoutes(engine: AlanEngine) {
     if (registry.active.s1 === id) delete registry.active.s1;
     if (registry.active.s2 === id) delete registry.active.s2;
 
-    saveRegistry(ws, registry);
+    await saveModelRegistry(scope, registry);
+    applyModelRegistryToEngine(engine, registry);
     return c.json({ status: 'ok', removed });
   });
 

@@ -8,12 +8,15 @@
  */
 
 import type { ChatMessage } from './chat-history-pg.js';
+import { randomUUID } from 'node:crypto';
 import { clawtiQuery } from './clawti-pool.js';
 
 export type { ChatMessage } from './chat-history-pg.js';
 
 export class ClawtiChatHistoryPgStoreAsync {
   private cache = new Map<string, ChatMessage[]>();
+  private activeWorkspaceKey: string | null = null;
+  private latestSessionByWorkspace = new Map<string, string>();
 
   /**
    * Pre-load chat history into cache before pipeline run.
@@ -22,6 +25,7 @@ export class ClawtiChatHistoryPgStoreAsync {
    * @param limit - max messages to load
    */
   async preload(workspaceKey: string, userId?: string, limit = 50): Promise<void> {
+    this.activeWorkspaceKey = workspaceKey;
     // Filter by user_id on vibe_conversation to prevent cross-user message leakage
     const userFilter = userId ? 'AND c.user_id = $3' : '';
     const params: unknown[] = userId
@@ -30,24 +34,32 @@ export class ClawtiChatHistoryPgStoreAsync {
 
     const rows = await clawtiQuery<{
       id: string;
+      session_id: string;
       role: string;
       content: string;
       created_at: string;
     }>(
-      `SELECT m.id, m.role, m.content, m.created_at
+      `SELECT m.id, c.id::text AS session_id, m.role, m.content, m.created_at
        FROM clawti.vibe_message m
        JOIN clawti.vibe_conversation c ON c.id = m.conversation_id
        JOIN clawti.vibe_agent a ON a.id = c.agent_id
        WHERE a.workspace_key = $1 AND c.status = 'active' ${userFilter}
-       ORDER BY m.created_at DESC
+       ORDER BY m.created_at DESC,
+                CASE WHEN m.role = 'assistant' THEN 0 ELSE 1 END ASC
        LIMIT $2`,
       params,
     );
 
     // Reverse for chronological order, map to ChatMessage format
+    if (rows[0]?.session_id) {
+      this.latestSessionByWorkspace.set(workspaceKey, rows[0].session_id);
+    } else {
+      this.latestSessionByWorkspace.delete(workspaceKey);
+    }
+
     const messages: ChatMessage[] = rows.reverse().map((r, i) => ({
       id: i,
-      session_id: workspaceKey,
+      session_id: r.session_id,
       role: r.role,
       content: r.content,
       timestamp: r.created_at,
@@ -57,6 +69,13 @@ export class ClawtiChatHistoryPgStoreAsync {
   }
 
   setCacheDirectly(workspaceKey: string, messages: ChatMessage[]): void {
+    this.activeWorkspaceKey = workspaceKey;
+    const latestSession = [...messages].reverse().find((message) => message.session_id)?.session_id;
+    if (latestSession) {
+      this.latestSessionByWorkspace.set(workspaceKey, latestSession);
+    } else {
+      this.latestSessionByWorkspace.delete(workspaceKey);
+    }
     this.cache.set(workspaceKey, messages.map((message) => ({ ...message })));
   }
 
@@ -75,15 +94,26 @@ export class ClawtiChatHistoryPgStoreAsync {
   }
 
   getRecent(sessionId: string, limit: number): ChatMessage[] {
-    const all = this.cache.get(sessionId) ?? [];
-    return all.slice(-limit);
+    const workspaceKey = this.activeWorkspaceKey;
+    if (!workspaceKey) return [];
+    const all = this.cache.get(workspaceKey) ?? [];
+    return all.filter((message) => message.session_id === sessionId).slice(-limit);
   }
 
   getOrCreateSession(
-    _lastInteractionTime: string | null,
-    _timeoutHours: number,
+    lastInteractionTime: string | null,
+    timeoutHours: number,
   ): string {
-    return 'default';
+    const workspaceKey = this.activeWorkspaceKey;
+    const latestSession = workspaceKey
+      ? this.latestSessionByWorkspace.get(workspaceKey)
+      : null;
+    if (latestSession && lastInteractionTime) {
+      const elapsed = Date.now() - new Date(lastInteractionTime).getTime();
+      const timeoutMs = timeoutHours * 3600_000;
+      if (elapsed < timeoutMs) return latestSession;
+    }
+    return randomUUID();
   }
 
   getRecentAll(limit: number): ChatMessage[] {
@@ -94,9 +124,30 @@ export class ClawtiChatHistoryPgStoreAsync {
   }
 
   listSessions(
-    _limit: number,
+    limit: number,
   ): Array<{ session_id: string; last_message: string; message_count: number }> {
-    return [];
+    const workspaceKey = this.activeWorkspaceKey;
+    if (!workspaceKey) return [];
+    const all = this.cache.get(workspaceKey) ?? [];
+    const sessions = new Map<string, { session_id: string; last_message: string; message_count: number }>();
+    for (const message of all) {
+      const existing = sessions.get(message.session_id);
+      if (existing) {
+        existing.message_count += 1;
+        if (existing.last_message < message.timestamp) {
+          existing.last_message = message.timestamp;
+        }
+        continue;
+      }
+      sessions.set(message.session_id, {
+        session_id: message.session_id,
+        last_message: message.timestamp,
+        message_count: 1,
+      });
+    }
+    return [...sessions.values()]
+      .sort((a, b) => b.last_message.localeCompare(a.last_message))
+      .slice(0, limit);
   }
 
   archive(): number {

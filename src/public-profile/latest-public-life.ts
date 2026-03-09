@@ -2,7 +2,9 @@ import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
 import type { PublicLifeStore } from '../public-life/store.js';
 
 function activityTimestamp(instance: DispatchInstance): string {
-  return instance.completed_at ?? instance.started_at ?? instance.created_at;
+  const value: unknown = instance.completed_at ?? instance.started_at ?? instance.created_at;
+  if (value instanceof Date) return value.toISOString();
+  return typeof value === 'string' ? value : String(value);
 }
 
 export async function loadLatestCompletedPublicLifeActivity(input: {

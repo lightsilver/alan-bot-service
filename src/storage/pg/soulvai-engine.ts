@@ -13,7 +13,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type { AlanConfig } from '../../types/actions.js';
-import type { CoordinatorEvent, ActionList } from '../../coordinator/types.js';
+import type {
+  CoordinatorEvent,
+  ActionList,
+  PipelineRunHooks,
+} from '../../coordinator/types.js';
 import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { EmotionStatePgStoreAsync } from './emotion-state-pg.js';
@@ -23,6 +27,10 @@ import { StructuredMemoryPgStore } from './memory-pg.js';
 import { prepareCardDataFromPg } from './card-data-pg.js';
 import type { Action } from '../../types/actions.js';
 import type { CommitmentMemory } from '../../memory/types.js';
+import { ActionDispatcher } from '../../action/dispatcher.js';
+import { DeliveryAdapter } from '../../action/adapters/delivery.js';
+import type { DeliveryPayload } from '../../action/adapters/delivery.js';
+import { WorkspaceSerialQueue } from './workspace-serial-queue.js';
 
 type CommitmentAutoCloseStore = Pick<
   StructuredMemoryPgStore,
@@ -78,6 +86,7 @@ export function ingestUpdateMemoryActions(
 
 export class SoulvaiEngine {
   private workspaceRoot: string;
+  private workspaceQueue = new WorkspaceSerialQueue();
 
   constructor(private baseConfig: AlanConfig) {
     // Use a temp directory for workspace files (card-data.json, traces, etc.)
@@ -85,95 +94,110 @@ export class SoulvaiEngine {
     fs.mkdirSync(this.workspaceRoot, { recursive: true });
   }
 
+  private resolveWorkspacePath(workspaceKey: string): string {
+    if (!/^[a-zA-Z0-9_-]+$/.test(workspaceKey)) {
+      throw new Error('workspace_key contains unsafe characters');
+    }
+    const workspacePath = path.join(this.workspaceRoot, workspaceKey);
+    fs.mkdirSync(workspacePath, { recursive: true });
+    return workspacePath;
+  }
+
   /**
    * Run the pipeline for a specific workspaceKey.
    * Creates PG-backed stores, pre-loads data, and executes.
    */
-  async run(workspaceKey: string, event: CoordinatorEvent): Promise<ActionList> {
-    // 1. Prepare workspace directory for this workspace
-    const workspacePath = path.join(this.workspaceRoot, workspaceKey);
-    fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
+  async run(
+    workspaceKey: string,
+    event: CoordinatorEvent,
+    hooks?: PipelineRunHooks,
+  ): Promise<ActionList> {
+    return this.workspaceQueue.run(workspaceKey, async () => {
+      // 1. Prepare workspace directory for this workspace
+      const workspacePath = this.resolveWorkspacePath(workspaceKey);
+      fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
 
-    // 2. Build per-request config
-    const config: AlanConfig = {
-      ...this.baseConfig,
-      workspace_path: workspacePath,
-      agent_id: workspaceKey,
-    };
+      // 2. Build per-request config
+      const config: AlanConfig = {
+        ...this.baseConfig,
+        workspace_path: workspacePath,
+        agent_id: workspaceKey,
+      };
 
-    // 3. Create and pre-load PG stores
-    const emotionStore = new EmotionStatePgStoreAsync();
-    const chatHistory = new ChatHistoryPgStoreAsync();
-    const wiStore = new WIStorePgSync(workspaceKey);
-    const structuredMemoryStore = new StructuredMemoryPgStore(workspaceKey);
+      // 3. Create and pre-load PG stores
+      const emotionStore = new EmotionStatePgStoreAsync();
+      const chatHistory = new ChatHistoryPgStoreAsync();
+      const wiStore = new WIStorePgSync(workspaceKey);
+      const structuredMemoryStore = new StructuredMemoryPgStore(workspaceKey);
 
-    await Promise.all([
-      emotionStore.preload(workspaceKey),
-      chatHistory.preload(workspaceKey),
-      wiStore.preload(),
-      structuredMemoryStore.preload(),
-      prepareCardDataFromPg(workspacePath, workspaceKey),
-    ]);
+      await Promise.all([
+        emotionStore.preload(workspaceKey),
+        chatHistory.preload(workspaceKey),
+        wiStore.preload(),
+        structuredMemoryStore.preload(),
+        prepareCardDataFromPg(workspacePath, workspaceKey),
+      ]);
 
-    // 4. Initialize emotion state if first interaction
-    if (!emotionStore.read(workspaceKey)) {
-      const now = new Date().toISOString();
-      const defaultState = makeEmotionState(0.5);
-      emotionStore.write(workspaceKey, {
-        current: defaultState,
-        baseline: defaultState,
-        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-        memory_pools: { attachment_pool: 0, stress_pool: 0 },
-        custom_state: {},
-        last_interaction: now,
-        session_start: now,
-      });
-      // Flush initial state to PG
-      await emotionStore.flush(workspaceKey, emotionStore.read(workspaceKey)!);
-    }
+      // 4. Initialize emotion state if first interaction
+      if (!emotionStore.read(workspaceKey)) {
+        const now = new Date().toISOString();
+        const defaultState = makeEmotionState(0.5);
+        emotionStore.write(workspaceKey, {
+          current: defaultState,
+          baseline: defaultState,
+          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+          memory_pools: { attachment_pool: 0, stress_pool: 0 },
+          custom_state: {},
+          last_interaction: now,
+          session_start: now,
+        });
+        // Flush initial state to PG
+        await emotionStore.flush(workspaceKey, emotionStore.read(workspaceKey)!);
+      }
 
-    // 5. Create Pipeline with PG stores
-    // Pipeline expects: (config, wiStore?, chatHistory?, faultStore?, structuredMemory?)
-    // Using duck typing — PG stores match the same method signatures
-    const pipeline = new Pipeline(
-      config,
-      wiStore as any,           // WIStore compatible (getAllEntries, upsertEntry, etc.)
-      chatHistory as any,       // ChatHistoryStore compatible (getRecent, write, etc.)
-      undefined,                // No fault injection for soulvai
-      structuredMemoryStore as any,  // StructuredMemoryStore compatible (ingest, getPromptContext)
-    );
+      // 5. Create Pipeline with PG stores
+      const pipeline = new Pipeline(
+        config,
+        wiStore as any,
+        chatHistory as any,
+        undefined,
+        structuredMemoryStore as any,
+      );
 
-    // 6. Override the internal emotion store with our PG-backed one
-    // Pipeline creates its own EmotionStateStore internally — we need to replace it.
-    // We do this by writing emotion_state.md to the workspace (Pipeline reads it).
-    this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
+      // 6. Override the internal emotion store with our PG-backed one
+      this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
 
-    // Keep commitment closure behavior consistent with the default AlanEngine path.
-    maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
+      maybeCloseCommitmentFromEvent(structuredMemoryStore, event);
 
-    // 7. Run the pipeline
-    const result = await pipeline.run(event);
+      // 7. Run the pipeline
+      const result = await pipeline.run(event, hooks);
 
-    // Execute memory writes emitted by pipeline decisions.
-    ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
+      ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
 
-    // 8. Post-run: flush updated emotion state back to PG
-    // Pipeline writes emotion_state.md — read it back and flush to PG
-    const { EmotionStateStore } = await import('../emotion-state.js');
-    const fileStore = new EmotionStateStore();
-    const updatedSnapshot = fileStore.read(workspacePath);
-    if (updatedSnapshot) {
-      await emotionStore.flush(workspaceKey, updatedSnapshot);
-    }
+      const dispatcher = new ActionDispatcher(workspacePath);
+      dispatcher.registerAdapter(new DeliveryAdapter());
+      const dispatchResult = await dispatcher.dispatch(result.actions);
+      for (const dispatchEntry of dispatchResult.results) {
+        if (dispatchEntry.success && dispatchEntry.payload && 'segments' in (dispatchEntry.payload as object)) {
+          const deliveryPayload = dispatchEntry.payload as DeliveryPayload;
+          if (deliveryPayload.segments) {
+            result.segments = deliveryPayload.segments;
+            result.delivery_mode = deliveryPayload.delivery_mode;
+            break;
+          }
+        }
+      }
 
-    // 9. Write chat history to PG (if pipeline produced a reply)
-    if (result.reply) {
-      // Note: user message is written by soulvai's chat route
-      // Assistant message may also be written by chat route
-      // This is a safety net
-    }
+      // 8. Post-run: flush updated emotion state back to PG
+      const { EmotionStateStore } = await import('../emotion-state.js');
+      const fileStore = new EmotionStateStore();
+      const updatedSnapshot = fileStore.read(workspacePath);
+      if (updatedSnapshot) {
+        await emotionStore.flush(workspaceKey, updatedSnapshot);
+      }
 
-    return result;
+      return result;
+    });
   }
 
   /**

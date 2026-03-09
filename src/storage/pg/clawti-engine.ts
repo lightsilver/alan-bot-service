@@ -24,18 +24,56 @@ import type {
 import type { EmotionSnapshot } from '../../types/index.js';
 import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
+import { DEFAULT_FAULTS } from '../../storage/faults.js';
+import type { FaultInjectionState } from '../../storage/faults.js';
+import { applyActivationReadiness } from '../../character-compilation/activation.js';
+import { compileWorkspaceToCharacterPackage } from '../../character-compilation/compiler.js';
 import { ClawtiChatHistoryPgStoreAsync } from './clawti-chat-history-pg.js';
 import type { ChatMessage } from './clawti-chat-history-pg.js';
 import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
 import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
 import { ClawtiStructuredMemoryPgStore } from './clawti-memory-pg.js';
 import { prepareClawtiCardData } from './clawti-card-data-pg.js';
-import { getClawtiPool } from './clawti-pool.js';
+import { clawtiQuery, getClawtiPool } from './clawti-pool.js';
 import type { Action } from '../../types/actions.js';
 import type { CommitmentMemory, StructuredMemorySnapshot } from '../../memory/types.js';
 import { ActionDispatcher } from '../../action/dispatcher.js';
 import { DeliveryAdapter } from '../../action/adapters/delivery.js';
 import type { DeliveryPayload } from '../../action/adapters/delivery.js';
+import type { RuntimeState } from '../../behavior/state/types.js';
+import type { DomainProfile } from '../../behavior/state/types.js';
+import type { RuntimeStateIdentity } from '../../behavior/state/store.js';
+import { bootstrapRuntimeStateFromPackage } from '../../behavior/state/bootstrap-from-package.js';
+import { resolveWorkspaceBackedControlPlaneArtifacts } from '../../behavior/runtime/workspace-backed-store.js';
+import {
+  runBehaviorPublicLifeBridge as runBehaviorPublicLifeBridgeImpl,
+  type BehaviorPublicLifeBridgeInput,
+} from '../../server/behavior-public-life-bridge.js';
+import { buildPlazaReadModelFromStore } from '../../public-life/plaza-read-from-store.js';
+import { buildPublicPresenceSummaryFromStore } from '../../public-profile/presence-summary.js';
+import { attachLatestAnchorToPublicShadow } from '../../public-profile/shadow-summary.js';
+import { generatePublicProfile } from '../../public-profile/generator.js';
+import type { PublicProfile } from '../../public-profile/types.js';
+import { resolvePublicProfileBootstrapSource } from '../../public-profile/source.js';
+import { createPgBackedRuntimeStateStore } from './behavior-state-pg.js';
+import { createPgPublicLifeStore } from './public-life-pg-store.js';
+import { buildControlPlaneDebugSummaryFromBootstrap } from '../../control-plane/debug.js';
+import { persistClawtiChatTurn } from './clawti-chat-persistence.js';
+import { ClawtiFaultInjectionPgStore } from './clawti-faults-pg.js';
+import { WorkspaceSerialQueue } from './workspace-serial-queue.js';
+import {
+  getClawtiTraceById,
+  listClawtiMetrics,
+  listClawtiTraces,
+  persistClawtiObservability,
+} from './clawti-observability-pg.js';
+import { TraceWriter } from '../traces.js';
+import {
+  buildReplyModeFaultState,
+  buildReplyModePayload,
+  type FaultPreset,
+  type ReplyTestMode,
+} from '../../server/routes/shared/fault-injection.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -100,13 +138,40 @@ function readCacheTtlMs(envName: string, fallbackMs: number): number {
   return Number.isFinite(raw) && raw > 0 ? raw : fallbackMs;
 }
 
+function resolveResponseLanguage(
+  event: CoordinatorEvent,
+  fallback: AlanConfig['character_language'],
+): AlanConfig['character_language'] {
+  const raw = event.metadata?.response_locale;
+  if (typeof raw !== 'string') return fallback;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'zh' || normalized.startsWith('zh-')) return 'zh';
+  if (normalized === 'en' || normalized.startsWith('en-')) return 'en';
+  if (normalized === 'ja' || normalized.startsWith('ja-')) return 'ja';
+  return fallback;
+}
+
 /** TTL for semi-static data: card data, WI entries */
 const STATIC_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_STATIC_CACHE_TTL_MS', 15 * 60 * 1000);
 /** TTL for hot runtime data: emotion, chat history, structured memory */
 const RUNTIME_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_RUNTIME_CACHE_TTL_MS', 3 * 60 * 1000);
 
+function attachPgClientErrorGuard(
+  client: { on: (event: 'error', listener: (err: Error) => void) => void; off: (event: 'error', listener: (err: Error) => void) => void },
+  label: string,
+): () => void {
+  const onError = (err: Error) => {
+    console.warn(`[clawti-pg] client error on ${label}: ${err.message}`);
+  };
+  client.on('error', onError);
+  return () => {
+    client.off('error', onError);
+  };
+}
+
 export class ClawtiEngine {
   private workspaceRoot: string;
+  private workspaceQueue = new WorkspaceSerialQueue();
 
   /** Cached card data per workspace_key (rarely changes) */
   private cardDataCache = new Map<string, CacheEntry<{
@@ -127,9 +192,300 @@ export class ClawtiEngine {
   /** Cached structured memory snapshot per workspace_key */
   private structuredMemoryCache = new Map<string, CacheEntry<StructuredMemorySnapshot>>();
 
+  /** Cached fault injection state per workspace_key */
+  private faultCache = new Map<string, CacheEntry<FaultInjectionState>>();
+
   constructor(private baseConfig: AlanConfig) {
     this.workspaceRoot = path.join(os.tmpdir(), 'alan-clawti-workspaces');
     fs.mkdirSync(this.workspaceRoot, { recursive: true });
+  }
+
+  private resolveWorkspacePath(workspaceKey: string): string {
+    if (!/^[a-zA-Z0-9_-]+$/.test(workspaceKey)) {
+      throw new Error('Invalid workspace_key: contains unsafe characters');
+    }
+    const workspacePath = path.join(this.workspaceRoot, workspaceKey);
+    const resolved = path.resolve(workspacePath);
+    if (!resolved.startsWith(path.resolve(this.workspaceRoot))) {
+      throw new Error('workspace_key escapes workspace root');
+    }
+    return workspacePath;
+  }
+
+  private async withWorkspaceLease<T>(
+    workspaceKey: string,
+    handler: (workspacePath: string) => Promise<T>,
+  ): Promise<T> {
+    return this.workspaceQueue.run(workspaceKey, async () => {
+      const workspacePath = this.resolveWorkspacePath(workspaceKey);
+      const pool = getClawtiPool();
+      const lockClient = await pool.connect();
+      const detachErrorGuard = attachPgClientErrorGuard(
+        lockClient as unknown as {
+          on: (event: 'error', listener: (err: Error) => void) => void;
+          off: (event: 'error', listener: (err: Error) => void) => void;
+        },
+        `workspace-lease:${workspaceKey}`,
+      );
+
+      let lockAcquired = false;
+      try {
+        try {
+          const lockResult = await lockClient.query(
+            'SELECT pg_try_advisory_lock(hashtext($1)) AS acquired',
+            [workspaceKey],
+          );
+          lockAcquired = !!lockResult.rows[0]?.acquired;
+        } catch {
+          // Pooler may not support advisory locks; continue without them.
+        }
+        if (!lockAcquired) {
+          console.warn(
+            `[clawti-engine] advisory lock not acquired for ${workspaceKey}, proceeding with in-process serialization only`,
+          );
+        }
+
+        fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
+        await this.ensureWorkspacePackageFiles(workspaceKey, workspacePath);
+        return await handler(workspacePath);
+      } finally {
+        try {
+          fs.rmSync(workspacePath, { recursive: true, force: true });
+        } catch {
+          // Non-fatal cleanup failure
+        }
+        if (lockAcquired) {
+          try {
+            await lockClient.query(
+              'SELECT pg_advisory_unlock(hashtext($1))',
+              [workspaceKey],
+            );
+          } catch {
+            // Lock is released when the session ends.
+          }
+        }
+        detachErrorGuard();
+        lockClient.release();
+      }
+    });
+  }
+
+  private async ensureWorkspacePackageFiles(
+    workspaceKey: string,
+    workspacePath: string,
+  ): Promise<void> {
+    const now = Date.now();
+    const cachedCard = this.cardDataCache.get(workspaceKey);
+    if (cachedCard && cachedCard.expiresAt > now) {
+      const internalDir = path.join(workspacePath, 'internal');
+      fs.mkdirSync(internalDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(internalDir, 'card-data.json'),
+        JSON.stringify(cachedCard.data.cardData, null, 2),
+        'utf-8',
+      );
+      fs.writeFileSync(
+        path.join(workspacePath, 'SOUL.md'),
+        cachedCard.data.soul,
+        'utf-8',
+      );
+      fs.writeFileSync(
+        path.join(workspacePath, 'IDENTITY.md'),
+        cachedCard.data.identity,
+        'utf-8',
+      );
+      return;
+    }
+
+    await prepareClawtiCardData(workspacePath, workspaceKey);
+    try {
+      const cardJson = fs.readFileSync(
+        path.join(workspacePath, 'internal', 'card-data.json'),
+        'utf-8',
+      );
+      const soul = fs.readFileSync(path.join(workspacePath, 'SOUL.md'), 'utf-8');
+      const identity = fs.readFileSync(
+        path.join(workspacePath, 'IDENTITY.md'),
+        'utf-8',
+      );
+      this.cardDataCache.set(workspaceKey, {
+        data: { cardData: JSON.parse(cardJson), soul, identity },
+        expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
+      });
+    } catch {
+      // Missing package files will be surfaced later by compilation/bootstrap paths.
+    }
+  }
+
+  private resolveBehaviorIdentity(input: {
+    workspaceKey: string;
+    characterId: string;
+    userId: string;
+    sessionId: string;
+    domainProfile: DomainProfile;
+  }): RuntimeStateIdentity {
+    return {
+      tenant_id: input.workspaceKey,
+      character_id: input.characterId,
+      user_id: input.userId,
+      session_id: input.sessionId,
+      domain_profile: input.domainProfile,
+    };
+  }
+
+  private createBehaviorRuntimeStore(input: {
+    workspaceKey: string;
+    workspacePath: string;
+    characterId: string;
+  }) {
+    return createPgBackedRuntimeStateStore({
+      workspaceKey: input.workspaceKey,
+      workspacePath: input.workspacePath,
+      bootstrap: async (identity) => {
+        const resolved = await resolveWorkspaceBackedControlPlaneArtifacts({
+          identity,
+          workspace_path: input.workspacePath,
+          package_class: 'standard_character',
+          resolveActivationInputs: async () => ({
+            relationship_seed: 'safe_default',
+            boundary_profile: 'safe_default',
+          }),
+        });
+        return bootstrapRuntimeStateFromPackage({
+          identity,
+          pkg: resolved.pkg,
+          goal_stack: {
+            domain_goals: ['maintain_engagement'],
+            character_goals: [],
+            turn_goals: [],
+          },
+        });
+      },
+    });
+  }
+
+  private async buildPublicProfile(input: {
+    workspaceKey: string;
+    workspacePath: string;
+    characterId: string;
+  }): Promise<PublicProfile> {
+    const bootstrap = resolvePublicProfileBootstrapSource({
+      workspace_path: input.workspacePath,
+      tenant_id: input.workspaceKey,
+      character_id: input.characterId,
+      public_profile_package_class: this.baseConfig.public_profile_package_class,
+      public_profile_domain_profile: this.baseConfig.public_profile_domain_profile,
+      public_profile_external_agent_identity:
+        this.baseConfig.public_profile_external_agent_identity,
+    });
+
+    const pkg = compileWorkspaceToCharacterPackage({
+      workspace_path: bootstrap.package_source.workspace_path,
+      tenant_id: bootstrap.package_source.tenant_id,
+      character_id: bootstrap.package_source.character_id,
+      source_id: bootstrap.package_source.source_id,
+      package_class: bootstrap.package_source.package_class,
+      policy_runtime_domain_profile:
+        bootstrap.policy_resolution.runtime_domain_profile,
+      external_agent_identity:
+        bootstrap.package_source.external_agent_identity,
+    });
+    pkg.character_kernel.relationship_seed =
+      bootstrap.activation_inputs.relationship_seed;
+    pkg.boundary_and_risk.boundary_profile =
+      bootstrap.activation_inputs.boundary_profile;
+    pkg.boundary_and_risk.runtime_domain_profile =
+      bootstrap.policy_resolution.runtime_domain_profile;
+
+    return generatePublicProfile(applyActivationReadiness(pkg));
+  }
+
+  private async persistChatTurn(input: {
+    workspaceKey: string;
+    userId: string;
+    sessionId: string;
+    sessionTimeoutHours: number;
+    userMessage: string;
+    userTimestamp: string;
+    assistantMessage?: string | null;
+    assistantTimestamp?: string | null;
+    assistantModel?: string | null;
+    inputTokens?: number | null;
+    outputTokens?: number | null;
+    traceId?: string | null;
+  }): Promise<string> {
+    const client = await getClawtiPool().connect();
+    const detachErrorGuard = attachPgClientErrorGuard(
+      client as unknown as {
+        on: (event: 'error', listener: (err: Error) => void) => void;
+        off: (event: 'error', listener: (err: Error) => void) => void;
+      },
+      `persist-chat:${input.workspaceKey}`,
+    );
+    try {
+      await client.query('BEGIN');
+      const resolvedSessionId = await persistClawtiChatTurn(client, {
+        workspaceKey: input.workspaceKey,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        sessionTimeoutHours: input.sessionTimeoutHours,
+        userMessage: input.userMessage,
+        userTimestamp: input.userTimestamp,
+        assistantMessage: input.assistantMessage,
+        assistantTimestamp: input.assistantTimestamp,
+        assistantModel: input.assistantModel,
+        inputTokens: input.inputTokens,
+        outputTokens: input.outputTokens,
+        traceId: input.traceId,
+      });
+      await client.query('COMMIT');
+      return resolvedSessionId;
+    } catch (err) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Ignore rollback failure after original transaction error.
+      }
+      throw err;
+    } finally {
+      detachErrorGuard();
+      client.release();
+    }
+  }
+
+  private async loadFaultStore(
+    workspaceKey: string,
+  ): Promise<ClawtiFaultInjectionPgStore> {
+    const store = new ClawtiFaultInjectionPgStore(workspaceKey);
+    const cached = this.faultCache.get(workspaceKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      store.prime(cached.data);
+      return store;
+    }
+    const state = await store.preload();
+    this.faultCache.set(workspaceKey, {
+      data: state,
+      expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+    });
+    return store;
+  }
+
+  private setFaultCache(workspaceKey: string, state: FaultInjectionState): void {
+    this.faultCache.set(workspaceKey, {
+      data: state,
+      expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
+    });
+  }
+
+  private async withStructuredMemoryStore<T>(
+    workspaceKey: string,
+    handler: (store: ClawtiStructuredMemoryPgStore) => Promise<T> | T,
+  ): Promise<T> {
+    return this.workspaceQueue.run(workspaceKey, async () => {
+      const store = new ClawtiStructuredMemoryPgStore(workspaceKey);
+      await store.preload();
+      return handler(store);
+    });
   }
 
   /**
@@ -148,64 +504,16 @@ export class ClawtiEngine {
     userId?: string,
     hooks?: PipelineRunHooks,
   ): Promise<ActionList> {
-    // Validate workspaceKey to prevent path traversal (should be UUID from DB)
-    if (!/^[a-zA-Z0-9_-]+$/.test(workspaceKey)) {
-      throw new Error('Invalid workspace_key: contains unsafe characters');
-    }
-    const workspacePath = path.join(this.workspaceRoot, workspaceKey);
-    const resolved = path.resolve(workspacePath);
-    if (!resolved.startsWith(path.resolve(this.workspaceRoot))) {
-      throw new Error('workspace_key escapes workspace root');
-    }
-
-    // Acquire workspace-level advisory lock to prevent concurrent emotion overwrites
-    const pool = getClawtiPool();
-    const lockClient = await pool.connect();
-
-    let lockAcquired = false;
-    try {
-      // Use pg_try_advisory_lock to fail fast instead of blocking indefinitely.
-      // May return false through connection poolers (PgBouncer) due to stale session locks.
-      try {
-        const lockResult = await lockClient.query(
-          'SELECT pg_try_advisory_lock(hashtext($1)) AS acquired',
-          [workspaceKey],
-        );
-        lockAcquired = !!lockResult.rows[0]?.acquired;
-      } catch {
-        // Lock query itself failed (pooler incompatibility) — proceed without lock
-      }
-      if (!lockAcquired) {
-        console.warn(`[clawti-engine] advisory lock not acquired for ${workspaceKey}, proceeding without lock`);
-      }
-
-      try {
-        return await this.runPipeline(
-          workspaceKey,
-          workspacePath,
-          event,
-          userId,
-          hooks
-        );
-      } finally {
-        // Clean up temp workspace dir
-        try {
-          fs.rmSync(workspacePath, { recursive: true, force: true });
-        } catch {
-          // Non-fatal cleanup failure
-        }
-      }
-    } finally {
-      // Release advisory lock if acquired, then return connection to pool
-      if (lockAcquired) {
-        try {
-          await lockClient.query('SELECT pg_advisory_unlock(hashtext($1))', [workspaceKey]);
-        } catch {
-          // Lock auto-released when connection closes
-        }
-      }
-      lockClient.release();
-    }
+    return this.withWorkspaceLease(
+      workspaceKey,
+      async (workspacePath) => this.runPipeline(
+        workspaceKey,
+        workspacePath,
+        event,
+        userId,
+        hooks,
+      ),
+    );
   }
 
   private async runPipeline(
@@ -223,6 +531,10 @@ export class ClawtiEngine {
       ...this.baseConfig,
       workspace_path: workspacePath,
       agent_id: workspaceKey,
+      character_language: resolveResponseLanguage(
+        event,
+        this.baseConfig.character_language,
+      ),
     };
 
     // 3. Create PG stores (all using clawti schema)
@@ -230,6 +542,7 @@ export class ClawtiEngine {
     const chatHistory = new ClawtiChatHistoryPgStoreAsync();
     const wiStore = new ClawtiWIStorePgSync(workspaceKey);
     const structuredMemoryStore = new ClawtiStructuredMemoryPgStore(workspaceKey);
+    const faultStore = new ClawtiFaultInjectionPgStore(workspaceKey);
 
     // 4. Preload stores — use cached card data + WI entries when warm
     const preloadStart = Date.now();
@@ -240,62 +553,110 @@ export class ClawtiEngine {
     const cachedEmotion = this.emotionCache.get(workspaceKey);
     const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
     const cachedStructuredMemory = this.structuredMemoryCache.get(workspaceKey);
+    const cachedFaults = this.faultCache.get(workspaceKey);
     const cardCacheHit = cachedCard && cachedCard.expiresAt > now;
     const wiCacheHit = cachedWI && cachedWI.expiresAt > now;
     const emotionCacheHit = cachedEmotion && cachedEmotion.expiresAt > now;
     const historyCacheHit = cachedHistory && cachedHistory.expiresAt > now;
     const structuredMemoryCacheHit =
       cachedStructuredMemory && cachedStructuredMemory.expiresAt > now;
+    const faultsCacheHit = cachedFaults && cachedFaults.expiresAt > now;
 
-    // Always preload per-request stores; conditionally skip cached ones
-    const preloadTasks: Promise<unknown>[] = [];
+    // Card data and WI entries are required. Runtime state can degrade to empty.
+    const requiredPreloadTasks: Promise<unknown>[] = [];
+    const optionalPreloadTasks: Array<{
+      key: 'emotion' | 'history' | 'memory' | 'faults';
+      task: Promise<unknown>;
+    }> = [];
 
     if (emotionCacheHit) {
       emotionStore.setCacheDirectly(workspaceKey, cachedEmotion.data);
     } else {
-      preloadTasks.push(emotionStore.preload(workspaceKey));
+      optionalPreloadTasks.push({
+        key: 'emotion',
+        task: emotionStore.preload(workspaceKey),
+      });
     }
 
     if (historyCacheHit) {
       chatHistory.setCacheDirectly(workspaceKey, cachedHistory.data);
     } else {
-      preloadTasks.push(chatHistory.preload(workspaceKey, userId));
+      optionalPreloadTasks.push({
+        key: 'history',
+        task: chatHistory.preload(workspaceKey, userId),
+      });
     }
 
     if (structuredMemoryCacheHit) {
       structuredMemoryStore.primeFromSnapshot(cachedStructuredMemory.data);
     } else {
-      preloadTasks.push(structuredMemoryStore.preload());
+      optionalPreloadTasks.push({
+        key: 'memory',
+        task: structuredMemoryStore.preload(),
+      });
+    }
+
+    if (faultsCacheHit) {
+      faultStore.prime(cachedFaults.data);
+    } else {
+      optionalPreloadTasks.push({
+        key: 'faults',
+        task: faultStore.preload(),
+      });
     }
 
     if (!wiCacheHit) {
-      preloadTasks.push(wiStore.preload());
+      requiredPreloadTasks.push(wiStore.preload());
     }
     if (!cardCacheHit) {
-      preloadTasks.push(prepareClawtiCardData(workspacePath, workspaceKey));
+      requiredPreloadTasks.push(prepareClawtiCardData(workspacePath, workspaceKey));
     }
 
-    await Promise.all(preloadTasks);
+    await Promise.all(requiredPreloadTasks);
+    const optionalPreloadResults = await Promise.allSettled(
+      optionalPreloadTasks.map((entry) => entry.task)
+    );
+    const optionalPreloadSucceeded = new Set<
+      'emotion' | 'history' | 'memory' | 'faults'
+    >();
+    optionalPreloadResults.forEach((result, index) => {
+      const entry = optionalPreloadTasks[index];
+      if (result.status === 'fulfilled') {
+        optionalPreloadSucceeded.add(entry.key);
+        return;
+      }
+      console.warn(
+        `[clawti-engine] optional preload "${entry.key}" skipped: ${
+          result.reason instanceof Error
+            ? result.reason.message
+            : String(result.reason)
+        }`,
+      );
+    });
 
-    if (!emotionCacheHit) {
+    if (!emotionCacheHit && optionalPreloadSucceeded.has('emotion')) {
       this.emotionCache.set(workspaceKey, {
         data: emotionStore.getCachedSnapshot(workspaceKey),
         expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
       });
     }
 
-    if (!historyCacheHit) {
+    if (!historyCacheHit && optionalPreloadSucceeded.has('history')) {
       this.chatHistoryCache.set(historyCacheKey, {
         data: chatHistory.getCachedMessages(workspaceKey),
         expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
       });
     }
 
-    if (!structuredMemoryCacheHit) {
+    if (!structuredMemoryCacheHit && optionalPreloadSucceeded.has('memory')) {
       this.structuredMemoryCache.set(workspaceKey, {
         data: structuredMemoryStore.exportSnapshot(),
         expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
       });
+    }
+
+    if (!faultsCacheHit && optionalPreloadSucceeded.has('faults')) {
+      this.setFaultCache(workspaceKey, faultStore.get());
     }
 
     // Apply cached WI entries if cache hit (skip PG query)
@@ -340,7 +701,8 @@ export class ClawtiEngine {
       `wi:${wiCacheHit ? 'hit' : 'miss'} ` +
       `emotion:${emotionCacheHit ? 'hit' : 'miss'} ` +
       `history:${historyCacheHit ? 'hit' : 'miss'} ` +
-      `memory:${structuredMemoryCacheHit ? 'hit' : 'miss'}`;
+      `memory:${structuredMemoryCacheHit ? 'hit' : 'miss'} ` +
+      `faults:${faultsCacheHit ? 'hit' : 'miss'}`;
     console.info(`[clawti-engine] preload: ${Date.now() - preloadStart}ms (${cacheInfo})`);
 
     // 5. Initialize emotion state if first interaction
@@ -358,13 +720,14 @@ export class ClawtiEngine {
       });
       await emotionStore.flush(workspaceKey, emotionStore.read(workspaceKey)!);
     }
+    const previousLastInteraction = emotionStore.read(workspaceKey)?.last_interaction ?? null;
 
     // 6. Create Pipeline with PG stores (duck typing via `as any`)
     const pipeline = new Pipeline(
       config,
       wiStore as any,
       chatHistory as any,
-      undefined,
+      faultStore as any,
       structuredMemoryStore as any,
     );
 
@@ -378,6 +741,16 @@ export class ClawtiEngine {
     const pipelineStart = Date.now();
     const result = await pipeline.run(event, hooks);
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
+
+    const traceRecord = result.trace_id
+      ? new TraceWriter(workspacePath).getById(result.trace_id)
+      : null;
+    await persistClawtiObservability({
+      workspaceKey,
+      traceId: result.trace_id ?? null,
+      metrics: result.metrics ?? null,
+      traceRecord,
+    });
 
     // 10. Ingest update_memory actions from pipeline results
     ingestUpdateMemoryActions(structuredMemoryStore, result.actions, event.timestamp);
@@ -414,12 +787,34 @@ export class ClawtiEngine {
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
 
+    const proposedSessionId = chatHistory.getOrCreateSession(
+      previousLastInteraction,
+      config.session_timeout_hours,
+    );
+    const assistantTimestamp = new Date().toISOString();
+    let persistedSessionId = proposedSessionId;
+    if (userId) {
+      persistedSessionId = await this.persistChatTurn({
+        workspaceKey,
+        userId,
+        sessionId: proposedSessionId,
+        sessionTimeoutHours: config.session_timeout_hours,
+        userMessage: event.content,
+        userTimestamp: event.timestamp,
+        assistantMessage: result.reply ?? null,
+        assistantTimestamp,
+        assistantModel: config.system2_model,
+        inputTokens: result.metrics?.token_usage?.s2_in ?? null,
+        outputTokens: result.metrics?.token_usage?.s2_out ?? null,
+        traceId: result.trace_id ?? null,
+      });
+    }
     const cachedHistoryMessages = chatHistory.getCachedMessages(workspaceKey);
     const nextHistory = [
       ...cachedHistoryMessages,
       {
         id: cachedHistoryMessages.length,
-        session_id: workspaceKey,
+        session_id: persistedSessionId,
         role: 'user',
         content: event.content,
         timestamp: event.timestamp,
@@ -428,18 +823,545 @@ export class ClawtiEngine {
     if (result.reply) {
       nextHistory.push({
         id: nextHistory.length,
-        session_id: workspaceKey,
+        session_id: persistedSessionId,
         role: 'assistant',
         content: result.reply,
-        timestamp: new Date().toISOString(),
+        timestamp: assistantTimestamp,
       });
     }
+
     this.chatHistoryCache.set(historyCacheKey, {
       data: nextHistory.slice(-50),
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
 
     return result;
+  }
+
+  async getBehaviorRuntimeState(input: {
+    workspace_key: string;
+    character_id: string;
+    user_id: string;
+    session_id: string;
+    domain_profile: DomainProfile;
+  }): Promise<RuntimeState> {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const store = this.createBehaviorRuntimeStore({
+          workspaceKey: input.workspace_key,
+          workspacePath,
+          characterId: input.character_id,
+        });
+        return store.getOrCreateState(
+          this.resolveBehaviorIdentity({
+            workspaceKey: input.workspace_key,
+            characterId: input.character_id,
+            userId: input.user_id,
+            sessionId: input.session_id,
+            domainProfile: input.domain_profile,
+          }),
+        );
+      },
+    );
+  }
+
+  async listChatSessions(input: {
+    workspace_key: string;
+    user_id: string;
+    limit?: number;
+  }): Promise<Array<{
+    session_id: string;
+    last_message: string;
+    message_count: number;
+  }>> {
+    const limit = Number.isFinite(input.limit) && (input.limit ?? 0) > 0
+      ? Math.trunc(input.limit!)
+      : 20;
+    const rows = await clawtiQuery<{
+      session_id: string;
+      last_message: string;
+      message_count: string | number;
+    }>(
+      `SELECT c.id::text AS session_id,
+              MAX(m.created_at)::text AS last_message,
+              COUNT(m.id)::int AS message_count
+       FROM clawti.vibe_conversation c
+       JOIN clawti.vibe_agent a ON a.id = c.agent_id
+       JOIN clawti.vibe_message m ON m.conversation_id = c.id
+       WHERE a.workspace_key = $1
+         AND c.user_id = $2
+         AND c.status = 'active'
+       GROUP BY c.id
+       ORDER BY MAX(m.created_at) DESC
+       LIMIT $3`,
+      [input.workspace_key, input.user_id, limit],
+    );
+
+    return rows.map((row) => ({
+      session_id: row.session_id,
+      last_message: row.last_message,
+      message_count: Number(row.message_count) || 0,
+    }));
+  }
+
+  async getChatHistory(input: {
+    workspace_key: string;
+    user_id: string;
+    session_id?: string;
+    limit?: number;
+  }): Promise<ChatMessage[]> {
+    const limit = Number.isFinite(input.limit) && (input.limit ?? 0) > 0
+      ? Math.trunc(input.limit!)
+      : 50;
+    const sessionId = input.session_id?.trim();
+    const sessionClause = sessionId ? 'AND c.id = $4' : '';
+    const params: unknown[] = sessionId
+      ? [input.workspace_key, input.user_id, limit, sessionId]
+      : [input.workspace_key, input.user_id, limit];
+
+    const rows = await clawtiQuery<{
+      message_id: string;
+      session_id: string;
+      role: string;
+      content: string;
+      created_at: string;
+    }>(
+      `SELECT m.id::text AS message_id,
+              c.id::text AS session_id,
+              m.role,
+              m.content,
+              m.created_at::text AS created_at
+       FROM clawti.vibe_message m
+       JOIN clawti.vibe_conversation c ON c.id = m.conversation_id
+       JOIN clawti.vibe_agent a ON a.id = c.agent_id
+       WHERE a.workspace_key = $1
+         AND c.user_id = $2
+         AND c.status = 'active'
+         ${sessionClause}
+       ORDER BY m.created_at DESC,
+                CASE WHEN m.role = 'assistant' THEN 0 ELSE 1 END ASC
+       LIMIT $3`,
+      params,
+    );
+
+    return rows.reverse().map((row, index) => ({
+      id: index,
+      session_id: row.session_id,
+      role: row.role,
+      content: row.content,
+      timestamp: row.created_at,
+    }));
+  }
+
+  async getDebugStateSnapshot(input: {
+    workspace_key: string;
+    user_id: string;
+  }): Promise<{
+    emotion: EmotionSnapshot | null;
+    impulse: string | null;
+    wi_total: number;
+    card: unknown;
+    preset: unknown;
+    session: { session_id: string; last_message: string; message_count: number } | null;
+  }> {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const emotionStore = new ClawtiEmotionStatePgStoreAsync();
+        const wiStore = new ClawtiWIStorePgSync(input.workspace_key);
+        await Promise.all([
+          emotionStore.preload(input.workspace_key),
+          wiStore.preload(),
+        ]);
+
+        let card: unknown = null;
+        try {
+          card = JSON.parse(
+            fs.readFileSync(path.join(workspacePath, 'internal', 'card-data.json'), 'utf-8'),
+          );
+        } catch {
+          card = null;
+        }
+
+        let impulse: string | null = null;
+        try {
+          impulse = fs.readFileSync(path.join(workspacePath, 'IMPULSE.md'), 'utf-8');
+        } catch {
+          impulse = null;
+        }
+
+        const sessions = await this.listChatSessions({
+          workspace_key: input.workspace_key,
+          user_id: input.user_id,
+          limit: 1,
+        });
+
+        return {
+          emotion: emotionStore.read(input.workspace_key) ?? null,
+          impulse,
+          wi_total: wiStore.getAllEntries().length,
+          card,
+          preset: null,
+          session: sessions[0] ?? null,
+        };
+      },
+    );
+  }
+
+  async getFaultInjectionState(input: {
+    workspace_key: string;
+  }): Promise<FaultInjectionState> {
+    return this.workspaceQueue.run(input.workspace_key, async () => {
+      const store = await this.loadFaultStore(input.workspace_key);
+      return store.get();
+    });
+  }
+
+  async setFaultInjectionState(input: {
+    workspace_key: string;
+    reset?: boolean;
+    patch?: Partial<FaultInjectionState>;
+  }): Promise<FaultInjectionState> {
+    return this.workspaceQueue.run(input.workspace_key, async () => {
+      const store = await this.loadFaultStore(input.workspace_key);
+      const state = input.reset
+        ? await store.reset()
+        : await store.set(input.patch ?? {});
+      this.setFaultCache(input.workspace_key, state);
+      return state;
+    });
+  }
+
+  async applyFaultPreset(input: {
+    workspace_key: string;
+    preset: FaultPreset;
+  }): Promise<FaultInjectionState> {
+    return this.workspaceQueue.run(input.workspace_key, async () => {
+      const store = await this.loadFaultStore(input.workspace_key);
+      const state = input.preset.id === 'normal'
+        ? await store.reset()
+        : await store.replace({
+            ...DEFAULT_FAULTS,
+            ...input.preset.patch,
+          });
+      this.setFaultCache(input.workspace_key, state);
+      return state;
+    });
+  }
+
+  async getReplyTestMode(input: {
+    workspace_key: string;
+  }): Promise<ReturnType<typeof buildReplyModePayload>> {
+    const faults = await this.getFaultInjectionState(input);
+    return buildReplyModePayload(faults);
+  }
+
+  async setReplyTestMode(input: {
+    workspace_key: string;
+    mode: ReplyTestMode;
+    canned_text?: string;
+  }): Promise<ReturnType<typeof buildReplyModePayload>> {
+    return this.workspaceQueue.run(input.workspace_key, async () => {
+      const store = await this.loadFaultStore(input.workspace_key);
+      const faults = await store.replace(
+        buildReplyModeFaultState(input.mode, input.canned_text),
+      );
+      this.setFaultCache(input.workspace_key, faults);
+      return buildReplyModePayload(faults);
+    });
+  }
+
+  async getStructuredMemorySnapshot(input: {
+    workspace_key: string;
+    fact_limit?: number;
+    episode_limit?: number;
+    affective_limit?: number;
+    commitment_limit?: number;
+    include_expired_facts?: boolean;
+    mark_episode_recalled?: boolean;
+    now_iso?: string;
+  }): Promise<StructuredMemorySnapshot> {
+    return this.withStructuredMemoryStore(
+      input.workspace_key,
+      (store) => store.getStructuredSnapshot({
+        factLimit: input.fact_limit,
+        episodeLimit: input.episode_limit,
+        affectiveLimit: input.affective_limit,
+        commitmentLimit: input.commitment_limit,
+        includeExpiredFacts: input.include_expired_facts,
+        markEpisodeRecalled: input.mark_episode_recalled,
+        nowIso: input.now_iso,
+      }),
+    );
+  }
+
+  async getStructuredMemoryPersistStats(input: {
+    workspace_key: string;
+  }) {
+    return this.withStructuredMemoryStore(
+      input.workspace_key,
+      (store) => store.getPersistStats(),
+    );
+  }
+
+  async resetStructuredMemoryPersistStats(input: {
+    workspace_key: string;
+  }) {
+    return this.withStructuredMemoryStore(
+      input.workspace_key,
+      (store) => store.resetPersistStats(),
+    );
+  }
+
+  async listCommitments(input: {
+    workspace_key: string;
+    status?: CommitmentMemory['status'] | 'all';
+    limit?: number;
+  }) {
+    return this.withStructuredMemoryStore(
+      input.workspace_key,
+      (store) => store.listCommitments({
+        status: input.status,
+        limit: input.limit,
+      }),
+    );
+  }
+
+  async setCommitmentStatus(input: {
+    workspace_key: string;
+    id: number;
+    status: CommitmentMemory['status'];
+    completed_at?: string;
+  }): Promise<CommitmentMemory | null> {
+    return this.withStructuredMemoryStore(
+      input.workspace_key,
+      (store) => {
+        const updated = store.setCommitmentStatus(
+          input.id,
+          input.status,
+          input.completed_at,
+        );
+        if (!updated) return null;
+        return store.getCommitmentById(input.id);
+      },
+    );
+  }
+
+  async listMetrics(input: {
+    workspace_key: string;
+    limit?: number;
+  }) {
+    return listClawtiMetrics({
+      workspaceKey: input.workspace_key,
+      limit: input.limit,
+    });
+  }
+
+  async listTraces(input: {
+    workspace_key: string;
+    limit?: number;
+  }) {
+    return listClawtiTraces({
+      workspaceKey: input.workspace_key,
+      limit: input.limit,
+    });
+  }
+
+  async getTraceById(input: {
+    workspace_key: string;
+    trace_id: string;
+  }) {
+    return getClawtiTraceById({
+      workspaceKey: input.workspace_key,
+      traceId: input.trace_id,
+    });
+  }
+
+  async getBehaviorRuntimeControlPlaneDebug(input: {
+    workspace_key: string;
+    character_id: string;
+    user_id: string;
+    session_id: string;
+    domain_profile: DomainProfile;
+  }) {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const identity = this.resolveBehaviorIdentity({
+          workspaceKey: input.workspace_key,
+          characterId: input.character_id,
+          userId: input.user_id,
+          sessionId: input.session_id,
+          domainProfile: input.domain_profile,
+        });
+
+        const resolved = await resolveWorkspaceBackedControlPlaneArtifacts({
+          identity,
+          workspace_path: workspacePath,
+          package_class: 'standard_character',
+          resolveActivationInputs: async () => ({
+            relationship_seed: 'safe_default',
+            boundary_profile: 'safe_default',
+          }),
+        });
+
+        return buildControlPlaneDebugSummaryFromBootstrap({
+          bootstrap_source: resolved.bootstrap_source,
+          activation_readiness: resolved.pkg.activation_state,
+        });
+      },
+    );
+  }
+
+  async saveBehaviorRuntimeState(input: {
+    workspace_key: string;
+    character_id: string;
+    state: RuntimeState;
+  }): Promise<void> {
+    await this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const store = this.createBehaviorRuntimeStore({
+          workspaceKey: input.workspace_key,
+          workspacePath,
+          characterId: input.character_id,
+        });
+        await store.saveState(input.state);
+      },
+    );
+  }
+
+  async runBehaviorPublicLifeBridge(
+    input: BehaviorPublicLifeBridgeInput & { workspace_key: string },
+  ) {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const runtimeStore = this.createBehaviorRuntimeStore({
+          workspaceKey: input.workspace_key,
+          workspacePath,
+          characterId: input.character_id,
+        });
+        const publicLifeStore = createPgPublicLifeStore({
+          workspaceKey: input.workspace_key,
+        });
+        return runBehaviorPublicLifeBridgeImpl({
+          runtimeStore,
+          publicLifeStore,
+          payload: {
+            tenant_id: input.workspace_key,
+            character_id: input.character_id,
+            user_id: input.user_id,
+            session_id: input.session_id,
+            domain_profile: input.domain_profile,
+            event: input.event,
+            s1_output: input.s1_output,
+          },
+        });
+      },
+    );
+  }
+
+  async getPlazaReadModel(input: {
+    workspace_key: string;
+    character_id: string;
+    user_id: string;
+  }) {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async () => buildPlazaReadModelFromStore({
+        store: createPgPublicLifeStore({
+          workspaceKey: input.workspace_key,
+        }),
+        character_id: input.character_id,
+        user_id: input.user_id,
+      }),
+    );
+  }
+
+  async getPublicProfile(input: {
+    workspace_key: string;
+    character_id: string;
+    user_id?: string;
+  }) {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const profile = await this.buildPublicProfile({
+          workspaceKey: input.workspace_key,
+          workspacePath,
+          characterId: input.character_id,
+        });
+        if (!input.user_id) {
+          return profile;
+        }
+
+        const publicLifeStore = createPgPublicLifeStore({
+          workspaceKey: input.workspace_key,
+        });
+        return {
+          ...profile,
+          public_presence_summary: await buildPublicPresenceSummaryFromStore({
+            store: publicLifeStore,
+            character_id: input.character_id,
+            user_id: input.user_id,
+          }),
+          public_shadow: profile.public_shadow
+            ? await attachLatestAnchorToPublicShadow({
+                shadow: profile.public_shadow,
+                store: publicLifeStore,
+                character_id: input.character_id,
+                user_id: input.user_id,
+              })
+            : undefined,
+        };
+      },
+    );
+  }
+
+  async getPublicProfileControlPlaneDebug(input: {
+    workspace_key: string;
+    character_id: string;
+  }) {
+    return this.withWorkspaceLease(
+      input.workspace_key,
+      async (workspacePath) => {
+        const bootstrap = resolvePublicProfileBootstrapSource({
+          workspace_path: workspacePath,
+          tenant_id: input.workspace_key,
+          character_id: input.character_id,
+          public_profile_package_class: this.baseConfig.public_profile_package_class,
+          public_profile_domain_profile: this.baseConfig.public_profile_domain_profile,
+          public_profile_external_agent_identity:
+            this.baseConfig.public_profile_external_agent_identity,
+        });
+
+        const pkg = compileWorkspaceToCharacterPackage({
+          workspace_path: bootstrap.package_source.workspace_path,
+          tenant_id: bootstrap.package_source.tenant_id,
+          character_id: bootstrap.package_source.character_id,
+          source_id: bootstrap.package_source.source_id,
+          package_class: bootstrap.package_source.package_class,
+          policy_runtime_domain_profile:
+            bootstrap.policy_resolution.runtime_domain_profile,
+          external_agent_identity:
+            bootstrap.package_source.external_agent_identity,
+        });
+        pkg.character_kernel.relationship_seed =
+          bootstrap.activation_inputs.relationship_seed;
+        pkg.boundary_and_risk.boundary_profile =
+          bootstrap.activation_inputs.boundary_profile;
+        pkg.boundary_and_risk.runtime_domain_profile =
+          bootstrap.policy_resolution.runtime_domain_profile;
+        const ready = applyActivationReadiness(pkg);
+
+        return buildControlPlaneDebugSummaryFromBootstrap({
+          bootstrap_source: bootstrap,
+          activation_readiness: ready.activation_state,
+        });
+      },
+    );
   }
 
   /**

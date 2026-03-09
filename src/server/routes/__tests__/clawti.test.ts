@@ -29,6 +29,7 @@ describe('clawti routes contract', () => {
     const app = createApp(async () => ({ reply: '', decision: 'hesitate' }));
     const res = await app.request('http://local/clawti/health');
     expect(res.status).toBe(200);
+    expect(res.headers.get('x-deprecated')).toBe('Use /soulvai2/* instead');
     await expect(res.json()).resolves.toEqual({ status: 'ok', mode: 'clawti-pg' });
   });
 
@@ -61,6 +62,7 @@ describe('clawti routes contract', () => {
 
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(200);
+    expect(res.headers.get('x-deprecated')).toBe('Use /soulvai2/* instead');
     expect(body.reply).toBe('hello');
     expect(body.trace_id).toBe('trace-1');
     expect(body.decision).toBe('reply');

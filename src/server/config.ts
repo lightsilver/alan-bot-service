@@ -37,7 +37,8 @@ function envS2DegradeStyle(): 'legacy' | 'kaomoji' {
 }
 
 function resolveWorkspacePath(): string {
-  const fromEnv = process.env.ALAN_WORKSPACE?.trim();
+  const fromEnv = process.env.ALAN_WORKSPACE_ROOT?.trim()
+    || process.env.ALAN_WORKSPACE?.trim();
   if (fromEnv) return fromEnv;
 
   const dockerDefault = '/home/node/.openclaw/workspace';
