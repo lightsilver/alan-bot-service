@@ -157,15 +157,23 @@ const STATIC_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_STATIC_CACHE_TTL_MS', 15 * 60
 const RUNTIME_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_RUNTIME_CACHE_TTL_MS', 3 * 60 * 1000);
 
 function attachPgClientErrorGuard(
-  client: { on: (event: 'error', listener: (err: Error) => void) => void; off: (event: 'error', listener: (err: Error) => void) => void },
+  client: Partial<{
+    on: (event: 'error', listener: (err: Error) => void) => void;
+    off: (event: 'error', listener: (err: Error) => void) => void;
+  }>,
   label: string,
 ): () => void {
   const onError = (err: Error) => {
     console.warn(`[clawti-pg] client error on ${label}: ${err.message}`);
   };
-  client.on('error', onError);
+  if (typeof client.on !== 'function' || typeof client.off !== 'function') {
+    return () => undefined;
+  }
+  const on = client.on.bind(client);
+  const off = client.off.bind(client);
+  on('error', onError);
   return () => {
-    client.off('error', onError);
+    off('error', onError);
   };
 }
 
