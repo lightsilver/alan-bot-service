@@ -81,6 +81,49 @@ import {
   beginDeliveryAttempt,
   commitDeliveryAttempt,
 } from '../../behavior/delivery/commit.js';
+import {
+  resolveGoalUserId,
+  GoalRuntimeStore as FileGoalRuntimeStore,
+  type GoalAuditQuery,
+  type GoalConfig,
+  type GoalSwapResult,
+  type GoalUserState,
+} from '../../goals/runtime.js';
+import {
+  type ProactiveEvaluateInput,
+  type ProactiveEvaluateResult,
+  type ProactivePolicyTemplate,
+  type ProactivePolicyAuditEntry,
+  type ProactiveRuntimePolicy,
+} from '../../server/engine.js';
+import type { ProactiveMessage, ProactiveStatus } from '../../server/routes/proactive.js';
+import {
+  enqueueClawtiProactiveMessage,
+  evaluateClawtiProactiveNow,
+  getClawtiProactivePolicy,
+  getClawtiProactivePolicyAudit,
+  getClawtiProactivePolicyInfo,
+  getClawtiProactiveRuntimeState,
+  getClawtiProactiveStatus,
+  listClawtiProactiveMessages,
+  listClawtiProactivePolicyTemplates,
+  markClawtiProactiveRead,
+  muteClawtiProactiveMessage,
+  resetClawtiProactivePolicy,
+  setClawtiProactiveTyping,
+  updateClawtiProactivePolicy,
+  applyClawtiProactivePolicyTemplate,
+} from './proactive-pg.js';
+import type { ProactiveRuntimeState as PgProactiveRuntimeState } from './proactive-pg.js';
+import {
+  flushGoalWorkspace,
+  goalConfigPath,
+  hydrateGoalWorkspace,
+  readGoalConfigFromFile,
+  saveGoalConfig,
+  validateGoalConfig,
+  withPgBackedGoalRuntimeStore,
+} from './goals-pg.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -367,6 +410,16 @@ export class ClawtiEngine {
     };
   }
 
+  private goalScope(input: {
+    workspaceKey: string;
+    workspacePath: string;
+  }) {
+    return {
+      workspaceKey: input.workspaceKey,
+      workspacePath: input.workspacePath,
+    };
+  }
+
   private createBehaviorRuntimeStore(input: {
     workspaceKey: string;
     workspacePath: string;
@@ -581,6 +634,19 @@ export class ClawtiEngine {
         this.baseConfig.character_language,
       ),
     };
+    const resolvedGoalUserId = runContext.userId?.trim()
+      || resolveGoalUserId(event.metadata);
+    const goalScope = this.goalScope({ workspaceKey, workspacePath });
+    let goalStore: FileGoalRuntimeStore | null = null;
+    let goalStateBefore: Awaited<ReturnType<FileGoalRuntimeStore['getActiveProactiveInfluence']>> | null = null;
+    if (resolvedGoalUserId) {
+      await hydrateGoalWorkspace(goalScope);
+      goalStore = new FileGoalRuntimeStore(workspacePath);
+      goalStateBefore = goalStore.getActiveProactiveInfluence(
+        resolvedGoalUserId,
+        config.character_language ?? 'en',
+      );
+    }
 
     // 3. Create PG stores (all using clawti schema)
     const emotionStore = new ClawtiEmotionStatePgStoreAsync();
@@ -790,6 +856,16 @@ export class ClawtiEngine {
       ...event,
       metadata: {
         ...(event.metadata ?? {}),
+        ...(goalStateBefore
+          ? {
+              goal_user_id: resolvedGoalUserId,
+              goal_primary: goalStateBefore.primary_goal_id,
+              goal_secondary: goalStateBefore.secondary_goal_id,
+              goal_source: goalStateBefore.source,
+              goal_primary_hint: goalStateBefore.primary_prompt_hint,
+              goal_secondary_hint: goalStateBefore.secondary_prompt_hint,
+            }
+          : {}),
         kernel_entry: kernelEntry,
       },
     };
@@ -931,20 +1007,28 @@ export class ClawtiEngine {
     const assistantTimestamp = new Date().toISOString();
     let persistedSessionId = proposedSessionId;
     if (runContext.userId) {
-      persistedSessionId = await this.persistChatTurn({
-        workspaceKey,
-        userId: runContext.userId,
-        sessionId: proposedSessionId,
-        sessionTimeoutHours: config.session_timeout_hours,
-        userMessage: enrichedEvent.content,
-        userTimestamp: enrichedEvent.timestamp,
-        assistantMessage: result.reply ?? null,
-        assistantTimestamp,
-        assistantModel: config.system2_model,
-        inputTokens: result.metrics?.token_usage?.s2_in ?? null,
-        outputTokens: result.metrics?.token_usage?.s2_out ?? null,
-        traceId: result.trace_id ?? null,
-      });
+      try {
+        persistedSessionId = await this.persistChatTurn({
+          workspaceKey,
+          userId: runContext.userId,
+          sessionId: proposedSessionId,
+          sessionTimeoutHours: config.session_timeout_hours,
+          userMessage: enrichedEvent.content,
+          userTimestamp: enrichedEvent.timestamp,
+          assistantMessage: result.reply ?? null,
+          assistantTimestamp,
+          assistantModel: config.system2_model,
+          inputTokens: result.metrics?.token_usage?.s2_in ?? null,
+          outputTokens: result.metrics?.token_usage?.s2_out ?? null,
+          traceId: result.trace_id ?? null,
+        });
+      } catch (error) {
+        console.warn(
+          `[clawti-engine] chat persistence skipped for workspace=${workspaceKey} user=${runContext.userId} session=${proposedSessionId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
     const cachedHistoryMessages = chatHistory.getCachedMessages(workspaceKey);
     const nextHistory = [
@@ -994,6 +1078,23 @@ export class ClawtiEngine {
         metrics: result.metrics ?? null,
         traceRecord: null,
       });
+    }
+
+    if (goalStore && resolvedGoalUserId) {
+      const goalUpdate = goalStore.applyEvent(resolvedGoalUserId, {
+        trigger: enrichedEvent.trigger,
+        timestamp: enrichedEvent.timestamp,
+        metadata: enrichedEvent.metadata,
+      });
+      result.goal_runtime = {
+        user_id: resolvedGoalUserId,
+        before: goalUpdate.before_active,
+        after: goalUpdate.active,
+        switched_to_baseline: goalUpdate.switched_to_baseline,
+        secondary_disabled: goalUpdate.secondary_disabled,
+        transition: goalUpdate.transition,
+      };
+      await flushGoalWorkspace(goalScope);
     }
 
     return result;
@@ -1307,6 +1408,300 @@ export class ClawtiEngine {
         return store.getCommitmentById(input.id);
       },
     );
+  }
+
+  async getGoalState(input: {
+    workspace_key: string;
+    user_id: string;
+  }): Promise<GoalUserState> {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) =>
+      withPgBackedGoalRuntimeStore(
+        this.goalScope({ workspaceKey: input.workspace_key, workspacePath }),
+        (store) => store.getUserState(input.user_id),
+      ));
+  }
+
+  async getGoalAudit(input: {
+    workspace_key: string;
+    user_id: string;
+    query?: GoalAuditQuery;
+  }) {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) =>
+      withPgBackedGoalRuntimeStore(
+        this.goalScope({ workspaceKey: input.workspace_key, workspacePath }),
+        (store) => store.getUserAudit(input.user_id, input.query),
+      ));
+  }
+
+  async setMissionGoals(input: {
+    workspace_key: string;
+    user_id: string;
+    mission: { primary_goal_id: string; secondary_goal_id?: string };
+  }): Promise<GoalUserState> {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) =>
+      withPgBackedGoalRuntimeStore(
+        this.goalScope({ workspaceKey: input.workspace_key, workspacePath }),
+        (store) => store.setMission(input.user_id, input.mission),
+      ));
+  }
+
+  async clearMissionGoals(input: {
+    workspace_key: string;
+    user_id: string;
+  }): Promise<GoalUserState> {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) =>
+      withPgBackedGoalRuntimeStore(
+        this.goalScope({ workspaceKey: input.workspace_key, workspacePath }),
+        (store) => store.clearMission(input.user_id),
+      ));
+  }
+
+  async swapMissionGoals(input: {
+    workspace_key: string;
+    user_id: string;
+  }): Promise<GoalSwapResult> {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) =>
+      withPgBackedGoalRuntimeStore(
+        this.goalScope({ workspaceKey: input.workspace_key, workspacePath }),
+        (store) => store.swapMissionGoals(input.user_id),
+      ));
+  }
+
+  async getGoalConfig(input: {
+    workspace_key: string;
+  }): Promise<{
+    path: string;
+    file_exists: boolean;
+    config: GoalConfig;
+  }> {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) => {
+      await hydrateGoalWorkspace(this.goalScope({
+        workspaceKey: input.workspace_key,
+        workspacePath,
+      }));
+      return {
+        path: goalConfigPath(workspacePath),
+        file_exists: true,
+        config: readGoalConfigFromFile(workspacePath),
+      };
+    });
+  }
+
+  async validateGoalConfig(input: {
+    raw: unknown;
+  }): Promise<{
+    config: GoalConfig;
+    warnings: string[];
+  }> {
+    return validateGoalConfig(input.raw);
+  }
+
+  async saveGoalConfig(input: {
+    workspace_key: string;
+    raw: unknown;
+  }): Promise<{
+    path: string;
+    file_exists: boolean;
+    config: GoalConfig;
+    warnings: string[];
+  }> {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) => {
+      const validated = validateGoalConfig(input.raw);
+      const scope = this.goalScope({
+        workspaceKey: input.workspace_key,
+        workspacePath,
+      });
+      await saveGoalConfig(scope, validated.config);
+      return {
+        path: goalConfigPath(workspacePath),
+        file_exists: true,
+        config: validated.config,
+        warnings: validated.warnings,
+      };
+    });
+  }
+
+  async getGoalInfluence(input: {
+    workspace_key: string;
+    user_id: string;
+    language?: 'zh' | 'en' | 'ja';
+  }) {
+    return this.withWorkspaceLease(input.workspace_key, async (workspacePath) =>
+      withPgBackedGoalRuntimeStore(
+        this.goalScope({ workspaceKey: input.workspace_key, workspacePath }),
+        (store) => store.getActiveProactiveInfluence(
+          input.user_id,
+          input.language ?? this.baseConfig.character_language ?? 'en',
+        ),
+      ));
+  }
+
+  async listProactiveMessages(input: {
+    workspace_key: string;
+    unread_only?: boolean;
+    limit?: number;
+  }): Promise<ProactiveMessage[]> {
+    return listClawtiProactiveMessages(input);
+  }
+
+  async getProactiveStatus(input: {
+    workspace_key: string;
+  }): Promise<ProactiveStatus> {
+    return getClawtiProactiveStatus(input);
+  }
+
+  async enqueueProactiveMessage(input: {
+    workspace_key: string;
+    message: Omit<ProactiveMessage, 'id' | 'createdAt' | 'isRead' | 'isMuted'>;
+  }): Promise<ProactiveMessage> {
+    return enqueueClawtiProactiveMessage(input);
+  }
+
+  async markProactiveMessageRead(input: {
+    workspace_key: string;
+    id: string;
+  }): Promise<boolean> {
+    return markClawtiProactiveRead(input);
+  }
+
+  async muteProactiveMessage(input: {
+    workspace_key: string;
+    id: string;
+  }): Promise<boolean> {
+    return muteClawtiProactiveMessage(input);
+  }
+
+  async setProactiveTyping(input: {
+    workspace_key: string;
+    typing: boolean;
+  }): Promise<void> {
+    await setClawtiProactiveTyping(input);
+  }
+
+  async getProactivePolicyInfo(input: {
+    workspace_key: string;
+  }) {
+    return getClawtiProactivePolicyInfo({
+      workspace_key: input.workspace_key,
+      config: this.baseConfig,
+    });
+  }
+
+  listProactivePolicyTemplates(): ProactivePolicyTemplate[] {
+    return listClawtiProactivePolicyTemplates();
+  }
+
+  async updateProactivePolicy(input: {
+    workspace_key: string;
+    patch: {
+      cooldown_hours_by_type?: Partial<Record<'emotion' | 'idle' | 'night_checkin' | 'commitment_due', number>>;
+      quiet_hours?: Partial<ProactiveRuntimePolicy['quiet_hours']>;
+    };
+    actor?: string;
+    reason?: string;
+  }): Promise<ProactiveRuntimePolicy> {
+    return updateClawtiProactivePolicy({
+      workspace_key: input.workspace_key,
+      config: this.baseConfig,
+      patch: input.patch,
+      actor: input.actor,
+      reason: input.reason,
+    });
+  }
+
+  async resetProactivePolicy(input: {
+    workspace_key: string;
+    actor?: string;
+    reason?: string;
+  }): Promise<ProactiveRuntimePolicy> {
+    return resetClawtiProactivePolicy({
+      workspace_key: input.workspace_key,
+      config: this.baseConfig,
+      actor: input.actor,
+      reason: input.reason,
+    });
+  }
+
+  async applyProactivePolicyTemplate(input: {
+    workspace_key: string;
+    template_id: string;
+    actor?: string;
+    reason?: string;
+  }): Promise<ProactiveRuntimePolicy | null> {
+    return applyClawtiProactivePolicyTemplate({
+      workspace_key: input.workspace_key,
+      config: this.baseConfig,
+      template_id: input.template_id,
+      actor: input.actor,
+      reason: input.reason,
+    });
+  }
+
+  async getProactivePolicyAudit(input: {
+    workspace_key: string;
+    limit?: number;
+  }): Promise<ProactivePolicyAuditEntry[]> {
+    return getClawtiProactivePolicyAudit(input);
+  }
+
+  async evaluateProactiveNow(input: {
+    workspace_key: string;
+    user_id: string;
+    request?: ProactiveEvaluateInput;
+  }): Promise<ProactiveEvaluateResult> {
+    const now = new Date(input.request?.now_iso ?? new Date().toISOString());
+    const nowIso = Number.isNaN(now.getTime())
+      ? new Date().toISOString()
+      : now.toISOString();
+    const runtimeState = await getClawtiProactiveRuntimeState(input.workspace_key);
+    const policy = await getClawtiProactivePolicy({
+      workspace_key: input.workspace_key,
+      config: this.baseConfig,
+    });
+    const goalInfluence = await this.getGoalInfluence({
+      workspace_key: input.workspace_key,
+      user_id: input.user_id,
+      language: this.baseConfig.character_language ?? 'en',
+    });
+    const emotionStore = new ClawtiEmotionStatePgStoreAsync();
+    await emotionStore.preload(input.workspace_key);
+    const emotion = emotionStore.read(input.workspace_key) ?? {
+      current: makeEmotionState(0.5),
+      baseline: makeEmotionState(0.5),
+      suppression: {
+        count: 0,
+        consecutive_hesitate: 0,
+        accumulated: 0,
+        last_suppress: null,
+      },
+      memory_pools: { attachment_pool: 0, stress_pool: 0 },
+      custom_state: {},
+      last_interaction: nowIso,
+      session_start: nowIso,
+    };
+    const dueCommitments = await this.withStructuredMemoryStore(
+      input.workspace_key,
+      (store) => store.getDueCommitmentsForReminder(nowIso, 5, 6).map((item) => ({
+        id: item.id,
+        content: item.content,
+        due_at: item.due_at,
+      })),
+    );
+
+    return evaluateClawtiProactiveNow({
+      config: this.baseConfig,
+      now: new Date(nowIso),
+      emotion,
+      goalInfluence,
+      policy,
+      runtimeState: runtimeState as PgProactiveRuntimeState,
+      request: {
+        ...input.request,
+        now_iso: nowIso,
+        goal_user_id: input.user_id,
+      },
+      dueCommitments,
+    });
   }
 
   async listMetrics(input: {

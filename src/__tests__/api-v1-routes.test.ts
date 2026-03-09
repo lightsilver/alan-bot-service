@@ -1272,6 +1272,329 @@ describe('api-v1 routes', () => {
     expect(payload.data.goal_context.user_id).toBe('user-get-1');
   });
 
+  it('routes proactive message and status APIs to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiListProactiveMessages = vi.fn().mockResolvedValue([
+      {
+        id: 'pg-msg-1',
+        characterId: 'char-a',
+        content: 'PG proactive',
+        createdAt: '2026-03-09T10:00:00.000Z',
+        isRead: false,
+        isMuted: false,
+      },
+    ]);
+    const clawtiGetProactiveStatus = vi.fn().mockResolvedValue({
+      isTyping: true,
+      lastMessageTime: '2026-03-09T10:00:00.000Z',
+      unreadCount: 1,
+    });
+    const clawtiMarkProactiveMessageRead = vi.fn().mockResolvedValue(true);
+    const clawtiMuteProactiveMessage = vi.fn().mockResolvedValue(true);
+    const clawtiEnqueueProactiveMessage = vi.fn().mockResolvedValue({
+      id: 'pg-msg-2',
+      characterId: 'char-a',
+      content: 'PG queued proactive',
+      createdAt: '2026-03-09T10:05:00.000Z',
+      isRead: false,
+      isMuted: false,
+      goalContext: {
+        userId: 'user-a',
+        source: 'mission',
+        primaryGoalId: 'user_delight',
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        listProactiveMessages: clawtiListProactiveMessages,
+        getProactiveStatus: clawtiGetProactiveStatus,
+        markProactiveMessageRead: clawtiMarkProactiveMessageRead,
+        muteProactiveMessage: clawtiMuteProactiveMessage,
+        enqueueProactiveMessage: clawtiEnqueueProactiveMessage,
+      } as any,
+    });
+
+    const listRes = await app.request(
+      'http://local/api/v1/proactive/messages?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2&unread=true&limit=5',
+    );
+    const statusRes = await app.request(
+      'http://local/api/v1/proactive/status?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const createRes = await app.request('http://local/api/v1/proactive/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        content: 'PG queued proactive',
+        goalContext: {
+          userId: 'user-a',
+          source: 'mission',
+          primaryGoalId: 'user_delight',
+        },
+      }),
+    });
+    const readRes = await app.request('http://local/api/v1/proactive/messages/pg-msg-1/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const muteRes = await app.request('http://local/api/v1/proactive/messages/pg-msg-1/mute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+
+    const listPayload = await listRes.json() as Envelope<{
+      messages: Array<{ id: string }>;
+      total: number;
+    }>;
+    const statusPayload = await statusRes.json() as Envelope<{
+      isTyping: boolean;
+      unreadCount: number;
+    }>;
+    const createPayload = await createRes.json() as Envelope<{
+      id: string;
+      goalContext?: { userId?: string };
+    }>;
+    const readPayload = await readRes.json() as Envelope<Record<string, never>>;
+    const mutePayload = await muteRes.json() as Envelope<Record<string, never>>;
+
+    expect(listRes.status).toBe(200);
+    expect(listPayload.ok).toBe(true);
+    expect(listPayload.data.messages[0]?.id).toBe('pg-msg-1');
+    expect(listPayload.data.total).toBe(1);
+    expect(clawtiListProactiveMessages).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      unread_only: true,
+      limit: 5,
+    });
+
+    expect(statusRes.status).toBe(200);
+    expect(statusPayload.ok).toBe(true);
+    expect(statusPayload.data.isTyping).toBe(true);
+    expect(statusPayload.data.unreadCount).toBe(1);
+    expect(clawtiGetProactiveStatus).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+    });
+
+    expect(createRes.status).toBe(201);
+    expect(createPayload.ok).toBe(true);
+    expect(createPayload.data.id).toBe('pg-msg-2');
+    expect(createPayload.data.goalContext?.userId).toBe('user-a');
+    expect(clawtiEnqueueProactiveMessage).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      message: expect.objectContaining({
+        characterId: 'char-a',
+        content: 'PG queued proactive',
+      }),
+    });
+
+    expect(readRes.status).toBe(200);
+    expect(readPayload.ok).toBe(true);
+    expect(clawtiMarkProactiveMessageRead).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      id: 'pg-msg-1',
+    });
+
+    expect(muteRes.status).toBe(200);
+    expect(mutePayload.ok).toBe(true);
+    expect(clawtiMuteProactiveMessage).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      id: 'pg-msg-1',
+    });
+  });
+
+  it('routes proactive policy and evaluation APIs to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetProactivePolicyInfo = vi.fn().mockResolvedValue({
+      path: 'pg://clawti.alan_proactive_policy/ws-1',
+      file_exists: true,
+      policy: {
+        template_id: 'companion_default',
+        cooldown_hours_by_type: { emotion: 4, idle: 8, night_checkin: 12, commitment_due: 2 },
+        quiet_hours: {
+          enabled: true,
+          start_hour: 23,
+          end_hour: 7,
+          urgent_confidence: 0.92,
+          allow_types: ['commitment_due'],
+        },
+      },
+    });
+    const clawtiUpdateProactivePolicy = vi.fn().mockResolvedValue({
+      template_id: 'companion_default',
+      cooldown_hours_by_type: { emotion: 3, idle: 8, night_checkin: 12, commitment_due: 2 },
+      quiet_hours: {
+        enabled: false,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+    });
+    const clawtiResetProactivePolicy = vi.fn().mockResolvedValue({
+      template_id: 'companion_default',
+      cooldown_hours_by_type: { emotion: 4, idle: 8, night_checkin: 12, commitment_due: 2 },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+    });
+    const clawtiApplyTemplate = vi.fn().mockResolvedValue({
+      template_id: 'quiet_mode',
+      cooldown_hours_by_type: { emotion: 6, idle: 12, night_checkin: 18, commitment_due: 4 },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 22,
+        end_hour: 8,
+        urgent_confidence: 0.97,
+        allow_types: ['commitment_due'],
+      },
+    });
+    const clawtiGetProactivePolicyAudit = vi.fn().mockResolvedValue([
+      { template_id: 'quiet_mode', actor: 'ops', reason: 'qa-check' },
+    ]);
+    const clawtiEvaluateProactiveNow = vi.fn().mockResolvedValue({
+      winner: { type: 'emotion', confidence: 0.82 },
+      candidates: [{ type: 'emotion', confidence: 0.82 }],
+      suppression_summary: { total_suppressed: 0 },
+      goal_context: { user_id: 'user-a' },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getProactivePolicyInfo: clawtiGetProactivePolicyInfo,
+        listProactivePolicyTemplates: () => [{ id: 'quiet_mode' }],
+        updateProactivePolicy: clawtiUpdateProactivePolicy,
+        resetProactivePolicy: clawtiResetProactivePolicy,
+        applyProactivePolicyTemplate: clawtiApplyTemplate,
+        getProactivePolicyAudit: clawtiGetProactivePolicyAudit,
+        evaluateProactiveNow: clawtiEvaluateProactiveNow,
+      } as any,
+    });
+
+    const getRes = await app.request(
+      'http://local/api/v1/proactive/policy?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const setRes = await app.request('http://local/api/v1/proactive/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        quiet_hours: { enabled: false },
+        actor: 'ops',
+        reason: 'qa-check',
+      }),
+    });
+    const resetRes = await app.request('http://local/api/v1/proactive/policy/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const templatesRes = await app.request(
+      'http://local/api/v1/proactive/policy/templates?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const applyRes = await app.request('http://local/api/v1/proactive/policy/templates/quiet_mode/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        actor: 'ops',
+        reason: 'qa-check',
+      }),
+    });
+    const auditRes = await app.request(
+      'http://local/api/v1/proactive/policy/audit?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2&limit=5',
+    );
+    const evalRes = await app.request('http://local/api/v1/proactive/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+
+    expect(getRes.status).toBe(200);
+    expect((await getRes.json() as Envelope<{ policy: { quiet_hours: { enabled: boolean } } }>).data.policy.quiet_hours.enabled).toBe(true);
+    expect(clawtiGetProactivePolicyInfo).toHaveBeenCalledWith({ workspace_key: 'ws-1' });
+
+    expect(setRes.status).toBe(200);
+    expect((await setRes.json() as Envelope<{ policy: { quiet_hours: { enabled: boolean } } }>).data.policy.quiet_hours.enabled).toBe(false);
+    expect(clawtiUpdateProactivePolicy).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      patch: { cooldown_hours_by_type: undefined, quiet_hours: { enabled: false } },
+      actor: 'ops',
+      reason: 'qa-check',
+    });
+
+    expect(resetRes.status).toBe(200);
+    expect((await resetRes.json() as Envelope<{ policy: { quiet_hours: { enabled: boolean } } }>).data.policy.quiet_hours.enabled).toBe(true);
+    expect(clawtiResetProactivePolicy).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      actor: undefined,
+      reason: undefined,
+    });
+
+    expect(templatesRes.status).toBe(200);
+    expect((await templatesRes.json() as Envelope<{ templates: Array<{ id: string }> }>).data.templates[0]?.id).toBe('quiet_mode');
+
+    expect(applyRes.status).toBe(200);
+    expect((await applyRes.json() as Envelope<{ template_id: string }>).data.template_id).toBe('quiet_mode');
+    expect(clawtiApplyTemplate).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      template_id: 'quiet_mode',
+      actor: 'ops',
+      reason: 'qa-check',
+    });
+
+    expect(auditRes.status).toBe(200);
+    expect((await auditRes.json() as Envelope<{ entries: Array<{ actor: string }> }>).data.entries[0]?.actor).toBe('ops');
+    expect(clawtiGetProactivePolicyAudit).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      limit: 5,
+    });
+
+    expect(evalRes.status).toBe(200);
+    expect((await evalRes.json() as Envelope<{ goal_context: { user_id: string } }>).data.goal_context.user_id).toBe('user-a');
+    expect(clawtiEvaluateProactiveNow).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      request: expect.objectContaining({
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+  });
+
   it('reloads memory extraction profile via api-v1 admin route', async () => {
     const app = createApiV1TestApp(engine);
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
@@ -2000,6 +2323,230 @@ describe('api-v1 routes', () => {
     ).toContain('feel understood');
   });
 
+  it('routes goal APIs to the clawti PG engine when PG scope is provided', async () => {
+    const goalState = {
+      active: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      mission: {
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      progress: {},
+      audit_log: [],
+      last_audit: { reason: 'mission_set' },
+    };
+    const clawtiGetGoalState = vi.fn().mockResolvedValue(goalState);
+    const clawtiGetGoalAudit = vi.fn().mockResolvedValue([
+      { reason: 'mission_set', user_id: 'user-a' },
+    ]);
+    const clawtiSetMissionGoals = vi.fn().mockResolvedValue(goalState);
+    const clawtiClearMissionGoals = vi.fn().mockResolvedValue({
+      ...goalState,
+      active: { source: 'baseline', primary_goal_id: 'school_crush' },
+      mission: undefined,
+      last_audit: { reason: 'mission_cleared' },
+    });
+    const clawtiSwapMissionGoals = vi.fn().mockResolvedValue({
+      swapped: true,
+      state: {
+        ...goalState,
+        active: {
+          source: 'mission',
+          primary_goal_id: 'upsell_gift',
+          secondary_goal_id: 'pet_bonding',
+        },
+      },
+      transition: { reason: 'mission_swapped' },
+    });
+    const clawtiGetGoalConfig = vi.fn().mockResolvedValue({
+      path: 'pg://clawti.alan_goal_config/ws-1',
+      file_exists: true,
+      config: {
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: { id: 'school_crush', enabled: true },
+        },
+      },
+    });
+    const clawtiSaveGoalConfig = vi.fn().mockResolvedValue({
+      path: 'pg://clawti.alan_goal_config/ws-1',
+      file_exists: true,
+      config: {
+        baseline: { primary_goal_id: 'user_delight' },
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+      warnings: ['normalized'],
+    });
+    const clawtiValidateGoalConfig = vi.fn().mockResolvedValue({
+      config: {
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'user_delight' },
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+      warnings: ['normalized'],
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getGoalState: clawtiGetGoalState,
+        getGoalAudit: clawtiGetGoalAudit,
+        setMissionGoals: clawtiSetMissionGoals,
+        clearMissionGoals: clawtiClearMissionGoals,
+        swapMissionGoals: clawtiSwapMissionGoals,
+        getGoalConfig: clawtiGetGoalConfig,
+        saveGoalConfig: clawtiSaveGoalConfig,
+        validateGoalConfig: clawtiValidateGoalConfig,
+      } as any,
+    });
+
+    const stateRes = await app.request(
+      'http://local/api/v1/goals/state?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const auditRes = await app.request(
+      'http://local/api/v1/goals/audit?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2&reason=mission_set&limit=5',
+    );
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    const swapRes = await app.request('http://local/api/v1/goals/mission/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const getConfigRes = await app.request(
+      'http://local/api/v1/goals/config?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const setConfigRes = await app.request('http://local/api/v1/goals/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        config: {
+          baseline: { primary_goal_id: 'user_delight' },
+          goals: {
+            user_delight: { id: 'user_delight', enabled: true },
+          },
+        },
+      }),
+    });
+    const validateConfigRes = await app.request('http://local/api/v1/goals/config/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        config: {
+          goals: {
+            user_delight: { id: 'user_delight', enabled: true },
+          },
+        },
+      }),
+    });
+
+    expect(stateRes.status).toBe(200);
+    expect((await stateRes.json() as Envelope<{ active: { primary_goal_id: string } }>).data.active.primary_goal_id).toBe('pet_bonding');
+    expect(clawtiGetGoalState).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(auditRes.status).toBe(200);
+    expect((await auditRes.json() as Envelope<{ count: number }>).data.count).toBe(1);
+    expect(clawtiGetGoalAudit).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      query: { limit: 5, reason: 'mission_set' },
+    });
+
+    expect(setRes.status).toBe(200);
+    expect((await setRes.json() as Envelope<{ active: { source: string } }>).data.active.source).toBe('mission');
+    expect(clawtiSetMissionGoals).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      mission: {
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+    });
+
+    expect(swapRes.status).toBe(200);
+    expect((await swapRes.json() as Envelope<{ swapped: boolean }>).data.swapped).toBe(true);
+    expect(clawtiSwapMissionGoals).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(clearRes.status).toBe(200);
+    expect((await clearRes.json() as Envelope<{ active: { source: string } }>).data.active.source).toBe('baseline');
+    expect(clawtiClearMissionGoals).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(getConfigRes.status).toBe(200);
+    expect((await getConfigRes.json() as Envelope<{ file_exists: boolean }>).data.file_exists).toBe(true);
+    expect(clawtiGetGoalConfig).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+    });
+
+    expect(setConfigRes.status).toBe(200);
+    expect((await setConfigRes.json() as Envelope<{ warnings: string[] }>).data.warnings[0]).toBe('normalized');
+    expect(clawtiSaveGoalConfig).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      raw: {
+        baseline: { primary_goal_id: 'user_delight' },
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+    });
+
+    expect(validateConfigRes.status).toBe(200);
+    expect((await validateConfigRes.json() as Envelope<{ warnings: string[] }>).data.warnings[0]).toBe('normalized');
+    expect(clawtiValidateGoalConfig).toHaveBeenCalledWith({
+      raw: {
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+    });
+  });
+
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
     const app = createApiV1TestApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);
@@ -2568,6 +3115,23 @@ describe('api-v1 routes', () => {
         event: { content: 'hello from pg export' },
       },
     ]);
+    const clawtiGetGoalState = vi.fn().mockResolvedValue({
+      active: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      mission: {
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      progress: {},
+      audit_log: [],
+      last_audit: { reason: 'mission_set' },
+    });
+    const clawtiGetGoalAudit = vi.fn().mockResolvedValue([
+      { reason: 'mission_set', user_id: 'ignored-goal-user' },
+    ]);
     const app = createApiV1TestApp(engine, undefined, {
       clawti: {
         getDebugStateSnapshot: vi.fn().mockResolvedValue({
@@ -2609,11 +3173,13 @@ describe('api-v1 routes', () => {
           force_decision: 'reply',
           force_reply_text: '[FaultPreset] forced canned reply',
         }),
+        getGoalState: clawtiGetGoalState,
+        getGoalAudit: clawtiGetGoalAudit,
       } as any,
     });
 
     const res = await app.request(
-      'http://local/api/v1/debug/export?workspace_key=ws-1&character_id=char-a&user_id=user-a&sessions_limit=1&messages_limit=1&goal_user_id=ignored-goal-user&goal_audit_reason=invalid_reason',
+      'http://local/api/v1/debug/export?workspace_key=ws-1&character_id=char-a&user_id=user-a&sessions_limit=1&messages_limit=1&goal_user_id=ignored-goal-user&goal_audit_reason=mission_set',
     );
     const payload = await res.json() as Envelope<{
       agent_id: string;
@@ -2630,8 +3196,8 @@ describe('api-v1 routes', () => {
         requested_user_id: string | null;
         requested_audit_reason: string | null;
         user_id: string | null;
-        active: unknown;
-        audit: Array<unknown>;
+        active: { primary_goal_id: string; secondary_goal_id?: string } | null;
+        audit: Array<{ reason: string; user_id: string }>;
         audit_count: number;
       };
     }>;
@@ -2646,16 +3212,28 @@ describe('api-v1 routes', () => {
     expect(payload.data.metrics[0]?.duration_ms).toBe(111);
     expect(payload.data.traces[0]?.trace_id).toBe('trace-pg-export');
     expect(payload.data.fault_injection.force_reply_text).toContain('FaultPreset');
-    expect(payload.data.goals.availability).toBe('alan_scope_only');
-    expect(payload.data.goals.source).toBe('not_applicable_in_pg_scope');
+    expect(payload.data.goals.availability).toBe('pg_scope');
+    expect(payload.data.goals.source).toBe('clawti_goal_runtime');
     expect(payload.data.goals.requested_user_id).toBe('ignored-goal-user');
-    expect(payload.data.goals.requested_audit_reason).toBe('invalid_reason');
-    expect(payload.data.goals.user_id).toBeNull();
-    expect(payload.data.goals.active).toBeNull();
-    expect(payload.data.goals.audit).toEqual([]);
-    expect(payload.data.goals.audit_count).toBe(0);
+    expect(payload.data.goals.requested_audit_reason).toBe('mission_set');
+    expect(payload.data.goals.user_id).toBe('ignored-goal-user');
+    expect(payload.data.goals.active?.primary_goal_id).toBe('pet_bonding');
+    expect(payload.data.goals.audit[0]?.reason).toBe('mission_set');
+    expect(payload.data.goals.audit_count).toBe(1);
     expect(clawtiListMetrics).toHaveBeenCalled();
     expect(clawtiListTraces).toHaveBeenCalled();
+    expect(clawtiGetGoalState).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'ignored-goal-user',
+    });
+    expect(clawtiGetGoalAudit).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'ignored-goal-user',
+      query: {
+        limit: 20,
+        reason: 'mission_set',
+      },
+    });
   });
 
   it('exports a PG-scoped debug bundle even when Alan debug_mode is disabled', async () => {
@@ -2688,6 +3266,16 @@ describe('api-v1 routes', () => {
             force_decision: null,
             force_reply_text: null,
           }),
+          getGoalState: vi.fn().mockResolvedValue({
+            active: {
+              source: 'baseline',
+              primary_goal_id: 'school_crush',
+            },
+            mission: undefined,
+            progress: {},
+            audit_log: [],
+          }),
+          getGoalAudit: vi.fn().mockResolvedValue([]),
         } as any,
       });
 
@@ -2706,7 +3294,7 @@ describe('api-v1 routes', () => {
       expect(payload.ok).toBe(true);
       expect(payload.data.agent_id).toBe('ws-1');
       expect(payload.data.debug_mode).toBe(false);
-      expect(payload.data.goals.availability).toBe('alan_scope_only');
+      expect(payload.data.goals.availability).toBe('pg_scope');
     } finally {
       nonDebugEngine.destroy();
     }

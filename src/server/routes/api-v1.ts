@@ -70,6 +70,14 @@ async function readPayload(res: Response): Promise<unknown> {
   }
 }
 
+async function readJsonBody<T>(req: Request): Promise<T | null> {
+  try {
+    return await req.clone().json() as T;
+  } catch {
+    return null;
+  }
+}
+
 async function wrapForward(c: {
   json: (obj: unknown, status?: number) => Response;
 }, res: Response): Promise<Response> {
@@ -143,6 +151,77 @@ type GoalMissionBody = {
 
 type GoalUserBody = {
   user_id?: string;
+};
+
+type ProactiveMessageBody = {
+  characterId?: string;
+  content?: string;
+  triggerReason?: string;
+  triggerType?: string;
+  triggerConfidence?: number;
+  triggerRank?: number;
+  triggerMetadata?: Record<string, unknown>;
+  goalContext?: {
+    userId: string;
+    source: 'baseline' | 'mission';
+    primaryGoalId: string;
+    secondaryGoalId?: string;
+    primaryPromptHint?: string;
+    secondaryPromptHint?: string;
+  };
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+};
+
+type ProactivePolicyBody = {
+  cooldown_hours_by_type?: Partial<Record<
+    'emotion' | 'idle' | 'night_checkin' | 'commitment_due',
+    number
+  >>;
+  quiet_hours?: {
+    enabled?: boolean;
+    start_hour?: number;
+    end_hour?: number;
+    urgent_confidence?: number;
+    allow_types?: Array<'emotion' | 'idle' | 'night_checkin' | 'commitment_due'>;
+  };
+  actor?: string;
+  reason?: string;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+};
+
+type ProactiveTemplateApplyBody = {
+  actor?: string;
+  reason?: string;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+};
+
+type ProactiveEvaluateBody = {
+  now_iso?: string;
+  local_hour?: number;
+  hours_since_last_interaction?: number;
+  goal_user_id?: string;
+  due_commitments?: Array<{
+    id: number;
+    content: string;
+    due_at: string | null;
+  }>;
+  emotion_override?: Partial<Record<
+    'joy' | 'sadness' | 'anger' | 'anxiety' | 'longing' | 'trust',
+    number
+  >>;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
 };
 
 type ReplyModeBody = {
@@ -483,7 +562,7 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/config', async (c) => {
-    const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+    const body = await readJsonBody<Record<string, unknown>>(c.req.raw);
     if (!body || typeof body !== 'object') {
       return c.json({
         ok: false,
@@ -773,7 +852,7 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/chat/messages', async (c) => {
-    const body = await c.req.json<ChatMessageBody>().catch(() => null);
+    const body = await readJsonBody<ChatMessageBody>(c.req.raw);
 
     if (!body?.message || body.message.trim().length === 0) {
       return c.json({
@@ -930,7 +1009,7 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/chat/messages/stream', async (c) => {
-    const body = await c.req.json<ChatMessageBody>().catch(() => null);
+    const body = await readJsonBody<ChatMessageBody>(c.req.raw);
 
     if (!body?.message || body.message.trim().length === 0) {
       return c.json({
@@ -1057,71 +1136,447 @@ export function apiV1Routes(
 
   // ---- Proactive ----
   app.get('/api/v1/proactive/messages', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const unreadOnly = c.req.query('unread') === 'true';
+        const limit = parseLimit(c.req.query('limit') ?? undefined, 50, 100);
+        const messages = await pgEngines.clawti!.listProactiveMessages({
+          workspace_key: clawtiScope.workspaceKey,
+          unread_only: unreadOnly,
+          limit,
+        });
+        return c.json({ ok: true, data: { messages, total: messages.length } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/messages failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const search = new URL(c.req.raw.url).search;
     const res = await forward(proactiveApp, `/proactive/messages${search}`, c, 'GET');
     return wrapForwardFlattenEnvelope(c, res);
   });
 
   app.get('/api/v1/proactive/status', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const status = await pgEngines.clawti!.getProactiveStatus({
+          workspace_key: clawtiScope.workspaceKey,
+        });
+        return c.json({ ok: true, data: status });
+      } catch (err) {
+        console.error('[api-v1] /proactive/status failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(proactiveApp, '/proactive/status', c, 'GET');
     return wrapForwardFlattenEnvelope(c, res);
   });
 
   app.post('/api/v1/proactive/messages/:id/read', async (c) => {
+    const body = (await readJsonBody<GoalUserBody>(c.req.raw)) ?? {} as GoalUserBody;
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: (body as any).workspace_key,
+        character_id: (body as any).character_id,
+        user_id: resolvedUserId,
+        product: (body as any).product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const ok = await pgEngines.clawti!.markProactiveMessageRead({
+          workspace_key: clawtiScope.workspaceKey,
+          id: c.req.param('id'),
+        });
+        if (!ok) {
+          return c.json({ ok: false, error: { code: 'NOT_FOUND', message: 'Message not found' } }, 404);
+        }
+        return c.json({ ok: true });
+      } catch (err) {
+        console.error('[api-v1] /proactive/messages/:id/read failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const id = c.req.param('id');
     const res = await forward(proactiveApp, `/proactive/messages/${id}/read`, c, 'POST');
     return wrapForwardFlattenEnvelope(c, res);
   });
 
   app.post('/api/v1/proactive/messages/:id/mute', async (c) => {
+    const body = (await readJsonBody<GoalUserBody>(c.req.raw)) ?? {} as GoalUserBody;
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: (body as any).workspace_key,
+        character_id: (body as any).character_id,
+        user_id: resolvedUserId,
+        product: (body as any).product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const ok = await pgEngines.clawti!.muteProactiveMessage({
+          workspace_key: clawtiScope.workspaceKey,
+          id: c.req.param('id'),
+        });
+        if (!ok) {
+          return c.json({ ok: false, error: { code: 'NOT_FOUND', message: 'Message not found' } }, 404);
+        }
+        return c.json({ ok: true });
+      } catch (err) {
+        console.error('[api-v1] /proactive/messages/:id/mute failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const id = c.req.param('id');
     const res = await forward(proactiveApp, `/proactive/messages/${id}/mute`, c, 'POST');
     return wrapForwardFlattenEnvelope(c, res);
   });
 
   app.post('/api/v1/proactive/messages', async (c) => {
+    const body = await readJsonBody<ProactiveMessageBody>(c.req.raw);
+    const resolvedUserId = resolveClientUserId(c.req.raw, body?.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: body?.workspace_key,
+        character_id: body?.character_id,
+        user_id: resolvedUserId,
+        product: body?.product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      if (!body?.content) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'content is required' } }, 400);
+      }
+      try {
+        const msg = await pgEngines.clawti!.enqueueProactiveMessage({
+          workspace_key: clawtiScope.workspaceKey,
+          message: {
+            characterId: body.characterId ?? clawtiScope.characterId,
+            content: body.content,
+            triggerReason: body.triggerReason,
+            triggerType: body.triggerType,
+            triggerConfidence: body.triggerConfidence,
+            triggerRank: body.triggerRank,
+            triggerMetadata: body.triggerMetadata,
+            goalContext: body.goalContext,
+          },
+        });
+        return c.json({ ok: true, data: msg }, 201);
+      } catch (err) {
+        console.error('[api-v1] /proactive/messages create failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(proactiveApp, '/proactive/messages', c, 'POST');
     return wrapForwardFlattenEnvelope(c, res);
   });
 
   app.get('/api/v1/proactive/policy', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const info = await pgEngines.clawti!.getProactivePolicyInfo({
+          workspace_key: clawtiScope.workspaceKey,
+        });
+        return c.json({ ok: true, data: { status: 'ok', ...info } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/policy failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/proactive/policy', c, 'GET');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/proactive/policy', async (c) => {
+    const body = await readJsonBody<ProactivePolicyBody>(c.req.raw);
+    const resolvedUserId = resolveClientUserId(c.req.raw, body?.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: body?.workspace_key,
+        character_id: body?.character_id,
+        user_id: resolvedUserId,
+        product: body?.product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      if (!body || (!body.cooldown_hours_by_type && !body.quiet_hours)) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'cooldown_hours_by_type or quiet_hours is required' } }, 400);
+      }
+      try {
+        const policy = await pgEngines.clawti!.updateProactivePolicy({
+          workspace_key: clawtiScope.workspaceKey,
+          patch: {
+            cooldown_hours_by_type: body.cooldown_hours_by_type,
+            quiet_hours: body.quiet_hours,
+          },
+          actor: body.actor,
+          reason: body.reason,
+        });
+        return c.json({ ok: true, data: { status: 'ok', policy } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/policy update failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/proactive/policy', c, 'POST');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/proactive/policy/reset', async (c) => {
+    const body = (await readJsonBody<ProactiveTemplateApplyBody>(c.req.raw)) ?? {} as ProactiveTemplateApplyBody;
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: body.workspace_key,
+        character_id: body.character_id,
+        user_id: resolvedUserId,
+        product: body.product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const policy = await pgEngines.clawti!.resetProactivePolicy({
+          workspace_key: clawtiScope.workspaceKey,
+          actor: body.actor,
+          reason: body.reason,
+        });
+        return c.json({ ok: true, data: { status: 'ok', policy } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/policy/reset failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/proactive/policy/reset', c, 'POST');
     return wrapForward(c, res);
   });
 
   app.get('/api/v1/proactive/policy/templates', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      return c.json({ ok: true, data: { status: 'ok', templates: pgEngines.clawti!.listProactivePolicyTemplates() } });
+    }
     const res = await forward(adminApp, '/admin/proactive/policy/templates', c, 'GET');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/proactive/policy/templates/:id/apply', async (c) => {
+    const body = (await readJsonBody<ProactiveTemplateApplyBody>(c.req.raw)) ?? {} as ProactiveTemplateApplyBody;
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: body.workspace_key,
+        character_id: body.character_id,
+        user_id: resolvedUserId,
+        product: body.product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const templateId = c.req.param('id');
+        const policy = await pgEngines.clawti!.applyProactivePolicyTemplate({
+          workspace_key: clawtiScope.workspaceKey,
+          template_id: templateId,
+          actor: body.actor,
+          reason: body.reason,
+        });
+        if (!policy) {
+          return c.json({ ok: false, error: { code: 'NOT_FOUND', message: 'template not found' } }, 404);
+        }
+        return c.json({ ok: true, data: { status: 'ok', template_id: templateId, policy } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/policy/templates/:id/apply failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const id = c.req.param('id');
     const res = await forward(adminApp, `/admin/proactive/policy/templates/${id}/apply`, c, 'POST');
     return wrapForward(c, res);
   });
 
   app.get('/api/v1/proactive/policy/audit', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const limit = parseLimit(c.req.query('limit') ?? undefined, 20, 200);
+        const entries = await pgEngines.clawti!.getProactivePolicyAudit({
+          workspace_key: clawtiScope.workspaceKey,
+          limit,
+        });
+        return c.json({ ok: true, data: { status: 'ok', entries, total: entries.length } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/policy/audit failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const search = new URL(c.req.raw.url).search;
     const res = await forward(adminApp, `/admin/proactive/policy/audit${search}`, c, 'GET');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/proactive/evaluate', async (c) => {
+    const body = (await readJsonBody<ProactiveEvaluateBody>(c.req.raw)) ?? {} as ProactiveEvaluateBody;
+    const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: body.workspace_key,
+        character_id: body.character_id,
+        user_id: resolvedUserId,
+        product: body.product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const result = await pgEngines.clawti!.evaluateProactiveNow({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: body.goal_user_id?.trim() || clawtiScope.userId,
+          request: body,
+        });
+        return c.json({ ok: true, data: { status: 'ok', ...result } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/evaluate failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/proactive/evaluate', c, 'POST');
     return wrapForward(c, res);
   });
 
   app.get('/api/v1/proactive/evaluate', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const request: ProactiveEvaluateBody = {
+          now_iso: c.req.query('now_iso') ?? undefined,
+          local_hour: c.req.query('local_hour') ? Number(c.req.query('local_hour')) : undefined,
+          hours_since_last_interaction: c.req.query('hours_since_last_interaction')
+            ? Number(c.req.query('hours_since_last_interaction'))
+            : undefined,
+          goal_user_id: c.req.query('goal_user_id') ?? undefined,
+          emotion_override: {
+            joy: c.req.query('emotion_joy') ? Number(c.req.query('emotion_joy')) : undefined,
+            sadness: c.req.query('emotion_sadness') ? Number(c.req.query('emotion_sadness')) : undefined,
+            anger: c.req.query('emotion_anger') ? Number(c.req.query('emotion_anger')) : undefined,
+            anxiety: c.req.query('emotion_anxiety') ? Number(c.req.query('emotion_anxiety')) : undefined,
+            longing: c.req.query('emotion_longing') ? Number(c.req.query('emotion_longing')) : undefined,
+            trust: c.req.query('emotion_trust') ? Number(c.req.query('emotion_trust')) : undefined,
+          },
+        };
+        const result = await pgEngines.clawti!.evaluateProactiveNow({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: request.goal_user_id?.trim() || clawtiScope.userId,
+          request,
+        });
+        return c.json({ ok: true, data: { status: 'ok', ...result } });
+      } catch (err) {
+        console.error('[api-v1] /proactive/evaluate GET failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const search = new URL(c.req.raw.url).search;
     const res = await forward(adminApp, `/admin/proactive/evaluate${search}`, c, 'GET');
     return wrapForward(c, res);
@@ -1132,6 +1587,30 @@ export function apiV1Routes(
     const reqUrl = new URL(c.req.raw.url);
     const queryUserId = reqUrl.searchParams.get('user_id') ?? undefined;
     const resolvedUserId = resolveClientUserId(c.req.raw, queryUserId);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: reqUrl.searchParams.get('workspace_key') ?? undefined,
+        character_id: reqUrl.searchParams.get('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: reqUrl.searchParams.get('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const state = await pgEngines.clawti!.getGoalState({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
+        });
+        return c.json({ ok: true, data: { status: 'ok', user_id: resolvedUserId ?? clawtiScope.userId, ...state } });
+      } catch (err) {
+        console.error('[api-v1] /goals/state failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const search = resolvedUserId
       ? `?user_id=${encodeURIComponent(resolvedUserId)}`
       : reqUrl.search;
@@ -1143,6 +1622,39 @@ export function apiV1Routes(
     const reqUrl = new URL(c.req.raw.url);
     const queryUserId = reqUrl.searchParams.get('user_id') ?? undefined;
     const resolvedUserId = resolveClientUserId(c.req.raw, queryUserId);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: reqUrl.searchParams.get('workspace_key') ?? undefined,
+        character_id: reqUrl.searchParams.get('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: reqUrl.searchParams.get('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      const reasonRaw = reqUrl.searchParams.get('reason')?.trim() ?? undefined;
+      if (reasonRaw && !isGoalAuditReason(reasonRaw)) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'reason is invalid' } }, 400);
+      }
+      try {
+        const limit = parseLimit(reqUrl.searchParams.get('limit') ?? undefined, 20, 200);
+        const audit = await pgEngines.clawti!.getGoalAudit({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
+          query: {
+            limit,
+            reason: reasonRaw as any,
+          },
+        });
+        return c.json({ ok: true, data: { status: 'ok', user_id: resolvedUserId ?? clawtiScope.userId, count: audit.length, audit } });
+      } catch (err) {
+        console.error('[api-v1] /goals/audit failed:', err);
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     if (resolvedUserId) {
       reqUrl.searchParams.set('user_id', resolvedUserId);
     }
@@ -1157,8 +1669,45 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/goals/mission', async (c) => {
-    const body = await c.req.json<GoalMissionBody>().catch(() => ({} as GoalMissionBody));
+    const body = (await readJsonBody<GoalMissionBody>(c.req.raw)) ?? {} as GoalMissionBody;
     const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: (body as any).workspace_key,
+        character_id: (body as any).character_id,
+        user_id: resolvedUserId,
+        product: (body as any).product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      if (!body.primary_goal_id?.trim()) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'primary_goal_id is required' } }, 400);
+      }
+      if (body.secondary_goal_id?.trim() && body.secondary_goal_id.trim() === body.primary_goal_id.trim()) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'secondary_goal_id must differ from primary_goal_id' } }, 400);
+      }
+      try {
+        const state = await pgEngines.clawti!.setMissionGoals({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
+          mission: {
+            primary_goal_id: body.primary_goal_id.trim(),
+            secondary_goal_id: body.secondary_goal_id?.trim() || undefined,
+          },
+        });
+        return c.json({ ok: true, data: { status: 'ok', user_id: resolvedUserId ?? clawtiScope.userId, ...state } });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        const isValidationError = message.includes('goal_id')
+          || message.includes('primary_goal_id')
+          || message.includes('secondary_goal_id');
+        return c.json({ ok: false, error: { code: isValidationError ? 'BAD_REQUEST' : 'ENGINE_ERROR', message } }, isValidationError ? 400 : 500);
+      }
+    }
     const requestBody: GoalMissionBody = {
       ...body,
       user_id: resolvedUserId,
@@ -1172,8 +1721,31 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/goals/mission/clear', async (c) => {
-    const body = await c.req.json<GoalUserBody>().catch(() => ({} as GoalUserBody));
+    const body = (await readJsonBody<GoalUserBody>(c.req.raw)) ?? {} as GoalUserBody;
     const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: (body as any).workspace_key,
+        character_id: (body as any).character_id,
+        user_id: resolvedUserId,
+        product: (body as any).product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const state = await pgEngines.clawti!.clearMissionGoals({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
+        });
+        return c.json({ ok: true, data: { status: 'ok', user_id: resolvedUserId ?? clawtiScope.userId, ...state } });
+      } catch (err) {
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await adminApp.request(new Request('http://internal/admin/goals/mission/clear', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1183,8 +1755,40 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/goals/mission/swap', async (c) => {
-    const body = await c.req.json<GoalUserBody>().catch(() => ({} as GoalUserBody));
+    const body = (await readJsonBody<GoalUserBody>(c.req.raw)) ?? {} as GoalUserBody;
     const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: (body as any).workspace_key,
+        character_id: (body as any).character_id,
+        user_id: resolvedUserId,
+        product: (body as any).product,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const result = await pgEngines.clawti!.swapMissionGoals({
+          workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
+        });
+        if (!result.swapped) {
+          return c.json({
+            ok: false,
+            error: { code: 'BAD_REQUEST', message: 'active mission with secondary_goal_id is required to swap' },
+          }, 400);
+        }
+        return c.json({
+          ok: true,
+          data: { status: 'ok', user_id: resolvedUserId ?? clawtiScope.userId, swapped: true, transition: result.transition, ...result.state },
+        });
+      } catch (err) {
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await adminApp.request(new Request('http://internal/admin/goals/mission/swap', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1194,16 +1798,104 @@ export function apiV1Routes(
   });
 
   app.get('/api/v1/goals/config', async (c) => {
+    const resolvedUserId = resolveClientUserId(c.req.raw, c.req.query('user_id') ?? undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: resolvedUserId,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const result = await pgEngines.clawti!.getGoalConfig({
+          workspace_key: clawtiScope.workspaceKey,
+        });
+        return c.json({ ok: true, data: { status: 'ok', ...result } });
+      } catch (err) {
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/goals/config', c, 'GET');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/goals/config', async (c) => {
+    const body = await readJsonBody<Record<string, unknown>>(c.req.raw);
+    const resolvedUserId = resolveClientUserId(c.req.raw, typeof body?.user_id === 'string' ? body.user_id : undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: typeof body?.workspace_key === 'string' ? body.workspace_key : undefined,
+        character_id: typeof body?.character_id === 'string' ? body.character_id : undefined,
+        user_id: resolvedUserId,
+        product: typeof body?.product === 'string' ? body.product : undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      if (!body) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'invalid JSON body' } }, 400);
+      }
+      try {
+        const rawConfig = typeof body.config !== 'undefined' ? body.config : body;
+        const result = await pgEngines.clawti!.saveGoalConfig({
+          workspace_key: clawtiScope.workspaceKey,
+          raw: rawConfig,
+        });
+        return c.json({ ok: true, data: { status: 'ok', ...result } });
+      } catch (err) {
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/goals/config', c, 'POST');
     return wrapForward(c, res);
   });
 
   app.post('/api/v1/goals/config/validate', async (c) => {
+    const body = await readJsonBody<Record<string, unknown>>(c.req.raw);
+    const resolvedUserId = resolveClientUserId(c.req.raw, typeof body?.user_id === 'string' ? body.user_id : undefined);
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: typeof body?.workspace_key === 'string' ? body.workspace_key : undefined,
+        character_id: typeof body?.character_id === 'string' ? body.character_id : undefined,
+        user_id: resolvedUserId,
+        product: typeof body?.product === 'string' ? body.product : undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({ ok: false, error: { code: clawtiScope.code, message: clawtiScope.message } }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      if (!body) {
+        return c.json({ ok: false, error: { code: 'BAD_REQUEST', message: 'invalid JSON body' } }, 400);
+      }
+      try {
+        const rawConfig = typeof body.config !== 'undefined' ? body.config : body;
+        const result = await pgEngines.clawti!.validateGoalConfig({
+          raw: rawConfig,
+        });
+        return c.json({
+          ok: true,
+          data: {
+            status: 'ok',
+            path: `pg://clawti.alan_goal_config/${clawtiScope.workspaceKey}`,
+            config: result.config,
+            warnings: result.warnings,
+          },
+        });
+      } catch (err) {
+        return c.json({ ok: false, error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) } }, 500);
+      }
+    }
     const res = await forward(adminApp, '/admin/goals/config/validate', c, 'POST');
     return wrapForward(c, res);
   });
@@ -1248,7 +1940,7 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/testing/reply-mode', async (c) => {
-    const body = await c.req.json<ReplyModeBody>().catch(() => null);
+    const body = await readJsonBody<ReplyModeBody>(c.req.raw);
     const clawtiScope = await resolveClawtiScope({
       body: {
         workspace_key: body?.workspace_key,
@@ -1466,12 +2158,12 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/memory/persist-stats/reset', async (c) => {
-    const body = await c.req.json<{
+    const body = await readJsonBody<{
       workspace_key?: string;
       character_id?: string;
       user_id?: string;
       product?: string;
-    }>().catch(() => null);
+    }>(c.req.raw);
     const clawtiScope = await resolveClawtiScope({
       body: {
         workspace_key: body?.workspace_key,
@@ -1522,12 +2214,12 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/memory/commitments/:id/status', async (c) => {
-    const body = await c.req.json<CommitmentStatusBody & {
+    const body = await readJsonBody<CommitmentStatusBody & {
       workspace_key?: string;
       character_id?: string;
       user_id?: string;
       product?: string;
-    }>().catch(() => null);
+    }>(c.req.raw);
     const clawtiScope = await resolveClawtiScope({
       body: {
         workspace_key: body?.workspace_key,
@@ -1612,7 +2304,7 @@ export function apiV1Routes(
 
   // ---- Debug ----
   app.post('/api/v1/debug/simulate', async (c) => {
-    const body = await c.req.json<DebugSimulateBody>().catch(() => null);
+    const body = await readJsonBody<DebugSimulateBody>(c.req.raw);
     if (!body?.content || body.content.trim().length === 0) {
       return c.json({
         ok: false,
@@ -1697,7 +2389,7 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/debug/behavior/public-life/simulate', async (c) => {
-    const body = await c.req.json<BehaviorPublicLifeSimulateBody>().catch(() => null);
+    const body = await readJsonBody<BehaviorPublicLifeSimulateBody>(c.req.raw);
 
     if (!body?.content || body.content.trim().length === 0) {
       return c.json({
@@ -2043,7 +2735,7 @@ export function apiV1Routes(
   });
 
   app.post('/api/v1/debug/faults', async (c) => {
-    const body = await c.req.json<FaultInjectionBody>().catch(() => null);
+    const body = await readJsonBody<FaultInjectionBody>(c.req.raw);
     const clawtiScope = await resolveClawtiScope({
       body: {
         workspace_key: body?.workspace_key,
@@ -2212,11 +2904,18 @@ export function apiV1Routes(
     if (clawtiScope.kind === 'clawti') {
       const sessionsLimit = parseLimit(c.req.query('sessions_limit') ?? undefined, 20, 200);
       const messagesLimit = parseLimit(c.req.query('messages_limit') ?? undefined, 200, 2000);
-      const requestedGoalUserId = c.req.query('goal_user_id')?.trim() || null;
+      const requestedGoalUserId = c.req.query('goal_user_id')?.trim() || clawtiScope.userId;
       const requestedGoalAuditReason = c.req.query('goal_audit_reason')?.trim() || null;
+      if (requestedGoalAuditReason && !isGoalAuditReason(requestedGoalAuditReason)) {
+        return c.json({
+          ok: false,
+          error: { code: 'BAD_REQUEST', message: 'goal_audit_reason is invalid' },
+        }, 400);
+      }
+      const goalAuditLimit = parseLimit(c.req.query('goal_audit_limit') ?? undefined, 20, 200);
 
       try {
-        const [snapshot, sessions, chatMessages, modelRegistry, metrics, traces, faultInjection] = await Promise.all([
+        const [snapshot, sessions, chatMessages, modelRegistry, metrics, traces, faultInjection, goalState, goalAudit] = await Promise.all([
           pgEngines.clawti!.getDebugStateSnapshot({
             workspace_key: clawtiScope.workspaceKey,
             user_id: clawtiScope.userId,
@@ -2242,6 +2941,18 @@ export function apiV1Routes(
           }),
           pgEngines.clawti!.getFaultInjectionState({
             workspace_key: clawtiScope.workspaceKey,
+          }),
+          pgEngines.clawti!.getGoalState({
+            workspace_key: clawtiScope.workspaceKey,
+            user_id: requestedGoalUserId,
+          }),
+          pgEngines.clawti!.getGoalAudit({
+            workspace_key: clawtiScope.workspaceKey,
+            user_id: requestedGoalUserId,
+            query: {
+              limit: goalAuditLimit,
+              reason: requestedGoalAuditReason as any,
+            },
           }),
         ]);
 
@@ -2283,17 +2994,17 @@ export function apiV1Routes(
               now: new Date().toISOString(),
             },
             goals: {
-              availability: 'alan_scope_only',
-              source: 'not_applicable_in_pg_scope',
               requested_user_id: requestedGoalUserId,
               requested_audit_reason: requestedGoalAuditReason,
-              user_id: null,
-              active: null,
-              mission: null,
-              progress: null,
-              last_audit: null,
-              audit: [],
-              audit_count: 0,
+              availability: 'pg_scope',
+              source: 'clawti_goal_runtime',
+              user_id: requestedGoalUserId,
+              active: goalState.active,
+              mission: goalState.mission,
+              progress: goalState.progress,
+              last_audit: goalState.last_audit ?? null,
+              audit: goalAudit,
+              audit_count: goalAudit.length,
             },
             state: {
               emotion: snapshot.emotion,
