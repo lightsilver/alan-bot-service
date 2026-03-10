@@ -110,7 +110,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     timestamp: string;
   };
   system1: System1Output;
-}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string }> {
+}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: { interaction_read: string; signal_repair: number; signal_boundary: number; delta_safety: number; delta_rupture_load: number; state_rupture_load: number } }> {
   const state = await input.runtimeStore.getOrCreateState({
     tenant_id: input.tenant_id,
     character_id: input.character_id,
@@ -143,6 +143,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   await input.runtimeStore.saveState(processed.next_state);
 
   const rule = resolveActRule({
+    state: processed.next_state,
     trigger: input.event.type,
     interpretation,
   });
@@ -150,6 +151,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     state: processed.next_state,
     trigger: input.event.type,
     interpretation,
+    preResolvedActType: rule.act_type,
   });
   const plan = applyLimitedEntryPlanOverrides(basePlan);
 
@@ -159,6 +161,14 @@ export async function runBehaviorKernelLimitedEntry(input: {
     behavior_stance: interpretation.behavior_hint.stance,
     rule_id: rule.id,
     rule_summary: rule.summary,
+    decision_basis: {
+      interaction_read: interpretation.event_interpretation.interaction_read,
+      signal_repair: interpretation.signals.repair,
+      signal_boundary: interpretation.signals.boundary,
+      delta_safety: interpretation.relationship_delta_hint.safety,
+      delta_rupture_load: interpretation.relationship_delta_hint.rupture_load,
+      state_rupture_load: processed.next_state.relationship_profile.rupture_load,
+    },
   };
 }
 
