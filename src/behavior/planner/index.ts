@@ -167,6 +167,91 @@ function buildRetellingPlan(): ReplyBehaviorPlan {
   };
 }
 
+
+
+
+function applyRepairToneAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState, interpretation: EventInterpretationOutput): ReplyBehaviorPlan {
+  if (plan.speech_act_blueprint.act_type !== 'repair_acknowledgement') return plan;
+  if (
+    state.relationship_profile.trust_score >= 85
+    && state.relationship_profile.familiarity_score >= 80
+    && state.relationship_profile.safety_score >= 80
+    && state.relationship_profile.attachment_score >= 70
+    && state.relationship_profile.rupture_load < 20
+    && (state.current_emotion_state.sparse_tags.hurt ?? 0) < 40
+    && state.temporal_context.interaction_momentum >= 20
+    && interpretation.event_interpretation.significance >= 0.3
+    && state.relationship_profile.rupture_load >= 8
+  ) {
+    return {
+      ...plan,
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'warm_reflective',
+      },
+    };
+  }
+  return plan;
+}
+
+function applyLowPressureToneAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState, interpretation: EventInterpretationOutput): ReplyBehaviorPlan {
+  if (plan.speech_act_blueprint.act_type !== 'low_pressure_checkin') return plan;
+  if (
+    state.relationship_profile.trust_score >= 85
+    && state.relationship_profile.familiarity_score >= 80
+    && state.relationship_profile.safety_score >= 80
+    && state.relationship_profile.attachment_score >= 70
+    && state.relationship_profile.initiative_habit >= 35
+    && state.temporal_context.interaction_momentum >= 30
+    && interpretation.event_interpretation.significance >= 0.3
+  ) {
+    return {
+      ...plan,
+      speech_act_blueprint: {
+        ...plan.speech_act_blueprint,
+        delivery_style: 'single',
+      },
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'warm_reflective',
+      },
+    };
+  }
+  return plan;
+}
+
+function applyRetellingHookAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState, hook: RetellingHook | null | undefined): ReplyBehaviorPlan {
+  if (!hook || hook.consumed || plan.speech_act_blueprint.act_type !== 'retelling_update') return plan;
+
+  if (
+    (hook.source_type === 'primary_encounter_return' || hook.retelling_pressure === 'high')
+    && state.relationship_profile.familiarity_score >= 70
+    && state.relationship_profile.safety_score >= 70
+    && state.relationship_profile.attachment_score >= 70
+    && state.temporal_context.interaction_momentum >= 25
+  ) {
+    return {
+      ...plan,
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'bright_return',
+      },
+    };
+  }
+
+  if (hook.source_type === 'ambient_return' && hook.retelling_pressure === 'low') {
+    return {
+      ...plan,
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'quiet_observational',
+      },
+    };
+  }
+
+  return plan;
+}
+
 function normalizeDelivery(
   replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length'],
   deliveryStyle: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'],
@@ -391,6 +476,16 @@ export const ACT_TYPE_RULES = [
         input.interpretation.relationship_delta_hint.rupture_load <= -2
         && input.interpretation.relationship_delta_hint.safety >= 4
       )
+      || (
+        input.interpretation.relationship_delta_hint.interaction_momentum >= 6
+        && input.interpretation.relationship_delta_hint.safety >= 4
+        && input.interpretation.relationship_delta_hint.rupture_load < 0
+      )
+      || (
+        input.state.relationship_profile.trust_score >= 85
+        && input.interpretation.relationship_delta_hint.safety >= 4
+        && input.interpretation.relationship_delta_hint.rupture_load < 0
+      )
     ),
   },
   {
@@ -511,6 +606,10 @@ export function planReplyBehavior(input: {
       },
     };
   }
+
+  plan = applyRepairToneAdjustments(plan, input.state, input.interpretation);
+  plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
+  plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
 
   return {
     ...plan,

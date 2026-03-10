@@ -116,6 +116,11 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
         { text: 'I wanted to leave you a small thought.', risk_tags: [] },
       ],
     },
+    retelling_update: {
+      bright_return: [
+        { text: 'I wanted to bring back something that stayed with me.', risk_tags: [] },
+      ],
+    },
     repair_acknowledgement: {
       restrained_hurt_with_relief: [
         { text: 'I hear you, but do not do that again.', risk_tags: ['accusation'] },
@@ -151,6 +156,10 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     low_pressure_checkin: {
       warm_reflective: '想留给你一个小小的念头。',
     },
+    retelling_update: {
+      bright_return: '想带回来一件还留在我心里的小事。',
+      quiet_observational: '刚刚有个小见闻，想带回来给你。',
+    },
     repair_acknowledgement: {
       warm_reflective: '我知道了，我在慢慢缓下来。',
     },
@@ -162,6 +171,10 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     low_pressure_checkin: {
       warm_reflective: 'I wanted to leave you a small thought.',
     },
+    retelling_update: {
+      bright_return: 'I wanted to bring back something that stayed with me.',
+      quiet_observational: 'I wanted to bring back a small thing I noticed.',
+    },
     repair_acknowledgement: {
       warm_reflective: 'I get it now. I am settling back down.',
     },
@@ -172,6 +185,10 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
   ja: {
     low_pressure_checkin: {
       warm_reflective: '小さな気持ちだけ、置いていきたかった。',
+    },
+    retelling_update: {
+      bright_return: 'まだ心に残っている小さなことを、持ち帰ってきた。',
+      quiet_observational: 'さっきの小さなことを、持ち帰ってきた。',
     },
     repair_acknowledgement: {
       warm_reflective: 'わかった。少しずつ落ち着いてる。',

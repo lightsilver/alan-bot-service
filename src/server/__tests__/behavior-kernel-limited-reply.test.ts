@@ -793,6 +793,41 @@ describe('enforceLimitedReply', () => {
   });
 
 
+  it('uses a brighter retelling fallback when the frame carries a primary/high return tone', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'bright_return',
+          must_include: ['share one meaningful recent thing'],
+          must_avoid: ['strong pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted to bring back something that stayed with me.');
+  });
+
+
   it('blocks a pure withdrawal passthrough when the content frame expects repair acknowledgement', () => {
     const result = enforceLimitedReply({
       reply: 'I saw it.',

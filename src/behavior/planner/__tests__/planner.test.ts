@@ -184,6 +184,60 @@ describe('resolveActType', () => {
   });
 
 
+
+  it('prefers repair_acknowledgement when trust remains high and safety is recovering even without explicit repair labels', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 86,
+          safety_score: 76,
+          rupture_load: 14,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'careful reconnection after strain',
+          significance: 0.48,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: -3, tags: { relief: 5 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -1, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 14, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+    expect(resolveActRuleId({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 86,
+          safety_score: 76,
+          rupture_load: 14,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'careful reconnection after strain',
+          significance: 0.48,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: -3, tags: { relief: 5 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -1, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 14, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('repair_signal_or_marked_hurt');
+  });
+
   it('prefers repair_acknowledgement when repair deltas are strong even if stance remains soft_approach', () => {
     const actType = resolveActType({
       state: makeBaseState(),
@@ -217,6 +271,44 @@ describe('resolveActType', () => {
         affect_delta_hint: { valence: 6, arousal: -6, tags: { relief: 8 } },
         relationship_delta_hint: { trust: 2, safety: 5, rupture_load: -2, interaction_momentum: 3, initiative_habit: 0 },
         behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('repair_signal_or_marked_hurt');
+  });
+
+
+  it('prefers repair_acknowledgement when momentum rebounds strongly even if rupture recovery is only partial', () => {
+    const actType = resolveActType({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle re-entry after some distance',
+          significance: 0.52,
+        },
+        signals: { warmth: 1, engagement: 2, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -1, interaction_momentum: 6, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 16, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+    expect(resolveActRuleId({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle re-entry after some distance',
+          significance: 0.52,
+        },
+        signals: { warmth: 1, engagement: 2, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+        relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -1, interaction_momentum: 6, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 16, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
       },
     })).toBe('repair_signal_or_marked_hurt');
   });
@@ -270,6 +362,47 @@ describe('resolveActType', () => {
     })).toBe('high_rupture_withdrawal');
   });
 
+
+
+  it('prioritizes a pending retelling hook over high rupture withdrawal pressure', () => {
+    const input = {
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 36,
+        },
+      },
+      trigger: 'user_message' as const,
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'guarded return after repeated strain',
+          significance: 0.62,
+        },
+        signals: { warmth: -1, engagement: -1, repair: 0, boundary: 2 },
+        affect_delta_hint: { valence: -6, arousal: 6, tags: { hurt: 8 } },
+        relationship_delta_hint: { trust: -1, safety: -2, rupture_load: 6, interaction_momentum: -2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+      retelling_hook: {
+        hook_id: 'retelling:dispatch:ella:high-rupture-priority',
+        dispatch_instance_id: 'dispatch:ella:high-rupture-priority',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        created_at: '2026-03-08T10:20:00.000Z',
+        source_type: 'social_echo_return' as const,
+        event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+        tellable_summary: 'met a stranger and exchanged a few words',
+        retelling_pressure: 'medium' as const,
+        consumed: false,
+      },
+    };
+
+    expect(resolveActType(input)).toBe('retelling_update');
+    expect(resolveActRuleId(input)).toBe('unconsumed_retelling_hook');
+  });
 
   it('returns to low_pressure_checkin once rupture load recovers below the withdrawal threshold', () => {
     const actType = resolveActType({
@@ -413,6 +546,202 @@ describe('resolveActType', () => {
     });
 
     expect(actType).toBe('low_pressure_checkin');
+  });
+
+
+  it('uses a warmer low-pressure tone when trust and familiarity are already high', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 88,
+        familiarity_score: 84,
+        safety_score: 82,
+        initiative_habit: 40,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'gentle reconnection',
+        significance: 0.4,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.content_strategy.emotional_tone).toBe('warm_reflective');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('single');
+  });
+
+
+
+  it('keeps low-pressure contact more tentative when attachment is not deep enough yet even in an otherwise established relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 54,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 88,
+        familiarity_score: 84,
+        safety_score: 82,
+        attachment_score: 52,
+        initiative_habit: 40,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'gentle reconnection',
+        significance: 0.4,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.content_strategy.emotional_tone).toBe('shy_but_warm');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
+  });
+
+  it('keeps low-pressure contact more tentative when initiative habit is still low even in a trusted relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 88,
+        familiarity_score: 84,
+        safety_score: 82,
+        initiative_habit: 12,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'gentle reconnection',
+        significance: 0.4,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.content_strategy.emotional_tone).toBe('shy_but_warm');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
+  });
+
+  it('keeps low-pressure contact more tentative when interaction momentum has cooled even in an otherwise established relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 12,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 88,
+        familiarity_score: 84,
+        safety_score: 82,
+        initiative_habit: 40,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'gentle reconnection',
+        significance: 0.4,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.content_strategy.emotional_tone).toBe('shy_but_warm');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
+  });
+
+  it('keeps low-pressure contact more tentative when the current turn significance is too low even in an otherwise established relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 54,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 88,
+        familiarity_score: 84,
+        safety_score: 82,
+        initiative_habit: 40,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'tiny check-in',
+        significance: 0.1,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.content_strategy.emotional_tone).toBe('shy_but_warm');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
   });
 
   it('returns low_pressure_checkin for proactive_authorized even without soft_approach stance', () => {
@@ -982,8 +1311,38 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.speech_act_blueprint.act_type).not.toBe('retelling_update');
   });
 
-  it('does not create await semantics when consuming a high-pressure retelling hook', () => {
+
+  it('does not let a consumed retelling hook keep influencing retelling tone adjustments', () => {
     const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ consumed: true, source_type: 'primary_encounter_return', retelling_pressure: 'high' }),
+      preResolvedActType: 'retelling_update',
+    });
+
+    expect(plan.content_strategy.emotional_tone).toBe('warm_reflective');
+  });
+
+  it('does not create await semantics when consuming a high-pressure retelling hook', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        attachment_score: 82,
+      },
+    };
     const interpretation: EventInterpretationOutput = {
       event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
       signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
@@ -1002,6 +1361,101 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.retelling_hook_consumed).toBe(true);
     expect(plan.await_contract_blueprint.expects_reply).toBe(false);
     expect(plan.interaction_constraints.question_count_max).toBeLessThanOrEqual(1);
+    expect(plan.content_strategy.emotional_tone).toBe('bright_return');
+  });
+
+
+  it('keeps a primary retelling more measured when familiarity and safety are not established yet', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 42,
+        safety_score: 55,
+        attachment_score: 82,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ retelling_pressure: 'high', source_type: 'primary_encounter_return' }),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(true);
+    expect(plan.content_strategy.emotional_tone).toBe('warm_reflective');
+  });
+
+
+
+  it('keeps a primary retelling more measured when relationship momentum has cooled even if depth is otherwise high', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 12,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        attachment_score: 82,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ retelling_pressure: 'high', source_type: 'primary_encounter_return' }),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(true);
+    expect(plan.content_strategy.emotional_tone).toBe('warm_reflective');
+  });
+
+  it('keeps a primary retelling more measured when attachment is still not deep enough', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        attachment_score: 58,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      retelling_hook: makeRetellingHook({ retelling_pressure: 'high', source_type: 'primary_encounter_return' }),
+    });
+
+    expect(plan.retelling_hook_consumed).toBe(true);
+    expect(plan.content_strategy.emotional_tone).toBe('warm_reflective');
   });
 
   it('keeps ambient return retelling understated rather than over-dramatized', () => {
@@ -1023,7 +1477,7 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.retelling_hook_consumed).toBe(true);
     expect(plan.interaction_constraints.max_emotional_intensity).toBeLessThanOrEqual(2);
-    expect(plan.content_strategy.emotional_tone).not.toContain('dramatic');
+    expect(plan.content_strategy.emotional_tone).toBe('quiet_observational');
     expect(plan.await_contract_blueprint.expects_reply).toBe(false);
   });
 
@@ -1100,6 +1554,283 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
     expect(plan.interaction_constraints.ending_shape).toBe('hard_close');
+  });
+
+
+  it('keeps repair acknowledgement more restrained when familiarity and safety are still low', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 28,
+        safety_score: 42,
+        trust_score: 46,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'careful repair opening',
+        significance: 0.55,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+      relationship_delta_hint: { trust: 1, safety: 4, rupture_load: -2, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 20, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('restrained_hurt_with_relief');
+  });
+
+
+  it('lets repair acknowledgement settle into a warmer tone when trust, familiarity, safety, and attachment are already high', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        trust_score: 88,
+        attachment_score: 82,
+        rupture_load: 14,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'repair after a minor strain',
+        significance: 0.55,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+      relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -2, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 20, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('warm_reflective');
+  });
+
+
+
+  it('keeps repair acknowledgement more restrained when relationship momentum has cooled even in a deep and safe relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 12,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        trust_score: 88,
+        attachment_score: 82,
+        rupture_load: 14,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'repair after a minor strain',
+        significance: 0.55,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+      relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -2, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 20, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('restrained_hurt_with_relief');
+  });
+
+  it('keeps repair acknowledgement more restrained when attachment is not deep enough yet', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        trust_score: 88,
+        attachment_score: 52,
+        rupture_load: 14,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'repair after a minor strain',
+        significance: 0.55,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+      relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -2, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 20, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('restrained_hurt_with_relief');
+  });
+
+  it('keeps repair acknowledgement more restrained when the current turn significance is too low even in a strong relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        trust_score: 88,
+        attachment_score: 82,
+        rupture_load: 14,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'small repair touch',
+        significance: 0.1,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 2, arousal: -2, tags: { relief: 3 } },
+      relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -2, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 12, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('restrained_hurt_with_relief');
+  });
+
+
+  it('keeps repair acknowledgement more restrained when the relationship has mostly settled even though repair is still open', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 28,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        trust_score: 88,
+        attachment_score: 82,
+        rupture_load: 6,
+      },
+      current_emotion_state: {
+        ...makeBaseState().current_emotion_state,
+        sparse_tags: {
+          ...makeBaseState().current_emotion_state.sparse_tags,
+          hurt: 18,
+        },
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'repair after a minor strain',
+        significance: 0.55,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+      relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -1, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 20, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('restrained_hurt_with_relief');
+  });
+
+  it('keeps repair acknowledgement more restrained when residual hurt is still high even in a strong relationship', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        familiarity_score: 84,
+        safety_score: 84,
+        trust_score: 88,
+        attachment_score: 82,
+        rupture_load: 14,
+      },
+      current_emotion_state: {
+        ...makeBaseState().current_emotion_state,
+        sparse_tags: {
+          ...makeBaseState().current_emotion_state.sparse_tags,
+          hurt: 58,
+        },
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'repair after a minor strain',
+        significance: 0.55,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: -4, tags: { relief: 6 } },
+      relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -2, interaction_momentum: 4, initiative_habit: 0 },
+      behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 20, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_acknowledgement',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(plan.content_strategy.emotional_tone).toBe('restrained_hurt_with_relief');
   });
 
   it('produces a repair acknowledgement blueprint for delayed repair without reopening pressure', () => {

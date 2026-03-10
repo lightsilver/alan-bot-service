@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRuntimeStateStore } from '../../behavior/state/store.js';
+import { createInMemoryPublicLifeStore } from '../../public-life/store.js';
 import { applyLimitedEntryPlanOverrides, mapLegacySystem1ToBehaviorInterpretation } from '../behavior-kernel-limited-entry.js';
 import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
 import type { System1Output } from '../../types/index.js';
@@ -89,8 +90,10 @@ describe('mapLegacySystem1ToBehaviorInterpretation', () => {
 
   it('returns a plan with limited-entry hard constraint overrides applied', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
     const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
       runtimeStore: store,
+      publicLifeStore,
       tenant_id: 'tenant-a',
       character_id: 'char-a',
       user_id: 'user-a',
@@ -121,10 +124,62 @@ describe('mapLegacySystem1ToBehaviorInterpretation', () => {
   });
 
 
-  it('preserves planner hard_close when limited entry reaches withdrawal_marker', async () => {
+
+  it('uses a pending retelling hook in limited entry and marks retelling_pending in decision basis', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    await publicLifeStore.saveRetellingHook({
+      hook_id: 'hook-1',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      dispatch_instance_id: 'dispatch-1',
+      source_type: 'ambient_return',
+      event_anchor_summary: 'dispatch completed',
+      tellable_summary: 'brought back a small return',
+      retelling_pressure: 'low',
+      created_at: '2026-03-09T10:40:00.000Z',
+      consumed: false,
+    });
+
     const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
       runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:40:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(result.rule_id).toBe('unconsumed_retelling_hook');
+    expect(result.decision_basis.retelling_pending).toBe(true);
+
+    const pendingAfter = await publicLifeStore.loadPendingRetellingHooks('char-a', 'user-a');
+    expect(pendingAfter).toHaveLength(0);
+  });
+
+  it('preserves planner hard_close when limited entry reaches withdrawal_marker', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
       tenant_id: 'tenant-a',
       character_id: 'char-a',
       user_id: 'user-a',

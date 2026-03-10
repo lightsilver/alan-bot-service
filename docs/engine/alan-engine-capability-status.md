@@ -44,6 +44,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Content-frame mismatch gate for obvious expression-type drift
   - Fail-closed fallback
   - Trace/audit visibility
+  - Engine/trace propagation for both `SEMANTIC_RISK_BLOCKED` and `CONTENT_FRAME_MISMATCH`
 
 ### In Progress
 - **Limited Private-Chat Path**
@@ -62,6 +63,11 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
     - strong boundary + low safety withdrawal cues
     - high accumulated rupture (`relationship_profile.rupture_load`)
     - recovery deltas (`rupture_load` decreasing while safety rises)
+    - momentum rebounds (`interaction_momentum` rising with safety recovery)
+  - this repair-window signal is also exposed on internal audit surfaces for partner debugging
+  - This now supports both protection and recovery:
+    - repeated strain can push the kernel toward `withdrawal_marker`
+    - visible repair / recovery deltas can pull it back toward `repair_acknowledgement` and then softer contact
 
 ### Planned
 - **Full Private-Chat Kernel Takeover**
@@ -103,6 +109,9 @@ Current limited path can already distinguish and audit:
 - `withdrawal_marker`
 - `retelling_update` routing on the planner side
 - relationship-driven withdrawal and recovery transitions based on accumulated rupture
+- real pending-retelling-hook routing on the limited path (not only planner-level theoretical support)
+- retelling lifecycle discipline on the limited path: pending -> routed -> content-framed -> consumed
+- retelling expression can now differ in a small deterministic way based on source/pressure (for example understated ambient return vs brighter primary return)
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -125,11 +134,31 @@ These items are actively being developed on the mainline. Other branches should 
 - stance / act / rule audit fields
 - limited content-frame audit
 - limited decision-basis audit
+- recovery-path contracts for `high_rupture_withdrawal`
+- pending retelling-hook visibility in limited decision basis
+- retelling source/pressure visibility in limited decision basis
+- retelling source/pressure can now influence limited-path retelling tone in a controlled way; brighter retelling now also waits for enough familiarity, safety, and attachment depth
+- pending retelling hooks now outrank withdrawal pressure on the limited path so public-life returns are not silently swallowed
+- repair and low-pressure contact can now soften slightly when long-term trust/familiarity/safety are already established; repair softness also waits for enough attachment depth and enough current-turn significance, while low-pressure warmth additionally waits for initiative habit to form, recent momentum to stay alive, and now settles into a more natural single-delivery cadence
+- these gating conditions are now visible on internal audit surfaces, so partners can tell whether a warm repair/low-pressure tone or a bright/quiet retelling was permitted or intentionally held back
+- limited decision summary now explains repair / withdrawal / retelling / soft-contact choices in plain language for internal debug partners
+- limited reason family now gives a stable categorical read of the current limited-path decision (`retelling`, `repair_warm`, `repair_residual_hurt`, `repair_cooldown`, `repair_cooling`, `repair_recovery`, `soft_contact_warm`, `soft_contact_reciprocity_wait`, `soft_contact_cooling`, and related withdrawal families), so internal consumers do not have to parse only free-form summaries alone
+- limited stability band now gives a higher-level relationship-state read (`fragile`, `warming`, `settled`) on top of the more specific rule/reason metadata
+- limited decision basis now also exposes which warmth buffer kind is active (`repair`, `low_pressure`, `retelling_bright`, `retelling_quiet`)
+- limited decision basis now also exposes `buffer_origin`, so internal partners can see which relationship conditions actually support the current warmth/brightness buffer (for example relationship depth + momentum vs ambient retelling lightness)
+- limited decision basis now also exposes which cooling guard is active (`repair`, `low_pressure`, `retelling`) when a relationship is deep enough for warmth in principle but recent momentum has cooled and the kernel deliberately keeps the tone more measured
+- repair softness now also waits for residual hurt to drop below a guard threshold; if hurt remains high, internal audit surfaces report `residual_hurt_guard` instead of falsely reading the turn as ready to soften
+- repair softness now also exposes `repair_cooldown_guard`, so internal partners can see when repair remains open but the relationship has mostly settled enough that the tone no longer leans warmer
+- low-pressure warmth now also exposes `reciprocal_response_window`, so internal partners can tell when a warmer low-pressure turn is not only relationship-deep but also landing on a turn where the user actually came back and replied
+- low-pressure warmth now also exposes `soft_contact_reciprocity_wait`, so internal partners can distinguish “the relationship is warm” from “the relationship is warm and the user has actually stepped back into the rhythm”
+- these explainability layers are now coherent across `limited_reason_family`, `limited_stability_band`, `warmth_buffer_kind`, `buffer_origin`, and `cooling_guard_kind`, so internal partners can reason about both *what* the kernel chose and *how stable / warm / tentative* that choice currently is
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
 - continue moving from pure safety net behavior toward more genuine private-chat control
 - expand content-frame use from audit-only into tighter but still deterministic expression control
+- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling
+- continue letting long-term relationship state and public-life state shape private-chat decisions without introducing a second generator
 
 **Do not parallel-build:**
 - another planner routing layer
@@ -173,11 +202,14 @@ These items are actively being developed on the mainline. Other branches should 
 - `kernel_entry` metadata on internal API v1 surfaces
 - limited-path debug/audit fields for internal analysis
 - limited content-frame and decision-basis metadata for internal debugging and partner alignment
+- limited decision summaries for quick human-readable debugging
+- relationship recovery / rupture behavior status as described in this document
 
 ### Use Carefully / Experimental
 - limited private-chat path behavior fields
 - planner decision rule metadata (`limited_rule_id`, `limited_rule_summary`)
 - limited content-frame / decision-basis metadata
+- retelling source/pressure metadata on internal audit surfaces
 - any fields whose purpose is explicitly internal audit/debug rather than product contract
 
 ### Do Not Treat As Stable Public Contract Yet

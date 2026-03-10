@@ -55,7 +55,7 @@ import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
-import { decideBehaviorKernelEntry, projectLimitedContentFrame } from '../behavior/entry-guard.js';
+import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDecisionSummary, projectLimitedReasonFamily, projectLimitedStabilityBand } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
 
 
@@ -646,6 +646,7 @@ export class AlanEngine {
 
       limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore: this.behaviorRuntimeStore,
+        publicLifeStore: this.publicLifeStore,
         tenant_id: this.config.agent_id,
         character_id: this.getBehaviorCharacterId(),
         user_id: goalUserId,
@@ -680,6 +681,18 @@ export class AlanEngine {
         limited_act_type: limitedPlan.plan.speech_act_blueprint.act_type,
         limited_rule_id: limitedPlan.rule_id,
         limited_rule_summary: limitedPlan.rule_summary,
+        limited_decision_summary: projectLimitedDecisionSummary({
+          rule_id: limitedPlan.rule_id,
+          decision_basis: limitedPlan.decision_basis,
+        }),
+        limited_reason_family: projectLimitedReasonFamily({
+          rule_id: limitedPlan.rule_id,
+          decision_basis: limitedPlan.decision_basis,
+        }),
+        limited_stability_band: projectLimitedStabilityBand({
+          rule_id: limitedPlan.rule_id,
+          decision_basis: limitedPlan.decision_basis,
+        }),
         limited_content_frame: projectLimitedContentFrame(limitedPlan.plan),
         limited_decision_basis: limitedPlan.decision_basis,
         limited_reply_enforcement: enforced.enforcement,
