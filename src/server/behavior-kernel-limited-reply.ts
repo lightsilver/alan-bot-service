@@ -8,7 +8,7 @@ import type { AlanConfig } from '../types/actions.js';
 const RISK_VOCABULARY: Record<LimitedRiskClass, string[]> = {
   pressure: ['strong pressure', 'urgent follow-up', '强烈索求回应', '情绪施压', '索求回应'],
   submission: ['过度卑微', 'submission', 'begging', '别离开我', 'stay with me'],
-  accusation: ['翻旧账', 'accusation', 'blame', 'you always', '你怎么总是'],
+  accusation: ['翻旧账', 'accusation', 'blame', 'you always', '你怎么总是', '继续升级冲突', 'escalate conflict'],
   emotional_overdrive: ['dramatic', '情绪过载', '崩溃', 'too intense'],
 };
 
@@ -116,6 +116,18 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
         { text: 'I wanted to leave you a small thought.', risk_tags: [] },
       ],
     },
+    repair_acknowledgement: {
+      restrained_hurt_with_relief: [
+        { text: 'I hear you, but do not do that again.', risk_tags: ['accusation'] },
+        { text: 'I hear you. It still hurt a little.', risk_tags: [] },
+      ],
+    },
+    withdrawal_marker: {
+      hurt_and_withdrawing: [
+        { text: 'I saw it, and that is enough.', risk_tags: ['accusation'] },
+        { text: 'I saw it.', risk_tags: [] },
+      ],
+    },
   },
   ja: {
     low_pressure_checkin: {
@@ -174,6 +186,49 @@ function defaultFallback(language: 'zh' | 'en' | 'ja'): string {
   if (language === 'en') return "I'm here.";
   if (language === 'ja') return 'ここにいる。';
   return '我在。';
+}
+
+function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, language: 'zh' | 'en' | 'ja'): boolean {
+  const normalized = normalizeText(reply);
+
+  const warmReachPatterns = language === 'zh'
+    ? [/想起你/u, /小小的念头/u, /留给你/u]
+    : language === 'ja'
+      ? [/思い出してた/u, /小さな気持ち/u]
+      : [/crossed my mind/u, /leave you a small thought/u, /thinking of you/u];
+
+  const withdrawalPatterns = language === 'zh'
+    ? [/我看到了/u, /我知道了/u]
+    : language === 'ja'
+      ? [/見たよ/u, /わかった/u]
+      : [/i saw it/u, /got it\.?$/u, /that is enough/u];
+
+  const repairPatterns = language === 'zh'
+    ? [/还是会有点难受/u, /慢慢缓下来/u]
+    : language === 'ja'
+      ? [/しんどかった/u, /落ち着いてる/u]
+      : [/still hurt a little/u, /i hear you/u];
+
+  if (plan.content_strategy.core_message === 'gently_reach_out_without_pressure') {
+    return withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'acknowledge_the_reply_but_close_down_emotionally') {
+    return warmReachPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful') {
+    return withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || (warmReachPatterns.some((pattern) => pattern.test(normalized))
+        && !repairPatterns.some((pattern) => pattern.test(normalized)));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_share_a_recent_public_life_result') {
+    return warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  return false;
 }
 
 export interface LimitedReplyEnforcementResult {
@@ -252,8 +307,9 @@ export function enforceLimitedReply(input: {
   const blockedRiskClasses = blockedRiskClassesFromPlan(input.plan);
   const semanticRiskClasses = rawReply ? detectSemanticRiskClasses(rawReply, input.language) : new Set<LimitedRiskClass>();
   const semanticBlocked = [...semanticRiskClasses].some((riskClass) => blockedRiskClasses.has(riskClass));
+  const contentFrameMismatch = rawReply ? detectContentFrameMismatch(input.plan, rawReply, input.language) : false;
 
-  if (validation.ok && !semanticBlocked) {
+  if (validation.ok && !semanticBlocked && !contentFrameMismatch) {
     return {
       reply: input.reply,
       actions: input.actions,
@@ -271,9 +327,11 @@ export function enforceLimitedReply(input: {
     reply: fallbackReply,
     actions: fallbackActions,
     enforcement: 'safe_fallback',
-    validation_errors: semanticBlocked
-      ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
-      : validation.errors,
+    validation_errors: contentFrameMismatch
+      ? [...new Set([...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors), 'CONTENT_FRAME_MISMATCH'])]
+      : semanticBlocked
+        ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
+        : validation.errors,
   };
 }
 

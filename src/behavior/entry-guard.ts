@@ -1,4 +1,5 @@
 import type { TriggerType } from '../types/actions.js';
+import type { ImplementedActType, ReplyBehaviorPlan } from '../behavior/planner/index.js';
 
 export type BehaviorKernelEntryMode = 'off' | 'canary' | 'primary';
 export type BehaviorKernelEntryDecisionMode = 'full' | 'limited' | 'reject';
@@ -12,7 +13,40 @@ export type BehaviorKernelEntryRejectReason =
   | 'state_integrity_risk'
   | 'execution_reliability_risk';
 
-export interface BehaviorKernelEntryDecision {
+export interface BehaviorKernelLimitedContentFrame {
+  core_message: ReplyBehaviorPlan['content_strategy']['core_message'];
+  emotional_tone: ReplyBehaviorPlan['content_strategy']['emotional_tone'];
+  must_avoid: ReplyBehaviorPlan['content_strategy']['must_avoid'];
+  question_budget: ReplyBehaviorPlan['interaction_constraints']['question_count_max'];
+  may_open_new_topic: ReplyBehaviorPlan['interaction_constraints']['may_open_new_topic'];
+  reply_length: ReplyBehaviorPlan['interaction_constraints']['reply_length'];
+  delivery_style: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'];
+}
+
+
+export function projectLimitedContentFrame(plan: ReplyBehaviorPlan): BehaviorKernelLimitedContentFrame {
+  return {
+    core_message: plan.content_strategy.core_message,
+    emotional_tone: plan.content_strategy.emotional_tone,
+    must_avoid: [...plan.content_strategy.must_avoid],
+    question_budget: plan.interaction_constraints.question_count_max,
+    may_open_new_topic: plan.interaction_constraints.may_open_new_topic,
+    reply_length: plan.interaction_constraints.reply_length,
+    delivery_style: plan.speech_act_blueprint.delivery_style,
+  };
+}
+
+
+export interface BehaviorKernelLimitedDecisionBasis {
+  interaction_read: string;
+  signal_repair: number;
+  signal_boundary: number;
+  delta_safety: number;
+  delta_rupture_load: number;
+  state_rupture_load: number;
+}
+
+export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
@@ -24,7 +58,18 @@ export interface BehaviorKernelEntryDecision {
     tool_side_effects_allowed: boolean;
     media_side_effects_allowed: boolean;
   };
+  limited_behavior_stance?: string;
+  limited_act_type?: ImplementedActType;
+  limited_rule_id?: string;
+  limited_rule_summary?: string;
+  limited_content_frame?: BehaviorKernelLimitedContentFrame;
+  limited_decision_basis?: BehaviorKernelLimitedDecisionBasis;
+  limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
+  limited_reply_validation_errors?: string[];
 }
+
+// Keep decision distinct from the shared audit shape so future entry-only fields can diverge
+export interface BehaviorKernelEntryDecision extends BehaviorKernelEntryAudit {}
 
 export function decideBehaviorKernelEntry(input: {
   mode: BehaviorKernelEntryMode;

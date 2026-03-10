@@ -1,0 +1,225 @@
+import { describe, expect, it } from 'vitest';
+import { createRuntimeStateStore } from '../../behavior/state/store.js';
+import { applyLimitedEntryPlanOverrides, mapLegacySystem1ToBehaviorInterpretation } from '../behavior-kernel-limited-entry.js';
+import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
+import type { System1Output } from '../../types/index.js';
+
+function makeSystem1(overrides: Partial<System1Output> = {}): System1Output {
+  return {
+    event_classification: {
+      type: 'user_message',
+      importance: 0.6,
+      ...(overrides.event_classification ?? {}),
+    },
+    emotional_interpretation: {
+      joy: 0,
+      sadness: 0,
+      anger: 0,
+      anxiety: 0,
+      longing: 0,
+      trust: 0,
+      ...(overrides.emotional_interpretation ?? {}),
+    },
+    cognitive_projection: 'gentle reconnection',
+    wi_expansion: [],
+    impulse_narrative: 'warm',
+    memory_consolidation: {
+      should_save: false,
+      summary: '',
+      ...(overrides.memory_consolidation ?? {}),
+    },
+    ...overrides,
+  };
+}
+
+describe('mapLegacySystem1ToBehaviorInterpretation', () => {
+  it('keeps soft_approach for warm low-conflict messages', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.behavior_hint.stance).toBe('soft_approach');
+  });
+
+  it('maps trust+hurt mixes to accept_repair_but_mark_hurt', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0.18,
+          sadness: 0.18,
+          anger: 0.08,
+          anxiety: 0.05,
+          longing: 0,
+        },
+      }),
+    });
+
+    expect(result.behavior_hint.stance).toBe('accept_repair_but_mark_hurt');
+  });
+
+  it('maps low-trust hurt signals to hurt_and_withdrawing', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0.02,
+          sadness: 0.16,
+          anger: 0.18,
+          anxiety: 0.14,
+          longing: 0,
+        },
+      }),
+    });
+
+    expect(result.behavior_hint.stance).toBe('hurt_and_withdrawing');
+  });
+
+  it('returns a plan with limited-entry hard constraint overrides applied', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:40:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.plan.interaction_constraints.may_ask_question).toBe(false);
+    expect(result.plan.interaction_constraints.question_count_max).toBe(0);
+    expect(result.plan.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(result.plan.interaction_constraints.ending_shape).toBe('open_loop');
+    expect(result.plan.interaction_constraints.reply_length).not.toBe('long');
+  });
+
+
+  it('preserves planner hard_close when limited entry reaches withdrawal_marker', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:41:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0.02,
+          sadness: 0.16,
+          anger: 0.18,
+          anxiety: 0.14,
+          longing: 0,
+        },
+      }),
+    });
+
+    expect(result.behavior_stance).toBe('hurt_and_withdrawing');
+    expect(result.plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(result.plan.interaction_constraints.ending_shape).toBe('hard_close');
+  });
+
+  it('downgrades await_reply to soft_close through the limited-entry override helper', () => {
+    const basePlan: ReplyBehaviorPlan = {
+      action_decision: {
+        suggest_will_reply: true,
+        suggest_delay_seconds: 8,
+      },
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'short_split',
+      },
+      content_strategy: {
+        core_message: 'gently_reach_out_without_pressure',
+        emotional_tone: 'shy_but_warm',
+        must_include: ['轻微表达想起对方'],
+        must_avoid: ['强烈索求回应'],
+      },
+      interaction_constraints: {
+        may_ask_question: true,
+        question_count_max: 1,
+        may_open_new_topic: false,
+        max_new_information_units: 1,
+        max_emotional_intensity: 2,
+        max_accusation_level: 0,
+        max_submission_level: 1,
+        ending_shape: 'await_reply' as const,
+        reply_length: 'long' as const,
+      },
+      tool_orchestration_blueprint: {
+        tool_needed: false,
+        tool_family: null,
+        goal_alignment: null,
+        user_visible: false,
+        blocking: false,
+      },
+      media_payload_blueprint: {
+        enabled: false,
+        artifact_type: 'image' as const,
+        delivery_presentation: 'in_character_message' as const,
+        source_mode: 'asset_library' as const,
+        artifact_intent: 'none',
+        caption_required: false,
+      },
+      outing_offer_blueprint: {
+        enabled: false,
+        offer_type: 'public_dispatch' as const,
+        dispatch_intent: 'none',
+        intent_summary: '',
+        candidate_hubs: [],
+        tone_profile: 'share_not_beg' as const,
+        user_visible_pitch: '',
+        shadow_ref: null,
+        public_identity_handle: null,
+      },
+      await_contract_blueprint: {
+        expects_reply: true,
+        kind: 'low_pressure_checkin',
+        urgency: 1,
+        response_weight: 0.25,
+      },
+      retelling_hook_consumed: false,
+    };
+
+    const result = applyLimitedEntryPlanOverrides(basePlan);
+
+    expect(result.interaction_constraints.may_ask_question).toBe(false);
+    expect(result.interaction_constraints.question_count_max).toBe(0);
+    expect(result.interaction_constraints.ending_shape).toBe('soft_close');
+    expect(result.interaction_constraints.reply_length).toBe('medium');
+  });
+
+});
