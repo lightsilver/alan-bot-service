@@ -15,6 +15,7 @@ const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
 const runBehaviorPublicLifeBridgeMock = vi.fn();
+const TEST_WORKSPACE_KEY = 'ws-kernel-entry';
 let preparedCardProfile: {
   identity: string;
   soul: string;
@@ -59,7 +60,7 @@ function makeState(overrides?: Partial<RuntimeState>): RuntimeState {
   return {
     schema_version: 1,
     identity: {
-      tenant_id: 'ws-1',
+      tenant_id: TEST_WORKSPACE_KEY,
       character_id: 'char-a',
       user_id: 'user-a',
       session_id: 'session-1',
@@ -448,7 +449,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     behaviorStates.clear();
     goalConfigs.clear();
     goalStates.clear();
-    behaviorStates.set(stateKey('ws-1', 'user-a'), makeState());
+    behaviorStates.set(stateKey(TEST_WORKSPACE_KEY, 'user-a'), makeState());
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();
     pipelineRunMock.mockReset();
@@ -613,7 +614,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makeConfig());
 
     const result = await engine.run(
-      'ws-1',
+      TEST_WORKSPACE_KEY,
       {
         trigger: 'user_message',
         content: 'hello there',
@@ -658,7 +659,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
 
-    const persistedState = behaviorStates.get(stateKey('ws-1', 'user-a'));
+    const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');
     expect(persistedState?.await_contract.status).not.toBe('none');
   });
@@ -667,7 +668,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makeConfig());
 
     await engine.run(
-      'ws-1',
+      TEST_WORKSPACE_KEY,
       {
         trigger: 'user_message',
         content: 'hello creator mode',
@@ -681,7 +682,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
     );
 
-    const persistedState = behaviorStates.get(stateKey('ws-1', 'user-a'));
+    const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.identity.domain_profile).toBe('creator_adult');
     expect(persistedState?.identity.session_id).toBe('session-creator');
   });
@@ -691,7 +692,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makeConfig());
 
     await engine.run(
-      'ws-1',
+      TEST_WORKSPACE_KEY,
       {
         trigger: 'user_message',
         content: 'hello from inferred domain',
@@ -704,7 +705,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
     );
 
-    const persistedState = behaviorStates.get(stateKey('ws-1', 'user-a'));
+    const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.identity.domain_profile).toBe('creator_adult');
   });
 
@@ -727,7 +728,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makeConfig());
 
     await engine.run(
-      'ws-1',
+      TEST_WORKSPACE_KEY,
       {
         trigger: 'user_message',
         content: 'hello materialization',
@@ -760,7 +761,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makePrimaryConfig());
 
     const result = await engine.run(
-      'ws-1',
+      TEST_WORKSPACE_KEY,
       {
         trigger: 'user_message',
         content: 'hello public life',
@@ -790,7 +791,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       runtimeStore: expect.any(Object),
       publicLifeStore: expect.any(Object),
       payload: {
-        tenant_id: 'ws-1',
+        tenant_id: TEST_WORKSPACE_KEY,
         character_id: 'char-a',
         user_id: 'user-a',
         session_id: 'session-chat-history',
@@ -826,7 +827,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makeConfig());
 
     const debug = await engine.getBehaviorRuntimeControlPlaneDebug({
-      workspace_key: 'ws-1',
+      workspace_key: TEST_WORKSPACE_KEY,
       character_id: 'char-a',
       user_id: 'user-a',
       session_id: 'session-debug',
@@ -843,7 +844,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine(makeConfig());
 
     const result = await engine.run(
-      'ws-1',
+      TEST_WORKSPACE_KEY,
       {
         trigger: 'user_message',
         content: 'hello there',
