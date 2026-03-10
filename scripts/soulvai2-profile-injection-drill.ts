@@ -8,6 +8,11 @@ import {
   selectProfileInjectionTargets,
   type Soulvai2ProfileInjectionCandidate as CandidateRow,
 } from '../src/storage/pg/soulvai2-profile-injection-drill.js';
+import {
+  evaluateProfileInjectionGate,
+  maybeWriteProfileInjectionReport,
+  parseProfileInjectionGateArgs,
+} from '../src/storage/pg/soulvai2-profile-injection-gate.js';
 
 function requirePgUrl(): string {
   const url = process.env.CLAWTI_PG_URL?.trim()
@@ -77,7 +82,10 @@ async function materializeWorkspace(workspaceKey: string) {
 }
 
 async function main() {
-  const args = parseProfileInjectionDrillArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = parseProfileInjectionDrillArgs(argv);
+  const gateArgs = parseProfileInjectionGateArgs(argv);
+  const gateEnabled = argv.includes('--gate');
   const client = new Client({ connectionString: requirePgUrl() });
   await client.connect();
   try {
@@ -104,11 +112,19 @@ async function main() {
       });
     }
 
-    console.log(JSON.stringify({
+    const payload = {
       checked_at: new Date().toISOString(),
       count: targets.length,
       results,
-    }, null, 2));
+    };
+    maybeWriteProfileInjectionReport(gateArgs.reportPath, payload);
+    console.log(JSON.stringify(payload, null, 2));
+    if (gateEnabled) {
+      const verdict = evaluateProfileInjectionGate(payload, gateArgs.latestCount);
+      if (!verdict.ok) {
+        throw new Error(`soulvai2 profile injection gate failed: ${verdict.failures.join('; ')}`);
+      }
+    }
   } finally {
     await client.end();
   }

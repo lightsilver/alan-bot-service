@@ -84,11 +84,17 @@ single product path
 补充现状:
 
 1. `soulvai2` 现已支持显式 `domain_profile`
-2. 未显式提供时，当前实现会先读取 PG-backed workspace profile 的明确 domain 元数据
-3. reviewed 最新 14 张活跃 `soulvai2` 角色卡已具备显式 `companion_safe` 绑定
-4. 未 review 的旧卡仍可能缺少显式 domain 字段
-5. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
-6. `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE` 已可独立覆盖 canary/primary 的默认 side-effect 语义
+2. 未显式提供时，当前实现会先读取 `alan_profile.preset.runtime_domain_profile`
+3. `vibe_agent.metadata.domain_profile` 现在只作为兼容 mirror 使用
+4. reviewed 最新 14 张活跃 `soulvai2` 角色卡已具备显式 `companion_safe` 绑定
+5. 未 review 的旧卡仍可能缺少显式 domain 字段
+6. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
+7. `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE` 已可独立覆盖 canary/primary 的默认 side-effect 语义
+8. release gate 已收敛为:
+
+```bash
+npm run verify:soulvai2:release-gate
+```
 
 ## 4. 剩余计划
 

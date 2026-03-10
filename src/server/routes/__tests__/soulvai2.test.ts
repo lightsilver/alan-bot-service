@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
+const clawtiQueryMock = vi.fn();
 const clawtiQueryOneMock = vi.fn();
 vi.mock('../../../storage/pg/clawti-pool.js', () => ({
+  clawtiQuery: (...args: unknown[]) => clawtiQueryMock(...args),
   clawtiQueryOne: (...args: unknown[]) => clawtiQueryOneMock(...args),
 }));
 
@@ -24,8 +26,10 @@ function getRunContext(
 
 beforeEach(() => {
   process.env.CLAWTI_SERVICE_KEY = 'test-clawti-key';
+  clawtiQueryMock.mockReset();
   clawtiQueryOneMock.mockReset();
   clawtiQueryOneMock.mockResolvedValue({ workspace_key: 'ws-1' });
+  clawtiQueryMock.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -65,6 +69,9 @@ describe('soulvai2 routes contract', () => {
       merged_messages: 2,
       segments: [{ text: 'hello', delay_ms: 0 }],
       delivery_mode: 'single',
+      public_life_bridge: {
+        public_life: { created_offer: true },
+      },
       metrics: { token_usage: { s2_out: 7 } },
     }));
     const app = createApp(runImpl);
@@ -91,8 +98,16 @@ describe('soulvai2 routes contract', () => {
     expect(body.decision).toBe('reply');
     expect(body.merged_messages).toBe(2);
     expect(body.delivery_mode).toBe('single');
+    expect(body.effective_domain_profile).toBe('creator_adult');
     expect(body.segments).toBeTruthy();
     expect(body.kernel_entry).toBeTruthy();
+    expect(body.public_life_bridge).toEqual({
+      public_life: { created_offer: true },
+    });
+    expect(body.side_effects).toEqual({
+      public_life_bridge_allowed: false,
+      public_life_bridge_executed: true,
+    });
     expect((body.kernel_entry as Record<string, unknown>).entry_mode).toBe('limited');
     expect(body.metrics).toBeTruthy();
     expect(runImpl).toHaveBeenCalledTimes(1);
@@ -126,6 +141,9 @@ describe('soulvai2 routes contract', () => {
       merged_messages: 1,
       segments: [{ text: 'hello world', delay_ms: 0 }],
       delivery_mode: 'single',
+      public_life_bridge: {
+        public_life: { created_offer: true },
+      },
       metrics: { token_usage: { s2_out: 11 } },
     }));
     const app = createApp(runImpl);
@@ -155,8 +173,11 @@ describe('soulvai2 routes contract', () => {
     expect(text).toContain('event: message_stop');
     expect(text).toContain('"trace_id":"trace-1"');
     expect(text).toContain('"delivery_mode":"single"');
+    expect(text).toContain('"effective_domain_profile":"creator_adult"');
     expect(text).toContain('"kernel_entry"');
     expect(text).toContain('"entry_mode":"limited"');
+    expect(text).toContain('"public_life_bridge"');
+    expect(text).toContain('"public_life_bridge_allowed":false');
     expect(runImpl).toHaveBeenCalledTimes(1);
     expect(getRunContext(runImpl, 0)).toEqual({
       userId: 'user-a',
@@ -240,6 +261,9 @@ describe('soulvai2 routes contract', () => {
     clawtiQueryOneMock
       .mockResolvedValueOnce({ workspace_key: 'ws-derived' })
       .mockResolvedValueOnce({
+        agent_id: 'agent-derived',
+        identity: '# Identity',
+        soul: '# Soul',
         preset: null,
         agent_metadata: { domain_profile: 'creator_adult' },
         card_data: null,
@@ -272,6 +296,9 @@ describe('soulvai2 routes contract', () => {
 
     expect(res.status).toBe(200);
     expect(runImpl).toHaveBeenCalledTimes(1);
+    await expect(res.json()).resolves.toMatchObject({
+      effective_domain_profile: 'creator_adult',
+    });
     expect(getRunContext(runImpl, 0)).toEqual({
       userId: 'user-derived',
       characterId: 'char-derived',

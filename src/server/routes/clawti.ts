@@ -1,4 +1,4 @@
-import type { AlanBotEngine } from '../../storage/pg/clawti-engine.js';
+import type { AlanBotEngine } from '../../storage/pg/alan-bot-engine.js';
 import { createPgChatRoutes } from './shared/pg-chat-routes.js';
 
 export function clawtiRoutes(clawtiEngine: AlanBotEngine) {

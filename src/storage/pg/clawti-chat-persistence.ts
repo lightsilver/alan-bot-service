@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
+import { rewriteClawtiSchema } from './clawti-pool.js';
 
 type QueryableClient = Pick<pg.PoolClient, 'query'>;
+
+function rewritePersistenceQuery(text: string): string {
+  try {
+    return rewriteClawtiSchema(text);
+  } catch {
+    return text;
+  }
+}
 
 export interface PersistClawtiChatTurnInput {
   workspaceKey: string;
@@ -60,10 +69,10 @@ export async function persistClawtiChatTurn(
   input: PersistClawtiChatTurnInput,
 ): Promise<string> {
   const agentResult = await client.query<{ id: string }>(
-    `SELECT id::text AS id
+    rewritePersistenceQuery(`SELECT id::text AS id
        FROM clawti.vibe_agent
       WHERE workspace_key = $1
-      LIMIT 1`,
+      LIMIT 1`),
     [input.workspaceKey],
   );
   const agentId = agentResult.rows[0]?.id;
@@ -81,11 +90,11 @@ export async function persistClawtiChatTurn(
     last_message_at: string | Date | null;
     updated_at: string | Date | null;
   }>(
-    `SELECT id::text AS id, last_message_at, updated_at
+    rewritePersistenceQuery(`SELECT id::text AS id, last_message_at, updated_at
        FROM clawti.vibe_conversation
       WHERE agent_id = $1 AND user_id = $2 AND status = 'active'
       ORDER BY COALESCE(last_message_at, updated_at) DESC NULLS LAST, updated_at DESC
-      LIMIT 1`,
+      LIMIT 1`),
     [agentId, input.userId],
   );
   const latestConversation = latestConversationResult.rows[0] ?? null;
@@ -100,7 +109,7 @@ export async function persistClawtiChatTurn(
   });
 
   await client.query(
-    `INSERT INTO clawti.vibe_conversation (
+    rewritePersistenceQuery(`INSERT INTO clawti.vibe_conversation (
        id, user_id, agent_id, title, last_message_at, status, created_at, updated_at
      )
      VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
@@ -110,7 +119,7 @@ export async function persistClawtiChatTurn(
            title = COALESCE(clawti.vibe_conversation.title, EXCLUDED.title),
            last_message_at = EXCLUDED.last_message_at,
            status = 'active',
-           updated_at = EXCLUDED.updated_at`,
+           updated_at = EXCLUDED.updated_at`),
     [
       resolvedSessionId,
       input.userId,
@@ -123,10 +132,10 @@ export async function persistClawtiChatTurn(
   );
 
   await client.query(
-    `INSERT INTO clawti.vibe_message (
+    rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
        id, conversation_id, role, content, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`),
     [
       randomUUID(),
       resolvedSessionId,
@@ -144,10 +153,10 @@ export async function persistClawtiChatTurn(
   if (!input.assistantMessage) return resolvedSessionId;
 
   await client.query(
-    `INSERT INTO clawti.vibe_message (
+    rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
        id, conversation_id, role, content, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`),
     [
       randomUUID(),
       resolvedSessionId,

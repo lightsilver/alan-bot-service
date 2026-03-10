@@ -14,7 +14,7 @@ import type {
   CharacterPackageClass,
   ExternalAgentIdentity,
 } from '../../character-compilation/types.js';
-import { clawtiQueryOne } from './clawti-pool.js';
+import { clawtiQuery, clawtiQueryOne } from './clawti-pool.js';
 
 /** Minimal default card data when alan_profile.card_data is null */
 const DEFAULT_CARD_DATA: CardData = {
@@ -151,13 +151,15 @@ function extractExplicitExternalAgentIdentity(value: unknown): ExternalAgentIden
 
 async function loadClawtiWorkspaceProfileRow(workspaceKey: string) {
   return clawtiQueryOne<{
+    agent_id: string | null;
     identity: string | null;
     soul: string | null;
     card_data: CardData | null;
     preset: unknown;
     agent_metadata: unknown;
   }>(
-    `SELECT p.identity,
+    `SELECT a.id as agent_id,
+            p.identity,
             p.soul,
             p.card_data,
             p.preset,
@@ -173,6 +175,57 @@ async function loadClawtiWorkspaceProfileRow(workspaceKey: string) {
   );
 }
 
+async function ensureWorkspaceProfileBootstrap(input: {
+  workspaceKey: string;
+  agentId: string | null;
+  preset: Record<string, unknown> | null;
+  agentMetadata: Record<string, unknown> | null;
+  canonicalDomainProfile: DomainProfile;
+}): Promise<{
+  preset: Record<string, unknown>;
+  agentMetadata: Record<string, unknown> | null;
+}> {
+  const nextPreset = {
+    ...(input.preset ?? {}),
+    runtime_domain_profile: input.canonicalDomainProfile,
+  };
+
+  let nextAgentMetadata: Record<string, unknown> | null = input.agentMetadata;
+  if (input.agentId) {
+    nextAgentMetadata = {
+      ...(input.agentMetadata ?? {}),
+      domain_profile: input.canonicalDomainProfile,
+    };
+  }
+
+  const presetDomain = asDomainProfile(input.preset?.runtime_domain_profile);
+  if (presetDomain !== input.canonicalDomainProfile) {
+    await clawtiQuery(
+      `UPDATE clawti.alan_profile
+       SET preset = $2::jsonb,
+           updated_at = now()
+       WHERE workspace_key = $1`,
+      [input.workspaceKey, JSON.stringify(nextPreset)],
+    );
+  }
+
+  const metadataDomain = asDomainProfile(input.agentMetadata?.domain_profile);
+  if (input.agentId && metadataDomain !== input.canonicalDomainProfile) {
+    await clawtiQuery(
+      `UPDATE clawti.vibe_agent
+       SET metadata = $2::jsonb,
+           updated_at = now()
+       WHERE id = $1`,
+      [input.agentId, JSON.stringify(nextAgentMetadata)],
+    );
+  }
+
+  return {
+    preset: nextPreset,
+    agentMetadata: nextAgentMetadata,
+  };
+}
+
 export async function loadClawtiWorkspaceProfile(
   workspaceKey: string,
 ): Promise<PreparedClawtiWorkspaceProfile | null> {
@@ -180,16 +233,27 @@ export async function loadClawtiWorkspaceProfile(
   if (!row) return null;
 
   const cardData: CardData = row.card_data ?? { ...DEFAULT_CARD_DATA };
-  const preset = normalizeJsonObject(row.preset);
+  let preset = normalizeJsonObject(row.preset);
+  let agentMetadata = normalizeJsonObject(row.agent_metadata);
   const domainProfile = extractExplicitDomainProfile(row.preset)
+    ?? extractExplicitDomainProfile(row.agent_metadata)
     ?? extractExplicitDomainProfile(row.card_data)
-    ?? extractExplicitDomainProfile(row.agent_metadata);
+    ?? 'companion_safe';
+  const ensured = await ensureWorkspaceProfileBootstrap({
+    workspaceKey,
+    agentId: row.agent_id,
+    preset,
+    agentMetadata,
+    canonicalDomainProfile: domainProfile,
+  });
+  preset = ensured.preset;
+  agentMetadata = ensured.agentMetadata;
   const publicProfilePackageClass = extractExplicitPackageClass(row.preset)
     ?? extractExplicitPackageClass(row.card_data)
-    ?? extractExplicitPackageClass(row.agent_metadata);
+    ?? extractExplicitPackageClass(agentMetadata);
   const publicProfileExternalAgentIdentity = extractExplicitExternalAgentIdentity(row.preset)
     ?? extractExplicitExternalAgentIdentity(row.card_data)
-    ?? extractExplicitExternalAgentIdentity(row.agent_metadata);
+    ?? extractExplicitExternalAgentIdentity(agentMetadata);
 
   return {
     identity: row.identity ?? '',

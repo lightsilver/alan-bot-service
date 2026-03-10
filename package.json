@@ -28,6 +28,7 @@
     "test:public-life:conformance": "vitest run src/public-life/__tests__/sqlite-store.conformance.test.ts src/storage/pg/__tests__/public-life-pg-store.conformance.test.ts",
     "drill:restart-persistence": "node --import tsx scripts/restart-persistence-drill.ts",
     "drill:soulvai2:profile-injection": "node --import tsx scripts/soulvai2-profile-injection-drill.ts",
+    "verify:soulvai2:release-gate": "node --import tsx scripts/soulvai2-profile-injection-drill.ts --gate --latest=14",
     "repair:soulvai2:domain-profiles": "node --import tsx scripts/init-soulvai2-domain-profiles.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",

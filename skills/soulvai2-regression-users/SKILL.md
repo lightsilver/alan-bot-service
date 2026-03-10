@@ -37,7 +37,7 @@ description: Use when selecting live PG-backed soulvai2 users and agents for cha
 回归前至少执行:
 
 ```bash
-npm run drill:soulvai2:profile-injection
+npm run verify:soulvai2:release-gate
 ```
 
 如果最近活跃卡缺 domain 绑定，先执行:
@@ -45,3 +45,8 @@ npm run drill:soulvai2:profile-injection
 ```bash
 npm run repair:soulvai2:domain-profiles
 ```
+
+## Domain Assumption
+
+当前 reviewed 最新 14 张活跃卡统一按 `companion_safe` 维护。
+如果回归发现 live 数据偏离这个前提，先修 profile bootstrap，再跑聊天。

@@ -21,7 +21,7 @@ client
 ## Required Checks
 
 1. `GET /soulvai2/health`
-2. `npm run drill:soulvai2:profile-injection`
+2. `npm run verify:soulvai2:release-gate`
 3. one real `POST /soulvai2/chat`
 
 ## Acceptance

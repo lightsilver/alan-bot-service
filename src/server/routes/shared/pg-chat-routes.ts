@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { DomainProfile } from '../../../behavior/state/types.js';
-import type { AlanBotEngine } from '../../../storage/pg/clawti-engine.js';
+import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
 import { MessageInbox } from '../../message-inbox.js';
@@ -370,12 +370,19 @@ export function createPgChatRoutes(input: {
         reply: result.reply ?? '',
         trace_id: result.trace_id ?? null,
         decision: result.decision,
+        effective_domain_profile: effectiveDomainProfile,
         emotion: result.emotion,
         impulse: result.impulse,
         merged_messages: result.merged_messages ?? 1,
         segments: result.segments ?? null,
         delivery_mode: result.delivery_mode ?? null,
         kernel_entry: result.kernel_entry ?? null,
+        public_life_bridge: result.public_life_bridge ?? null,
+        side_effects: {
+          public_life_bridge_allowed:
+            result.kernel_entry?.capabilities?.public_life_side_effects_allowed === true,
+          public_life_bridge_executed: result.public_life_bridge != null,
+        },
         metrics: result.metrics,
       });
     } catch (err) {
@@ -521,12 +528,19 @@ export function createPgChatRoutes(input: {
           type: 'message_stop',
           trace_id: result.trace_id ?? null,
           decision: result.decision,
+          effective_domain_profile: effectiveDomainProfile,
           emotion: result.emotion,
           impulse: result.impulse,
           merged_messages: result.merged_messages ?? 1,
           segments: result.segments ?? null,
           delivery_mode: result.delivery_mode ?? null,
           kernel_entry: result.kernel_entry ?? null,
+          public_life_bridge: result.public_life_bridge ?? null,
+          side_effects: {
+            public_life_bridge_allowed:
+              result.kernel_entry?.capabilities?.public_life_side_effects_allowed === true,
+            public_life_bridge_executed: result.public_life_bridge != null,
+          },
           metrics: result.metrics,
         }),
       });

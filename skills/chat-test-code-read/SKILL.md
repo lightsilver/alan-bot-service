@@ -47,10 +47,21 @@ description: Use when auditing whether a soulvai2 chat route really reaches Alan
 
 会先从 PG 物化到 runtime workspace。
 
+当前 canonical 模块入口:
+
+- `src/storage/pg/alan-bot-engine.ts`
+
+当前 route-visible 审计字段:
+
+- `effective_domain_profile`
+- `public_life_bridge`
+- `side_effects.public_life_bridge_allowed`
+- `side_effects.public_life_bridge_executed`
+
 ## Mandatory Live Check
 
 ```bash
-npm run drill:soulvai2:profile-injection
+npm run verify:soulvai2:release-gate
 ```
 
 现在默认会遍历最近 14 张活跃且 profile 完整的 `soulvai2` 角色卡，不再只抽 2 个样本。

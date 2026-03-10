@@ -156,11 +156,20 @@ external client
 2. `workspace_key` 是 canonical runtime scope
 3. 请求 contract 现已支持显式 `domain_profile`
 4. 未显式提供 `domain_profile` 时，会先尝试读取 PG-backed workspace profile 中的明确 domain 元数据
-5. `kernel_entry` 已进入返回、trace 和 debug 面
-6. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
-7. `public_life_side_effects_allowed` 当前由两层配置控制:
+5. 当前 canonical domain source 是 `alan_profile.preset.runtime_domain_profile`
+6. `vibe_agent.metadata.domain_profile` 仅作为兼容 mirror，读取优先级低于 preset
+7. runtime materialization 前如果发现 canonical/mirror 缺失，会在 reviewed 卡上自动补齐为 `companion_safe`
+8. `kernel_entry` 已进入返回、trace 和 debug 面
+9. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
+10. `public_life_side_effects_allowed` 当前由两层配置控制:
    - `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
    - `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
+
+发布前 gate:
+
+```bash
+npm run verify:soulvai2:release-gate
+```
 
 当前架构债:
 

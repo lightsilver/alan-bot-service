@@ -30,12 +30,21 @@ description: Use when creating, importing, repairing, or validating soulvai2 car
 - `internal/card-data.json`
 - `internal/preset.json` if preset exists
 
-## Domain Write Rule
+## Canonical Domain Rule
 
-修复/初始化 domain 时双写:
+唯一 canonical source:
 
-1. `vibe_agent.metadata.domain_profile`
-2. `alan_profile.preset.runtime_domain_profile`
+1. `alan_profile.preset.runtime_domain_profile`
+
+兼容 mirror:
+
+2. `vibe_agent.metadata.domain_profile`
+
+初始化/修复时:
+
+1. 先写 canonical source
+2. 再镜像到 agent metadata
+3. 读取时以 canonical source 优先，metadata 只作为兼容兜底
 
 ## Commands
 
@@ -49,6 +58,12 @@ npm run repair:soulvai2:domain-profiles
 
 ```bash
 npm run drill:soulvai2:profile-injection
+```
+
+发布前 gate:
+
+```bash
+npm run verify:soulvai2:release-gate
 ```
 
 ## Current Reviewed Batch

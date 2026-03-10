@@ -410,7 +410,8 @@ vi.mock('../../../coordinator/pipeline.js', async () => {
   };
 });
 
-import { AlanBotEngine, ClawtiEngine } from '../clawti-engine.js';
+import { AlanBotEngine as CanonicalAlanBotEngine, ClawtiEngine } from '../alan-bot-engine.js';
+import { AlanBotEngine } from '../clawti-engine.js';
 
 function makeConfig(): AlanConfig {
   return {
@@ -851,6 +852,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
 
   it('exports AlanBotEngine as the canonical soulvai2 adapter name', () => {
     expect(AlanBotEngine).toBe(ClawtiEngine);
+    expect(CanonicalAlanBotEngine).toBe(AlanBotEngine);
   });
 
   it('keeps runtime control-plane debug aligned with workspace-backed bootstrap metadata', async () => {

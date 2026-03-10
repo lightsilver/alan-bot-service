@@ -1,8 +1,26 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { closeClawtiPool } from '../clawti-pool.js';
 import { persistClawtiChatTurn } from '../clawti-chat-persistence.js';
 
 describe('persistClawtiChatTurn', () => {
+  const originalClawtiPgUrl = process.env.CLAWTI_PG_URL;
+  const originalClawtiPgSchema = process.env.CLAWTI_PG_SCHEMA;
+
+  afterEach(async () => {
+    if (originalClawtiPgUrl === undefined) {
+      delete process.env.CLAWTI_PG_URL;
+    } else {
+      process.env.CLAWTI_PG_URL = originalClawtiPgUrl;
+    }
+    if (originalClawtiPgSchema === undefined) {
+      delete process.env.CLAWTI_PG_SCHEMA;
+    } else {
+      process.env.CLAWTI_PG_SCHEMA = originalClawtiPgSchema;
+    }
+    await closeClawtiPool();
+  });
+
   it('upserts the conversation row and inserts both user and assistant messages', async () => {
     const query = vi.fn()
       .mockResolvedValueOnce({
@@ -103,5 +121,36 @@ describe('persistClawtiChatTurn', () => {
     expect(query.mock.calls[2]?.[1]?.[0]).toBe('session-existing');
     expect(query.mock.calls[3]?.[1]?.[1]).toBe('session-existing');
     expect(query.mock.calls[4]?.[1]?.[1]).toBe('session-existing');
+  });
+
+  it('rewrites persistence queries to the configured PG schema', async () => {
+    process.env.CLAWTI_PG_URL = 'postgres://example.invalid/db?schema=soulvai2';
+    delete process.env.CLAWTI_PG_SCHEMA;
+
+    const query = vi.fn()
+      .mockResolvedValueOnce({
+        rows: [{ id: 'agent-1' }],
+      })
+      .mockResolvedValueOnce({
+        rows: [],
+      })
+      .mockResolvedValue({ rows: [] });
+
+    await persistClawtiChatTurn({ query } as any, {
+      workspaceKey: 'ws-1',
+      userId: 'user-a',
+      sessionId: 'session-1',
+      sessionTimeoutHours: 12,
+      userMessage: 'hello there',
+      userTimestamp: '2026-03-09T10:00:00.000Z',
+      assistantMessage: 'hello back',
+      assistantTimestamp: '2026-03-09T10:00:02.000Z',
+    });
+
+    expect(query.mock.calls[0]?.[0]).toContain('FROM soulvai2.vibe_agent');
+    expect(query.mock.calls[1]?.[0]).toContain('FROM soulvai2.vibe_conversation');
+    expect(query.mock.calls[2]?.[0]).toContain('INSERT INTO soulvai2.vibe_conversation');
+    expect(query.mock.calls[3]?.[0]).toContain('INSERT INTO soulvai2.vibe_message');
+    expect(query.mock.calls[4]?.[0]).toContain('INSERT INTO soulvai2.vibe_message');
   });
 });

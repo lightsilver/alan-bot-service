@@ -24,8 +24,23 @@
   - `eval-harness`
   - `verify-e2e`
 
+当前推荐阅读顺序:
+
+1. `AGENTS.md`
+2. `skills/`
+3. `docs/INTEGRATION-GUIDE.md`
+4. `docs/ARCHITECTURE.md`
+5. `docs/DEVELOPMENT-PLAN.md`
+6. `docs/API-REFERENCE.md`
+
 说明:
 
 1. 这些 repo skills 是当前项目的可推送事实源。
 2. 本机目录下的旧 skills 可以继续存在，但不再视为唯一事实源。
-3. 旧 Claude skills 里那些纯通用、与当前单 app + soulvai2 架构不匹配的内容，没有一并 vendor 进来。
+3. 旧 Claude/Codex skills 里只有与当前单 app + `soulvai2` 主链直接相关的部分被吸收入仓库。
+4. `AlanBotEngine` 的 canonical 模块入口是 `src/storage/pg/alan-bot-engine.ts`。
+5. 发布前的推荐 gate 是:
+
+```bash
+npm run verify:soulvai2:release-gate
+```

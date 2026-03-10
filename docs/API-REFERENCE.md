@@ -89,7 +89,7 @@ API 文档的架构主语是:
 
 ### 4.2 当前实现状态
 
-- `/soulvai2/*` 与 `/clawti/*`: 显式输入优先，其次读取 PG-backed workspace profile 的明确 domain 元数据，否则回退 `companion_safe`
+- `/soulvai2/*` 与 `/clawti/*`: 显式输入优先，其次读取 `alan_profile.preset.runtime_domain_profile`，再读 `vibe_agent.metadata.domain_profile` mirror，否则回退 `companion_safe`
 - `/api/v1/*` 的 PG-scope chat/simulate path: 当前实现默认等价于 `companion_safe`
 - `/api/v1/debug/control-plane/*`: 支持显式 `domain_profile` 查询，用于调试 bootstrap/runtime parity
 - `/v1/messages`: 当前没有显式 domain contract，应视为 compatibility host path
@@ -174,6 +174,12 @@ API 文档的架构主语是:
 1. `domain_profile` 已作为对外 contract 显式输入
 2. 自动 domain binding 当前只认 PG 里的明确元数据字段，不做推断
 3. reviewed 最新 14 张活跃卡已具备这类字段，但旧卡未必如此
+
+发布前 gate:
+
+```bash
+npm run verify:soulvai2:release-gate
+```
 
 ### 6.3 `POST /soulvai2/chat/stream`
 

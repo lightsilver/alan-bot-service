@@ -26,6 +26,10 @@ description: Use when documenting, reviewing, or refactoring code paths that may
 - `ClawtiEngine`: `AlanBotEngine` 的 legacy export name
 - `SoulvaiEngine`: 旧 `soulvai` 兼容适配器类
 
+当前 canonical 模块入口:
+
+- `src/storage/pg/alan-bot-engine.ts`
+
 ## Review Checklist
 
 1. 代码或文档是否把 `AlanBotEngine` 写成“另一个平级内核”？

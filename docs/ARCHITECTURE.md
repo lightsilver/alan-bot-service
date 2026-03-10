@@ -163,6 +163,29 @@ single app
 - `canary + on` -> bridge 可跑
 - `primary + off` -> bridge 不跑
 
+### 4.7 soulvai2 Domain Bootstrap Truth
+
+`soulvai2` 当前的 canonical domain source 是:
+
+- `alan_profile.preset.runtime_domain_profile`
+
+兼容 mirror 是:
+
+- `vibe_agent.metadata.domain_profile`
+
+读取顺序:
+
+1. 显式请求输入
+2. preset runtime domain
+3. metadata mirror
+4. reviewed 卡默认修复后的 `companion_safe`
+
+发布前推荐 gate:
+
+```bash
+npm run verify:soulvai2:release-gate
+```
+
 ## 5. Control-Plane Truth
 
 按 spec，正式的 control-plane 对象链应为:
