@@ -570,6 +570,8 @@ export class AlanEngine {
     const faultState = this.faultStore.get();
     const kernelEntry = decideBehaviorKernelEntry({
       mode: this.config.behavior_kernel_entry_mode ?? 'off',
+      public_life_side_effects_mode:
+        this.config.behavior_public_life_side_effects_mode ?? 'inherit',
       trigger: event.trigger === 'heartbeat' ? 'heartbeat' : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
       runtime_state_available: this.behaviorRuntimeStore !== undefined && goalUserId.trim().length > 0,
       planner_contract_available: typeof runBehaviorKernelLimitedEntry === 'function',

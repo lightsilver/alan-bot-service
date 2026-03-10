@@ -91,13 +91,18 @@ single app
 - `/v1/messages` compatibility host
 - 部分 ops/admin/debug fallback host
 
-#### `ClawtiEngine`
+#### `AlanBotEngine`
 
 角色:
 
 - 当前 `soulvai2` / `clawti` 产品适配器类
 - PG-backed chat/runtime/public-life/public-profile/plaza/goals/proactive/trace adapter
 - `/api/v1/*` PG-scope 的主要实现宿主
+
+补充:
+
+- `ClawtiEngine` 仍保留为 legacy export name
+- 文档主语统一按 `AlanBotEngine` 书写
 
 #### `SoulvaiEngine`
 
@@ -143,6 +148,20 @@ single app
 1. `control-plane/*` 提供 bootstrap truth 与 debug parity
 2. `character-compilation/*` 是上游输入系统
 3. `public-life/*` / `public-profile/*` / plaza 是并行行为投影系统
+
+### 4.6 Side-Effect Policy Switch
+
+`public-life bridge` 是否进入普通聊天链，不只由 entry mode 决定，还受一个显式开关控制:
+
+- `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
+- `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
+
+默认语义:
+
+- `canary + inherit` -> bridge 不跑
+- `primary + inherit` -> bridge 可跑
+- `canary + on` -> bridge 可跑
+- `primary + off` -> bridge 不跑
 
 ## 5. Control-Plane Truth
 
@@ -246,7 +265,7 @@ Git 概念:
 
 1. 单 app / 单 listener 已成立
 2. `soulvai2` 已是当前主产品路径
-3. `ClawtiEngine` 已是当前最主要的 PG 产品适配器类
+3. `AlanBotEngine` 已是当前最主要的 PG 产品适配器类
 4. behavior-kernel `kernel_entry` 已进入产品路径审计面
 5. control-plane debug 与 public-profile parity 已有正式对象基础
 

@@ -53,7 +53,10 @@ single product path
 1. `public-life` SQLite / PG conformance fixture tests
 2. restart persistence drill
 3. `soulvai2` / `clawti` / `soulvai` / `api-v1` 合同回归
-4. `kernel_entry` 在 `ClawtiEngine` / `SoulvaiEngine` 上的审计回归
+4. `kernel_entry` 在 `AlanBotEngine` / `SoulvaiEngine` 上的审计回归
+5. `soulvai2` 主路径支持显式 `domain_profile`
+6. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已批量初始化为 `companion_safe`
+7. `public-life` side-effect policy 已从只看 entry mode 提升为显式可配置
 
 ## 3. 当前状态判断
 
@@ -82,8 +85,10 @@ single product path
 
 1. `soulvai2` 现已支持显式 `domain_profile`
 2. 未显式提供时，当前实现会先读取 PG-backed workspace profile 的明确 domain 元数据
-3. 当前 live `soulvai2` 角色卡大多没有显式 domain 字段，因此这条自动绑定链路多数场景仍会回退 `companion_safe`
-4. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
+3. reviewed 最新 14 张活跃 `soulvai2` 角色卡已具备显式 `companion_safe` 绑定
+4. 未 review 的旧卡仍可能缺少显式 domain 字段
+5. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
+6. `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE` 已可独立覆盖 canary/primary 的默认 side-effect 语义
 
 ## 4. 剩余计划
 
@@ -120,7 +125,7 @@ single product path
 
 必须完成:
 
-1. `soulvai2` 主聊天路径不再隐式等价于 `companion_safe`
+1. `soulvai2` 主聊天路径不再依赖隐式 `companion_safe` 默认
 2. `/api/v1/chat/messages` 与 PG-scope simulate path 同样显式绑定有效 domain
 3. 任何产品路径都不得从用户文本推断 domain
 4. domain binding 的来源优先级必须固定并可调试
@@ -141,7 +146,7 @@ single product path
 
 必须完成:
 
-1. 继续收敛 `ClawtiEngine.run()` 与 `AlanEngine.run()` 的 admission 语义
+1. 继续收敛 `AlanBotEngine.run()` 与 `AlanEngine.run()` 的 admission 语义
 2. `kernel_entry`、trace、debug/export 的 contract 一致
 3. reduced/limited/full entry 的行为差异是清晰可审计的
 4. `SoulvaiEngine` 明确为 reduced-contract legacy path，或继续补齐 parity
@@ -238,7 +243,7 @@ single product path
 
 四份主文档必须同时满足:
 
-1. 不再把 `ClawtiEngine` / `SoulvaiEngine` 写成与 Alan 平级的架构引擎
+1. 不再把 `AlanBotEngine` / `SoulvaiEngine` 写成与 Alan 平级的架构引擎
 2. 明确 `domain_profile` 是 first-class input
 3. 明确 control-plane/bootstrap 对象链
 4. 明确 glass-box trace contract

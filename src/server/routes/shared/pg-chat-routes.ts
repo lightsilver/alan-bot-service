@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { DomainProfile } from '../../../behavior/state/types.js';
-import type { ClawtiEngine } from '../../../storage/pg/clawti-engine.js';
+import type { AlanBotEngine } from '../../../storage/pg/clawti-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
 import { MessageInbox } from '../../message-inbox.js';
@@ -228,7 +228,7 @@ async function resolveDomainProfileForWorkspace(
 }
 
 export function createPgChatRoutes(input: {
-  engine: ClawtiEngine;
+  engine: AlanBotEngine;
   prefix: '/clawti' | '/soulvai2';
   mode: string;
   logLabel: string;

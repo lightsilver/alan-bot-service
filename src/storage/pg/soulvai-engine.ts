@@ -167,6 +167,8 @@ export class SoulvaiEngine {
 
       const kernelEntry = decideBehaviorKernelEntry({
         mode: config.behavior_kernel_entry_mode ?? 'off',
+        public_life_side_effects_mode:
+          config.behavior_public_life_side_effects_mode ?? 'inherit',
         trigger: event.trigger === 'heartbeat'
           ? 'heartbeat'
           : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],

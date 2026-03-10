@@ -1,7 +1,7 @@
 /**
- * ClawtiEngine — Lightweight multi-tenant engine for clawti.
+ * AlanBotEngine — Lightweight multi-tenant PG product adapter for soulvai2/clawti.
  *
- * Follows the SoulvaiEngine pattern but reads from clawti's PG schema:
+ * Follows the SoulvaiEngine pattern but reads from the configured PG schema:
  * - Card data from `clawti.alan_profile` (JSONB card_data)
  * - Chat history from `clawti.vibe_message` via joins
  * - Emotion from `clawti.alan_emotion`
@@ -234,7 +234,7 @@ function attachPgClientErrorGuard(
   };
 }
 
-export class ClawtiEngine {
+export class AlanBotEngine {
   private workspaceRoot: string;
   private workspaceQueue = new WorkspaceSerialQueue();
 
@@ -931,6 +931,8 @@ export class ClawtiEngine {
     const faultState = faultStore.get();
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
+      public_life_side_effects_mode:
+        config.behavior_public_life_side_effects_mode ?? 'inherit',
       trigger: event.trigger === 'heartbeat'
         ? 'heartbeat'
         : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
@@ -2108,3 +2110,5 @@ export class ClawtiEngine {
     fs.writeFileSync(path.join(workspacePath, 'emotion_state.md'), lines.join('\n'), 'utf-8');
   }
 }
+
+export { AlanBotEngine as ClawtiEngine };

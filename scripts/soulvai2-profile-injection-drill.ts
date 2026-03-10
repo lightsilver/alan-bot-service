@@ -3,17 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { Client } from 'pg';
 import { prepareClawtiCardData } from '../src/storage/pg/clawti-card-data-pg.js';
-
-interface CandidateRow {
-  agent_id: string;
-  workspace_key: string;
-  mode: string;
-  card_source: string;
-  user_id: string;
-  email: string;
-  identity_len: string | number;
-  soul_len: string | number;
-}
+import {
+  parseProfileInjectionDrillArgs,
+  selectProfileInjectionTargets,
+  type Soulvai2ProfileInjectionCandidate as CandidateRow,
+} from '../src/storage/pg/soulvai2-profile-injection-drill.js';
 
 function requirePgUrl(): string {
   const url = process.env.CLAWTI_PG_URL?.trim()
@@ -25,24 +19,7 @@ function requirePgUrl(): string {
   return url;
 }
 
-async function pickCandidate(client: Client, preferredMode?: string, preferredCardSource?: string) {
-  const clauses: string[] = [
-    `a.status = 'active'`,
-    `a.workspace_key is not null`,
-    `p.identity is not null`,
-    `p.soul is not null`,
-    `p.card_data is not null`,
-  ];
-  const params: string[] = [];
-  if (preferredMode) {
-    params.push(preferredMode);
-    clauses.push(`a.mode = $${params.length}`);
-  }
-  if (preferredCardSource) {
-    params.push(preferredCardSource);
-    clauses.push(`a.card_source = $${params.length}`);
-  }
-
+async function queryCandidates(client: Client, latestCount: number) {
   const result = await client.query<CandidateRow>(
     `
       select a.id as agent_id,
@@ -56,13 +33,17 @@ async function pickCandidate(client: Client, preferredMode?: string, preferredCa
       from soulvai2.vibe_agent a
       join soulvai2."user" u on u.id = a.owner_user_id
       join soulvai2.alan_profile p on p.workspace_key = a.workspace_key
-      where ${clauses.join(' and ')}
+      where a.status = 'active'
+        and a.workspace_key is not null
+        and p.identity is not null
+        and p.soul is not null
+        and p.card_data is not null
       order by a.updated_at desc
-      limit 1
+      limit $1
     `,
-    params,
+    [latestCount],
   );
-  return result.rows[0] ?? null;
+  return result.rows;
 }
 
 async function materializeWorkspace(workspaceKey: string) {
@@ -96,17 +77,14 @@ async function materializeWorkspace(workspaceKey: string) {
 }
 
 async function main() {
+  const args = parseProfileInjectionDrillArgs(process.argv.slice(2));
   const client = new Client({ connectionString: requirePgUrl() });
   await client.connect();
   try {
-    const enhancedImport = await pickCandidate(client, 'enhanced', 'import');
-    const classicSimple = await pickCandidate(client, 'classic', 'simple');
-    const fallback = await pickCandidate(client);
-
-    const targets = [enhancedImport, classicSimple].filter(Boolean) as CandidateRow[];
-    if (targets.length === 0 && fallback) {
-      targets.push(fallback);
-    }
+    const targets = selectProfileInjectionTargets(
+      await queryCandidates(client, args.latestCount),
+      args.latestCount,
+    );
     if (targets.length === 0) {
       throw new Error('No active soulvai2 agent with alan_profile payload found');
     }
@@ -128,6 +106,7 @@ async function main() {
 
     console.log(JSON.stringify({
       checked_at: new Date().toISOString(),
+      count: targets.length,
       results,
     }, null, 2));
   } finally {

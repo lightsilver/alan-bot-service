@@ -103,6 +103,9 @@ export function loadConfig(): AlanConfig {
     debug_mode: env('ALAN_DEBUG_MODE', 'false') === 'true',
     behavior_kernel_entry_mode: (process.env.ALAN_BEHAVIOR_KERNEL_ENTRY_MODE as 'off' | 'canary' | 'primary' | undefined)
       ?? 'off',
+    behavior_public_life_side_effects_mode: (
+      process.env.ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE as 'inherit' | 'off' | 'on' | undefined
+    ) ?? 'inherit',
     proactive_cooldown_emotion_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_EMOTION_HOURS'),
     proactive_cooldown_idle_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_IDLE_HOURS'),
     proactive_cooldown_night_checkin_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_NIGHT_CHECKIN_HOURS'),

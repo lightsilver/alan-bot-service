@@ -410,7 +410,7 @@ vi.mock('../../../coordinator/pipeline.js', async () => {
   };
 });
 
-import { ClawtiEngine } from '../clawti-engine.js';
+import { AlanBotEngine, ClawtiEngine } from '../clawti-engine.js';
 
 function makeConfig(): AlanConfig {
   return {
@@ -434,6 +434,7 @@ function makeConfig(): AlanConfig {
     public_profile_package_class: 'creator_twin',
     public_profile_domain_profile: 'creator_adult',
     behavior_kernel_entry_mode: 'canary',
+    behavior_public_life_side_effects_mode: 'inherit',
   };
 }
 
@@ -810,6 +811,46 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       } | null;
     };
     expect(persisted.traceRecord?.public_life_bridge).toEqual(result.public_life_bridge);
+  });
+
+  it('can run the public-life bridge from canary mode when explicitly enabled', async () => {
+    const engine = new AlanBotEngine({
+      ...makeConfig(),
+      behavior_public_life_side_effects_mode: 'on',
+    });
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'hello canary public life',
+        timestamp: '2026-03-10T10:07:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-public-life-canary',
+        domainProfile: 'creator_adult',
+      },
+    );
+
+    expect(result.kernel_entry?.entry_mode).toBe('limited');
+    expect(result.kernel_entry?.capabilities?.public_life_side_effects_allowed).toBe(true);
+    expect(result.public_life_bridge).toEqual({
+      public_life: {
+        created_offer: true,
+        created_dispatch: true,
+        created_retelling_hook: true,
+      },
+      retelling: {
+        consumed_pending_hook: false,
+      },
+    });
+    expect(runBehaviorPublicLifeBridgeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('exports AlanBotEngine as the canonical soulvai2 adapter name', () => {
+    expect(AlanBotEngine).toBe(ClawtiEngine);
   });
 
   it('keeps runtime control-plane debug aligned with workspace-backed bootstrap metadata', async () => {

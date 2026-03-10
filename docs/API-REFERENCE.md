@@ -21,7 +21,12 @@ API 文档的架构主语是:
 
 - `Alan behavior engine`: 共享内核
 - `soulvai2` / `clawti` / `soulvai`: 产品或兼容路径
-- `AlanEngine` / `ClawtiEngine` / `SoulvaiEngine`: 当前实现类名
+- `AlanEngine` / `AlanBotEngine` / `SoulvaiEngine`: 当前实现类名
+
+补充:
+
+- `ClawtiEngine` 仍是 `AlanBotEngine` 的 legacy export name
+- 下文如果遇到旧表述，语义上都指向当前 `AlanBotEngine` PG 产品适配器
 
 ### 2.2 Domain Policy Rule
 
@@ -35,8 +40,9 @@ API 文档的架构主语是:
 
 1. `/soulvai2/*` 当前已经支持显式 `domain_profile` 输入
 2. 未显式提供时，会先读取 PG-backed workspace profile 中的明确 domain 元数据
-3. 当前 live `soulvai2` 卡数据普遍没有显式 domain 字段，因此多数场景仍会回退 `companion_safe`
-4. 这是已知架构债，不应被误写成“已完全满足 spec”
+3. reviewed 最新 14 张活跃 `soulvai2` 卡已初始化为显式 `companion_safe` 绑定
+4. 未 review 的旧卡仍可能缺少显式 domain 字段，因此仍有 fallback 空间
+5. 这是已知架构债，不应被误写成“已完全满足 spec”
 
 ### 2.3 Trace Rule
 
@@ -88,6 +94,20 @@ API 文档的架构主语是:
 - `/api/v1/debug/control-plane/*`: 支持显式 `domain_profile` 查询，用于调试 bootstrap/runtime parity
 - `/v1/messages`: 当前没有显式 domain contract，应视为 compatibility host path
 
+### 4.3 Public-Life Side-Effect Switch
+
+当前聊天链里，`public-life bridge` 是否执行由以下配置决定:
+
+- `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
+- `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
+
+默认:
+
+- `canary + inherit` -> 不执行
+- `primary + inherit` -> 执行
+- `canary + on` -> 执行
+- `primary + off` -> 不执行
+
 ## 5. 路由家族总表
 
 ### 5.1 产品与兼容路由
@@ -97,11 +117,11 @@ API 文档的架构主语是:
 | `GET` | `/health` | `healthRoutes -> JSON` | 服务健康检查 |
 | `POST` | `/v1/messages` | `anthropicRoutes -> AlanEngine.inbox.submit -> AlanEngine.run -> Pipeline.run` | compatibility host path，不是主产品 contract |
 | `GET` | `/soulvai2/health` | `createPgChatRoutes -> JSON` | 主产品健康检查 |
-| `POST` | `/soulvai2/chat` | `createPgChatRoutes -> resolveWorkspaceKey -> explicit domain input or default binding(debt) -> MessageInbox -> current ClawtiEngine class -> Alan kernel -> PG flush` | 主产品非流式聊天 |
-| `POST` | `/soulvai2/chat/stream` | `createPgChatRoutes -> explicit domain input or PG metadata binding -> MessageInbox(hooks) -> current ClawtiEngine class -> Alan kernel -> Anthropic SSE` | 主产品流式聊天 |
+| `POST` | `/soulvai2/chat` | `createPgChatRoutes -> resolveWorkspaceKey -> explicit domain input or PG metadata binding -> MessageInbox -> current AlanBotEngine class -> Alan kernel -> PG flush` | 主产品非流式聊天 |
+| `POST` | `/soulvai2/chat/stream` | `createPgChatRoutes -> explicit domain input or PG metadata binding -> MessageInbox(hooks) -> current AlanBotEngine class -> Alan kernel -> Anthropic SSE` | 主产品流式聊天 |
 | `GET` | `/clawti/health` | `createPgChatRoutes -> deprecated header -> JSON` | 兼容健康检查 |
-| `POST` | `/clawti/chat` | `createPgChatRoutes -> deprecated header -> current ClawtiEngine class` | 兼容非流式聊天 |
-| `POST` | `/clawti/chat/stream` | `createPgChatRoutes -> deprecated header -> current ClawtiEngine class -> Anthropic SSE` | 兼容流式聊天 |
+| `POST` | `/clawti/chat` | `createPgChatRoutes -> deprecated header -> current AlanBotEngine class` | 兼容非流式聊天 |
+| `POST` | `/clawti/chat/stream` | `createPgChatRoutes -> deprecated header -> current AlanBotEngine class -> Anthropic SSE` | 兼容流式聊天 |
 | `GET` | `/soulvai/health` | `soulvaiRoutes -> JSON` | 旧 soulvai 健康检查 |
 | `POST` | `/soulvai/chat` | `soulvaiRoutes -> validate workspace_key -> MessageInbox -> current SoulvaiEngine class` | legacy adapter，reduced kernel parity |
 | `POST` | `/soulvai/chat/stream` | `soulvaiRoutes -> MessageInbox(onSystem2Chunk) -> current SoulvaiEngine class -> Anthropic SSE` | legacy adapter，reduced kernel parity |
@@ -141,7 +161,7 @@ API 文档的架构主语是:
 -> resolveWorkspaceKey()
 -> explicit domain input or PG metadata binding
 -> MessageInbox.submit()
--> current ClawtiEngine class
+-> current AlanBotEngine class
 -> runtime bootstrap / hydrate
 -> Alan kernel admission / pipeline
 -> public-life bridge when side effects are allowed
@@ -153,7 +173,7 @@ API 文档的架构主语是:
 
 1. `domain_profile` 已作为对外 contract 显式输入
 2. 自动 domain binding 当前只认 PG 里的明确元数据字段，不做推断
-3. 当前 live `soulvai2` 数据大多没有这类字段，所以未显式传入时多数场景仍会回退 `companion_safe`
+3. reviewed 最新 14 张活跃卡已具备这类字段，但旧卡未必如此
 
 ### 6.3 `POST /soulvai2/chat/stream`
 
@@ -161,7 +181,7 @@ API 文档的架构主语是:
 /soulvai2/chat/stream
 -> createPgChatRoutes()
 -> MessageInbox.submit(hooks)
--> current ClawtiEngine class
+-> current AlanBotEngine class
 -> Alan kernel
 -> onSystem2Chunk
 -> Anthropic-style SSE
@@ -194,7 +214,7 @@ API 文档的架构主语是:
 -> resolveClawtiScope()
 -> if PG scope:
      bind domain policy (currently defaulted on several paths)
-     -> current ClawtiEngine helper / PG-backed path
+     -> current AlanBotEngine helper / PG-backed path
    else:
      AlanEngine host path or Alan-backed fallback apps
 -> { ok, data | error }

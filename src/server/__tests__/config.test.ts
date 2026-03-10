@@ -27,4 +27,15 @@ describe('loadConfig workspace aliases', () => {
 
     expect(config.workspace_path).toBe(path.join(tempRoot, 'root-workspace'));
   });
+
+  it('loads the public-life side-effect mode override', async () => {
+    process.env.ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE = 'on';
+
+    const { loadConfig } = await import('../config.js');
+    const config = loadConfig();
+
+    expect(config.behavior_public_life_side_effects_mode).toBe('on');
+
+    delete process.env.ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE;
+  });
 });

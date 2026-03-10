@@ -32,7 +32,7 @@ single app
 
 1. `Alan behavior engine` 是唯一共享内核主语
 2. `soulvai2` / `clawti` / `soulvai` 是产品路径，不是平级内核
-3. `AlanEngine` / `ClawtiEngine` / `SoulvaiEngine` 是当前实现类名，不是架构层顶级概念
+3. `AlanEngine` / `AlanBotEngine` / `SoulvaiEngine` 是当前实现类名，不是架构层顶级概念
 4. `character-compilation` 与 `public-life/public-profile/plaza` 是上游或并行系统，不等于私聊 kernel
 5. `workspace/internal/*` 是执行缓存，不是第二个 HTTP 服务面
 
@@ -99,10 +99,15 @@ external client
 当前存在 3 个实现宿主类:
 
 - `AlanEngine`: Anthropic compatibility 与 Alan/local fallback host
-- `ClawtiEngine`: 当前 `soulvai2` / `clawti` PG 产品适配器类
+- `AlanBotEngine`: 当前 `soulvai2` / `clawti` PG 产品适配器类
 - `SoulvaiEngine`: 旧 `soulvai` 兼容适配器类
 
 这 3 个类共享的目标不是“多引擎并存”，而是把请求接入同一个 Alan behavior kernel contract。
+
+补充:
+
+- `ClawtiEngine` 仍保留为 legacy export name
+- 文档主语统一按 `AlanBotEngine` 书写
 
 ## 5. 主要入口调用链
 
@@ -137,7 +142,7 @@ external client
 -> resolveWorkspaceKey(character_id, user_id, workspace_key?)
 -> bind effective domain policy
 -> MessageInbox.submit()
--> current ClawtiEngine class
+-> current AlanBotEngine class
 -> runtime bootstrap + PG hydrate to runtime workspace
 -> Alan behavior kernel admission / pipeline
 -> public-life bridge (only when kernel side effects are allowed)
@@ -147,17 +152,21 @@ external client
 
 当前实现事实:
 
-1. 这条路径今天由 `ClawtiEngine` 类承接
+1. 这条路径今天由 `AlanBotEngine` 类承接
 2. `workspace_key` 是 canonical runtime scope
 3. 请求 contract 现已支持显式 `domain_profile`
 4. 未显式提供 `domain_profile` 时，会先尝试读取 PG-backed workspace profile 中的明确 domain 元数据
 5. `kernel_entry` 已进入返回、trace 和 debug 面
+6. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
+7. `public_life_side_effects_allowed` 当前由两层配置控制:
+   - `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
+   - `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
 
 当前架构债:
 
 1. 文档目标是“domain policy first”
 2. 但当前实现仍没有把“自动 domain 绑定结果”公开给调用方
-3. 当前 live `soulvai2` 角色卡普遍还没有显式 `domain_profile/runtime_domain_profile` 字段，因此自动绑定多数场景仍会回退 `companion_safe`
+3. 未 review 的旧卡仍可能缺少显式 `domain_profile/runtime_domain_profile` 字段，因此自动绑定不能被视为对全库完全收敛
 4. 这仍是 transitional debt，不是最终架构
 
 ### 5.3 `POST /soulvai2/chat/stream`
@@ -168,7 +177,7 @@ external client
 /soulvai2/chat/stream
 -> createPgChatRoutes()
 -> MessageInbox.submit(hooks)
--> current ClawtiEngine class
+-> current AlanBotEngine class
 -> Alan behavior kernel
 -> onSystem2Chunk
 -> Anthropic-style SSE
@@ -218,7 +227,7 @@ external client
 -> resolveClawtiScope()
 -> bind effective domain policy
 -> if PG scope:
-     current ClawtiEngine helper / PG-backed path
+     current AlanBotEngine helper / PG-backed path
    else:
      AlanEngine-backed fallback/admin/debug path
 -> envelope JSON

@@ -228,6 +228,8 @@ export interface AlanConfig {
   public_profile_external_agent_identity?: ExternalAgentIdentity;
   /** Controls which admission mode the behavior kernel may use for private-chat entry */
   behavior_kernel_entry_mode?: 'off' | 'canary' | 'primary';
+  /** Controls whether public-life side effects inherit from entry mode, stay off, or stay on */
+  behavior_public_life_side_effects_mode?: 'inherit' | 'off' | 'on';
   /** Guard IDs to disable (PRD §2.2.1) */
   disabled_guards?: string[];
   /** Sampling preset for S2 (PRD §2.3.1) */

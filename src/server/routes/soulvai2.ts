@@ -1,7 +1,7 @@
-import type { ClawtiEngine } from '../../storage/pg/clawti-engine.js';
+import type { AlanBotEngine } from '../../storage/pg/clawti-engine.js';
 import { createPgChatRoutes } from './shared/pg-chat-routes.js';
 
-export function soulvai2Routes(clawtiEngine: ClawtiEngine) {
+export function soulvai2Routes(clawtiEngine: AlanBotEngine) {
   return createPgChatRoutes({
     engine: clawtiEngine,
     prefix: '/soulvai2',
