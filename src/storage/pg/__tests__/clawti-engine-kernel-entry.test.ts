@@ -51,6 +51,9 @@ let capturedWorkspaceMaterialization: null | {
   cardData: Record<string, unknown>;
   preset: Record<string, unknown> | null;
 } = null;
+const emotionScopeKeys: string[] = [];
+const structuredMemoryScopeKeys: string[] = [];
+const faultScopeKeys: string[] = [];
 
 function stateKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
@@ -286,6 +289,7 @@ vi.mock('../clawti-emotion-pg.js', () => ({
     private cache = new Map<string, typeof defaultEmotionSnapshot | null>();
 
     async preload(workspaceKey: string): Promise<void> {
+      emotionScopeKeys.push(workspaceKey);
       this.cache.set(workspaceKey, null);
     }
     setCacheDirectly(workspaceKey: string, snapshot: typeof defaultEmotionSnapshot | null): void {
@@ -321,6 +325,9 @@ vi.mock('../clawti-wi-pg.js', () => ({
 
 vi.mock('../clawti-memory-pg.js', () => ({
   ClawtiStructuredMemoryPgStore: class {
+    constructor(workspaceKey: string) {
+      structuredMemoryScopeKeys.push(workspaceKey);
+    }
     async preload(): Promise<void> {}
     primeFromSnapshot(): void {}
     exportSnapshot(): {
@@ -356,7 +363,9 @@ vi.mock('../clawti-faults-pg.js', () => ({
       delay_ms: 0,
     };
 
-    constructor(_workspaceKey: string) {}
+    constructor(workspaceKey: string) {
+      faultScopeKeys.push(workspaceKey);
+    }
 
     async preload() {
       return { ...this.state };
@@ -470,6 +479,9 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       publicProfileExternalAgentIdentity: undefined,
     };
     capturedWorkspaceMaterialization = null;
+    emotionScopeKeys.length = 0;
+    structuredMemoryScopeKeys.length = 0;
+    faultScopeKeys.length = 0;
     persistChatTurnMock.mockImplementation(async (_client, input: {
       sessionId: string;
       assistantMessage?: string | null;
@@ -709,6 +721,40 @@ describe('ClawtiEngine kernel-entry convergence', () => {
 
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.identity.domain_profile).toBe('creator_adult');
+  });
+
+  it('isolates private emotion, memory, and fault scopes by workspace and user', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      { trigger: 'user_message', content: 'hi from user a', timestamp: new Date().toISOString() },
+      { userId: 'user-a', characterId: 'char-a', domainProfile: 'companion_safe' },
+    );
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      { trigger: 'user_message', content: 'hi from user b', timestamp: new Date().toISOString() },
+      { userId: 'user-b', characterId: 'char-a', domainProfile: 'companion_safe' },
+    );
+
+    expect(new Set(emotionScopeKeys)).toEqual(
+      new Set([
+        `${TEST_WORKSPACE_KEY}::user:user-a`,
+        `${TEST_WORKSPACE_KEY}::user:user-b`,
+      ]),
+    );
+    expect(new Set(structuredMemoryScopeKeys)).toEqual(
+      new Set([
+        `${TEST_WORKSPACE_KEY}::user:user-a`,
+        `${TEST_WORKSPACE_KEY}::user:user-b`,
+      ]),
+    );
+    expect(new Set(faultScopeKeys)).toEqual(
+      new Set([
+        `${TEST_WORKSPACE_KEY}::user:user-a`,
+        `${TEST_WORKSPACE_KEY}::user:user-b`,
+      ]),
+    );
   });
 
   it('materializes identity, soul, card_data, and preset into the runtime workspace before pipeline execution', async () => {

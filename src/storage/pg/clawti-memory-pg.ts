@@ -60,6 +60,23 @@ interface PersistRunSummary {
   commitmentsDeletes: number;
 }
 
+interface MemoryScope {
+  workspaceKey: string;
+  userId: string | null;
+}
+
+function resolveMemoryScope(rawWorkspaceKey: string): MemoryScope {
+  const marker = '::user:';
+  const index = rawWorkspaceKey.indexOf(marker);
+  if (index === -1) {
+    return { workspaceKey: rawWorkspaceKey, userId: null };
+  }
+  return {
+    workspaceKey: rawWorkspaceKey.slice(0, index),
+    userId: decodeURIComponent(rawWorkspaceKey.slice(index + marker.length)) || null,
+  };
+}
+
 export class ClawtiStructuredMemoryPgStore {
   private readonly db: Database.Database;
   private readonly structured: StructuredMemoryStore;
@@ -90,13 +107,23 @@ export class ClawtiStructuredMemoryPgStore {
       return;
     }
 
-    const rows = await clawtiQuery<{ content: string; created_at: string }>(
-      `SELECT content, created_at FROM clawti.alan_memory
-       WHERE workspace_key = $1
-       ORDER BY created_at DESC
-       LIMIT $2`,
-      [this.workspaceKey, this.preloadLimit],
-    );
+    const scope = resolveMemoryScope(this.workspaceKey);
+
+    const rows = scope.userId
+      ? await clawtiQuery<{ content: string; created_at: string }>(
+        `SELECT content, created_at FROM clawti.alan_private_memory
+         WHERE workspace_key = $1 AND user_id = $2
+         ORDER BY created_at DESC
+         LIMIT $3`,
+        [scope.workspaceKey, scope.userId, this.preloadLimit],
+      )
+      : await clawtiQuery<{ content: string; created_at: string }>(
+        `SELECT content, created_at FROM clawti.alan_memory
+         WHERE workspace_key = $1
+         ORDER BY created_at DESC
+         LIMIT $2`,
+        [scope.workspaceKey, this.preloadLimit],
+      );
     clearStructuredTables(this.db);
     for (const row of rows.reverse()) {
       this.structured.ingest(row.content, {
@@ -159,17 +186,25 @@ export class ClawtiStructuredMemoryPgStore {
     const trimmed = content.trim();
     if (!trimmed) return;
     const timestamp = options?.timestamp ?? new Date().toISOString();
+    const scope = resolveMemoryScope(this.workspaceKey);
     this.structured.ingest(trimmed, {
       timestamp,
       source: options?.source ?? 'memory_adapter',
     });
     this.schedulePersistSnapshot();
 
-    clawtiQuery(
-      `INSERT INTO clawti.alan_memory (id, workspace_key, content, created_at)
-       VALUES (gen_random_uuid()::text, $1, $2, $3)`,
-      [this.workspaceKey, trimmed, timestamp],
-    ).catch((err) => {
+    const appendOnlyWrite = scope.userId
+      ? clawtiQuery(
+        `INSERT INTO clawti.alan_private_memory (id, workspace_key, user_id, content, created_at)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, $4)`,
+        [scope.workspaceKey, scope.userId, trimmed, timestamp],
+      )
+      : clawtiQuery(
+        `INSERT INTO clawti.alan_memory (id, workspace_key, content, created_at)
+         VALUES (gen_random_uuid()::text, $1, $2, $3)`,
+        [scope.workspaceKey, trimmed, timestamp],
+      );
+    appendOnlyWrite.catch((err) => {
       console.error('[clawti-memory] ingest error:', err);
     });
   }
@@ -419,6 +454,19 @@ export class ClawtiStructuredMemoryPgStore {
     if (this.pgStructuredTablesReady) {
       return;
     }
+    await clawtiQuery(`
+      CREATE TABLE IF NOT EXISTS clawti.alan_private_memory (
+        id TEXT PRIMARY KEY,
+        workspace_key TEXT NOT NULL REFERENCES clawti.vibe_agent(workspace_key) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await clawtiQuery(`
+      CREATE INDEX IF NOT EXISTS idx_alan_private_memory_scope_created_at
+      ON clawti.alan_private_memory (workspace_key, user_id, created_at DESC)
+    `);
     await clawtiQuery(`
       CREATE TABLE IF NOT EXISTS clawti.alan_memory_facts (
         workspace_key TEXT NOT NULL,

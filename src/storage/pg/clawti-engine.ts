@@ -298,6 +298,15 @@ export class AlanBotEngine {
     return workspacePath;
   }
 
+  private resolvePrivateStateScopeKey(
+    workspaceKey: string,
+    userId?: string,
+  ): string {
+    const normalizedUserId = userId?.trim();
+    if (!normalizedUserId) return workspaceKey;
+    return `${workspaceKey}::user:${encodeURIComponent(normalizedUserId)}`;
+  }
+
   private async withWorkspaceLease<T>(
     workspaceKey: string,
     handler: (workspacePath: string) => Promise<T>,
@@ -609,23 +618,25 @@ export class AlanBotEngine {
 
   private async loadFaultStore(
     workspaceKey: string,
+    userId?: string,
   ): Promise<ClawtiFaultInjectionPgStore> {
-    const store = new ClawtiFaultInjectionPgStore(workspaceKey);
-    const cached = this.faultCache.get(workspaceKey);
+    const stateScopeKey = this.resolvePrivateStateScopeKey(workspaceKey, userId);
+    const store = new ClawtiFaultInjectionPgStore(stateScopeKey);
+    const cached = this.faultCache.get(stateScopeKey);
     if (cached && cached.expiresAt > Date.now()) {
       store.prime(cached.data);
       return store;
     }
     const state = await store.preload();
-    this.faultCache.set(workspaceKey, {
+    this.faultCache.set(stateScopeKey, {
       data: state,
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
     return store;
   }
 
-  private setFaultCache(workspaceKey: string, state: FaultInjectionState): void {
-    this.faultCache.set(workspaceKey, {
+  private setFaultCache(stateScopeKey: string, state: FaultInjectionState): void {
+    this.faultCache.set(stateScopeKey, {
       data: state,
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
@@ -719,8 +730,12 @@ export class AlanBotEngine {
     const emotionStore = new ClawtiEmotionStatePgStoreAsync();
     const chatHistory = new ClawtiChatHistoryPgStoreAsync();
     const wiStore = new ClawtiWIStorePgSync(workspaceKey);
-    const structuredMemoryStore = new ClawtiStructuredMemoryPgStore(workspaceKey);
-    const faultStore = new ClawtiFaultInjectionPgStore(workspaceKey);
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
+      workspaceKey,
+      runContext.userId,
+    );
+    const structuredMemoryStore = new ClawtiStructuredMemoryPgStore(stateScopeKey);
+    const faultStore = new ClawtiFaultInjectionPgStore(stateScopeKey);
 
     // 4. Preload stores — use cached card data + WI entries when warm
     const preloadStart = Date.now();
@@ -728,10 +743,10 @@ export class AlanBotEngine {
     const cachedCard = this.cardDataCache.get(workspaceKey);
     const cachedWI = this.wiCache.get(workspaceKey);
     const historyCacheKey = `${workspaceKey}:${runContext.userId ?? 'anon'}`;
-    const cachedEmotion = this.emotionCache.get(workspaceKey);
+    const cachedEmotion = this.emotionCache.get(stateScopeKey);
     const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
-    const cachedStructuredMemory = this.structuredMemoryCache.get(workspaceKey);
-    const cachedFaults = this.faultCache.get(workspaceKey);
+    const cachedStructuredMemory = this.structuredMemoryCache.get(stateScopeKey);
+    const cachedFaults = this.faultCache.get(stateScopeKey);
     const cardCacheHit = cachedCard && cachedCard.expiresAt > now;
     const wiCacheHit = cachedWI && cachedWI.expiresAt > now;
     const emotionCacheHit = cachedEmotion && cachedEmotion.expiresAt > now;
@@ -748,11 +763,11 @@ export class AlanBotEngine {
     }> = [];
 
     if (emotionCacheHit) {
-      emotionStore.setCacheDirectly(workspaceKey, cachedEmotion.data);
+      emotionStore.setCacheDirectly(stateScopeKey, cachedEmotion.data);
     } else {
       optionalPreloadTasks.push({
         key: 'emotion',
-        task: emotionStore.preload(workspaceKey),
+        task: emotionStore.preload(stateScopeKey),
       });
     }
 
@@ -819,8 +834,8 @@ export class AlanBotEngine {
     });
 
     if (!emotionCacheHit && optionalPreloadSucceeded.has('emotion')) {
-      this.emotionCache.set(workspaceKey, {
-        data: emotionStore.getCachedSnapshot(workspaceKey),
+      this.emotionCache.set(stateScopeKey, {
+        data: emotionStore.getCachedSnapshot(stateScopeKey),
         expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
       });
     }
@@ -833,14 +848,14 @@ export class AlanBotEngine {
     }
 
     if (!structuredMemoryCacheHit && optionalPreloadSucceeded.has('memory')) {
-      this.structuredMemoryCache.set(workspaceKey, {
+      this.structuredMemoryCache.set(stateScopeKey, {
         data: structuredMemoryStore.exportSnapshot(),
         expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
       });
     }
 
     if (!faultsCacheHit && optionalPreloadSucceeded.has('faults')) {
-      this.setFaultCache(workspaceKey, faultStore.get());
+      this.setFaultCache(stateScopeKey, faultStore.get());
     }
 
     // Apply cached WI entries if cache hit (skip PG query)
@@ -913,10 +928,10 @@ export class AlanBotEngine {
     console.info(`[clawti-engine] preload: ${Date.now() - preloadStart}ms (${cacheInfo})`);
 
     // 5. Initialize emotion state if first interaction
-    if (!emotionStore.read(workspaceKey)) {
+    if (!emotionStore.read(stateScopeKey)) {
       const now = new Date().toISOString();
       const defaultState = makeEmotionState(0.5);
-      emotionStore.write(workspaceKey, {
+      emotionStore.write(stateScopeKey, {
         current: defaultState,
         baseline: defaultState,
         suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
@@ -925,9 +940,9 @@ export class AlanBotEngine {
         last_interaction: now,
         session_start: now,
       });
-      await emotionStore.flush(workspaceKey, emotionStore.read(workspaceKey)!);
+      await emotionStore.flush(stateScopeKey, emotionStore.read(stateScopeKey)!);
     }
-    const previousLastInteraction = emotionStore.read(workspaceKey)?.last_interaction ?? null;
+    const previousLastInteraction = emotionStore.read(stateScopeKey)?.last_interaction ?? null;
     const faultState = faultStore.get();
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
@@ -978,7 +993,7 @@ export class AlanBotEngine {
     );
 
     // 7. Write emotion_state.md for Pipeline to read
-    this.writeEmotionStateMd(workspacePath, emotionStore.read(workspaceKey)!);
+    this.writeEmotionStateMd(workspacePath, emotionStore.read(stateScopeKey)!);
 
     // 8. Auto-close commitments from user message (before pipeline)
     maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
@@ -1086,14 +1101,14 @@ export class AlanBotEngine {
     const fileStore = new EmotionStateStore();
     const updatedSnapshot = fileStore.read(workspacePath);
     if (updatedSnapshot) {
-      await emotionStore.flush(workspaceKey, updatedSnapshot);
-      this.emotionCache.set(workspaceKey, {
+      await emotionStore.flush(stateScopeKey, updatedSnapshot);
+      this.emotionCache.set(stateScopeKey, {
         data: updatedSnapshot,
         expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
       });
     }
 
-    this.structuredMemoryCache.set(workspaceKey, {
+    this.structuredMemoryCache.set(stateScopeKey, {
       data: structuredMemoryStore.exportSnapshot(),
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });

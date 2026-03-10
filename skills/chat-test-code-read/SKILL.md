@@ -88,7 +88,7 @@ npm run verify:soulvai2:release-gate
 
 - `MessageInbox` 是否按 `workspace:user:character:domain` 分桶
 - `chatHistoryCache` 是否按 `workspace:user` 分桶
-- `emotion` / `structuredMemory` 是否仍只按 `workspace` 存
+- `emotion` / `structuredMemory` / `fault state` 对私聊主路径是否按 `workspace:user` 存
 - `runtime_state` 是否是 `(workspace_key, user_id)` 主键
 - `WorkspaceSerialQueue` 是否把同一个 `workspace` 串行化
 - `pg_try_advisory_lock(hashtext(workspace_key))` 在当前 pooler 下是否真的拿得到
@@ -96,6 +96,6 @@ npm run verify:soulvai2:release-gate
 结论口径要分开写:
 
 - “聊天历史是否串用户”
-- “情绪/记忆是否共享”
+- “情绪/记忆/故障注入是否共享”
 - “同 agent 热点并发会不会排队”
 - “单机串行和多实例分布式锁是否一致”

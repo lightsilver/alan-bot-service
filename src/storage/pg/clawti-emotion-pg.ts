@@ -6,15 +6,52 @@
 import type { EmotionSnapshot } from '../../types/index.js';
 import { clawtiQuery, clawtiQueryOne } from './clawti-pool.js';
 
+interface EmotionScope {
+  workspaceKey: string;
+  userId: string | null;
+}
+
+function resolveEmotionScope(rawWorkspaceKey: string): EmotionScope {
+  const marker = '::user:';
+  const index = rawWorkspaceKey.indexOf(marker);
+  if (index === -1) {
+    return { workspaceKey: rawWorkspaceKey, userId: null };
+  }
+  return {
+    workspaceKey: rawWorkspaceKey.slice(0, index),
+    userId: decodeURIComponent(rawWorkspaceKey.slice(index + marker.length)) || null,
+  };
+}
+
 export class ClawtiEmotionStatePgStoreAsync {
   private cache = new Map<string, EmotionSnapshot | null>();
 
   /** Pre-load emotion state into cache before pipeline run */
   async preload(workspaceKey: string): Promise<void> {
-    const row = await clawtiQueryOne<{ snapshot: EmotionSnapshot }>(
-      'SELECT snapshot FROM clawti.alan_emotion WHERE workspace_key = $1',
-      [workspaceKey],
-    );
+    const scope = resolveEmotionScope(workspaceKey);
+    if (scope.userId) {
+      await clawtiQuery(`
+        CREATE TABLE IF NOT EXISTS clawti.alan_private_emotion (
+          workspace_key TEXT NOT NULL REFERENCES clawti.vibe_agent(workspace_key) ON DELETE CASCADE,
+          user_id TEXT NOT NULL,
+          snapshot JSONB NOT NULL,
+          version INT NOT NULL DEFAULT 1,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (workspace_key, user_id)
+        )
+      `);
+    }
+    const row = scope.userId
+      ? await clawtiQueryOne<{ snapshot: EmotionSnapshot }>(
+        `SELECT snapshot
+         FROM clawti.alan_private_emotion
+         WHERE workspace_key = $1 AND user_id = $2`,
+        [scope.workspaceKey, scope.userId],
+      )
+      : await clawtiQueryOne<{ snapshot: EmotionSnapshot }>(
+        'SELECT snapshot FROM clawti.alan_emotion WHERE workspace_key = $1',
+        [scope.workspaceKey],
+      );
     this.cache.set(workspaceKey, row?.snapshot ?? null);
   }
 
@@ -42,6 +79,29 @@ export class ClawtiEmotionStatePgStoreAsync {
 
   /** Flush snapshot to PG */
   async flush(workspaceKey: string, snapshot: EmotionSnapshot): Promise<void> {
+    const scope = resolveEmotionScope(workspaceKey);
+    if (scope.userId) {
+      await clawtiQuery(`
+        CREATE TABLE IF NOT EXISTS clawti.alan_private_emotion (
+          workspace_key TEXT NOT NULL REFERENCES clawti.vibe_agent(workspace_key) ON DELETE CASCADE,
+          user_id TEXT NOT NULL,
+          snapshot JSONB NOT NULL,
+          version INT NOT NULL DEFAULT 1,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (workspace_key, user_id)
+        )
+      `);
+      await clawtiQuery(
+        `INSERT INTO clawti.alan_private_emotion (workspace_key, user_id, snapshot, version, updated_at)
+         VALUES ($1, $2, $3, 1, NOW())
+         ON CONFLICT (workspace_key, user_id) DO UPDATE SET
+           snapshot = $3,
+           version = clawti.alan_private_emotion.version + 1,
+           updated_at = NOW()`,
+        [scope.workspaceKey, scope.userId, JSON.stringify(snapshot)],
+      );
+      return;
+    }
     await clawtiQuery(
       `INSERT INTO clawti.alan_emotion (workspace_key, snapshot, version, updated_at)
        VALUES ($1, $2, 1, NOW())
@@ -49,7 +109,7 @@ export class ClawtiEmotionStatePgStoreAsync {
          snapshot = $2,
          version = clawti.alan_emotion.version + 1,
          updated_at = NOW()`,
-      [workspaceKey, JSON.stringify(snapshot)],
+      [scope.workspaceKey, JSON.stringify(snapshot)],
     );
   }
 }
