@@ -748,6 +748,170 @@ describe('AlanEngine behavior runtime wiring', () => {
 
 
 
+  it('lets limited entry reach withdrawal when rupture load is already high even without dismissive label', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-rupture-withdrawal-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.rupture_load = 31;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-rupture-withdrawal',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'Alright then.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:23:40.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:23:40.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { trust: 0.02, sadness: 0.10, anger: 0.10, anxiety: 0.08 },
+        cognitive_projection: 'guarded return after repeated strain',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'Alright then.',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:23:40.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.entry_mode).toBe('limited');
+    expect(result.kernel_entry?.limited_rule_id).toBe('high_rupture_withdrawal');
+    expect(result.kernel_entry?.limited_act_type).toBe('withdrawal_marker');
+
+    engine.destroy();
+  });
+
+
+  it('returns to a softer limited act after rupture load drops below the withdrawal threshold', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-rupture-recovery-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.rupture_load = 31;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    let callCount = 0;
+    const fakeRun = async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        return {
+          trace_id: 'trace-limited-rupture-recovery-1',
+          decision: 'reply',
+          actions: [{ type: 'reply', content: 'I hear you. It still hurt a little.', delivery_mode: 'single' }],
+          metrics: {
+            timestamp: '2026-03-09T10:24:00.000Z',
+            trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+            emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+            token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+          },
+          impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+          emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:24:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+          system1: {
+            event_classification: { type: 'user_message', importance: 0.7 },
+            emotional_interpretation: { trust: 0.6, sadness: 0.09, anger: 0.03, anxiety: 0.06 },
+            cognitive_projection: 'repair attempt after strain',
+            wi_expansion: [], impulse_narrative: 'warm', memory_consolidation: { should_save: false, summary: '' },
+          },
+          reply: 'I hear you. It still hurt a little.', stream: undefined, segments: undefined, delivery_mode: 'single',
+        };
+      }
+      return {
+        trace_id: 'trace-limited-rupture-recovery-2',
+        decision: 'reply',
+        actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+        metrics: {
+          timestamp: '2026-03-09T10:25:00.000Z',
+          trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+          emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+        },
+        impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+        emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:25:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+        system1: {
+          event_classification: { type: 'user_message', importance: 0.4 },
+          emotional_interpretation: { trust: 0.14, sadness: 0.04, anger: 0.02, anxiety: 0.02 },
+          cognitive_projection: 'gentle reconnection after repair',
+          wi_expansion: [], impulse_narrative: 'warm', memory_consolidation: { should_save: false, summary: '' },
+        },
+        reply: 'You crossed my mind.', stream: undefined, segments: undefined, delivery_mode: 'single',
+      };
+    };
+    (engine as any).pipeline.run = fakeRun;
+
+    const first = await engine.run({
+      trigger: 'user_message', content: 'I need to explain what happened', timestamp: '2026-03-09T10:24:00.000Z', metadata: {
+        client_id: 'user-a', session_id: 'session-1', domain_profile: 'companion_safe',
+      },
+    });
+    expect(first.kernel_entry?.limited_rule_id).toBe('repair_signal_or_marked_hurt');
+    expect(first.kernel_entry?.limited_act_type).toBe('repair_acknowledgement');
+
+    const recoveredState = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a', session_id: 'session-1', domain_profile: 'companion_safe',
+    });
+    expect(recoveredState.relationship_profile.rupture_load).toBeLessThan(30);
+
+    const second = await engine.run({
+      trigger: 'user_message', content: 'just checking in', timestamp: '2026-03-09T10:25:00.000Z', metadata: {
+        client_id: 'user-a', session_id: 'session-1', domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(second.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(second.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
+
+    engine.destroy();
+  });
+
   it('lets limited entry reach a withdrawal fallback when boundary pressure is high even without dismissive label', async () => {
     workspacePath = createTempWorkspace('alan-engine-limited-boundary-withdrawal-');
     writeFile('IDENTITY.md', '# Test Character');
@@ -1210,7 +1374,23 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(trace?.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
     expect(trace?.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
     expect(trace?.kernel_entry?.limited_rule_summary).toBe('Default to low-pressure contact for proactive sends or soft approach stance.');
+    expect(trace?.kernel_entry?.limited_content_frame).toEqual(expect.objectContaining({
+      core_message: 'gently_reach_out_without_pressure',
+      emotional_tone: 'shy_but_warm',
+      question_budget: 0,
+      may_open_new_topic: false,
+      reply_length: 'short',
+      delivery_style: 'short_split',
+    }));
+    expect(Array.isArray(trace?.kernel_entry?.limited_content_frame?.must_avoid)).toBe(true);
+    expect(trace?.kernel_entry?.limited_decision_basis).toEqual(expect.objectContaining({
+      interaction_read: 'user_message',
+      signal_repair: 2,
+      signal_boundary: 0,
+    }));
+    expect(typeof trace?.kernel_entry?.limited_decision_basis?.state_rupture_load).toBe('number');
     expect(trace?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(trace?.kernel_entry?.limited_reply_validation_errors).not.toContain('CONTENT_FRAME_MISMATCH');
 
     engine.destroy();
   });

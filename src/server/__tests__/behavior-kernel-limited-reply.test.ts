@@ -651,4 +651,181 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('I saw it.');
   });
 
+
+  it('blocks a warm reach-out passthrough when the content frame expects emotional withdrawal', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'minimal',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_reply_but_close_down_emotionally',
+          emotional_tone: 'hurt_and_withdrawing',
+          must_include: ['acknowledge the reply'],
+          must_avoid: ['翻旧账'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I saw it.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+  it('blocks a withdrawal-flavored passthrough when the content frame expects gentle reach-out', () => {
+    const result = enforceLimitedReply({
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'low_pressure_checkin',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: ['强烈索求回应'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+
+  it('blocks a warm reach-out passthrough when the content frame expects a retelling update', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'warm_reflective',
+          must_include: ['share one small recent thing'],
+          must_avoid: ['strong pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted to bring back a small thing I noticed.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+  it('keeps a small observational passthrough when the content frame expects a retelling update', () => {
+    const result = enforceLimitedReply({
+      reply: 'I wanted to bring back a small thing I noticed.',
+      actions: [{ type: 'reply', content: 'I wanted to bring back a small thing I noticed.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'warm_reflective',
+          must_include: ['share one small recent thing'],
+          must_avoid: ['strong pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.validation_errors).toEqual([]);
+  });
+
+
+  it('blocks a pure withdrawal passthrough when the content frame expects repair acknowledgement', () => {
+    const result = enforceLimitedReply({
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['escalate conflict'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 3,
+          max_accusation_level: 1,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
 });

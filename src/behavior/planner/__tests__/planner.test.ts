@@ -63,6 +63,7 @@ function makeBaseState(): RuntimeState {
 describe('resolveActRule', () => {
   it('returns the complete matched rule tuple for delayed repair', () => {
     const rule = resolveActRule({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -89,6 +90,7 @@ describe('resolveActRule', () => {
 describe('resolveActType', () => {
   it('returns retelling_update when there is an unconsumed retelling hook', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -118,6 +120,7 @@ describe('resolveActType', () => {
 
     expect(actType).toBe('retelling_update');
     expect(resolveActRuleId({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: { timing_read: 'steady', interaction_read: 'open', primary_meaning: 'gentle reconnection', significance: 0.4 },
@@ -145,6 +148,7 @@ describe('resolveActType', () => {
     // This locks the intended full-kernel decision behavior.
     // The current limited-entry legacy mapper does not emit interaction_read='delayed_repair'.
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -162,6 +166,7 @@ describe('resolveActType', () => {
 
     expect(actType).toBe('repair_acknowledgement');
     expect(resolveActRuleId({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -178,8 +183,146 @@ describe('resolveActType', () => {
     })).toBe('repair_signal_or_marked_hurt');
   });
 
+
+  it('prefers repair_acknowledgement when repair deltas are strong even if stance remains soft_approach', () => {
+    const actType = resolveActType({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle repair effort',
+          significance: 0.58,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+        affect_delta_hint: { valence: 6, arousal: -6, tags: { relief: 8 } },
+        relationship_delta_hint: { trust: 2, safety: 5, rupture_load: -2, interaction_momentum: 3, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+    expect(resolveActRuleId({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle repair effort',
+          significance: 0.58,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 2, boundary: 0 },
+        affect_delta_hint: { valence: 6, arousal: -6, tags: { relief: 8 } },
+        relationship_delta_hint: { trust: 2, safety: 5, rupture_load: -2, interaction_momentum: 3, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('repair_signal_or_marked_hurt');
+  });
+
+  it('prefers withdrawal_marker when rupture load is already high even without dismissive or repair labels', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 36,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'guarded return after repeated strain',
+          significance: 0.62,
+        },
+        signals: { warmth: -1, engagement: -1, repair: 0, boundary: 2 },
+        affect_delta_hint: { valence: -6, arousal: 6, tags: { hurt: 8 } },
+        relationship_delta_hint: { trust: -1, safety: -2, rupture_load: 6, interaction_momentum: -2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
+    expect(resolveActRuleId({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 36,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'guarded return after repeated strain',
+          significance: 0.62,
+        },
+        signals: { warmth: -1, engagement: -1, repair: 0, boundary: 2 },
+        affect_delta_hint: { valence: -6, arousal: 6, tags: { hurt: 8 } },
+        relationship_delta_hint: { trust: -1, safety: -2, rupture_load: 6, interaction_momentum: -2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    })).toBe('high_rupture_withdrawal');
+  });
+
+
+  it('returns to low_pressure_checkin once rupture load recovers below the withdrawal threshold', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 24,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'guarded but calmer reconnection',
+          significance: 0.42,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: 2, arousal: -4, tags: { relief: 6 } },
+        relationship_delta_hint: { trust: 1, safety: 2, rupture_load: -8, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 14, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('low_pressure_checkin');
+    expect(resolveActRuleId({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 24,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'guarded but calmer reconnection',
+          significance: 0.42,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: 2, arousal: -4, tags: { relief: 6 } },
+        relationship_delta_hint: { trust: 1, safety: 2, rupture_load: -8, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 14, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('proactive_or_soft_approach');
+  });
+
   it('prefers withdrawal_marker when boundary pressure is strong even without an explicit dismissive_reply label', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -197,6 +340,7 @@ describe('resolveActType', () => {
 
     expect(actType).toBe('withdrawal_marker');
     expect(resolveActRuleId({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -215,6 +359,7 @@ describe('resolveActType', () => {
 
   it('prefers withdrawal_marker when dismissive_reply is explicit even if stance is still soft_approach', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -232,6 +377,7 @@ describe('resolveActType', () => {
 
     expect(actType).toBe('withdrawal_marker');
     expect(resolveActRuleId({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -250,6 +396,7 @@ describe('resolveActType', () => {
 
   it('returns low_pressure_checkin for soft_approach user messages', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -270,6 +417,7 @@ describe('resolveActType', () => {
 
   it('returns low_pressure_checkin for proactive_authorized even without soft_approach stance', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'proactive_authorized',
       interpretation: {
         event_interpretation: {
@@ -290,6 +438,7 @@ describe('resolveActType', () => {
 
   it('returns repair_acknowledgement for accept_repair_but_mark_hurt', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -308,8 +457,37 @@ describe('resolveActType', () => {
     expect(actType).toBe('repair_acknowledgement');
   });
 
+  it('prioritizes repair over high rupture when a clear repair signal is present', () => {
+    const input = {
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 36,
+        },
+      },
+      trigger: 'user_message' as const,
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'hard_breach',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair_attempt_after_significant_delay',
+          significance: 0.78,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 6, arousal: -10, tags: { anxiety: -14, hurt: -5, relief: 16 } },
+        relationship_delta_hint: { trust: 1, safety: 6, rupture_load: -8, interaction_momentum: 5, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 34, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    };
+
+    expect(resolveActType(input)).toBe('repair_acknowledgement');
+    expect(resolveActRuleId(input)).toBe('repair_signal_or_marked_hurt');
+  });
+
   it('prioritizes retelling hooks over repair-marked stances', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -339,6 +517,7 @@ describe('resolveActType', () => {
 
     expect(actType).toBe('retelling_update');
     expect(resolveActRuleId({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -369,6 +548,7 @@ describe('resolveActType', () => {
 
   it('prioritizes retelling hooks over proactive trigger defaults', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'proactive_authorized',
       interpretation: {
         event_interpretation: {
@@ -401,6 +581,7 @@ describe('resolveActType', () => {
 
   it('prioritizes proactive trigger defaults over hurt stances', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'proactive_authorized',
       interpretation: {
         event_interpretation: {
@@ -421,6 +602,7 @@ describe('resolveActType', () => {
 
   it('falls back to withdrawal_marker for other stances', () => {
     const actType = resolveActType({
+      state: makeBaseState(),
       trigger: 'user_message',
       interpretation: {
         event_interpretation: {
@@ -446,6 +628,7 @@ describe('resolveActType', () => {
       'repair_signal_or_marked_hurt',
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
+      'high_rupture_withdrawal',
       'proactive_or_soft_approach',
       'fallback_withdrawal',
     ]);
@@ -474,6 +657,7 @@ describe('resolveActType', () => {
 describe('resolveActType rule ids', () => {
   it('returns the matched rule id for proactive low-pressure routing', () => {
     const ruleId = resolveActRuleId({
+      state: makeBaseState(),
       trigger: 'proactive_authorized',
       interpretation: {
         event_interpretation: { timing_read: 'steady', interaction_read: 'open', primary_meaning: 'gentle reconnection', significance: 0.4 },
@@ -492,6 +676,7 @@ describe('resolveActType rule ids', () => {
 
   it('prioritizes retelling hooks over repair signals and marked-hurt stance', () => {
     const input = {
+      state: makeBaseState(),
       trigger: 'user_message' as const,
       interpretation: {
         event_interpretation: {
@@ -890,6 +1075,32 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.tool_orchestration_blueprint.tool_needed).toBe(false);
   });
 
+
+  it('uses a pre-resolved act type when provided instead of re-resolving from interpretation', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'gentle reconnection',
+        significance: 0.4,
+      },
+      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'withdrawal_marker',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(plan.interaction_constraints.ending_shape).toBe('hard_close');
+  });
 
   it('produces a repair acknowledgement blueprint for delayed repair without reopening pressure', () => {
     const state = makeBaseState();

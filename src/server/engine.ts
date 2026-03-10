@@ -55,7 +55,7 @@ import { StructuredMemoryStore } from '../memory/store.js';
 import { maybeGenerateLifeEvent } from '../life-loop/generator.js';
 import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
-import { decideBehaviorKernelEntry } from '../behavior/entry-guard.js';
+import { decideBehaviorKernelEntry, projectLimitedContentFrame } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
 
 
@@ -680,6 +680,8 @@ export class AlanEngine {
         limited_act_type: limitedPlan.plan.speech_act_blueprint.act_type,
         limited_rule_id: limitedPlan.rule_id,
         limited_rule_summary: limitedPlan.rule_summary,
+        limited_content_frame: projectLimitedContentFrame(limitedPlan.plan),
+        limited_decision_basis: limitedPlan.decision_basis,
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
       };

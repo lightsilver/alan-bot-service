@@ -41,6 +41,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Behavior kernel admission is explicit and auditable.
 - **Limited Enforcement Safety Net**
   - Semantic risk gate
+  - Content-frame mismatch gate for obvious expression-type drift
   - Fail-closed fallback
   - Trace/audit visibility
 
@@ -52,13 +53,15 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - `ACT_TYPE_RULES`
   - `resolveActRule()` / `resolveActType()` / `resolveActRuleId()` / `resolveActRuleSummary()`
   - `ACT_PLAN_BUILDERS`
-  - Current implemented act set is still small, but the decision seam is real.
-- **Signal-Driven Act Resolution**
+  - Ordered rule table is now a genuine decision seam rather than a thin `if/else` wrapper.
+- **Signal-Driven And State-Aware Act Resolution**
   - Current mainline act resolution now recognizes:
     - retelling hook presence
     - repair signals / delayed repair
     - dismissive reply signals
     - strong boundary + low safety withdrawal cues
+    - high accumulated rupture (`relationship_profile.rupture_load`)
+    - recovery deltas (`rupture_load` decreasing while safety rises)
 
 ### Planned
 - **Full Private-Chat Kernel Takeover**
@@ -99,6 +102,7 @@ Current limited path can already distinguish and audit:
 - `repair_acknowledgement`
 - `withdrawal_marker`
 - `retelling_update` routing on the planner side
+- relationship-driven withdrawal and recovery transitions based on accumulated rupture
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -116,12 +120,16 @@ These items are actively being developed on the mainline. Other branches should 
 - limited entry
 - rule-driven act selection
 - semantic risk gate
+- content-frame mismatch gate for obvious expression-type drift
 - fallback templates and candidate filtering
 - stance / act / rule audit fields
+- limited content-frame audit
+- limited decision-basis audit
 
 **Next expected direction:**
-- gradually let more real decision signals shape planner act selection
-- eventually expand from “safe limited path” toward more genuine private-chat control
+- gradually let more real decision and recovery signals shape planner act selection
+- continue moving from pure safety net behavior toward more genuine private-chat control
+- expand content-frame use from audit-only into tighter but still deterministic expression control
 
 **Do not parallel-build:**
 - another planner routing layer
@@ -164,10 +172,12 @@ These items are actively being developed on the mainline. Other branches should 
 - public-life persistence and public-profile projection behavior
 - `kernel_entry` metadata on internal API v1 surfaces
 - limited-path debug/audit fields for internal analysis
+- limited content-frame and decision-basis metadata for internal debugging and partner alignment
 
 ### Use Carefully / Experimental
 - limited private-chat path behavior fields
 - planner decision rule metadata (`limited_rule_id`, `limited_rule_summary`)
+- limited content-frame / decision-basis metadata
 - any fields whose purpose is explicitly internal audit/debug rather than product contract
 
 ### Do Not Treat As Stable Public Contract Yet

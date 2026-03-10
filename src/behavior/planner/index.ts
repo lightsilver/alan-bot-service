@@ -3,6 +3,14 @@ import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import type { RuntimeState } from '../state/types.js';
 
 
+
+type ActRuleInput = {
+  state: RuntimeState;
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  interpretation: EventInterpretationOutput;
+  retelling_hook?: RetellingHook | null;
+};
+
 export type ImplementedActType =
   | 'retelling_update'
   | 'low_pressure_checkin'
@@ -368,57 +376,55 @@ export const ACT_TYPE_RULES = [
     id: 'unconsumed_retelling_hook',
     act_type: 'retelling_update' as const,
     summary: 'Use retelling when a pending public-life hook exists.',
-    when: (input: {
-      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-      interpretation: EventInterpretationOutput;
-      retelling_hook?: RetellingHook | null;
-    }) => Boolean(input.retelling_hook && !input.retelling_hook.consumed),
+    when: (input: ActRuleInput) => Boolean(input.retelling_hook && !input.retelling_hook.consumed),
   },
   {
     id: 'repair_signal_or_marked_hurt',
     act_type: 'repair_acknowledgement' as const,
     summary: 'Prefer repair acknowledgement when explicit repair signals remain visible in the turn.',
-    when: (input: {
-      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-      interpretation: EventInterpretationOutput;
-      retelling_hook?: RetellingHook | null;
-    }) => input.trigger !== 'proactive_authorized' && (
+    // The delayed_repair interaction label is produced by the full-kernel event processor,
+    // not by the current limited-entry legacy S1 mapper.
+    when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized' && (
       input.interpretation.behavior_hint.stance === 'accept_repair_but_mark_hurt'
       || input.interpretation.event_interpretation.interaction_read === 'delayed_repair'
+      || (
+        input.interpretation.relationship_delta_hint.rupture_load <= -2
+        && input.interpretation.relationship_delta_hint.safety >= 4
+      )
     ),
   },
   {
     id: 'dismissive_reply_signal',
     act_type: 'withdrawal_marker' as const,
     summary: 'Prefer withdrawal when the turn explicitly reads as dismissive, unless this is a proactive send.',
-    when: (input: {
-      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-      interpretation: EventInterpretationOutput;
-      retelling_hook?: RetellingHook | null;
-    }) => input.trigger !== 'proactive_authorized' && input.interpretation.event_interpretation.interaction_read === 'dismissive_reply',
+    // The dismissive_reply interaction label is a forward-compatible full-kernel signal;
+    // current limited-entry legacy mapping does not emit it directly.
+    when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized' && input.interpretation.event_interpretation.interaction_read === 'dismissive_reply',
   },
   {
     id: 'boundary_pressure_withdrawal',
     act_type: 'withdrawal_marker' as const,
     summary: 'Prefer withdrawal when boundary pressure is high and perceived safety drops, unless this is proactive.',
-    when: (input: {
-      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-      interpretation: EventInterpretationOutput;
-      retelling_hook?: RetellingHook | null;
-    }) => input.trigger !== 'proactive_authorized'
+    // boundary >= 4 and safety <= -4 roughly corresponds to a meaningfully hostile / unsafe turn
+    // in the current legacy-emotion projection scale; keep this threshold conservative.
+    when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized'
       && input.interpretation.signals.boundary >= 4
       && input.interpretation.relationship_delta_hint.safety <= -4,
+  },
+  {
+    id: 'high_rupture_withdrawal',
+    act_type: 'withdrawal_marker' as const,
+    summary: 'Prefer withdrawal when accumulated rupture is already high, unless this is proactive.',
+    // rupture_load >= 30 is intentionally late: this should represent repeated accumulated strain,
+    // not a single bad exchange. Repair signals still outrank this rule.
+    when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized' && input.state.relationship_profile.rupture_load >= 30,
   },
   {
     id: 'proactive_or_soft_approach',
     act_type: 'low_pressure_checkin' as const,
     summary: 'Default to low-pressure contact for proactive sends or soft approach stance.',
     // Proactive sends always stay low-pressure, even if the carried stance is hurt-leaning.
-    when: (input: {
-      trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-      interpretation: EventInterpretationOutput;
-      retelling_hook?: RetellingHook | null;
-    }) => input.interpretation.behavior_hint.stance === 'soft_approach' || input.trigger === 'proactive_authorized',
+    when: (input: ActRuleInput) => input.interpretation.behavior_hint.stance === 'soft_approach' || input.trigger === 'proactive_authorized',
   },
   {
     id: 'fallback_withdrawal',
@@ -435,11 +441,7 @@ export const ACT_TYPE_RULES = [
 
 
 
-export function resolveActRule(input: {
-  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-  interpretation: EventInterpretationOutput;
-  retelling_hook?: RetellingHook | null;
-}): {
+export function resolveActRule(input: ActRuleInput): {
   id: (typeof ACT_TYPE_RULES)[number]['id'];
   act_type: ImplementedActType;
   summary: string;
@@ -454,27 +456,15 @@ export function resolveActRule(input: {
   };
 }
 
-export function resolveActRuleSummary(input: {
-  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-  interpretation: EventInterpretationOutput;
-  retelling_hook?: RetellingHook | null;
-}): string {
+export function resolveActRuleSummary(input: ActRuleInput): string {
   return resolveActRule(input).summary;
 }
 
-export function resolveActRuleId(input: {
-  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-  interpretation: EventInterpretationOutput;
-  retelling_hook?: RetellingHook | null;
-}): (typeof ACT_TYPE_RULES)[number]['id'] {
+export function resolveActRuleId(input: ActRuleInput): (typeof ACT_TYPE_RULES)[number]['id'] {
   return resolveActRule(input).id;
 }
 
-export function resolveActType(input: {
-  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
-  interpretation: EventInterpretationOutput;
-  retelling_hook?: RetellingHook | null;
-}): ImplementedActType {
+export function resolveActType(input: ActRuleInput): ImplementedActType {
   return resolveActRule(input).act_type;
 }
 
@@ -483,13 +473,15 @@ export function planReplyBehavior(input: {
   trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
   interpretation: EventInterpretationOutput;
   retelling_hook?: RetellingHook | null;
+  preResolvedActType?: ImplementedActType;
   override?: {
     interaction_constraints?: Partial<ReplyBehaviorPlan['interaction_constraints']>;
   };
 }): ReplyBehaviorPlan {
   const { interpretation, trigger, override } = input;
 
-  const actType = resolveActType({
+  const actType = input.preResolvedActType ?? resolveActType({
+    state: input.state,
     trigger,
     interpretation,
     retelling_hook: input.retelling_hook,
