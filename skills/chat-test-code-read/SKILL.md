@@ -14,6 +14,12 @@ description: Use when auditing whether a soulvai2 chat route really reaches Alan
 3. 哪些 workspace 文件会被物化和读写？
 4. 哪些 side surfaces 只是共享状态，不是聊天主链？
 
+如果用户关心“同一个 agent 多用户会不会串台 / 能不能扛并发”，再补 3 个问题:
+
+5. 哪些状态是按 `workspace + user` 隔离的？
+6. 哪些状态仍然只按 `workspace` 共享？
+7. 同一个 `workspace` 的并发是串行、乐观并行，还是依赖分布式锁？
+
 ## Always Read in This Order
 
 1. route handler
@@ -65,3 +71,31 @@ npm run verify:soulvai2:release-gate
 ```
 
 现在默认会遍历最近 14 张活跃且 profile 完整的 `soulvai2` 角色卡，不再只抽 2 个样本。
+
+## Concurrency / Cross-Talk Checklist
+
+按这个顺序核:
+
+1. route inbox key
+2. engine chat-history cache key
+3. emotion store/cache key
+4. structured memory store/cache key
+5. runtime-state persistence key
+6. goal/proactive persistence key
+7. workspace lease / advisory lock
+
+当前项目里要特别关注:
+
+- `MessageInbox` 是否按 `workspace:user:character:domain` 分桶
+- `chatHistoryCache` 是否按 `workspace:user` 分桶
+- `emotion` / `structuredMemory` 是否仍只按 `workspace` 存
+- `runtime_state` 是否是 `(workspace_key, user_id)` 主键
+- `WorkspaceSerialQueue` 是否把同一个 `workspace` 串行化
+- `pg_try_advisory_lock(hashtext(workspace_key))` 在当前 pooler 下是否真的拿得到
+
+结论口径要分开写:
+
+- “聊天历史是否串用户”
+- “情绪/记忆是否共享”
+- “同 agent 热点并发会不会排队”
+- “单机串行和多实例分布式锁是否一致”

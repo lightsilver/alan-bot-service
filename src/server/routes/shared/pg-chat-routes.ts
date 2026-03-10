@@ -1,10 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { DomainProfile } from '../../../behavior/state/types.js';
 import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
+import { extractProvidedKey } from '../../middleware/service-key-auth.js';
 import { MessageInbox } from '../../message-inbox.js';
 
 function safeCompare(a: string, b: string): boolean {
@@ -20,6 +22,16 @@ interface PgChatBody {
   character_id: string;
   domain_profile?: DomainProfile;
   response_locale?: string;
+}
+
+async function readPgChatBody(
+  c: Context,
+): Promise<{ body: PgChatBody } | { error: string; status: number }> {
+  try {
+    return { body: await c.req.json<PgChatBody>() };
+  } catch {
+    return { error: 'Malformed JSON body', status: 400 };
+  }
 }
 
 function normalizeResponseLocale(
@@ -308,18 +320,26 @@ export function createPgChatRoutes(input: {
   };
 
   app.use(`${input.prefix}/chat`, async (c, next) => {
-    const failure = await authorize(c.req.header('x-service-key') ?? '');
+    const failure = await authorize(
+      extractProvidedKey(c.req.header('x-service-key'), c.req.header('authorization')),
+    );
     if (failure) return c.json({ error: failure.error }, failure.status as any);
     await next();
   });
   app.use(`${input.prefix}/chat/*`, async (c, next) => {
-    const failure = await authorize(c.req.header('x-service-key') ?? '');
+    const failure = await authorize(
+      extractProvidedKey(c.req.header('x-service-key'), c.req.header('authorization')),
+    );
     if (failure) return c.json({ error: failure.error }, failure.status as any);
     await next();
   });
 
   app.post(`${input.prefix}/chat`, async (c) => {
-    const body = await c.req.json<PgChatBody>();
+    const parsed = await readPgChatBody(c);
+    if ('error' in parsed) {
+      return c.json({ error: parsed.error }, parsed.status as any);
+    }
+    const { body } = parsed;
     const responseLanguage = normalizeResponseLocale(body.response_locale);
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 
@@ -393,7 +413,11 @@ export function createPgChatRoutes(input: {
 
   app.post(`${input.prefix}/chat/stream`, async (c) => {
     const reqStart = Date.now();
-    const body = await c.req.json<PgChatBody>();
+    const parsed = await readPgChatBody(c);
+    if ('error' in parsed) {
+      return c.json({ error: parsed.error }, parsed.status as any);
+    }
+    const { body } = parsed;
     const responseLanguage = normalizeResponseLocale(body.response_locale);
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 

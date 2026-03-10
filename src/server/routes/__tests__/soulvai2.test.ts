@@ -210,6 +210,75 @@ describe('soulvai2 routes contract', () => {
     });
   });
 
+  it('accepts Authorization Basic auth in addition to x-service-key', async () => {
+    const runImpl = vi.fn(async () => ({
+      reply: 'hello',
+      trace_id: 'trace-basic',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ text: 'hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 7 } },
+    }));
+    const app = createApp(runImpl);
+    const basic = Buffer.from('demo:test-clawti-key').toString('base64');
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${basic}`,
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(runImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 400 for malformed JSON on non-streaming chat', async () => {
+    const app = createApp(async () => ({ reply: '', decision: 'hesitate' }));
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: '{"message":',
+    });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({
+      error: 'Malformed JSON body',
+    });
+  });
+
+  it('returns 400 for malformed JSON on streaming chat', async () => {
+    const app = createApp(async () => ({ reply: '', decision: 'hesitate' }));
+
+    const res = await app.request('http://local/soulvai2/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: '{"message":',
+    });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({
+      error: 'Malformed JSON body',
+    });
+  });
+
   it('keeps separate inbox execution paths for different domain profiles', async () => {
     const runImpl = vi.fn(async () => ({
       reply: 'hello',

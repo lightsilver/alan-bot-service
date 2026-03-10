@@ -40,7 +40,7 @@ export function serviceKeyAuth(input?: {
   };
 }
 
-function extractProvidedKey(
+export function extractProvidedKey(
   serviceKeyHeader: string | undefined,
   authorizationHeader: string | undefined,
 ): string {
