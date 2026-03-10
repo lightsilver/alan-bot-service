@@ -2,28 +2,56 @@
 
 更新时间: 2026-03-10
 
-> 吸收并替代:
-> - `docs/api-v1-interface-spec.md`
-> - `docs/debug-console-api-v1-examples.md`
-> - `docs/debug-console-api-v1-openapi.yaml`
+> 本文档受以下文档约束:
+> - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
 
 ## 1. 适用范围
 
-这份文档描述当前真实可用的 HTTP 面，并给出每组 API 的调用链。
+这份文档描述当前真实可用的 HTTP 面，并给出每组 API 的调用链、domain-policy 约束、以及当前仍存在的 transitional debt。
 
 当前只有一个 base URL:
 
 - `http://localhost:7088`
 
-## 2. 认证与作用域
+## 2. 架构性说明
 
-### 2.1 产品路由认证
+### 2.1 主语
+
+API 文档的架构主语是:
+
+- `Alan behavior engine`: 共享内核
+- `soulvai2` / `clawti` / `soulvai`: 产品或兼容路径
+- `AlanEngine` / `ClawtiEngine` / `SoulvaiEngine`: 当前实现类名
+
+### 2.2 Domain Policy Rule
+
+按 spec:
+
+1. `domain_profile` 是 first-class architecture input
+2. 必须在 trigger/S1/planner/S2 前已知
+3. 不得从用户文本推断
+
+当前实现状态:
+
+1. `/soulvai2/*` 当前已经支持显式 `domain_profile` 输入
+2. 未显式提供时，会先读取 PG-backed workspace profile 中的明确 domain 元数据
+3. 当前 live `soulvai2` 卡数据普遍没有显式 domain 字段，因此多数场景仍会回退 `companion_safe`
+4. 这是已知架构债，不应被误写成“已完全满足 spec”
+
+### 2.3 Trace Rule
+
+按 spec，meaningful engine run 应可生成结构化 trace。
+因此本文件中涉及聊天、simulate、debug/export 的路径，均默认处于 glass-box contract 之下。
+
+## 3. 认证与作用域
+
+### 3.1 产品路由认证
 
 - `/soulvai2/*`、`/clawti/*`: `x-service-key`, 匹配 `CLAWTI_SERVICE_KEY` 或 `ALAN_SERVICE_KEY`
 - `/soulvai/*`: `x-service-key`, 匹配 `SOULVAI_SERVICE_KEY` 或 `ALAN_SERVICE_KEY` 或 `CLAWTI_SERVICE_KEY`
 - `/health`、`/soulvai2/health`、`/clawti/health`、`/soulvai/health`: 无认证
 
-### 2.2 `/api/v1/*` 认证
+### 3.2 `/api/v1/*` 认证
 
 - `/api/v1/health`: 无认证
 - 其余 `/api/v1/*`: `serviceKeyAuth`
@@ -32,44 +60,132 @@
   - `Authorization: Bearer ...`
   - `Authorization: Basic ...`
 
-### 2.3 PG scope 命中规则
+### 3.3 PG scope 命中规则
 
-`/api/v1/*` 中，以下输入会尝试命中 `ClawtiEngine`:
+`/api/v1/*` 中，以下输入会尝试命中当前 PG 产品适配器类:
 
 1. `workspace_key`
 2. `product=soulvai2|clawti` + `character_id + user_id`
 
-否则回退到 `AlanEngine` 路径。
+否则回退到 `AlanEngine` host path 或 Alan-backed admin/debug fallback。
 
-## 3. 路由家族总表
+## 4. Effective Domain Profile
 
-### 3.1 产品与兼容路由
+### 4.1 目标 contract
 
-| Method | Path | 调用链 | 说明 |
+最终应由以下来源之一决定 effective `domain_profile`:
+
+1. product binding / character binding
+2. control-plane policy resolution
+3. explicit trusted runtime configuration
+
+不得由用户消息文本推断。
+
+### 4.2 当前实现状态
+
+- `/soulvai2/*` 与 `/clawti/*`: 显式输入优先，其次读取 PG-backed workspace profile 的明确 domain 元数据，否则回退 `companion_safe`
+- `/api/v1/*` 的 PG-scope chat/simulate path: 当前实现默认等价于 `companion_safe`
+- `/api/v1/debug/control-plane/*`: 支持显式 `domain_profile` 查询，用于调试 bootstrap/runtime parity
+- `/v1/messages`: 当前没有显式 domain contract，应视为 compatibility host path
+
+## 5. 路由家族总表
+
+### 5.1 产品与兼容路由
+
+| Method | Path | 当前实现链路 | 备注 |
 | --- | --- | --- | --- |
 | `GET` | `/health` | `healthRoutes -> JSON` | 服务健康检查 |
-| `POST` | `/v1/messages` | `anthropicRoutes -> AlanEngine.inbox.submit -> AlanEngine.run -> Pipeline.run` | Anthropic compatibility |
+| `POST` | `/v1/messages` | `anthropicRoutes -> AlanEngine.inbox.submit -> AlanEngine.run -> Pipeline.run` | compatibility host path，不是主产品 contract |
 | `GET` | `/soulvai2/health` | `createPgChatRoutes -> JSON` | 主产品健康检查 |
-| `POST` | `/soulvai2/chat` | `createPgChatRoutes -> resolveWorkspaceKey -> MessageInbox -> ClawtiEngine.run -> PG flush` | 主产品非流式聊天 |
-| `POST` | `/soulvai2/chat/stream` | `createPgChatRoutes -> MessageInbox(hooks) -> ClawtiEngine.run -> Anthropic SSE` | 主产品流式聊天 |
+| `POST` | `/soulvai2/chat` | `createPgChatRoutes -> resolveWorkspaceKey -> explicit domain input or default binding(debt) -> MessageInbox -> current ClawtiEngine class -> Alan kernel -> PG flush` | 主产品非流式聊天 |
+| `POST` | `/soulvai2/chat/stream` | `createPgChatRoutes -> explicit domain input or PG metadata binding -> MessageInbox(hooks) -> current ClawtiEngine class -> Alan kernel -> Anthropic SSE` | 主产品流式聊天 |
 | `GET` | `/clawti/health` | `createPgChatRoutes -> deprecated header -> JSON` | 兼容健康检查 |
-| `POST` | `/clawti/chat` | `createPgChatRoutes -> deprecated header -> ClawtiEngine.run` | 兼容非流式聊天 |
-| `POST` | `/clawti/chat/stream` | `createPgChatRoutes -> deprecated header -> ClawtiEngine.run -> Anthropic SSE` | 兼容流式聊天 |
+| `POST` | `/clawti/chat` | `createPgChatRoutes -> deprecated header -> current ClawtiEngine class` | 兼容非流式聊天 |
+| `POST` | `/clawti/chat/stream` | `createPgChatRoutes -> deprecated header -> current ClawtiEngine class -> Anthropic SSE` | 兼容流式聊天 |
 | `GET` | `/soulvai/health` | `soulvaiRoutes -> JSON` | 旧 soulvai 健康检查 |
-| `POST` | `/soulvai/chat` | `soulvaiRoutes -> validate workspace_key -> MessageInbox -> SoulvaiEngine.run` | 旧 soulvai 非流式聊天 |
-| `POST` | `/soulvai/chat/stream` | `soulvaiRoutes -> MessageInbox(onSystem2Chunk) -> SoulvaiEngine.run -> Anthropic SSE` | 旧 soulvai 流式聊天 |
+| `POST` | `/soulvai/chat` | `soulvaiRoutes -> validate workspace_key -> MessageInbox -> current SoulvaiEngine class` | legacy adapter，reduced kernel parity |
+| `POST` | `/soulvai/chat/stream` | `soulvaiRoutes -> MessageInbox(onSystem2Chunk) -> current SoulvaiEngine class -> Anthropic SSE` | legacy adapter，reduced kernel parity |
 
-### 3.2 `/console/*`
+### 5.2 `/console/*`
 
-| Method | Path | 调用链 | 说明 |
+| Method | Path | 当前实现链路 | 备注 |
 | --- | --- | --- | --- |
-| `GET` | `/console/*` | `serviceKeyAuth -> serveStatic(console/dist)` | 控制台 SPA |
+| `GET` | `/console/*` | `serviceKeyAuth -> serveStatic(console/dist)` | 控制台前端数据仍然走 `/api/v1/*` |
 
-控制台前端自身的数据仍然走 `/api/v1/*`。
+## 6. 产品路径细化
 
-## 4. `/api/v1/*` 调用链规则
+### 6.1 `POST /v1/messages`
 
-总规则:
+```text
+/v1/messages
+-> anthropicRoutes()
+-> extractUserMessage(messages)
+-> AlanEngine.inbox.submit()
+-> AlanEngine.run()
+-> entry guard / limited entry / Pipeline.run()
+-> Anthropic JSON or SSE
+```
+
+状态说明:
+
+1. 这是 host compatibility path
+2. 当前没有显式 domain binding input
+3. 不应作为 `soulvai2` 主 contract 的替代
+
+### 6.2 `POST /soulvai2/chat`
+
+```text
+/soulvai2/chat
+-> createPgChatRoutes()
+-> x-service-key auth
+-> resolveWorkspaceKey()
+-> explicit domain input or PG metadata binding
+-> MessageInbox.submit()
+-> current ClawtiEngine class
+-> runtime bootstrap / hydrate
+-> Alan kernel admission / pipeline
+-> public-life bridge when side effects are allowed
+-> delivery / persistence / trace
+-> JSON response
+```
+
+当前 debt:
+
+1. `domain_profile` 已作为对外 contract 显式输入
+2. 自动 domain binding 当前只认 PG 里的明确元数据字段，不做推断
+3. 当前 live `soulvai2` 数据大多没有这类字段，所以未显式传入时多数场景仍会回退 `companion_safe`
+
+### 6.3 `POST /soulvai2/chat/stream`
+
+```text
+/soulvai2/chat/stream
+-> createPgChatRoutes()
+-> MessageInbox.submit(hooks)
+-> current ClawtiEngine class
+-> Alan kernel
+-> onSystem2Chunk
+-> Anthropic-style SSE
+```
+
+### 6.4 `POST /soulvai/chat`
+
+```text
+/soulvai/chat
+-> soulvaiRoutes()
+-> validate workspace_key
+-> MessageInbox.submit()
+-> current SoulvaiEngine class
+-> reduced-contract pipeline path
+-> JSON response
+```
+
+状态说明:
+
+1. 它是 legacy compatibility path
+2. 当前不是完整的 runtime-state / planner-contract parity path
+3. 文档或实现都不应把它写成与 `soulvai2` 完全等价
+
+## 7. `/api/v1/*` 总规则
 
 ```text
 /api/v1/*
@@ -77,29 +193,31 @@
 -> apiV1Routes()
 -> resolveClawtiScope()
 -> if PG scope:
-     ClawtiEngine helper / PG-backed path
+     bind domain policy (currently defaulted on several paths)
+     -> current ClawtiEngine helper / PG-backed path
    else:
-     forward(adminApp|debugApp|cardsApp|presetsApp|worldbooksApp|proactiveApp)
-     or direct AlanEngine method
+     AlanEngine host path or Alan-backed fallback apps
 -> { ok, data | error }
 ```
 
-## 5. `/api/v1/*` 端点索引
+## 8. `/api/v1/*` 端点索引
 
-### 5.1 系统与配置
+### 8.1 系统与配置
 
-| Method | Path | PG scope | 调用链 |
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/health` | 否 | `apiV1Routes -> uptime/config snapshot` |
-| `GET` | `/api/v1/state` | 是 | `resolveClawtiScope -> ClawtiEngine.getDebugStateSnapshot` or `forward(debugApp,/debug/state)` |
+| `GET` | `/api/v1/state` | 是 | `resolveClawtiScope -> ClawtiEngine.getDebugStateSnapshot` or Alan fallback |
 | `GET` | `/api/v1/schema` | 否 | `apiV1Routes -> buildSchema(engine.config)` |
 | `GET` | `/api/v1/config` | 否 | `loadConfigOverrides(ops scope)` |
 | `POST` | `/api/v1/config` | 否 | `saveConfigOverrides -> apply runtime overrides` |
-| `GET` | `/api/v1/metrics` | 是 | `ClawtiEngine.listMetrics` or `forward(debugApp,/debug/metrics)` |
+| `GET` | `/api/v1/metrics` | 是 | `ClawtiEngine.listMetrics` or Alan fallback |
 
-### 5.2 Cards / Presets / Worldbooks / Models
+### 8.2 Cards / Presets / Worldbooks / Models
 
-| Method | Path | PG scope | 调用链 |
+这些仍主要是 Alan-backed ops/admin 路径，不属于已完成的 PG product parity。
+
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/cards` | 否 | `forward(cardsApp,/admin/cards)` |
 | `POST` | `/api/v1/cards/upload` | 否 | `forward(cardsApp,/admin/cards/upload)` |
@@ -124,85 +242,115 @@
 | `PUT` | `/api/v1/models/active` | 否 | `set active model in registry` |
 | `DELETE` | `/api/v1/models/:id` | 否 | `delete model registry entry` |
 
-### 5.3 Chat / Session / Public Profile
+### 8.3 Chat / Session / Public Profile
 
-| Method | Path | PG scope | 调用链 |
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/chat/sessions` | 是 | `ClawtiEngine.listChatSessions` or Alan fallback |
 | `GET` | `/api/v1/chat/history` | 是 | `ClawtiEngine.getChatHistory` or Alan fallback |
-| `POST` | `/api/v1/chat/messages` | 是 | `resolveClawtiScope -> ClawtiEngine.run` or `AlanEngine.inbox.submit` |
-| `POST` | `/api/v1/chat/messages/stream` | 是 | `resolveClawtiScope -> ClawtiEngine.run(hooks)` or Alan SSE |
+| `POST` | `/api/v1/chat/messages` | 是 | `resolveClawtiScope -> domain binding(defaulted) -> ClawtiEngine.run` or `AlanEngine.inbox.submit` |
+| `POST` | `/api/v1/chat/messages/stream` | 是 | `resolveClawtiScope -> domain binding(defaulted) -> ClawtiEngine.run(hooks)` or Alan SSE |
 | `GET` | `/api/v1/public-profile` | 是 | `ClawtiEngine.getPublicProfile` or Alan fallback |
 | `GET` | `/api/v1/plaza/read` | 是 | `ClawtiEngine.getPlazaReadModel` or Alan fallback |
 
-### 5.4 Proactive
+### 8.4 Proactive
 
-| Method | Path | PG scope | 调用链 |
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/proactive/messages` | 是 | `ClawtiEngine.listProactiveMessages` or `forward(proactiveApp,/proactive/messages)` |
-| `GET` | `/api/v1/proactive/status` | 是 | `ClawtiEngine.getProactiveStatus` or `forward(proactiveApp,/proactive/status)` |
-| `POST` | `/api/v1/proactive/messages/:id/read` | 是 | `ClawtiEngine.markProactiveMessageRead` or proactive fallback |
-| `POST` | `/api/v1/proactive/messages/:id/mute` | 是 | `ClawtiEngine.muteProactiveMessage` or proactive fallback |
-| `POST` | `/api/v1/proactive/messages` | 是 | `ClawtiEngine.enqueueProactiveMessage` or proactive fallback |
-| `GET` | `/api/v1/proactive/policy` | 是 | `ClawtiEngine.getProactivePolicyInfo` or `forward(adminApp,/admin/proactive/policy)` |
-| `POST` | `/api/v1/proactive/policy` | 是 | `ClawtiEngine.updateProactivePolicy` or admin fallback |
-| `POST` | `/api/v1/proactive/policy/reset` | 是 | `ClawtiEngine.resetProactivePolicy` or admin fallback |
-| `GET` | `/api/v1/proactive/policy/templates` | 是 | `ClawtiEngine.listProactivePolicyTemplates` or admin fallback |
-| `POST` | `/api/v1/proactive/policy/templates/:id/apply` | 是 | `ClawtiEngine.applyProactivePolicyTemplate` or admin fallback |
-| `GET` | `/api/v1/proactive/policy/audit` | 是 | `ClawtiEngine.getProactivePolicyAudit` or admin fallback |
-| `POST` | `/api/v1/proactive/evaluate` | 是 | `ClawtiEngine.evaluateProactiveNow` or admin fallback |
-| `GET` | `/api/v1/proactive/evaluate` | 是 | `ClawtiEngine.evaluateProactiveNow` or admin fallback |
+| `GET` | `/api/v1/proactive/messages` | 是 | `ClawtiEngine.listProactiveMessages` or Alan fallback |
+| `GET` | `/api/v1/proactive/status` | 是 | `ClawtiEngine.getProactiveStatus` or Alan fallback |
+| `POST` | `/api/v1/proactive/messages/:id/read` | 是 | `ClawtiEngine.markProactiveMessageRead` or Alan fallback |
+| `POST` | `/api/v1/proactive/messages/:id/mute` | 是 | `ClawtiEngine.muteProactiveMessage` or Alan fallback |
+| `POST` | `/api/v1/proactive/messages` | 是 | `ClawtiEngine.enqueueProactiveMessage` or Alan fallback |
+| `GET` | `/api/v1/proactive/policy` | 是 | `ClawtiEngine.getProactivePolicyInfo` or Alan fallback |
+| `POST` | `/api/v1/proactive/policy` | 是 | `ClawtiEngine.updateProactivePolicy` or Alan fallback |
+| `POST` | `/api/v1/proactive/policy/reset` | 是 | `ClawtiEngine.resetProactivePolicy` or Alan fallback |
+| `GET` | `/api/v1/proactive/policy/templates` | 是 | `ClawtiEngine.listProactivePolicyTemplates` or Alan fallback |
+| `POST` | `/api/v1/proactive/policy/templates/:id/apply` | 是 | `ClawtiEngine.applyProactivePolicyTemplate` or Alan fallback |
+| `GET` | `/api/v1/proactive/policy/audit` | 是 | `ClawtiEngine.getProactivePolicyAudit` or Alan fallback |
+| `POST` | `/api/v1/proactive/evaluate` | 是 | `ClawtiEngine.evaluateProactiveNow` or Alan fallback |
+| `GET` | `/api/v1/proactive/evaluate` | 是 | `ClawtiEngine.evaluateProactiveNow` or Alan fallback |
 
-### 5.5 Goals
+### 8.5 Goals
 
-| Method | Path | PG scope | 调用链 |
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/goals/state` | 是 | `ClawtiEngine.getGoalState` or `forward(adminApp,/admin/goals/state)` |
-| `GET` | `/api/v1/goals/audit` | 是 | `ClawtiEngine.getGoalAudit` or admin fallback |
-| `POST` | `/api/v1/goals/mission` | 是 | `ClawtiEngine.setMissionGoals` or admin fallback |
-| `POST` | `/api/v1/goals/mission/clear` | 是 | `ClawtiEngine.clearMissionGoals` or admin fallback |
-| `POST` | `/api/v1/goals/mission/swap` | 是 | `ClawtiEngine.swapMissionGoals` or admin fallback |
-| `GET` | `/api/v1/goals/config` | 是 | `ClawtiEngine.getGoalConfig` or admin fallback |
-| `POST` | `/api/v1/goals/config` | 是 | `ClawtiEngine.saveGoalConfig` or admin fallback |
-| `POST` | `/api/v1/goals/config/validate` | 是 | `ClawtiEngine.validateGoalConfig` or admin fallback |
+| `GET` | `/api/v1/goals/state` | 是 | `ClawtiEngine.getGoalState` or Alan fallback |
+| `GET` | `/api/v1/goals/audit` | 是 | `ClawtiEngine.getGoalAudit` or Alan fallback |
+| `POST` | `/api/v1/goals/mission` | 是 | `ClawtiEngine.setMissionGoals` or Alan fallback |
+| `POST` | `/api/v1/goals/mission/clear` | 是 | `ClawtiEngine.clearMissionGoals` or Alan fallback |
+| `POST` | `/api/v1/goals/mission/swap` | 是 | `ClawtiEngine.swapMissionGoals` or Alan fallback |
+| `GET` | `/api/v1/goals/config` | 是 | `ClawtiEngine.getGoalConfig` or Alan fallback |
+| `POST` | `/api/v1/goals/config` | 是 | `ClawtiEngine.saveGoalConfig` or Alan fallback |
+| `POST` | `/api/v1/goals/config/validate` | 是 | `ClawtiEngine.validateGoalConfig` or Alan fallback |
 
-### 5.6 Testing / Memory / Admin
+### 8.6 Testing / Memory / Admin
 
-| Method | Path | PG scope | 调用链 |
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/testing/reply-mode` | 是 | `ClawtiEngine.getReplyTestMode` or admin fallback |
-| `POST` | `/api/v1/testing/reply-mode` | 是 | `ClawtiEngine.setReplyTestMode` or admin fallback |
-| `GET` | `/api/v1/memory/commitments` | 是 | `ClawtiEngine.listCommitments` or admin fallback |
-| `GET` | `/api/v1/memory/snapshot` | 是 | `ClawtiEngine.getStructuredMemorySnapshot` or admin fallback |
-| `GET` | `/api/v1/memory/persist-stats` | 是 | `ClawtiEngine.getStructuredMemoryPersistStats` or admin fallback |
-| `POST` | `/api/v1/memory/persist-stats/reset` | 是 | `ClawtiEngine.resetStructuredMemoryPersistStats` or admin fallback |
-| `POST` | `/api/v1/memory/commitments/:id/status` | 是 | `ClawtiEngine.setCommitmentStatus` or admin fallback |
+| `GET` | `/api/v1/testing/reply-mode` | 是 | `ClawtiEngine.getReplyTestMode` or Alan fallback |
+| `POST` | `/api/v1/testing/reply-mode` | 是 | `ClawtiEngine.setReplyTestMode` or Alan fallback |
+| `GET` | `/api/v1/memory/commitments` | 是 | `ClawtiEngine.listCommitments` or Alan fallback |
+| `GET` | `/api/v1/memory/snapshot` | 是 | `ClawtiEngine.getStructuredMemorySnapshot` or Alan fallback |
+| `GET` | `/api/v1/memory/persist-stats` | 是 | `ClawtiEngine.getStructuredMemoryPersistStats` or Alan fallback |
+| `POST` | `/api/v1/memory/persist-stats/reset` | 是 | `ClawtiEngine.resetStructuredMemoryPersistStats` or Alan fallback |
+| `POST` | `/api/v1/memory/commitments/:id/status` | 是 | `ClawtiEngine.setCommitmentStatus` or Alan fallback |
 | `GET` | `/api/v1/admin/memory-extraction` | 否 | `forward(adminApp,/admin/memory-extraction)` |
 | `POST` | `/api/v1/admin/memory-extraction/reload` | 否 | `forward(adminApp,/admin/memory-extraction/reload)` |
 
-### 5.7 Debug
+### 8.7 Debug / Trace / Control-Plane
 
-| Method | Path | PG scope | 调用链 |
+| Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/debug/simulate` | 是 | `ClawtiEngine.run` or `forward(debugApp,/debug/simulate)` |
+| `POST` | `/api/v1/debug/simulate` | 是 | `ClawtiEngine.run` or Alan fallback |
 | `POST` | `/api/v1/debug/behavior/public-life/simulate` | 是 | `ClawtiEngine.runBehaviorPublicLifeBridge` or Alan fallback |
 | `GET` | `/api/v1/debug/control-plane/runtime` | 是 | `ClawtiEngine.getBehaviorRuntimeControlPlaneDebug` or Alan fallback |
 | `GET` | `/api/v1/debug/control-plane/public-profile` | 是 | `ClawtiEngine.getPublicProfileControlPlaneDebug` or Alan fallback |
 | `GET` | `/api/v1/debug/control-plane/compare` | 是 | `ClawtiEngine.compareControlPlaneParity` or Alan fallback |
-| `GET` | `/api/v1/debug/traces` | 是 | `ClawtiEngine.listTraces` or debug fallback |
-| `GET` | `/api/v1/debug/traces/:id` | 是 | `ClawtiEngine.getTraceDetail` or debug fallback |
+| `GET` | `/api/v1/debug/traces` | 是 | `ClawtiEngine.listTraces` or Alan fallback |
+| `GET` | `/api/v1/debug/traces/:id` | 是 | `ClawtiEngine.getTraceDetail` or Alan fallback |
 | `POST` | `/api/v1/debug/wi/explain` | 否 | `forward(debugApp,/debug/wi/explain)` |
-| `GET` | `/api/v1/debug/faults` | 是 | `ClawtiEngine.getFaultInjectionState` or debug fallback |
-| `POST` | `/api/v1/debug/faults` | 是 | `ClawtiEngine.setFaultInjectionState` or debug fallback |
-| `GET` | `/api/v1/debug/faults/presets` | 是 | `ClawtiEngine.listFaultInjectionPresets` or debug fallback |
-| `POST` | `/api/v1/debug/faults/presets/:id` | 是 | `ClawtiEngine.applyFaultInjectionPreset` or debug fallback |
-| `GET` | `/api/v1/debug/export` | 是 | `ClawtiEngine debug export bundle` or debug fallback |
+| `GET` | `/api/v1/debug/faults` | 是 | `ClawtiEngine.getFaultInjectionState` or Alan fallback |
+| `POST` | `/api/v1/debug/faults` | 是 | `ClawtiEngine.setFaultInjectionState` or Alan fallback |
+| `GET` | `/api/v1/debug/faults/presets` | 是 | `ClawtiEngine.listFaultInjectionPresets` or Alan fallback |
+| `POST` | `/api/v1/debug/faults/presets/:id` | 是 | `ClawtiEngine.applyFaultInjectionPreset` or Alan fallback |
+| `GET` | `/api/v1/debug/export` | 是 | `ClawtiEngine debug export bundle` or Alan fallback |
 | `GET` | `/api/v1/custom-emotions` | 否 | `forward(adminApp,/admin/custom-emotions)` |
 | `POST` | `/api/v1/custom-emotions` | 否 | `forward(adminApp,/admin/custom-emotions)` |
 
-## 6. 请求示例
+## 9. Trace and Control-Plane Notes
 
-### 6.1 `soulvai2` 主聊天
+### 9.1 Trace Minimum
+
+按 spec，目标 trace contract 至少应覆盖:
+
+- `t0_state`
+- `t1_time_sync`
+- `t2_event_context`
+- `t3_s1_output`
+- `t4_planner_output`
+- `t5_tool_orchestration`
+- `t6_s2_execution`
+- `t7_delivery`
+- `t8_final_state`
+
+当前文档和实现已经公开了其中一部分能力，但尚未声明“所有路径都完全达到最终层级 parity”。
+
+### 9.2 Control-Plane Minimum
+
+对 runtime/public-profile/control-plane debug 的架构要求是共享这条对象链:
+
+```text
+PackageSourceRequest
+-> ResolvedPackageSource
+-> PolicyResolutionOutput
+-> ActivationInputSource
+-> RuntimeBootstrapSource
+```
+
+## 10. 请求示例
+
+### 10.1 `soulvai2` 主聊天
 
 ```bash
 curl --request POST \
@@ -216,7 +364,13 @@ curl --request POST \
   }'
 ```
 
-### 6.2 `api/v1` PG-scope chat
+说明:
+
+1. 当前已支持显式传 `domain_profile`
+2. 未显式传入时，当前实现会落到默认 `companion_safe`
+3. 自动 domain binding 仍是已知架构债，不代表最终 contract
+
+### 10.2 `api/v1` PG-scope chat
 
 ```bash
 curl --request POST \
@@ -231,17 +385,18 @@ curl --request POST \
   }'
 ```
 
-### 6.3 debug export
+### 10.3 control-plane runtime debug
+
+```bash
+curl \
+  --header "x-service-key: ${ALAN_SERVICE_KEY}" \
+  "http://127.0.0.1:7088/api/v1/debug/control-plane/runtime?product=soulvai2&character_id=agent-uuid&user_id=user-uuid&session_id=session-1&domain_profile=companion_safe"
+```
+
+### 10.4 debug export
 
 ```bash
 curl \
   --header "x-service-key: ${ALAN_SERVICE_KEY}" \
   "http://127.0.0.1:7088/api/v1/debug/export?product=soulvai2&character_id=agent-uuid&user_id=user-uuid"
 ```
-
-PG scope 下，`data.goals` 现在来自 `clawti_goal_runtime`，不再回退成旧的 Alan goals 语义。
-
-## 7. 历史文档处理结论
-
-旧的 interface spec / examples / openapi 草稿不再独立保留。  
-原因不是信息没用，而是它们在当前代码里已经被一份更小、更新频率更高的 API 参考文档替代。

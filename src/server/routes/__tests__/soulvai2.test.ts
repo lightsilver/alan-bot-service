@@ -14,6 +14,14 @@ function createApp(runImpl: (...args: unknown[]) => Promise<unknown>) {
   return app;
 }
 
+function getRunContext(
+  runImpl: ReturnType<typeof vi.fn>,
+  index: number,
+): unknown {
+  const call = runImpl.mock.calls[index] as unknown[] | undefined;
+  return call?.[2];
+}
+
 beforeEach(() => {
   process.env.CLAWTI_SERVICE_KEY = 'test-clawti-key';
   clawtiQueryOneMock.mockReset();
@@ -33,7 +41,7 @@ describe('soulvai2 routes contract', () => {
   });
 
   it('returns the clawti-compatible non-streaming chat contract', async () => {
-    const app = createApp(async () => ({
+    const runImpl = vi.fn(async () => ({
       reply: 'hello',
       trace_id: 'trace-1',
       decision: 'reply',
@@ -59,6 +67,7 @@ describe('soulvai2 routes contract', () => {
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 7 } },
     }));
+    const app = createApp(runImpl);
 
     const res = await app.request('http://local/soulvai2/chat', {
       method: 'POST',
@@ -71,6 +80,7 @@ describe('soulvai2 routes contract', () => {
         message: 'hi',
         user_id: 'user-a',
         character_id: 'char-a',
+        domain_profile: 'creator_adult',
       }),
     });
 
@@ -85,10 +95,16 @@ describe('soulvai2 routes contract', () => {
     expect(body.kernel_entry).toBeTruthy();
     expect((body.kernel_entry as Record<string, unknown>).entry_mode).toBe('limited');
     expect(body.metrics).toBeTruthy();
+    expect(runImpl).toHaveBeenCalledTimes(1);
+    expect(getRunContext(runImpl, 0)).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'creator_adult',
+    });
   });
 
   it('returns Anthropic-style SSE events for streaming chat', async () => {
-    const app = createApp(async () => ({
+    const runImpl = vi.fn(async () => ({
       reply: 'hello world',
       trace_id: 'trace-1',
       decision: 'reply',
@@ -112,6 +128,7 @@ describe('soulvai2 routes contract', () => {
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 11 } },
     }));
+    const app = createApp(runImpl);
 
     const res = await app.request('http://local/soulvai2/chat/stream', {
       method: 'POST',
@@ -124,6 +141,7 @@ describe('soulvai2 routes contract', () => {
         message: 'hi',
         user_id: 'user-a',
         character_id: 'char-a',
+        domain_profile: 'creator_adult',
       }),
     });
 
@@ -139,5 +157,125 @@ describe('soulvai2 routes contract', () => {
     expect(text).toContain('"delivery_mode":"single"');
     expect(text).toContain('"kernel_entry"');
     expect(text).toContain('"entry_mode":"limited"');
+    expect(runImpl).toHaveBeenCalledTimes(1);
+    expect(getRunContext(runImpl, 0)).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'creator_adult',
+    });
+  });
+
+  it('rejects invalid domain_profile values', async () => {
+    const app = createApp(async () => ({ reply: '', decision: 'hesitate' }));
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        domain_profile: 'unknown_domain',
+      }),
+    });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({
+      error: 'domain_profile must be one of companion_safe, therapeutic_support, creator_adult',
+    });
+  });
+
+  it('keeps separate inbox execution paths for different domain profiles', async () => {
+    const runImpl = vi.fn(async () => ({
+      reply: 'hello',
+      trace_id: 'trace-1',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ text: 'hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 7 } },
+    }));
+    const app = createApp(runImpl);
+
+    const send = (domainProfile: string) => app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: `hi ${domainProfile}`,
+        user_id: 'user-a',
+        character_id: 'char-a',
+        domain_profile: domainProfile,
+      }),
+    });
+
+    const first = await send('companion_safe');
+    const second = await send('creator_adult');
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(runImpl).toHaveBeenCalledTimes(2);
+    expect(getRunContext(runImpl, 0)).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
+    expect(getRunContext(runImpl, 1)).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'creator_adult',
+    });
+  });
+
+  it('derives domain_profile from PG-backed workspace metadata when the request omits it', async () => {
+    clawtiQueryOneMock
+      .mockResolvedValueOnce({ workspace_key: 'ws-derived' })
+      .mockResolvedValueOnce({
+        preset: null,
+        agent_metadata: { domain_profile: 'creator_adult' },
+        card_data: null,
+      });
+    const runImpl = vi.fn(async () => ({
+      reply: 'hello',
+      trace_id: 'trace-derived-domain',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ text: 'hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 7 } },
+    }));
+    const app = createApp(runImpl);
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        message: 'hi',
+        user_id: 'user-derived',
+        character_id: 'char-derived',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(runImpl).toHaveBeenCalledTimes(1);
+    expect(getRunContext(runImpl, 0)).toEqual({
+      userId: 'user-derived',
+      characterId: 'char-derived',
+      domainProfile: 'creator_adult',
+    });
   });
 });

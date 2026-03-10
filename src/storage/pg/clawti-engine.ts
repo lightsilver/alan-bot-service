@@ -33,7 +33,10 @@ import type { ChatMessage } from './clawti-chat-history-pg.js';
 import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
 import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
 import { ClawtiStructuredMemoryPgStore } from './clawti-memory-pg.js';
-import { prepareClawtiCardData } from './clawti-card-data-pg.js';
+import {
+  prepareClawtiCardData,
+  type PreparedClawtiWorkspaceProfile,
+} from './clawti-card-data-pg.js';
 import { clawtiQuery, getClawtiPool } from './clawti-pool.js';
 import type { Action } from '../../types/actions.js';
 import type { CommitmentMemory, StructuredMemorySnapshot } from '../../memory/types.js';
@@ -236,6 +239,8 @@ export class ClawtiEngine {
     cardData: import('../../card-import/mapper.js').CardData;
     soul: string;
     identity: string;
+    preset: Record<string, unknown> | null;
+    domainProfile?: DomainProfile;
   }>>();
 
   /** Cached WI entries per workspace_key (rarely changes) */
@@ -371,10 +376,25 @@ export class ClawtiEngine {
         cachedCard.data.identity,
         'utf-8',
       );
+      if (cachedCard.data.preset) {
+        fs.writeFileSync(
+          path.join(internalDir, 'preset.json'),
+          JSON.stringify(cachedCard.data.preset, null, 2),
+          'utf-8',
+        );
+      }
       return;
     }
 
-    await prepareClawtiCardData(workspacePath, workspaceKey);
+    const prepared = await prepareClawtiCardData(workspacePath, workspaceKey);
+    if (prepared) {
+      this.cardDataCache.set(workspaceKey, {
+        data: prepared,
+        expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
+      });
+      return;
+    }
+
     try {
       const cardJson = fs.readFileSync(
         path.join(workspacePath, 'internal', 'card-data.json'),
@@ -385,8 +405,18 @@ export class ClawtiEngine {
         path.join(workspacePath, 'IDENTITY.md'),
         'utf-8',
       );
+      const presetPath = path.join(workspacePath, 'internal', 'preset.json');
+      const preset = fs.existsSync(presetPath)
+        ? JSON.parse(fs.readFileSync(presetPath, 'utf-8')) as Record<string, unknown>
+        : null;
+      const fallbackPrepared: PreparedClawtiWorkspaceProfile = {
+        cardData: JSON.parse(cardJson),
+        soul,
+        identity,
+        preset,
+      };
       this.cardDataCache.set(workspaceKey, {
-        data: { cardData: JSON.parse(cardJson), soul, identity },
+        data: fallbackPrepared,
         expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
       });
     } catch {
@@ -719,11 +749,17 @@ export class ClawtiEngine {
     if (!wiCacheHit) {
       requiredPreloadTasks.push(wiStore.preload());
     }
+    let preparedCardProfile: PreparedClawtiWorkspaceProfile | null = null;
+    let cardPreloadPromise: Promise<PreparedClawtiWorkspaceProfile | null> | null = null;
     if (!cardCacheHit) {
-      requiredPreloadTasks.push(prepareClawtiCardData(workspacePath, workspaceKey));
+      cardPreloadPromise = prepareClawtiCardData(workspacePath, workspaceKey);
+      requiredPreloadTasks.push(cardPreloadPromise);
     }
 
     await Promise.all(requiredPreloadTasks);
+    if (cardPreloadPromise) {
+      preparedCardProfile = await cardPreloadPromise;
+    }
     const optionalPreloadResults = await Promise.allSettled(
       optionalPreloadTasks.map((entry) => entry.task)
     );
@@ -792,20 +828,43 @@ export class ClawtiEngine {
       );
       fs.writeFileSync(path.join(workspacePath, 'SOUL.md'), cachedCard.data.soul, 'utf-8');
       fs.writeFileSync(path.join(workspacePath, 'IDENTITY.md'), cachedCard.data.identity, 'utf-8');
+      if (cachedCard.data.preset) {
+        fs.writeFileSync(
+          path.join(internalDir, 'preset.json'),
+          JSON.stringify(cachedCard.data.preset, null, 2),
+          'utf-8',
+        );
+      }
     } else {
-      // Cache the freshly loaded card data by reading back from files
-      try {
-        const cardJson = fs.readFileSync(path.join(workspacePath, 'internal', 'card-data.json'), 'utf-8');
-        const soul = fs.readFileSync(path.join(workspacePath, 'SOUL.md'), 'utf-8');
-        const identity = fs.readFileSync(path.join(workspacePath, 'IDENTITY.md'), 'utf-8');
+      if (preparedCardProfile) {
         this.cardDataCache.set(workspaceKey, {
-          data: { cardData: JSON.parse(cardJson), soul, identity },
+          data: preparedCardProfile,
           expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
         });
-      } catch {
-        // Card data not available — non-fatal
+      } else {
+        // Cache the freshly loaded card data by reading back from files
+        try {
+          const cardJson = fs.readFileSync(path.join(workspacePath, 'internal', 'card-data.json'), 'utf-8');
+          const soul = fs.readFileSync(path.join(workspacePath, 'SOUL.md'), 'utf-8');
+          const identity = fs.readFileSync(path.join(workspacePath, 'IDENTITY.md'), 'utf-8');
+          const presetPath = path.join(workspacePath, 'internal', 'preset.json');
+          const preset = fs.existsSync(presetPath)
+            ? JSON.parse(fs.readFileSync(presetPath, 'utf-8')) as Record<string, unknown>
+            : null;
+          this.cardDataCache.set(workspaceKey, {
+            data: { cardData: JSON.parse(cardJson), soul, identity, preset },
+            expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
+          });
+        } catch {
+          // Card data not available — non-fatal
+        }
       }
     }
+
+    const preparedWorkspaceProfile = this.cardDataCache.get(workspaceKey)?.data ?? preparedCardProfile;
+    const effectiveDomainProfile = runContext.domainProfile
+      ?? preparedWorkspaceProfile?.domainProfile
+      ?? 'companion_safe';
 
     const cacheInfo =
       `card:${cardCacheHit ? 'hit' : 'miss'} ` +
@@ -913,7 +972,7 @@ export class ClawtiEngine {
           previousLastInteraction,
           config.session_timeout_hours,
         );
-      const domainProfileForKernel = runContext.domainProfile ?? 'companion_safe';
+      const domainProfileForKernel = effectiveDomainProfile;
       const limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore,
         tenant_id: workspaceKey,
@@ -1056,30 +1115,6 @@ export class ClawtiEngine {
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
 
-    if (result.trace_id) {
-      const traceWriter = new TraceWriter(workspacePath);
-      traceWriter.patchById(result.trace_id, {
-        actions: result.actions,
-        action_types: result.actions.map((action) => action.type),
-        reply: result.reply ?? null,
-        kernel_entry: result.kernel_entry,
-      });
-      const traceRecord = traceWriter.getById(result.trace_id);
-      await persistClawtiObservability({
-        workspaceKey,
-        traceId: result.trace_id ?? null,
-        metrics: result.metrics ?? null,
-        traceRecord,
-      });
-    } else {
-      await persistClawtiObservability({
-        workspaceKey,
-        traceId: null,
-        metrics: result.metrics ?? null,
-        traceRecord: null,
-      });
-    }
-
     if (goalStore && resolvedGoalUserId) {
       const goalUpdate = goalStore.applyEvent(resolvedGoalUserId, {
         trigger: enrichedEvent.trigger,
@@ -1095,6 +1130,69 @@ export class ClawtiEngine {
         transition: goalUpdate.transition,
       };
       await flushGoalWorkspace(goalScope);
+    }
+
+    if (
+      result.kernel_entry?.accepted === true
+      && result.kernel_entry.capabilities?.public_life_side_effects_allowed === true
+      && runContext.userId
+      && runContext.characterId
+      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
+      && runtimeStore
+    ) {
+      try {
+        result.public_life_bridge = await runBehaviorPublicLifeBridgeImpl({
+          runtimeStore,
+          publicLifeStore: createPgPublicLifeStore({
+            workspaceKey,
+          }),
+          payload: {
+            tenant_id: workspaceKey,
+            character_id: runContext.characterId,
+            user_id: runContext.userId,
+            session_id: persistedSessionId,
+            domain_profile: effectiveDomainProfile,
+            event: {
+              type: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+              content: enrichedEvent.content,
+              timestamp: enrichedEvent.timestamp,
+            },
+            s1_output: result.system1 as unknown as BehaviorPublicLifeBridgeInput['s1_output'],
+          },
+        });
+      } catch (error) {
+        console.warn(
+          `[clawti-engine] public-life bridge skipped for workspace=${workspaceKey}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    if (result.trace_id) {
+      const traceWriter = new TraceWriter(workspacePath);
+      traceWriter.patchById(result.trace_id, {
+        actions: result.actions,
+        action_types: result.actions.map((action) => action.type),
+        reply: result.reply ?? null,
+        kernel_entry: result.kernel_entry,
+        goal_runtime: result.goal_runtime,
+        public_life_bridge: result.public_life_bridge,
+      });
+      const traceRecord = traceWriter.getById(result.trace_id);
+      await persistClawtiObservability({
+        workspaceKey,
+        traceId: result.trace_id ?? null,
+        metrics: result.metrics ?? null,
+        traceRecord,
+      });
+    } else {
+      await persistClawtiObservability({
+        workspaceKey,
+        traceId: null,
+        metrics: result.metrics ?? null,
+        traceRecord: null,
+      });
     }
 
     return result;

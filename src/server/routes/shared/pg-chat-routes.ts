@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import type { DomainProfile } from '../../../behavior/state/types.js';
 import type { ClawtiEngine } from '../../../storage/pg/clawti-engine.js';
+import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
 import { MessageInbox } from '../../message-inbox.js';
 
@@ -16,6 +18,7 @@ interface PgChatBody {
   timestamp?: string;
   user_id: string;
   character_id: string;
+  domain_profile?: DomainProfile;
   response_locale?: string;
 }
 
@@ -31,6 +34,22 @@ function normalizeResponseLocale(
   return undefined;
 }
 
+function normalizeDomainProfile(
+  value: unknown,
+): DomainProfile | undefined | 'invalid' {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim();
+  if (!normalized) return undefined;
+  if (
+    normalized === 'companion_safe'
+    || normalized === 'therapeutic_support'
+    || normalized === 'creator_adult'
+  ) {
+    return normalized;
+  }
+  return 'invalid';
+}
+
 interface WorkspaceKeyCacheEntry {
   workspaceKey: string;
   expiresAt: number;
@@ -39,9 +58,13 @@ interface WorkspaceKeyCacheEntry {
 
 const workspaceKeyCache = new Map<string, WorkspaceKeyCacheEntry>();
 const workspaceKeyValidationInFlight = new Map<string, Promise<void>>();
+const domainProfileCache = new Map<string, { value: DomainProfile; expiresAt: number }>();
 const WORKSPACE_KEY_TTL_MS = Number(process.env.CLAWTI_WORKSPACE_KEY_CACHE_TTL_MS ?? 30 * 60 * 1000);
 const TRUST_BODY_WORKSPACE_KEY_TTL_MS = Number(
   process.env.CLAWTI_TRUST_BODY_WORKSPACE_KEY_TTL_MS ?? 30 * 60 * 1000,
+);
+const DOMAIN_PROFILE_TTL_MS = Number(
+  process.env.CLAWTI_DOMAIN_PROFILE_CACHE_TTL_MS ?? 5 * 60 * 1000,
 );
 
 function isSafeWorkspaceKey(value: string): boolean {
@@ -184,6 +207,26 @@ function resolveServiceKey(candidates: string[]): string {
   return '';
 }
 
+async function resolveDomainProfileForWorkspace(
+  workspaceKey: string,
+  explicitDomainProfile: DomainProfile | undefined,
+): Promise<DomainProfile> {
+  if (explicitDomainProfile) return explicitDomainProfile;
+
+  const cached = domainProfileCache.get(workspaceKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const resolved = await resolveClawtiWorkspaceDomainProfile(workspaceKey);
+  const effective = resolved ?? 'companion_safe';
+  domainProfileCache.set(workspaceKey, {
+    value: effective,
+    expiresAt: Date.now() + Math.max(1_000, DOMAIN_PROFILE_TTL_MS),
+  });
+  return effective;
+}
+
 export function createPgChatRoutes(input: {
   engine: ClawtiEngine;
   prefix: '/clawti' | '/soulvai2';
@@ -216,8 +259,9 @@ export function createPgChatRoutes(input: {
     workspaceKey: string,
     userId: string,
     characterId: string,
+    domainProfile: DomainProfile,
   ): MessageInbox => {
-    const key = `${workspaceKey}:${userId}:${characterId}`;
+    const key = `${workspaceKey}:${userId}:${characterId}:${domainProfile}`;
     const existing = inboxes.get(key);
     if (existing) return existing;
 
@@ -228,7 +272,7 @@ export function createPgChatRoutes(input: {
         {
           userId,
           characterId,
-          domainProfile: 'companion_safe',
+          domainProfile,
         },
         hooks,
       ),
@@ -277,6 +321,7 @@ export function createPgChatRoutes(input: {
   app.post(`${input.prefix}/chat`, async (c) => {
     const body = await c.req.json<PgChatBody>();
     const responseLanguage = normalizeResponseLocale(body.response_locale);
+    const domainProfile = normalizeDomainProfile(body.domain_profile);
 
     if (!body.message || typeof body.message !== 'string'
       || !body.character_id || typeof body.character_id !== 'string'
@@ -285,6 +330,12 @@ export function createPgChatRoutes(input: {
     }
     if (body.message.length > 4000) {
       return c.json({ error: 'message exceeds 4000 characters' }, 400);
+    }
+    if (domainProfile === 'invalid') {
+      return c.json(
+        { error: 'domain_profile must be one of companion_safe, therapeutic_support, creator_adult' },
+        400,
+      );
     }
 
     const resolved = await resolveWorkspaceKey(
@@ -298,7 +349,16 @@ export function createPgChatRoutes(input: {
     }
 
     try {
-      const inbox = getInbox(resolved.workspaceKey, body.user_id, body.character_id);
+      const effectiveDomainProfile = await resolveDomainProfileForWorkspace(
+        resolved.workspaceKey,
+        domainProfile,
+      );
+      const inbox = getInbox(
+        resolved.workspaceKey,
+        body.user_id,
+        body.character_id,
+        effectiveDomainProfile,
+      );
       const result = await inbox.submit({
         trigger: 'user_message',
         content: body.message,
@@ -328,6 +388,7 @@ export function createPgChatRoutes(input: {
     const reqStart = Date.now();
     const body = await c.req.json<PgChatBody>();
     const responseLanguage = normalizeResponseLocale(body.response_locale);
+    const domainProfile = normalizeDomainProfile(body.domain_profile);
 
     if (!body.message || typeof body.message !== 'string'
       || !body.character_id || typeof body.character_id !== 'string'
@@ -336,6 +397,12 @@ export function createPgChatRoutes(input: {
     }
     if (body.message.length > 4000) {
       return c.json({ error: 'message exceeds 4000 characters' }, 400);
+    }
+    if (domainProfile === 'invalid') {
+      return c.json(
+        { error: 'domain_profile must be one of companion_safe, therapeutic_support, creator_adult' },
+        400,
+      );
     }
 
     const resolved = await resolveWorkspaceKey(
@@ -354,7 +421,16 @@ export function createPgChatRoutes(input: {
     let firstTokenAt: number | null = null;
 
     return streamSSE(c, async (stream) => {
-      const inbox = getInbox(workspaceKey, body.user_id, body.character_id);
+      const effectiveDomainProfile = await resolveDomainProfileForWorkspace(
+        workspaceKey,
+        domainProfile,
+      );
+      const inbox = getInbox(
+        workspaceKey,
+        body.user_id,
+        body.character_id,
+        effectiveDomainProfile,
+      );
 
       const contentBlockIndex = 0;
       await stream.writeSSE({

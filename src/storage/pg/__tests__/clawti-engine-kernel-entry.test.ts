@@ -14,6 +14,30 @@ const goalStates = new Map<string, { users: Record<string, unknown> }>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
+const runBehaviorPublicLifeBridgeMock = vi.fn();
+let preparedCardProfile: {
+  identity: string;
+  soul: string;
+  cardData: Record<string, unknown>;
+  preset: Record<string, unknown> | null;
+  domainProfile?: 'companion_safe' | 'therapeutic_support' | 'creator_adult';
+} = {
+  identity: '# Test Character\n',
+  soul: '# Soul\n',
+  cardData: {
+    character_name: 'Test Character',
+    system_prompt: 'normal character',
+    mes_example: '<START> hi',
+  },
+  preset: null as Record<string, unknown> | null,
+  domainProfile: undefined as 'companion_safe' | 'therapeutic_support' | 'creator_adult' | undefined,
+};
+let capturedWorkspaceMaterialization: null | {
+  identity: string;
+  soul: string;
+  cardData: Record<string, unknown>;
+  preset: Record<string, unknown> | null;
+} = null;
 
 function stateKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
@@ -187,24 +211,40 @@ vi.mock('../clawti-card-data-pg.js', () => ({
     fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
     fs.writeFileSync(
       path.join(workspacePath, 'IDENTITY.md'),
-      '# Test Character\n',
+      preparedCardProfile.identity,
       'utf-8',
     );
     fs.writeFileSync(
       path.join(workspacePath, 'SOUL.md'),
-      '# Soul\n',
+      preparedCardProfile.soul,
       'utf-8',
     );
     fs.writeFileSync(
       path.join(workspacePath, 'internal', 'card-data.json'),
-      JSON.stringify({
-        character_name: 'Test Character',
-        system_prompt: 'normal character',
-        mes_example: '<START> hi',
-      }, null, 2),
+      JSON.stringify(preparedCardProfile.cardData, null, 2),
       'utf-8',
     );
+    if (preparedCardProfile.preset) {
+      fs.writeFileSync(
+        path.join(workspacePath, 'internal', 'preset.json'),
+        JSON.stringify(preparedCardProfile.preset, null, 2),
+        'utf-8',
+      );
+    }
+    return {
+      identity: preparedCardProfile.identity,
+      soul: preparedCardProfile.soul,
+      cardData: structuredClone(preparedCardProfile.cardData),
+      preset: preparedCardProfile.preset
+        ? structuredClone(preparedCardProfile.preset)
+        : null,
+      domainProfile: preparedCardProfile.domainProfile,
+    };
   },
+}));
+
+vi.mock('../../../server/behavior-public-life-bridge.js', () => ({
+  runBehaviorPublicLifeBridge: (...args: unknown[]) => runBehaviorPublicLifeBridgeMock(...args),
 }));
 
 vi.mock('../clawti-chat-history-pg.js', () => ({
@@ -380,6 +420,13 @@ function makeConfig(): AlanConfig {
   };
 }
 
+function makePrimaryConfig(): AlanConfig {
+  return {
+    ...makeConfig(),
+    behavior_kernel_entry_mode: 'primary',
+  };
+}
+
 describe('ClawtiEngine kernel-entry convergence', () => {
   beforeEach(() => {
     behaviorStates.clear();
@@ -389,10 +436,33 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();
     pipelineRunMock.mockReset();
+    runBehaviorPublicLifeBridgeMock.mockReset();
+    preparedCardProfile = {
+      identity: '# Test Character\n',
+      soul: '# Soul\n',
+      cardData: {
+        character_name: 'Test Character',
+        system_prompt: 'normal character',
+        mes_example: '<START> hi',
+      },
+      preset: null,
+      domainProfile: undefined,
+    };
+    capturedWorkspaceMaterialization = null;
     persistChatTurnMock.mockImplementation(async (_client, input: {
       sessionId: string;
       assistantMessage?: string | null;
     }) => input.sessionId);
+    runBehaviorPublicLifeBridgeMock.mockResolvedValue({
+      public_life: {
+        created_offer: true,
+        created_dispatch: true,
+        created_retelling_hook: true,
+      },
+      retelling: {
+        consumed_pending_hook: false,
+      },
+    });
     pipelineRunMock.mockImplementation(async (
       config: { workspace_path: string },
       event: {
@@ -403,6 +473,17 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
       TraceWriterClass: typeof import('../../traces.js').TraceWriter,
     ) => {
+      const presetPath = path.join(config.workspace_path, 'internal', 'preset.json');
+      capturedWorkspaceMaterialization = {
+        identity: fs.readFileSync(path.join(config.workspace_path, 'IDENTITY.md'), 'utf-8'),
+        soul: fs.readFileSync(path.join(config.workspace_path, 'SOUL.md'), 'utf-8'),
+        cardData: JSON.parse(
+          fs.readFileSync(path.join(config.workspace_path, 'internal', 'card-data.json'), 'utf-8'),
+        ) as Record<string, unknown>,
+        preset: fs.existsSync(presetPath)
+          ? JSON.parse(fs.readFileSync(presetPath, 'utf-8')) as Record<string, unknown>
+          : null,
+      };
       const traceWriter = new TraceWriterClass(config.workspace_path);
       traceWriter.write({
         trace_id: 'trace-limited-1',
@@ -562,6 +643,154 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persistedState = behaviorStates.get(stateKey('ws-1', 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');
     expect(persistedState?.await_contract.status).not.toBe('none');
+  });
+
+  it('persists the explicit runtime domain profile into behavior state identity', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    await engine.run(
+      'ws-1',
+      {
+        trigger: 'user_message',
+        content: 'hello creator mode',
+        timestamp: '2026-03-10T10:02:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-creator',
+        domainProfile: 'creator_adult',
+      },
+    );
+
+    const persistedState = behaviorStates.get(stateKey('ws-1', 'user-a'));
+    expect(persistedState?.identity.domain_profile).toBe('creator_adult');
+    expect(persistedState?.identity.session_id).toBe('session-creator');
+  });
+
+  it('uses the prepared workspace domain profile when the caller omits one', async () => {
+    preparedCardProfile.domainProfile = 'creator_adult';
+    const engine = new ClawtiEngine(makeConfig());
+
+    await engine.run(
+      'ws-1',
+      {
+        trigger: 'user_message',
+        content: 'hello from inferred domain',
+        timestamp: '2026-03-10T10:03:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-inferred',
+      },
+    );
+
+    const persistedState = behaviorStates.get(stateKey('ws-1', 'user-a'));
+    expect(persistedState?.identity.domain_profile).toBe('creator_adult');
+  });
+
+  it('materializes identity, soul, card_data, and preset into the runtime workspace before pipeline execution', async () => {
+    preparedCardProfile = {
+      identity: '# Identity: Soulvai2 Regression Persona\n',
+      soul: '# Soul: speaks carefully\n',
+      cardData: {
+        character_name: 'Soulvai2 Regression Persona',
+        system_prompt: 'Use imported persona data.',
+        mes_example: '<START> hi there',
+        scenario: 'Test imported scenario',
+      },
+      preset: {
+        source_name: 'db-preset',
+        system_prefix: 'preset-prefix',
+      },
+      domainProfile: 'creator_adult',
+    };
+    const engine = new ClawtiEngine(makeConfig());
+
+    await engine.run(
+      'ws-1',
+      {
+        trigger: 'user_message',
+        content: 'hello materialization',
+        timestamp: '2026-03-10T10:04:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-materialization',
+      },
+    );
+
+    expect(capturedWorkspaceMaterialization).toEqual({
+      identity: '# Identity: Soulvai2 Regression Persona\n',
+      soul: '# Soul: speaks carefully\n',
+      cardData: {
+        character_name: 'Soulvai2 Regression Persona',
+        system_prompt: 'Use imported persona data.',
+        mes_example: '<START> hi there',
+        scenario: 'Test imported scenario',
+      },
+      preset: {
+        source_name: 'db-preset',
+        system_prefix: 'preset-prefix',
+      },
+    });
+  });
+
+  it('runs the public-life bridge during normal chat when kernel entry allows side effects', async () => {
+    const engine = new ClawtiEngine(makePrimaryConfig());
+
+    const result = await engine.run(
+      'ws-1',
+      {
+        trigger: 'user_message',
+        content: 'hello public life',
+        timestamp: '2026-03-10T10:06:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-public-life',
+        domainProfile: 'creator_adult',
+      },
+    );
+
+    expect(result.kernel_entry?.entry_mode).toBe('full');
+    expect(result.public_life_bridge).toEqual({
+      public_life: {
+        created_offer: true,
+        created_dispatch: true,
+        created_retelling_hook: true,
+      },
+      retelling: {
+        consumed_pending_hook: false,
+      },
+    });
+    expect(runBehaviorPublicLifeBridgeMock).toHaveBeenCalledTimes(1);
+    expect(runBehaviorPublicLifeBridgeMock.mock.calls[0]?.[0]).toEqual({
+      runtimeStore: expect.any(Object),
+      publicLifeStore: expect.any(Object),
+      payload: {
+        tenant_id: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        session_id: 'session-chat-history',
+        domain_profile: 'creator_adult',
+        event: {
+          type: 'user_message',
+          content: 'hello public life',
+          timestamp: '2026-03-10T10:06:00.000Z',
+        },
+        s1_output: result.system1,
+      },
+    });
+    const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
+      traceRecord?: {
+        public_life_bridge?: unknown;
+      } | null;
+    };
+    expect(persisted.traceRecord?.public_life_bridge).toEqual(result.public_life_bridge);
   });
 
   it('rejects limited entry when product scope does not provide a character identity', async () => {

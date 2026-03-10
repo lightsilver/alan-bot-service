@@ -8,6 +8,7 @@ import type { System2StreamChunk } from './system2/types.js';
 import type { Segment } from '../action/adapters/message-splitter.js';
 import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
 import type { GoalAuditEntry, GoalStack } from '../goals/runtime.js';
+import type { BehaviorPublicLifeBridgeResult } from '../server/behavior-public-life-bridge.js';
 
 export interface CoordinatorEvent {
   trigger: TriggerType;
@@ -46,6 +47,9 @@ export interface ActionList {
     secondary_disabled: boolean;
     transition?: GoalAuditEntry;
   };
+
+  /** Public-life bridge result when the current kernel entry permits side effects */
+  public_life_bridge?: BehaviorPublicLifeBridgeResult;
 }
 
 export interface PipelineRunHooks {
