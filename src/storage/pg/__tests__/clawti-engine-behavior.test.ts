@@ -17,7 +17,10 @@ const alanProfiles = new Map<string, {
   soul: string;
   card_data: Record<string, unknown>;
   preset: Record<string, unknown> | null;
+  agent_id?: string | null;
+  agent_metadata?: Record<string, unknown> | null;
 }>();
+const agentMetadataById = new Map<string, Record<string, unknown> | null>();
 
 function scopeKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
@@ -44,6 +47,34 @@ async function handleQuery(
     const workspaceKey = String(params[0] ?? '');
     const row = alanProfiles.get(workspaceKey);
     return row ? [structuredClone(row)] : [];
+  }
+
+  if (sql.startsWith('update clawti.alan_profile')) {
+    const workspaceKey = String(params[0] ?? '');
+    const preset = JSON.parse(String(params[1] ?? '{}')) as Record<string, unknown>;
+    const existing = alanProfiles.get(workspaceKey);
+    if (existing) {
+      alanProfiles.set(workspaceKey, {
+        ...existing,
+        preset,
+      });
+    }
+    return [];
+  }
+
+  if (sql.startsWith('update clawti.vibe_agent')) {
+    const agentId = String(params[0] ?? '');
+    const metadata = JSON.parse(String(params[1] ?? '{}')) as Record<string, unknown>;
+    agentMetadataById.set(agentId, metadata);
+    for (const [workspaceKey, profile] of alanProfiles.entries()) {
+      if (profile.agent_id === agentId) {
+        alanProfiles.set(workspaceKey, {
+          ...profile,
+          agent_metadata: metadata,
+        });
+      }
+    }
+    return [];
   }
 
   if (sql.startsWith('select state from clawti.alan_behavior_state')) {
@@ -314,9 +345,11 @@ describe('ClawtiEngine behavior/runtime integration', () => {
     placements.clear();
     hooks.clear();
     alanProfiles.clear();
+    agentMetadataById.clear();
     clawtiQueryMock.mockClear();
     clawtiQueryOneMock.mockClear();
     alanProfiles.set('ws-1', {
+      agent_id: 'agent-ws-1',
       identity: '# Creator Twin',
       soul: '# Soul',
       card_data: {
@@ -325,6 +358,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
         mes_example: '<START> hi',
       },
       preset: null,
+      agent_metadata: null,
     });
   });
 
@@ -423,6 +457,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
 
   it('prefers workspace-backed public-profile bootstrap metadata over static config defaults', async () => {
     alanProfiles.set('ws-profile-bootstrap', {
+      agent_id: 'agent-ws-profile-bootstrap',
       identity: '# Companion Identity',
       soul: '# Companion Soul',
       card_data: {
@@ -443,6 +478,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
           status: 'linked',
         },
       },
+      agent_metadata: null,
     });
 
     const engine = new ClawtiEngine({
