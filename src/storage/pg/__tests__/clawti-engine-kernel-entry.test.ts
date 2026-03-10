@@ -9,6 +9,8 @@ import {
 } from '../../../types/actions.js';
 
 const behaviorStates = new Map<string, RuntimeState>();
+const goalConfigs = new Map<string, Record<string, unknown>>();
+const goalStates = new Map<string, { users: Record<string, unknown> }>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
@@ -123,6 +125,34 @@ async function handleBehaviorQuery(
     const userId = String(params[1] ?? '');
     const state = JSON.parse(String(params[2] ?? '{}')) as RuntimeState;
     behaviorStates.set(stateKey(workspaceKey, userId), structuredClone(state));
+    return [];
+  }
+
+  if (sql.startsWith('select config from clawti.alan_goal_config')) {
+    const workspaceKey = String(params[0] ?? '');
+    const config = goalConfigs.get(workspaceKey);
+    return config ? [{ config: structuredClone(config) }] : [];
+  }
+
+  if (sql.startsWith('insert into clawti.alan_goal_config')) {
+    const workspaceKey = String(params[0] ?? '');
+    const config = JSON.parse(String(params[1] ?? '{}')) as Record<string, unknown>;
+    goalConfigs.set(workspaceKey, structuredClone(config));
+    return [];
+  }
+
+  if (sql.startsWith('select state from clawti.alan_goal_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    const state = goalStates.get(workspaceKey);
+    return state ? [{ state: structuredClone(state) }] : [];
+  }
+
+  if (sql.startsWith('insert into clawti.alan_goal_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    const state = JSON.parse(String(params[1] ?? '{"users":{}}')) as {
+      users: Record<string, unknown>;
+    };
+    goalStates.set(workspaceKey, structuredClone(state));
     return [];
   }
 
@@ -353,6 +383,8 @@ function makeConfig(): AlanConfig {
 describe('ClawtiEngine kernel-entry convergence', () => {
   beforeEach(() => {
     behaviorStates.clear();
+    goalConfigs.clear();
+    goalStates.clear();
     behaviorStates.set(stateKey('ws-1', 'user-a'), makeState());
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();

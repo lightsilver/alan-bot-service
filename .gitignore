@@ -9,6 +9,7 @@ test-workspace/data/internal/
 .env
 .env.*
 .env
+.local-workspace-live/
 
 .run/
 .worktrees/
