@@ -2212,18 +2212,8 @@ export function apiV1Routes(
     if (clawtiScope.kind === 'clawti') {
       const sessionsLimit = parseLimit(c.req.query('sessions_limit') ?? undefined, 20, 200);
       const messagesLimit = parseLimit(c.req.query('messages_limit') ?? undefined, 200, 2000);
-      const goalAuditLimit = parseLimit(c.req.query('goal_audit_limit') ?? undefined, 20, 200);
-      const goalUserIdRaw = c.req.query('goal_user_id')?.trim();
-      const goalUserId = goalUserIdRaw && goalUserIdRaw.length > 0
-        ? goalUserIdRaw
-        : 'default';
-      const goalAuditReasonRaw = c.req.query('goal_audit_reason')?.trim();
-      if (goalAuditReasonRaw && !isGoalAuditReason(goalAuditReasonRaw)) {
-        return c.json({
-          ok: false,
-          error: { code: 'BAD_REQUEST', message: 'goal_audit_reason is invalid' },
-        }, 400);
-      }
+      const requestedGoalUserId = c.req.query('goal_user_id')?.trim() || null;
+      const requestedGoalAuditReason = c.req.query('goal_audit_reason')?.trim() || null;
 
       try {
         const [snapshot, sessions, chatMessages, modelRegistry, metrics, traces, faultInjection] = await Promise.all([
@@ -2254,13 +2244,6 @@ export function apiV1Routes(
             workspace_key: clawtiScope.workspaceKey,
           }),
         ]);
-        const goalState = engine.getGoalState(goalUserId);
-        const goalAudit = engine.getGoalAudit(goalUserId, {
-          limit: goalAuditLimit,
-          reason: goalAuditReasonRaw && isGoalAuditReason(goalAuditReasonRaw)
-            ? goalAuditReasonRaw as any
-            : undefined,
-        });
 
         return c.json({
           ok: true,
@@ -2300,13 +2283,17 @@ export function apiV1Routes(
               now: new Date().toISOString(),
             },
             goals: {
-              user_id: goalUserId,
-              active: goalState.active,
-              mission: goalState.mission,
-              progress: goalState.progress,
-              last_audit: goalState.last_audit ?? null,
-              audit: goalAudit,
-              audit_count: goalAudit.length,
+              availability: 'alan_scope_only',
+              source: 'not_applicable_in_pg_scope',
+              requested_user_id: requestedGoalUserId,
+              requested_audit_reason: requestedGoalAuditReason,
+              user_id: null,
+              active: null,
+              mission: null,
+              progress: null,
+              last_audit: null,
+              audit: [],
+              audit_count: 0,
             },
             state: {
               emotion: snapshot.emotion,

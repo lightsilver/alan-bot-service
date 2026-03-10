@@ -2613,7 +2613,7 @@ describe('api-v1 routes', () => {
     });
 
     const res = await app.request(
-      'http://local/api/v1/debug/export?workspace_key=ws-1&character_id=char-a&user_id=user-a&sessions_limit=1&messages_limit=1',
+      'http://local/api/v1/debug/export?workspace_key=ws-1&character_id=char-a&user_id=user-a&sessions_limit=1&messages_limit=1&goal_user_id=ignored-goal-user&goal_audit_reason=invalid_reason',
     );
     const payload = await res.json() as Envelope<{
       agent_id: string;
@@ -2624,6 +2624,16 @@ describe('api-v1 routes', () => {
       metrics: Array<{ duration_ms: number }>;
       traces: Array<{ trace_id: string }>;
       fault_injection: { force_reply_text: string | null };
+      goals: {
+        availability: string;
+        source: string;
+        requested_user_id: string | null;
+        requested_audit_reason: string | null;
+        user_id: string | null;
+        active: unknown;
+        audit: Array<unknown>;
+        audit_count: number;
+      };
     }>;
 
     expect(res.status).toBe(200);
@@ -2636,6 +2646,14 @@ describe('api-v1 routes', () => {
     expect(payload.data.metrics[0]?.duration_ms).toBe(111);
     expect(payload.data.traces[0]?.trace_id).toBe('trace-pg-export');
     expect(payload.data.fault_injection.force_reply_text).toContain('FaultPreset');
+    expect(payload.data.goals.availability).toBe('alan_scope_only');
+    expect(payload.data.goals.source).toBe('not_applicable_in_pg_scope');
+    expect(payload.data.goals.requested_user_id).toBe('ignored-goal-user');
+    expect(payload.data.goals.requested_audit_reason).toBe('invalid_reason');
+    expect(payload.data.goals.user_id).toBeNull();
+    expect(payload.data.goals.active).toBeNull();
+    expect(payload.data.goals.audit).toEqual([]);
+    expect(payload.data.goals.audit_count).toBe(0);
     expect(clawtiListMetrics).toHaveBeenCalled();
     expect(clawtiListTraces).toHaveBeenCalled();
   });
@@ -2679,12 +2697,16 @@ describe('api-v1 routes', () => {
       const payload = await res.json() as Envelope<{
         agent_id: string;
         debug_mode: boolean;
+        goals: {
+          availability: string;
+        };
       }>;
 
       expect(res.status).toBe(200);
       expect(payload.ok).toBe(true);
       expect(payload.data.agent_id).toBe('ws-1');
       expect(payload.data.debug_mode).toBe(false);
+      expect(payload.data.goals.availability).toBe('alan_scope_only');
     } finally {
       nonDebugEngine.destroy();
     }
