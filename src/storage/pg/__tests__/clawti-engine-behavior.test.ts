@@ -16,7 +16,7 @@ const alanProfiles = new Map<string, {
   identity: string;
   soul: string;
   card_data: Record<string, unknown>;
-  preset: null;
+  preset: Record<string, unknown> | null;
 }>();
 
 function scopeKey(workspaceKey: string, userId: string): string {
@@ -419,5 +419,46 @@ describe('ClawtiEngine behavior/runtime integration', () => {
     expect(profileB.public_presence_summary).toEqual(profileA.public_presence_summary);
     expect(plazaB.plazas).toHaveLength(1);
     expect(plazaB.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
+  });
+
+  it('prefers workspace-backed public-profile bootstrap metadata over static config defaults', async () => {
+    alanProfiles.set('ws-profile-bootstrap', {
+      identity: '# Companion Identity',
+      soul: '# Companion Soul',
+      card_data: {
+        character_name: 'Mina',
+        system_prompt: 'companion profile',
+        mes_example: '<START> hello',
+      },
+      preset: {
+        runtime_domain_profile: 'companion_safe',
+        public_profile_package_class: 'creator_twin',
+        public_profile_external_agent_identity: {
+          did: 'did:wba:soulvai2.ai:mina',
+          handle: 'mina.soulvai2.ai',
+          provider: 'soulvai2',
+          public_profile_url: 'https://mina.soulvai2.ai',
+          mailbox_address: 'mina@soulvai2.ai',
+          verification_method: 'did-wba',
+          status: 'linked',
+        },
+      },
+    });
+
+    const engine = new ClawtiEngine({
+      ...makeConfig(),
+      public_profile_package_class: 'standard_character',
+      public_profile_domain_profile: 'creator_adult',
+      public_profile_external_agent_identity: undefined,
+    });
+    const debug = await engine.getPublicProfileControlPlaneDebug({
+      workspace_key: 'ws-profile-bootstrap',
+      character_id: 'char-profile',
+    });
+
+    expect(debug.package_source.package_class).toBe('creator_twin');
+    expect(debug.package_source.runtime_domain_profile).toBe('companion_safe');
+    expect(debug.package_source.external_agent_identity?.handle).toBe('mina.soulvai2.ai');
+    expect(debug.policy_resolution.runtime_domain_profile).toBe('companion_safe');
   });
 });

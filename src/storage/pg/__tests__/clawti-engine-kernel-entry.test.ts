@@ -21,6 +21,16 @@ let preparedCardProfile: {
   cardData: Record<string, unknown>;
   preset: Record<string, unknown> | null;
   domainProfile?: 'companion_safe' | 'therapeutic_support' | 'creator_adult';
+  publicProfilePackageClass?: 'standard_character' | 'creator_twin';
+  publicProfileExternalAgentIdentity?: {
+    did: string;
+    handle: string;
+    provider: string;
+    public_profile_url: string;
+    mailbox_address: string;
+    verification_method: string;
+    status: 'linked' | 'unverified' | 'disabled';
+  };
 } = {
   identity: '# Test Character\n',
   soul: '# Soul\n',
@@ -31,6 +41,8 @@ let preparedCardProfile: {
   },
   preset: null as Record<string, unknown> | null,
   domainProfile: undefined as 'companion_safe' | 'therapeutic_support' | 'creator_adult' | undefined,
+  publicProfilePackageClass: undefined,
+  publicProfileExternalAgentIdentity: undefined,
 };
 let capturedWorkspaceMaterialization: null | {
   identity: string;
@@ -239,6 +251,10 @@ vi.mock('../clawti-card-data-pg.js', () => ({
         ? structuredClone(preparedCardProfile.preset)
         : null,
       domainProfile: preparedCardProfile.domainProfile,
+      publicProfilePackageClass: preparedCardProfile.publicProfilePackageClass,
+      publicProfileExternalAgentIdentity: preparedCardProfile.publicProfileExternalAgentIdentity
+        ? structuredClone(preparedCardProfile.publicProfileExternalAgentIdentity)
+        : undefined,
     };
   },
 }));
@@ -447,6 +463,8 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
       preset: null,
       domainProfile: undefined,
+      publicProfilePackageClass: undefined,
+      publicProfileExternalAgentIdentity: undefined,
     };
     capturedWorkspaceMaterialization = null;
     persistChatTurnMock.mockImplementation(async (_client, input: {
@@ -791,6 +809,34 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       } | null;
     };
     expect(persisted.traceRecord?.public_life_bridge).toEqual(result.public_life_bridge);
+  });
+
+  it('keeps runtime control-plane debug aligned with workspace-backed bootstrap metadata', async () => {
+    preparedCardProfile.domainProfile = 'companion_safe';
+    preparedCardProfile.publicProfilePackageClass = 'creator_twin';
+    preparedCardProfile.publicProfileExternalAgentIdentity = {
+      did: 'did:wba:soulvai2.ai:debug',
+      handle: 'debug.soulvai2.ai',
+      provider: 'soulvai2',
+      public_profile_url: 'https://debug.soulvai2.ai',
+      mailbox_address: 'debug@soulvai2.ai',
+      verification_method: 'did-wba',
+      status: 'linked',
+    };
+    const engine = new ClawtiEngine(makeConfig());
+
+    const debug = await engine.getBehaviorRuntimeControlPlaneDebug({
+      workspace_key: 'ws-1',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-debug',
+      domain_profile: 'companion_safe',
+    });
+
+    expect(debug.package_source.package_class).toBe('creator_twin');
+    expect(debug.package_source.runtime_domain_profile).toBe('companion_safe');
+    expect(debug.package_source.external_agent_identity?.handle).toBe('debug.soulvai2.ai');
+    expect(debug.policy_resolution.runtime_domain_profile).toBe('companion_safe');
   });
 
   it('rejects limited entry when product scope does not provide a character identity', async () => {

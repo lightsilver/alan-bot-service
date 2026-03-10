@@ -10,6 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DomainProfile } from '../../behavior/state/types.js';
 import type { CardData } from '../../card-import/mapper.js';
+import type {
+  CharacterPackageClass,
+  ExternalAgentIdentity,
+} from '../../character-compilation/types.js';
 import { clawtiQueryOne } from './clawti-pool.js';
 
 /** Minimal default card data when alan_profile.card_data is null */
@@ -27,6 +31,8 @@ export interface PreparedClawtiWorkspaceProfile {
   cardData: CardData;
   preset: Record<string, unknown> | null;
   domainProfile?: DomainProfile;
+  publicProfilePackageClass?: CharacterPackageClass;
+  publicProfileExternalAgentIdentity?: ExternalAgentIdentity;
 }
 
 function normalizeJsonObject(value: unknown): Record<string, unknown> | null {
@@ -53,6 +59,48 @@ function asDomainProfile(value: unknown): DomainProfile | undefined {
   return undefined;
 }
 
+function asCharacterPackageClass(value: unknown): CharacterPackageClass | undefined {
+  if (value === 'standard_character' || value === 'creator_twin') {
+    return value;
+  }
+  return undefined;
+}
+
+function asExternalAgentIdentity(value: unknown): ExternalAgentIdentity | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const did = objectValue.did;
+  const handle = objectValue.handle;
+  const provider = objectValue.provider;
+  const publicProfileUrl = objectValue.public_profile_url;
+  const mailboxAddress = objectValue.mailbox_address;
+  const verificationMethod = objectValue.verification_method;
+  const status = objectValue.status;
+
+  if (
+    typeof did !== 'string'
+    || typeof handle !== 'string'
+    || typeof provider !== 'string'
+    || typeof publicProfileUrl !== 'string'
+    || typeof mailboxAddress !== 'string'
+    || typeof verificationMethod !== 'string'
+    || (status !== 'linked' && status !== 'unverified' && status !== 'disabled')
+  ) {
+    return undefined;
+  }
+
+  return {
+    did,
+    handle,
+    provider,
+    public_profile_url: publicProfileUrl,
+    mailbox_address: mailboxAddress,
+    verification_method: verificationMethod,
+    status,
+  };
+}
+
 function extractExplicitDomainProfile(value: unknown): DomainProfile | undefined {
   const objectValue = normalizeJsonObject(value);
   if (!objectValue) return undefined;
@@ -64,6 +112,38 @@ function extractExplicitDomainProfile(value: unknown): DomainProfile | undefined
 
   for (const nested of Object.values(objectValue)) {
     const resolved = extractExplicitDomainProfile(nested);
+    if (resolved) return resolved;
+  }
+  return undefined;
+}
+
+function extractExplicitPackageClass(value: unknown): CharacterPackageClass | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const direct = asCharacterPackageClass(
+    objectValue.public_profile_package_class ?? objectValue.package_class,
+  );
+  if (direct) return direct;
+
+  for (const nested of Object.values(objectValue)) {
+    const resolved = extractExplicitPackageClass(nested);
+    if (resolved) return resolved;
+  }
+  return undefined;
+}
+
+function extractExplicitExternalAgentIdentity(value: unknown): ExternalAgentIdentity | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const direct = asExternalAgentIdentity(
+    objectValue.public_profile_external_agent_identity ?? objectValue.external_agent_identity,
+  );
+  if (direct) return direct;
+
+  for (const nested of Object.values(objectValue)) {
+    const resolved = extractExplicitExternalAgentIdentity(nested);
     if (resolved) return resolved;
   }
   return undefined;
@@ -104,6 +184,12 @@ export async function loadClawtiWorkspaceProfile(
   const domainProfile = extractExplicitDomainProfile(row.preset)
     ?? extractExplicitDomainProfile(row.card_data)
     ?? extractExplicitDomainProfile(row.agent_metadata);
+  const publicProfilePackageClass = extractExplicitPackageClass(row.preset)
+    ?? extractExplicitPackageClass(row.card_data)
+    ?? extractExplicitPackageClass(row.agent_metadata);
+  const publicProfileExternalAgentIdentity = extractExplicitExternalAgentIdentity(row.preset)
+    ?? extractExplicitExternalAgentIdentity(row.card_data)
+    ?? extractExplicitExternalAgentIdentity(row.agent_metadata);
 
   return {
     identity: row.identity ?? '',
@@ -111,6 +197,8 @@ export async function loadClawtiWorkspaceProfile(
     cardData,
     preset,
     domainProfile,
+    publicProfilePackageClass,
+    publicProfileExternalAgentIdentity,
   };
 }
 

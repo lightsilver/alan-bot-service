@@ -127,6 +127,10 @@ import {
   validateGoalConfig,
   withPgBackedGoalRuntimeStore,
 } from './goals-pg.js';
+import type {
+  CharacterPackageClass,
+  ExternalAgentIdentity,
+} from '../../character-compilation/types.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -455,6 +459,9 @@ export class ClawtiEngine {
     workspacePath: string;
     characterId: string;
   }) {
+    const bootstrapConfig = this.resolveWorkspaceBootstrapConfig({
+      workspaceKey: input.workspaceKey,
+    });
     return createPgBackedRuntimeStateStore({
       workspaceKey: input.workspaceKey,
       workspacePath: input.workspacePath,
@@ -462,7 +469,8 @@ export class ClawtiEngine {
         const resolved = await resolveWorkspaceBackedControlPlaneArtifacts({
           identity,
           workspace_path: input.workspacePath,
-          package_class: 'standard_character',
+          package_class: bootstrapConfig.packageClass ?? 'standard_character',
+          external_agent_identity: bootstrapConfig.externalAgentIdentity,
           resolveActivationInputs: async () => ({
             relationship_seed: 'safe_default',
             boundary_profile: 'safe_default',
@@ -486,14 +494,16 @@ export class ClawtiEngine {
     workspacePath: string;
     characterId: string;
   }): Promise<PublicProfile> {
+    const publicProfileConfig = this.resolveWorkspaceBootstrapConfig({
+      workspaceKey: input.workspaceKey,
+    });
     const bootstrap = resolvePublicProfileBootstrapSource({
       workspace_path: input.workspacePath,
       tenant_id: input.workspaceKey,
       character_id: input.characterId,
-      public_profile_package_class: this.baseConfig.public_profile_package_class,
-      public_profile_domain_profile: this.baseConfig.public_profile_domain_profile,
-      public_profile_external_agent_identity:
-        this.baseConfig.public_profile_external_agent_identity,
+      public_profile_package_class: publicProfileConfig.packageClass,
+      public_profile_domain_profile: publicProfileConfig.domainProfile,
+      public_profile_external_agent_identity: publicProfileConfig.externalAgentIdentity,
     });
 
     const pkg = compileWorkspaceToCharacterPackage({
@@ -515,6 +525,33 @@ export class ClawtiEngine {
       bootstrap.policy_resolution.runtime_domain_profile;
 
     return generatePublicProfile(applyActivationReadiness(pkg));
+  }
+
+  private getPreparedWorkspaceProfile(
+    workspaceKey: string,
+  ): PreparedClawtiWorkspaceProfile | null {
+    return this.cardDataCache.get(workspaceKey)?.data ?? null;
+  }
+
+  private resolveWorkspaceBootstrapConfig(input: {
+    workspaceKey: string;
+  }): {
+    packageClass: CharacterPackageClass | undefined;
+    domainProfile: DomainProfile | undefined;
+    externalAgentIdentity: ExternalAgentIdentity | undefined;
+  } {
+    const profile = this.getPreparedWorkspaceProfile(input.workspaceKey);
+    return {
+      packageClass:
+        profile?.publicProfilePackageClass
+        ?? this.baseConfig.public_profile_package_class,
+      domainProfile:
+        profile?.domainProfile
+        ?? this.baseConfig.public_profile_domain_profile,
+      externalAgentIdentity:
+        profile?.publicProfileExternalAgentIdentity
+        ?? this.baseConfig.public_profile_external_agent_identity,
+    };
   }
 
   private async persistChatTurn(input: {
@@ -1842,6 +1879,9 @@ export class ClawtiEngine {
     return this.withWorkspaceLease(
       input.workspace_key,
       async (workspacePath) => {
+        const bootstrapConfig = this.resolveWorkspaceBootstrapConfig({
+          workspaceKey: input.workspace_key,
+        });
         const identity = this.resolveBehaviorIdentity({
           workspaceKey: input.workspace_key,
           characterId: input.character_id,
@@ -1853,7 +1893,8 @@ export class ClawtiEngine {
         const resolved = await resolveWorkspaceBackedControlPlaneArtifacts({
           identity,
           workspace_path: workspacePath,
-          package_class: 'standard_character',
+          package_class: bootstrapConfig.packageClass ?? 'standard_character',
+          external_agent_identity: bootstrapConfig.externalAgentIdentity,
           resolveActivationInputs: async () => ({
             relationship_seed: 'safe_default',
             boundary_profile: 'safe_default',
@@ -1981,14 +2022,17 @@ export class ClawtiEngine {
     return this.withWorkspaceLease(
       input.workspace_key,
       async (workspacePath) => {
+        const publicProfileConfig = this.resolveWorkspaceBootstrapConfig({
+          workspaceKey: input.workspace_key,
+        });
         const bootstrap = resolvePublicProfileBootstrapSource({
           workspace_path: workspacePath,
           tenant_id: input.workspace_key,
           character_id: input.character_id,
-          public_profile_package_class: this.baseConfig.public_profile_package_class,
-          public_profile_domain_profile: this.baseConfig.public_profile_domain_profile,
+          public_profile_package_class: publicProfileConfig.packageClass,
+          public_profile_domain_profile: publicProfileConfig.domainProfile,
           public_profile_external_agent_identity:
-            this.baseConfig.public_profile_external_agent_identity,
+            publicProfileConfig.externalAgentIdentity,
         });
 
         const pkg = compileWorkspaceToCharacterPackage({
