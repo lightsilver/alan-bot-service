@@ -352,6 +352,18 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
       || !closurePatterns.some((pattern) => pattern.test(normalized));
   }
 
+  if (plan.content_strategy.core_message === 'lightly_show_that_the_turn_landed_emotionally') {
+    const emotionalBidPatterns = language === 'zh'
+      ? [/有点在意/u, /落到了心里/u, /让我有点在意/u]
+      : language === 'ja'
+        ? [/心に触れた/u, /伝えたかった/u]
+        : [/reached me/u, /landed with me/u, /wanted you to know that reached me/u];
+    return /[?？]/u.test(normalized)
+      || warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !emotionalBidPatterns.some((pattern) => pattern.test(normalized));
+  }
+
   if (plan.content_strategy.core_message === 'acknowledge_the_reply_but_close_down_emotionally') {
     return warmReachPatterns.some((pattern) => pattern.test(normalized));
   }

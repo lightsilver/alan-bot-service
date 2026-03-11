@@ -402,11 +402,16 @@ describe('AlanEngine behavior runtime wiring', () => {
       mes_example: '<START> hi',
     }, null, 2));
 
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['You crossed my mind.']),
+    );
+
     const engine = createTestAlanEngine({
       workspacePath,
       config: ({
         public_profile_package_class: 'creator_twin',
         public_profile_domain_profile: 'creator_adult',
+        system2_api_format: 'openai',
       } as any),
     });
 
@@ -3687,8 +3692,8 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_rule_id).toBe('boundary_pressure_withdrawal');
     expect(result.kernel_entry?.limited_act_type).toBe('withdrawal_marker');
     expect(result.kernel_entry?.limited_behavior_stance).toBe('hurt_and_withdrawing');
-    expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
-    expect(result.reply).toBe('Alright then.');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I saw it.');
 
     engine.destroy();
   });

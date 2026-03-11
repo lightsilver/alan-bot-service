@@ -291,6 +291,60 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('I wanted you to know that reached me.');
   });
 
+  it('keeps a valid generated emotional_bid reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'I wanted you to know that reached me.',
+      actions: [{ type: 'reply', content: 'I wanted you to know that reached me.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'emotional_bid',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_show_that_the_turn_landed_emotionally',
+          emotional_tone: 'gentle_open_emotion',
+          must_include: ['lightly admit that the turn landed'],
+          must_avoid: ['strong pressure', 'begging', 'accusation'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('I wanted you to know that reached me.');
+    expect(result.limited_s2_source).toBe('generated');
+  });
+
+  it('blocks a withdrawal-flavored generated reply when the content frame expects emotional_bid', () => {
+    const result = enforceLimitedReply({
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'emotional_bid',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_show_that_the_turn_landed_emotionally',
+          emotional_tone: 'gentle_open_emotion',
+          must_include: ['lightly admit that the turn landed'],
+          must_avoid: ['strong pressure', 'begging', 'accusation'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted you to know that reached me.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
   it('uses a safe fallback for reassurance_request', () => {
     const result = enforceLimitedReply({
       reply: 'Please tell me right now that we are okay.',
@@ -596,6 +650,60 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).not.toContain('?');
   });
 
+  it('keeps a valid generated repair_bid reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'We can ease back into this.',
+      actions: [{ type: 'reply', content: 'We can ease back into this.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_bid' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'make_one_small_repair_reaching_move',
+          emotional_tone: 'gentle_repair_reaching',
+          must_include: ['one small move toward mending'],
+          must_avoid: ['accusation', 'pressure', 'reopening conflict'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('We can ease back into this.');
+    expect(result.limited_s2_source).toBe('generated');
+  });
+
+  it('blocks a withdrawal-flavored generated reply when the content frame expects repair_bid', () => {
+    const result = enforceLimitedReply({
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_bid' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'make_one_small_repair_reaching_move',
+          emotional_tone: 'gentle_repair_reaching',
+          must_include: ['one small move toward mending'],
+          must_avoid: ['accusation', 'pressure', 'reopening conflict'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('We can ease back into this.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
   it('uses a safe fallback for protest_bid', () => {
     const result = enforceLimitedReply({
       reply: 'You always do this. Why should I trust this now?',
@@ -637,6 +745,60 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).not.toContain('?');
   });
 
+  it('keeps a valid generated protest_bid reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'That did not sit right with me.',
+      actions: [{ type: 'reply', content: 'That did not sit right with me.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'protest_bid' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_mark_that_it_did_not_land_well',
+          emotional_tone: 'bounded_protest',
+          must_include: ['one bounded protest move'],
+          must_avoid: ['accusation', 'pressure', 'hard close'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('That did not sit right with me.');
+    expect(result.limited_s2_source).toBe('generated');
+  });
+
+  it('blocks a withdrawal-flavored generated reply when the content frame expects protest_bid', () => {
+    const result = enforceLimitedReply({
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'protest_bid' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_mark_that_it_did_not_land_well',
+          emotional_tone: 'bounded_protest',
+          must_include: ['one bounded protest move'],
+          must_avoid: ['accusation', 'pressure', 'hard close'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('That did not sit right with me.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
   it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
     const result = enforceLimitedReply({
       reply: 'Why did you do that?',
@@ -670,6 +832,33 @@ describe('enforceLimitedReply', () => {
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('I hear you. It still hurt a little.');
     expect(result.reply).not.toContain('?');
+  });
+
+  it('keeps a valid generated repair_acknowledgement reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'I hear you. It still hurt a little.',
+      actions: [{ type: 'reply', content: 'I hear you. It still hurt a little.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['escalate conflict'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
+    expect(result.limited_s2_source).toBe('generated');
   });
 
 
@@ -739,6 +928,44 @@ describe('enforceLimitedReply', () => {
 
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('I saw it, and that is enough.');
+  });
+
+  it('keeps a valid generated withdrawal_marker reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'withdrawal_marker',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_reply_but_close_down_emotionally',
+          emotional_tone: 'hurt_and_withdrawing',
+          must_include: ['acknowledge the reply'],
+          must_avoid: ['keep explaining pain'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 2,
+          max_accusation_level: 1,
+          max_submission_level: 0,
+          ending_shape: 'hard_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('I saw it.');
+    expect(result.limited_s2_source).toBe('generated');
   });
 
 
@@ -1181,6 +1408,33 @@ describe('enforceLimitedReply', () => {
 
     expect(result.enforcement).toBe('validated_passthrough');
     expect(result.validation_errors).toEqual([]);
+  });
+
+  it('keeps a valid generated retelling_update reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'I wanted to bring back a small thing I noticed.',
+      actions: [{ type: 'reply', content: 'I wanted to bring back a small thing I noticed.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'warm_reflective',
+          must_include: ['share one small recent thing'],
+          must_avoid: ['strong pressure'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('I wanted to bring back a small thing I noticed.');
+    expect(result.limited_s2_source).toBe('generated');
   });
 
 

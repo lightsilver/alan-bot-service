@@ -13,12 +13,28 @@ const LIMITED_LIVE_S2_ACT_ALLOWLIST = new Set<ReplyBehaviorPlan['speech_act_blue
   'open_question',
   'closure',
   'reassurance_request',
+  'emotional_bid',
+  'repair_bid',
+  'repair_acknowledgement',
+  'protest_bid',
+  'withdrawal_marker',
+  'retelling_update',
 ]);
 
 type AssembledPrompt = {
   system: string;
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
 };
+
+const SYSTEM2_DEGRADE_TEXTS = new Set([
+  '...',
+  '( -_- )',
+  '( ¯‿¯ )',
+  '( -_- ) zzz',
+  '( ￣^￣ )',
+  '(╯-╰)',
+  '( ×ω× )',
+]);
 
 export interface LimitedS2ExecutionResult {
   eligible: boolean;
@@ -65,6 +81,11 @@ export function buildLimitedS2System2Config(config: Pick<
   };
 }
 
+function isUsableGeneratedReply(text: string | undefined): boolean {
+  const trimmed = text?.trim() ?? '';
+  return trimmed.length > 0 && !SYSTEM2_DEGRADE_TEXTS.has(trimmed);
+}
+
 export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): Promise<LimitedS2ExecutionResult> {
   if (!isLimitedLiveS2ActEligible(input.plan)) {
     return {
@@ -90,6 +111,13 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
 
   try {
     const result = await (input.executePrompt ?? defaultExecutePrompt)(prompt, input.system2Config);
+    if (!isUsableGeneratedReply(result.text)) {
+      return {
+        eligible: true,
+        attempted: true,
+        failure_reason: 'S2_EXECUTION_FAILED',
+      };
+    }
     return {
       eligible: true,
       attempted: true,

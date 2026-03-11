@@ -123,10 +123,17 @@ function makePlan(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']
 describe('runLimitedS2Execution', () => {
   it('skips live S2 for acts outside the first-cut allowlist', async () => {
     const executePrompt = vi.fn();
+    const futurePlan: ReplyBehaviorPlan = {
+      ...makePlan('withdrawal_marker'),
+      speech_act_blueprint: {
+        act_type: 'unknown_future_act' as any,
+        delivery_style: 'single' as ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'],
+      },
+    };
 
     const result = await runLimitedS2Execution({
       state: makeState(),
-      plan: makePlan('withdrawal_marker'),
+      plan: futurePlan,
       situation_summary: 'The user replied dismissively.',
       system2Config: {
         baseUrl: 'http://example.invalid',
@@ -206,6 +213,85 @@ describe('runLimitedS2Execution', () => {
     expect(executePrompt).toHaveBeenCalledTimes(3);
   });
 
+  it('treats the remaining V1 acts as eligible live S2 acts', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'stub reply' }));
+
+    const emotionalBid = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('emotional_bid'),
+      situation_summary: 'The user shared a moment that landed emotionally.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const repairBid = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('repair_bid'),
+      situation_summary: 'The user is making a small move toward repair.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const repairAck = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('repair_acknowledgement'),
+      situation_summary: 'The user explained a painful delay.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const protestBid = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('protest_bid'),
+      situation_summary: 'The user pushed on something that did not land well.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const withdrawal = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('withdrawal_marker'),
+      situation_summary: 'The user replied dismissively.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const retelling = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('retelling_update'),
+      situation_summary: 'The user came back while a retelling hook is pending.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(emotionalBid.eligible).toBe(true);
+    expect(repairBid.eligible).toBe(true);
+    expect(repairAck.eligible).toBe(true);
+    expect(protestBid.eligible).toBe(true);
+    expect(withdrawal.eligible).toBe(true);
+    expect(retelling.eligible).toBe(true);
+    expect(executePrompt).toHaveBeenCalledTimes(6);
+  });
+
   it('captures provider failure as a non-throwing attempted execution', async () => {
     const executePrompt = vi.fn(async () => {
       throw new Error('provider unavailable');
@@ -215,6 +301,27 @@ describe('runLimitedS2Execution', () => {
       state: makeState(),
       plan: makePlan('task_confirmation'),
       situation_summary: 'The user confirmed the next step.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.eligible).toBe(true);
+    expect(result.attempted).toBe(true);
+    expect(result.reply).toBeUndefined();
+    expect(result.failure_reason).toBe('S2_EXECUTION_FAILED');
+  });
+
+  it('treats degraded placeholder output as an execution failure', async () => {
+    const executePrompt = vi.fn(async () => ({ text: '...' }));
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('retelling_update'),
+      situation_summary: 'A retelling hook is pending.',
       system2Config: {
         baseUrl: 'http://example.invalid',
         model: 'test-s2',
