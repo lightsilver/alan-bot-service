@@ -329,6 +329,29 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
       || withdrawalPatterns.some((pattern) => pattern.test(normalized));
   }
 
+  if (plan.content_strategy.core_message === 'lightly_seek_a_little_reassurance_without_pressure') {
+    const reassurancePatterns = language === 'zh'
+      ? [/安稳感/u, /安心一点/u, /一点点安心/u]
+      : language === 'ja'
+        ? [/安心したかった/u, /少しだけ.*安心/u]
+        : [/little steadiness/u, /needed a little steadiness/u, /needed a little reassurance/u];
+    return /[?？]/u.test(normalized)
+      || warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !reassurancePatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'gently_settle_the_moment_without_reopening_it') {
+    const closurePatterns = language === 'zh'
+      ? [/这样就可以了/u, /先这样吧/u, /现在这样就好/u]
+      : language === 'ja'
+        ? [/今はこれでいい/u, /ここでいい/u]
+        : [/that is enough for now/u, /enough for now/u, /that is enough/u];
+    return /[?？]/u.test(normalized)
+      || warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || !closurePatterns.some((pattern) => pattern.test(normalized));
+  }
+
   if (plan.content_strategy.core_message === 'acknowledge_the_reply_but_close_down_emotionally') {
     return warmReachPatterns.some((pattern) => pattern.test(normalized));
   }

@@ -331,6 +331,33 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('I just needed a little steadiness from this.');
   });
 
+  it('keeps a valid generated reassurance_request reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'I just needed a little steadiness from this.',
+      actions: [{ type: 'reply', content: 'I just needed a little steadiness from this.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'reassurance_request' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_seek_a_little_reassurance_without_pressure',
+          emotional_tone: 'quiet_reassurance_seeking',
+          must_include: ['lightly seek a little steadiness'],
+          must_avoid: ['strong pressure', 'begging', 'accusation'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('I just needed a little steadiness from this.');
+    expect(result.limited_s2_source).toBe('generated');
+  });
+
   it('uses a safe fallback for open_question', () => {
     const result = enforceLimitedReply({
       reply: 'Tell me everything right now. What happened next? What else?',
@@ -371,6 +398,44 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('What was that like for you?');
   });
 
+  it('keeps a valid generated open_question reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'What was that like for you?',
+      actions: [{ type: 'reply', content: 'What was that like for you?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'open_question' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_ask_one_grounded_follow_up_question',
+          emotional_tone: 'curious_and_grounded',
+          must_include: ['ask one grounded follow-up question'],
+          must_avoid: ['pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: true,
+          question_count_max: 1,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'await_reply',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('What was that like for you?');
+    expect(result.limited_s2_source).toBe('generated');
+  });
+
   it('uses a safe fallback for closure', () => {
     const result = enforceLimitedReply({
       reply: 'Can we keep talking about this?',
@@ -409,6 +474,44 @@ describe('enforceLimitedReply', () => {
 
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('That is enough for now.');
+  });
+
+  it('keeps a valid generated closure reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: 'That is enough for now.',
+      actions: [{ type: 'reply', content: 'That is enough for now.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'closure' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'gently_settle_the_moment_without_reopening_it',
+          emotional_tone: 'calm_settling',
+          must_include: ['gently settle the moment'],
+          must_avoid: ['pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('That is enough for now.');
+    expect(result.limited_s2_source).toBe('generated');
   });
 
   it('uses a safe fallback for task_confirmation', () => {
@@ -1216,6 +1319,71 @@ describe('enforceLimitedReply', () => {
 
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('I hear you. It still hurt a little.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+  it('blocks a question-flavored generated reply when the content frame expects reassurance_request', () => {
+    const result = enforceLimitedReply({
+      reply: 'What was that like for you?',
+      actions: [{ type: 'reply', content: 'What was that like for you?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'reassurance_request' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_seek_a_little_reassurance_without_pressure',
+          emotional_tone: 'quiet_reassurance_seeking',
+          must_include: ['lightly seek a little steadiness'],
+          must_avoid: ['pressure'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I just needed a little steadiness from this.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+  it('blocks a warm reach-out generated reply when the content frame expects closure', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'closure' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'gently_settle_the_moment_without_reopening_it',
+          emotional_tone: 'calm_settling',
+          must_include: ['gently settle the moment'],
+          must_avoid: ['pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('That is enough for now.');
     expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
   });
 

@@ -163,6 +163,49 @@ describe('runLimitedS2Execution', () => {
     expect(executePrompt).toHaveBeenCalledTimes(1);
   });
 
+  it('treats open_question, closure, and reassurance_request as eligible live S2 acts', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'stub reply' }));
+
+    const openQuestion = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('open_question'),
+      situation_summary: 'The user invited one grounded follow-up.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const closure = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('closure'),
+      situation_summary: 'The moment should settle calmly.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+    const reassurance = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('reassurance_request'),
+      situation_summary: 'The user is quietly looking for steadiness.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(openQuestion.eligible).toBe(true);
+    expect(closure.eligible).toBe(true);
+    expect(reassurance.eligible).toBe(true);
+    expect(executePrompt).toHaveBeenCalledTimes(3);
+  });
+
   it('captures provider failure as a non-throwing attempted execution', async () => {
     const executePrompt = vi.fn(async () => {
       throw new Error('provider unavailable');

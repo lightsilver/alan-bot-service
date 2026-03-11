@@ -10,6 +10,9 @@ const LIMITED_LIVE_S2_QUEUE = new S2Queue();
 const LIMITED_LIVE_S2_ACT_ALLOWLIST = new Set<ReplyBehaviorPlan['speech_act_blueprint']['act_type']>([
   'low_pressure_checkin',
   'task_confirmation',
+  'open_question',
+  'closure',
+  'reassurance_request',
 ]);
 
 type AssembledPrompt = {

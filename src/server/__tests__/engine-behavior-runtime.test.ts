@@ -1982,6 +1982,465 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
+  it('uses live limited S2 generation for eligible reassurance_request acts when the output is valid', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-reassurance-valid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['I just needed a little steadiness from this.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 86;
+    pre.relationship_profile.safety_score = 78;
+    pre.relationship_profile.attachment_score = 80;
+    pre.relationship_profile.rupture_load = 10;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-reassurance-valid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T14:00:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T14:00:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 1.0 },
+        emotional_interpretation: { joy: 0.11, trust: 0.1, anxiety: 0.2, longing: 0.2 },
+        cognitive_projection: 'quietly looking for a little reassurance',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'I just needed to know this is still okay',
+      timestamp: '2026-03-11T14:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('reassurance_request');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+    expect(result.kernel_entry?.limited_s2_attempted).toBe(true);
+    expect(result.kernel_entry?.limited_s2_act_eligible).toBe(true);
+    expect(result.kernel_entry?.limited_s2_source).toBe('generated');
+    expect(result.reply).toBe('I just needed a little steadiness from this.');
+
+    engine.destroy();
+  });
+
+  it('falls back when live limited S2 generation for reassurance_request drifts into the wrong act frame', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-reassurance-invalid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['What was that like for you?']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 86;
+    pre.relationship_profile.safety_score = 78;
+    pre.relationship_profile.attachment_score = 80;
+    pre.relationship_profile.rupture_load = 10;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-reassurance-invalid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T14:05:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T14:05:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 1.0 },
+        emotional_interpretation: { joy: 0.11, trust: 0.1, anxiety: 0.2, longing: 0.2 },
+        cognitive_projection: 'quietly looking for a little reassurance',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'I just needed to know this is still okay',
+      timestamp: '2026-03-11T14:05:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('reassurance_request');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I just needed a little steadiness from this.');
+
+    engine.destroy();
+  });
+
+  it('uses live limited S2 generation for eligible open_question acts when the output is valid', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-open-question-valid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['What was that like for you?']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 82;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-open-question-valid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T14:10:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T14:10:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 1.0 },
+        emotional_interpretation: { joy: 0.08, trust: 0.1, anxiety: 0, longing: 0.22 },
+        cognitive_projection: 'gently asking a curious follow-up question to understand a little more',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'what was that part like for you?',
+      timestamp: '2026-03-11T14:10:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('open_question');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+    expect(result.kernel_entry?.limited_s2_attempted).toBe(true);
+    expect(result.kernel_entry?.limited_s2_act_eligible).toBe(true);
+    expect(result.kernel_entry?.limited_s2_source).toBe('generated');
+    expect(result.reply).toBe('What was that like for you?');
+
+    engine.destroy();
+  });
+
+  it('falls back when live limited S2 generation for open_question drops the question frame', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-open-question-invalid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['That is enough for now.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 82;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-open-question-invalid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T14:12:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T14:12:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 1.0 },
+        emotional_interpretation: { joy: 0.08, trust: 0.1, anxiety: 0, longing: 0.22 },
+        cognitive_projection: 'gently asking a curious follow-up question to understand a little more',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'what was that part like for you?',
+      timestamp: '2026-03-11T14:12:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('open_question');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('What was that like for you?');
+
+    engine.destroy();
+  });
+
+  it('uses live limited S2 generation for eligible closure acts when the output is valid', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-closure-valid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['That is enough for now.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 82;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-closure-valid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T14:15:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T14:15:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'neutral_reply', importance: 0.3 },
+        emotional_interpretation: { joy: 0.05, trust: 0, longing: 0.05 },
+        cognitive_projection: 'quietly settling the moment without asking for more',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'okay, that is enough for now',
+      timestamp: '2026-03-11T14:15:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('closure');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+    expect(result.kernel_entry?.limited_s2_attempted).toBe(true);
+    expect(result.kernel_entry?.limited_s2_act_eligible).toBe(true);
+    expect(result.kernel_entry?.limited_s2_source).toBe('generated');
+    expect(result.reply).toBe('That is enough for now.');
+
+    engine.destroy();
+  });
+
+  it('falls back when live limited S2 generation for closure drifts into a warm reach-out frame', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-closure-invalid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['You crossed my mind.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 82;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-closure-invalid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T14:17:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T14:17:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'neutral_reply', importance: 0.3 },
+        emotional_interpretation: { joy: 0.05, trust: 0, longing: 0.05 },
+        cognitive_projection: 'quietly settling the moment without asking for more',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'okay, that is enough for now',
+      timestamp: '2026-03-11T14:17:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('closure');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('That is enough for now.');
+
+    engine.destroy();
+  });
+
   it('keeps an ambiguous calm soft-contact turn on low_pressure_checkin in kernel-entry audit', async () => {
     workspacePath = createTempWorkspace('alan-engine-limited-soft-contact-not-closure-');
     writeFile('IDENTITY.md', '# Test Character');
