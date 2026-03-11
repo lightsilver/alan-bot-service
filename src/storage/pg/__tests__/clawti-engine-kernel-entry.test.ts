@@ -11,6 +11,7 @@ import {
 const behaviorStates = new Map<string, RuntimeState>();
 const goalConfigs = new Map<string, Record<string, unknown>>();
 const goalStates = new Map<string, { users: Record<string, unknown> }>();
+const goalUserStates = new Map<string, Record<string, unknown>>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
@@ -193,6 +194,35 @@ async function handleBehaviorQuery(
       users: Record<string, unknown>;
     };
     goalStates.set(workspaceKey, structuredClone(state));
+    return [];
+  }
+
+  if (sql.startsWith('select user_id, state from clawti.alan_goal_user_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    return Array.from(goalUserStates.entries())
+      .filter(([key]) => key.startsWith(`${workspaceKey}:`))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, state]) => ({
+        user_id: key.slice(workspaceKey.length + 1),
+        state: structuredClone(state),
+      }));
+  }
+
+  if (sql.startsWith('delete from clawti.alan_goal_user_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    for (const key of Array.from(goalUserStates.keys())) {
+      if (key.startsWith(`${workspaceKey}:`)) {
+        goalUserStates.delete(key);
+      }
+    }
+    return [];
+  }
+
+  if (sql.startsWith('insert into clawti.alan_goal_user_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    const userId = String(params[1] ?? '');
+    const state = JSON.parse(String(params[2] ?? '{}')) as Record<string, unknown>;
+    goalUserStates.set(`${workspaceKey}:${userId}`, structuredClone(state));
     return [];
   }
 
@@ -460,6 +490,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     behaviorStates.clear();
     goalConfigs.clear();
     goalStates.clear();
+    goalUserStates.clear();
     behaviorStates.set(stateKey(TEST_WORKSPACE_KEY, 'user-a'), makeState());
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();
