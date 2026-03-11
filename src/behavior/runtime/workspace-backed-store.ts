@@ -1,6 +1,4 @@
-import { applyActivationReadiness } from '../../character-compilation/activation.js';
 import {
-  resolveActivationInputsFromPolicyOutput,
   type ActivationInputSource,
 } from '../../character-compilation/activation-inputs.js';
 import { compileWorkspaceToCharacterPackage } from '../../character-compilation/compiler.js';
@@ -14,9 +12,14 @@ import {
   type RuntimeStateStore,
 } from '../state/store.js';
 import type { RuntimeState } from '../state/types.js';
-import { resolveRuntimeBootstrapSource } from '../../control-plane/bootstrap.js';
+import {
+  buildCompileArtifactSurface,
+  materializePackageForBootstrap,
+  resolveRuntimeBootstrapSource,
+} from '../../control-plane/bootstrap.js';
 import {
   createPackageSourceRequest,
+  type CompileArtifactSurface,
   type PolicyResolutionOutput,
   type ResolvedPackageSource,
   type RuntimeBootstrapSource,
@@ -25,6 +28,7 @@ import {
 export interface WorkspaceBackedControlPlaneArtifacts {
   bootstrap_source: RuntimeBootstrapSource;
   pkg: CanonicalCharacterPackage;
+  compile_artifacts: CompileArtifactSurface;
 }
 
 export async function resolveWorkspaceBackedRuntimeBootstrapSource(input: {
@@ -102,29 +106,28 @@ export async function resolveWorkspaceBackedControlPlaneArtifacts(input: {
     input,
   );
 
-  const pkg = compileWorkspaceToCharacterPackage({
-    workspace_path: bootstrap_source.package_source.workspace_path,
-    tenant_id: bootstrap_source.package_source.tenant_id,
-    character_id: bootstrap_source.package_source.character_id,
-    source_id: bootstrap_source.package_source.source_id,
-    package_class: bootstrap_source.package_source.package_class,
-    policy_runtime_domain_profile:
-      bootstrap_source.policy_resolution.runtime_domain_profile,
-    external_agent_identity:
-      bootstrap_source.package_source.external_agent_identity,
+  const pkg = materializePackageForBootstrap({
+    bootstrap_source,
+    pkg_input: {
+      workspace_path: bootstrap_source.package_source.workspace_path,
+      tenant_id: bootstrap_source.package_source.tenant_id,
+      character_id: bootstrap_source.package_source.character_id,
+      source_id: bootstrap_source.package_source.source_id,
+      package_class: bootstrap_source.package_source.package_class,
+      policy_runtime_domain_profile:
+        bootstrap_source.policy_resolution.runtime_domain_profile,
+      external_agent_identity:
+        bootstrap_source.package_source.external_agent_identity,
+    },
   });
-
-  const activation_inputs = resolveActivationInputsFromPolicyOutput(
-    bootstrap_source.policy_resolution,
-  );
-  pkg.character_kernel.relationship_seed = activation_inputs.relationship_seed;
-  pkg.boundary_and_risk.boundary_profile = activation_inputs.boundary_profile;
-  pkg.boundary_and_risk.runtime_domain_profile =
-    bootstrap_source.policy_resolution.runtime_domain_profile;
 
   return {
     bootstrap_source,
-    pkg: applyActivationReadiness(pkg),
+    pkg,
+    compile_artifacts: buildCompileArtifactSurface({
+      bootstrap_source,
+      pkg,
+    }),
   };
 }
 

@@ -28,8 +28,6 @@ import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { DEFAULT_FAULTS } from '../../storage/faults.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
-import { applyActivationReadiness } from '../../character-compilation/activation.js';
-import { compileWorkspaceToCharacterPackage } from '../../character-compilation/compiler.js';
 import { ClawtiChatHistoryPgStoreAsync } from './clawti-chat-history-pg.js';
 import type { ChatMessage } from './clawti-chat-history-pg.js';
 import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
@@ -63,6 +61,7 @@ import { resolvePublicProfileBootstrapSource } from '../../public-profile/source
 import { createPgBackedRuntimeStateStore } from './behavior-state-pg.js';
 import { createPgPublicLifeStore } from './public-life-pg-store.js';
 import { buildControlPlaneDebugSummaryFromBootstrap } from '../../control-plane/debug.js';
+import { buildControlPlaneArtifactBundle, materializePackageForBootstrap } from '../../control-plane/bootstrap.js';
 import { persistClawtiChatTurn } from './clawti-chat-persistence.js';
 import { ClawtiFaultInjectionPgStore } from './clawti-faults-pg.js';
 import {
@@ -633,25 +632,20 @@ export class AlanBotEngine {
       public_profile_external_agent_identity: publicProfileConfig.externalAgentIdentity,
     });
 
-    const pkg = compileWorkspaceToCharacterPackage({
-      workspace_path: bootstrap.package_source.workspace_path,
-      tenant_id: bootstrap.package_source.tenant_id,
-      character_id: bootstrap.package_source.character_id,
-      source_id: bootstrap.package_source.source_id,
-      package_class: bootstrap.package_source.package_class,
-      policy_runtime_domain_profile:
-        bootstrap.policy_resolution.runtime_domain_profile,
-      external_agent_identity:
-        bootstrap.package_source.external_agent_identity,
-    });
-    pkg.character_kernel.relationship_seed =
-      bootstrap.activation_inputs.relationship_seed;
-    pkg.boundary_and_risk.boundary_profile =
-      bootstrap.activation_inputs.boundary_profile;
-    pkg.boundary_and_risk.runtime_domain_profile =
-      bootstrap.policy_resolution.runtime_domain_profile;
-
-    return generatePublicProfile(applyActivationReadiness(pkg));
+    return generatePublicProfile(materializePackageForBootstrap({
+      bootstrap_source: bootstrap,
+      pkg_input: {
+        workspace_path: bootstrap.package_source.workspace_path,
+        tenant_id: bootstrap.package_source.tenant_id,
+        character_id: bootstrap.package_source.character_id,
+        source_id: bootstrap.package_source.source_id,
+        package_class: bootstrap.package_source.package_class,
+        policy_runtime_domain_profile:
+          bootstrap.policy_resolution.runtime_domain_profile,
+        external_agent_identity:
+          bootstrap.package_source.external_agent_identity,
+      },
+    }));
   }
 
   private getPreparedWorkspaceProfile(
@@ -2549,6 +2543,7 @@ export class AlanBotEngine {
         return buildControlPlaneDebugSummaryFromBootstrap({
           bootstrap_source: resolved.bootstrap_source,
           activation_readiness: resolved.pkg.activation_state,
+          artifacts: resolved.compile_artifacts,
         });
       },
     );
@@ -2680,28 +2675,25 @@ export class AlanBotEngine {
             publicProfileConfig.externalAgentIdentity,
         });
 
-        const pkg = compileWorkspaceToCharacterPackage({
-          workspace_path: bootstrap.package_source.workspace_path,
-          tenant_id: bootstrap.package_source.tenant_id,
-          character_id: bootstrap.package_source.character_id,
-          source_id: bootstrap.package_source.source_id,
-          package_class: bootstrap.package_source.package_class,
-          policy_runtime_domain_profile:
-            bootstrap.policy_resolution.runtime_domain_profile,
-          external_agent_identity:
-            bootstrap.package_source.external_agent_identity,
+        const bundle = buildControlPlaneArtifactBundle({
+          bootstrap_source: bootstrap,
+          pkg_input: {
+            workspace_path: bootstrap.package_source.workspace_path,
+            tenant_id: bootstrap.package_source.tenant_id,
+            character_id: bootstrap.package_source.character_id,
+            source_id: bootstrap.package_source.source_id,
+            package_class: bootstrap.package_source.package_class,
+            policy_runtime_domain_profile:
+              bootstrap.policy_resolution.runtime_domain_profile,
+            external_agent_identity:
+              bootstrap.package_source.external_agent_identity,
+          },
         });
-        pkg.character_kernel.relationship_seed =
-          bootstrap.activation_inputs.relationship_seed;
-        pkg.boundary_and_risk.boundary_profile =
-          bootstrap.activation_inputs.boundary_profile;
-        pkg.boundary_and_risk.runtime_domain_profile =
-          bootstrap.policy_resolution.runtime_domain_profile;
-        const ready = applyActivationReadiness(pkg);
 
         return buildControlPlaneDebugSummaryFromBootstrap({
           bootstrap_source: bootstrap,
-          activation_readiness: ready.activation_state,
+          activation_readiness: bundle.activation_readiness,
+          artifacts: bundle.compile_artifacts,
         });
       },
     );

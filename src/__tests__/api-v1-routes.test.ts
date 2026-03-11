@@ -3827,7 +3827,11 @@ describe('api-v1 routes', () => {
       bootstrap: {
         package_source: { package_class: string; runtime_domain_profile: string };
         policy_resolution: { relationship_seed: string; boundary_profile: string };
-        activation_readiness: { lifecycle_state: string };
+        activation_readiness: { lifecycle_state: string; commissioning_state: string };
+        artifacts: {
+          import_recipe_version: string;
+          compile_report: { blockers: string[] };
+        };
       };
     }>;
 
@@ -3842,6 +3846,9 @@ describe('api-v1 routes', () => {
     expect(payload.data.bootstrap.package_source.package_class).toBe('standard_character');
     expect(typeof payload.data.bootstrap.policy_resolution.relationship_seed).toBe('string');
     expect(typeof payload.data.bootstrap.activation_readiness.lifecycle_state).toBe('string');
+    expect(typeof payload.data.bootstrap.activation_readiness.commissioning_state).toBe('string');
+    expect(payload.data.bootstrap.artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+    expect(Array.isArray(payload.data.bootstrap.artifacts.compile_report.blockers)).toBe(true);
   });
 
   it('returns public-profile control-plane debug summary via api-v1 debug route', async () => {
@@ -3874,7 +3881,11 @@ describe('api-v1 routes', () => {
             external_agent_identity?: { handle: string };
           };
           policy_resolution: { relationship_seed: string; boundary_profile: string };
-          activation_readiness: { lifecycle_state: string };
+          activation_readiness: { lifecycle_state: string; commissioning_state: string };
+          artifacts: {
+            import_recipe_version: string;
+            validation_profile: { runtime_domain_profile: string };
+          };
         };
       }>;
 
@@ -3886,6 +3897,9 @@ describe('api-v1 routes', () => {
       expect(payload.data.bootstrap.package_source.external_agent_identity?.handle).toBe('cgw.awiki.ai');
       expect(typeof payload.data.bootstrap.policy_resolution.relationship_seed).toBe('string');
       expect(typeof payload.data.bootstrap.activation_readiness.lifecycle_state).toBe('string');
+      expect(typeof payload.data.bootstrap.activation_readiness.commissioning_state).toBe('string');
+      expect(payload.data.bootstrap.artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+      expect(payload.data.bootstrap.artifacts.validation_profile.runtime_domain_profile).toBe('creator_adult');
     } finally {
       creatorEngine.destroy();
     }

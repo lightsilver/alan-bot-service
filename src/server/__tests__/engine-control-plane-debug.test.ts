@@ -41,6 +41,9 @@ describe('AlanEngine control-plane debug accessors', () => {
     expect(debug.package_source.package_class).toBe('standard_character');
     expect(debug.policy_resolution.runtime_domain_profile).toBe('companion_safe');
     expect(debug.activation_readiness.lifecycle_state).toBe('activation_ready');
+    expect(debug.activation_readiness.commissioning_state).toBe('public_ready');
+    expect(debug.artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+    expect(Array.isArray(debug.artifacts.recommended_calibration_patches)).toBe(true);
 
     engine.destroy();
   });
@@ -77,6 +80,8 @@ describe('AlanEngine control-plane debug accessors', () => {
     expect(debug.package_source.package_class).toBe('creator_twin');
     expect(debug.package_source.runtime_domain_profile).toBe('creator_adult');
     expect(debug.package_source.external_agent_identity?.handle).toBe('cgw.awiki.ai');
+    expect(debug.artifacts.validation_profile.runtime_domain_profile).toBe('creator_adult');
+    expect(typeof debug.artifacts.compile_report.commissioning_state).toBe('string');
 
     engine.destroy();
   });
@@ -118,6 +123,7 @@ it('uses the same policy-resolution helper semantics for public-profile debug as
     boundary_profile: 'review_required',
     warnings: [],
   });
+  expect(debug.artifacts.compile_report.blockers).toContain('relationship_seed_unknown');
 
   engine.destroy();
 });

@@ -41,6 +41,7 @@ import { resolvePublicProfileBootstrapSource, resolvePublicProfilePackageInput, 
 import { buildPublicPresenceSummaryFromStore } from '../public-profile/presence-summary.js';
 import { attachLatestAnchorToPublicShadow } from '../public-profile/shadow-summary.js';
 import { buildControlPlaneDebugSummaryFromBootstrap } from '../control-plane/debug.js';
+import { buildControlPlaneArtifactBundle, materializePackageForBootstrap } from '../control-plane/bootstrap.js';
 import { runBehaviorPublicLifeBridge as runBehaviorPublicLifeBridgeImpl, type BehaviorPublicLifeBridgeInput } from './behavior-public-life-bridge.js';
 import { runBehaviorKernelLimitedEntry, runBehaviorKernelLimitedProactiveEntry } from './behavior-kernel-limited-entry.js';
 import { enforceLimitedReply } from './behavior-kernel-limited-reply.js';
@@ -49,8 +50,6 @@ import {
   runLimitedS2Execution,
 } from './behavior-kernel-limited-s2-execution.js';
 import { beginDeliveryAttempt, commitDeliveryAttempt } from '../behavior/delivery/commit.js';
-import { compileWorkspaceToCharacterPackage } from '../character-compilation/compiler.js';
-import { applyActivationReadiness } from '../character-compilation/activation.js';
 import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
 import { createWorkspaceBackedRuntimeStateStore, resolveWorkspaceBackedControlPlaneArtifacts } from '../behavior/runtime/workspace-backed-store.js';
 import type { RuntimeStateStore } from '../behavior/state/store.js';
@@ -395,21 +394,18 @@ export class AlanEngine {
           public_profile_domain_profile: config.public_profile_domain_profile,
           public_profile_external_agent_identity: config.public_profile_external_agent_identity,
         });
-
-        const pkg = compileWorkspaceToCharacterPackage({
-          workspace_path: bootstrap.package_source.workspace_path,
-          tenant_id: bootstrap.package_source.tenant_id,
-          character_id: bootstrap.package_source.character_id,
-          source_id: bootstrap.package_source.source_id,
-          package_class: bootstrap.package_source.package_class,
-          policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
-          external_agent_identity: bootstrap.package_source.external_agent_identity,
+        return materializePackageForBootstrap({
+          bootstrap_source: bootstrap,
+          pkg_input: {
+            workspace_path: bootstrap.package_source.workspace_path,
+            tenant_id: bootstrap.package_source.tenant_id,
+            character_id: bootstrap.package_source.character_id,
+            source_id: bootstrap.package_source.source_id,
+            package_class: bootstrap.package_source.package_class,
+            policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
+            external_agent_identity: bootstrap.package_source.external_agent_identity,
+          },
         });
-        pkg.character_kernel.relationship_seed = bootstrap.activation_inputs.relationship_seed;
-        pkg.boundary_and_risk.boundary_profile = bootstrap.activation_inputs.boundary_profile;
-        pkg.boundary_and_risk.runtime_domain_profile = bootstrap.policy_resolution.runtime_domain_profile;
-
-        return applyActivationReadiness(pkg);
       },
     });
 
@@ -554,6 +550,7 @@ export class AlanEngine {
     return buildControlPlaneDebugSummaryFromBootstrap({
       bootstrap_source: resolved.bootstrap_source,
       activation_readiness: resolved.pkg.activation_state,
+      artifacts: resolved.compile_artifacts,
     });
   }
 
@@ -575,23 +572,23 @@ export class AlanEngine {
       public_profile_external_agent_identity: this.config.public_profile_external_agent_identity,
     });
 
-    const pkg = compileWorkspaceToCharacterPackage({
-      workspace_path: bootstrap.package_source.workspace_path,
-      tenant_id: bootstrap.package_source.tenant_id,
-      character_id: bootstrap.package_source.character_id,
-      source_id: bootstrap.package_source.source_id,
-      package_class: bootstrap.package_source.package_class,
-      policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
-      external_agent_identity: bootstrap.package_source.external_agent_identity,
+    const bundle = buildControlPlaneArtifactBundle({
+      bootstrap_source: bootstrap,
+      pkg_input: {
+        workspace_path: bootstrap.package_source.workspace_path,
+        tenant_id: bootstrap.package_source.tenant_id,
+        character_id: bootstrap.package_source.character_id,
+        source_id: bootstrap.package_source.source_id,
+        package_class: bootstrap.package_source.package_class,
+        policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
+        external_agent_identity: bootstrap.package_source.external_agent_identity,
+      },
     });
-    pkg.character_kernel.relationship_seed = bootstrap.activation_inputs.relationship_seed;
-    pkg.boundary_and_risk.boundary_profile = bootstrap.activation_inputs.boundary_profile;
-    pkg.boundary_and_risk.runtime_domain_profile = bootstrap.policy_resolution.runtime_domain_profile;
-    const ready = applyActivationReadiness(pkg);
 
     return buildControlPlaneDebugSummaryFromBootstrap({
       bootstrap_source: bootstrap,
-      activation_readiness: ready.activation_state,
+      activation_readiness: bundle.activation_readiness,
+      artifacts: bundle.compile_artifacts,
     });
   }
 
