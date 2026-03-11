@@ -1,6 +1,6 @@
 # Alan Engine Capability Status
 
-_Last updated: 2026-03-10_  
+_Last updated: 2026-03-11_  
 _Update cadence: checkpoint-based, not every commit_
 
 ## Purpose
@@ -23,6 +23,9 @@ This document exists to help other Alan-based implementation partners answer fou
 - `docs/plans/2026-03-09-behavior-kernel-limited-entry-design.md`
 - `docs/plans/2026-03-09-behavior-kernel-limited-validator-design.md`
 - `docs/plans/2026-03-10-alan-engine-capability-status-design.md`
+- `docs/plans/2026-03-11-emotional-bid-design.md`
+- `docs/plans/2026-03-11-reassurance-request-design.md`
+- `docs/plans/2026-03-11-closure-design.md`
 
 ### Conflict rule
 If old product code, older frontend assumptions, or legacy Alan behavior conflicts with the new engine spec, the **new engine spec wins**.
@@ -105,6 +108,9 @@ The following are already on the engine mainline and should **not** be reimpleme
 ### Implemented Limited-Path Behavior Differentiation
 Current limited path can already distinguish and audit:
 - `low_pressure_checkin`
+- `emotional_bid`
+- `reassurance_request`
+- `closure`
 - `repair_acknowledgement`
 - `withdrawal_marker`
 - `retelling_update` routing on the planner side
@@ -112,6 +118,15 @@ Current limited path can already distinguish and audit:
 - real pending-retelling-hook routing on the limited path (not only planner-level theoretical support)
 - retelling lifecycle discipline on the limited path: pending -> routed -> content-framed -> consumed
 - retelling expression can now differ in a small deterministic way based on source/pressure (for example understated ambient return vs brighter primary return)
+- relationship-presence differentiation that now distinguishes:
+  - ordinary low-pressure contact
+  - restrained emotional presence (`emotional_bid`)
+  - light reassurance-seeking (`reassurance_request`)
+  - calm settling / non-reopening closure (`closure`)
+- narrower soft-act boundaries so the limited path can now distinguish:
+  - emotional presence vs reassurance-seeking
+  - reassurance-seeking vs visible repair
+  - calm closure vs ordinary low-pressure contact
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -134,6 +149,10 @@ These items are actively being developed on the mainline. Other branches should 
 - stance / act / rule audit fields
 - limited content-frame audit
 - limited decision-basis audit
+- broader limited act coverage now including:
+  - `emotional_bid`
+  - `reassurance_request`
+  - `closure`
 - recovery-path contracts for `high_rupture_withdrawal`
 - pending retelling-hook visibility in limited decision basis
 - retelling source/pressure visibility in limited decision basis
@@ -152,12 +171,20 @@ These items are actively being developed on the mainline. Other branches should 
 - low-pressure warmth now also exposes `reciprocal_response_window`, so internal partners can tell when a warmer low-pressure turn is not only relationship-deep but also landing on a turn where the user actually came back and replied
 - low-pressure warmth now also exposes `soft_contact_reciprocity_wait`, so internal partners can distinguish “the relationship is warm” from “the relationship is warm and the user has actually stepped back into the rhythm”
 - these explainability layers are now coherent across `limited_reason_family`, `limited_stability_band`, `warmth_buffer_kind`, `buffer_origin`, and `cooling_guard_kind`, so internal partners can reason about both *what* the kernel chose and *how stable / warm / tentative* that choice currently is
+- newer soft-act explainability now also distinguishes:
+  - `emotional_bid`
+  - `reassurance_request`
+  - `closure`
+- soft-act routing has now been tightened so:
+  - visible reassurance-seeking anxiety can outrank generic emotional presence
+  - calm settling no longer steals ambiguous low-pressure contact
+  - mild reassurance-seeking with trust no longer over-escalates into repair by default
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
 - continue moving from pure safety net behavior toward more genuine private-chat control
 - expand content-frame use from audit-only into tighter but still deterministic expression control
-- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling
+- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling / emotional presence / reassurance / closure
 - continue letting long-term relationship state and public-life state shape private-chat decisions without introducing a second generator
 
 **Do not parallel-build:**
@@ -188,6 +215,7 @@ These items are actively being developed on the mainline. Other branches should 
 - proactive-authorized path on the new kernel after private-chat path stabilizes
 - continued extraction of limited orchestration from `engine.ts`
 - language parity improvements for non-English candidate variants where needed
+- further decision enrichment of newer soft acts before adding more broad coverage where appropriate
 
 ### Out Of Scope For Now
 - changing engine architecture to preserve old frontend habits
@@ -204,6 +232,14 @@ These items are actively being developed on the mainline. Other branches should 
 - limited content-frame and decision-basis metadata for internal debugging and partner alignment
 - limited decision summaries for quick human-readable debugging
 - relationship recovery / rupture behavior status as described in this document
+- current limited act coverage and internal audit surfacing for:
+  - `low_pressure_checkin`
+  - `emotional_bid`
+  - `reassurance_request`
+  - `closure`
+  - `repair_acknowledgement`
+  - `withdrawal_marker`
+  - `retelling_update`
 
 ### Use Carefully / Experimental
 - limited private-chat path behavior fields
