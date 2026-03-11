@@ -754,7 +754,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('I wanted to bring back a small thing I noticed.');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
     expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
   });
 
@@ -825,6 +825,74 @@ describe('enforceLimitedReply', () => {
 
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('I wanted to bring back something that stayed with me.');
+  });
+
+  it('uses a warmer retelling fallback when the user came back on their own for the share', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'warm_reflective',
+          must_include: ['share one small recent thing'],
+          must_avoid: ['strong pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
+  });
+
+  it('uses a distinct social retelling fallback for the middle-layer return tone', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'soft_personal_return',
+          must_include: ['share one socially meaningful recent thing'],
+          must_avoid: ['strong pressure'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I wanted to bring back something a little closer and tell you first.');
   });
 
 

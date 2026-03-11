@@ -120,6 +120,12 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
       bright_return: [
         { text: 'I wanted to bring back something that stayed with me.', risk_tags: [] },
       ],
+      soft_personal_return: [
+        { text: 'I wanted to bring back something a little closer and tell you first.', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: 'I wanted to bring back a small thing and tell you first.', risk_tags: [] },
+      ],
     },
     repair_acknowledgement: {
       restrained_hurt_with_relief: [
@@ -158,6 +164,8 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     },
     retelling_update: {
       bright_return: '想带回来一件还留在我心里的小事。',
+      soft_personal_return: '有件刚刚留下点回声的小事，回来就想先告诉你。',
+      warm_reflective: '刚刚有个小见闻，回来就想先告诉你。',
       quiet_observational: '刚刚有个小见闻，想带回来给你。',
     },
     repair_acknowledgement: {
@@ -173,6 +181,8 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     },
     retelling_update: {
       bright_return: 'I wanted to bring back something that stayed with me.',
+      soft_personal_return: 'I wanted to bring back something a little closer and tell you first.',
+      warm_reflective: 'I wanted to bring back a small thing and tell you first.',
       quiet_observational: 'I wanted to bring back a small thing I noticed.',
     },
     repair_acknowledgement: {
@@ -188,6 +198,8 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     },
     retelling_update: {
       bright_return: 'まだ心に残っている小さなことを、持ち帰ってきた。',
+      soft_personal_return: '少し近く感じたことを、先に話したくなった。',
+      warm_reflective: '小さなことを持ち帰ってきて、先に話したくなった。',
       quiet_observational: 'さっきの小さなことを、持ち帰ってきた。',
     },
     repair_acknowledgement: {
@@ -351,4 +363,3 @@ export function enforceLimitedReply(input: {
         : validation.errors,
   };
 }
-

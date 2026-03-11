@@ -174,6 +174,134 @@ describe('mapLegacySystem1ToBehaviorInterpretation', () => {
     expect(pendingAfter).toHaveLength(0);
   });
 
+  it('warms an ambient retelling when the user comes back on their own to receive it', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 74;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 38;
+    await store.saveState(pre);
+
+    await publicLifeStore.saveRetellingHook({
+      hook_id: 'hook-retelling-user-return',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      dispatch_instance_id: 'dispatch-retelling-user-return',
+      source_type: 'ambient_return',
+      event_anchor_summary: 'dispatch completed in a quiet street',
+      tellable_summary: 'noticed the night air for a second',
+      retelling_pressure: 'low',
+      created_at: '2026-03-09T10:30:00.000Z',
+      consumed: false,
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'tell me',
+        timestamp: '2026-03-09T10:42:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(result.plan.content_strategy.emotional_tone).toBe('warm_reflective');
+    expect(result.decision_basis.user_initiated_retelling_return_window).toBe(true);
+    expect(result.decision_basis.warm_retelling_return_buffer).toBe(true);
+    expect(result.decision_basis.quiet_retelling_buffer).toBe(false);
+  });
+
+  it('gives a social retelling its own warmer middle layer when the user comes back on their own', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.familiarity_score = 80;
+    pre.relationship_profile.safety_score = 78;
+    pre.relationship_profile.attachment_score = 74;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 32;
+    await store.saveState(pre);
+
+    await publicLifeStore.saveRetellingHook({
+      hook_id: 'hook-retelling-social-return',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      dispatch_instance_id: 'dispatch-retelling-social-return',
+      source_type: 'social_echo_return',
+      event_anchor_summary: 'dispatch completed near the plaza',
+      tellable_summary: 'a small exchange stayed with me',
+      retelling_pressure: 'medium',
+      created_at: '2026-03-09T10:30:00.000Z',
+      consumed: false,
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'tell me',
+        timestamp: '2026-03-09T10:42:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(result.plan.content_strategy.emotional_tone).toBe('soft_personal_return');
+    expect(result.decision_basis.user_initiated_retelling_return_window).toBe(true);
+    expect(result.decision_basis.social_retelling_return_buffer).toBe(true);
+    expect(result.decision_basis.warm_retelling_return_buffer).toBe(false);
+  });
+
   it('preserves planner hard_close when limited entry reaches withdrawal_marker', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();
@@ -205,6 +333,112 @@ describe('mapLegacySystem1ToBehaviorInterpretation', () => {
     expect(result.behavior_stance).toBe('hurt_and_withdrawing');
     expect(result.plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
     expect(result.plan.interaction_constraints.ending_shape).toBe('hard_close');
+  });
+
+  it('marks a repair window when the user comes back on their own after the character last spoke', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 88;
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 82;
+    pre.relationship_profile.rupture_load = 14;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 28;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'I know I messed up',
+        timestamp: '2026-03-09T10:24:30.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          trust: 0.6,
+          sadness: 0.04,
+          anger: 0.02,
+          anxiety: 0.02,
+        },
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(result.plan.content_strategy.emotional_tone).toBe('warm_reflective');
+    expect(result.decision_basis.user_initiated_repair_return_window).toBe(true);
+    expect(result.decision_basis.reciprocal_response_window).toBe(false);
+    expect(result.decision_basis.warm_repair_buffer).toBe(true);
+  });
+
+  it('treats an unsolicited user return as enough reciprocity to keep low-pressure contact warm', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 88;
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 72;
+    pre.relationship_profile.initiative_habit = 40;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:05:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 54;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:42:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(result.plan.speech_act_blueprint.delivery_style).toBe('single');
+    expect(result.plan.content_strategy.emotional_tone).toBe('warm_reflective');
+    expect(result.decision_basis.user_initiated_return_window).toBe(true);
+    expect(result.decision_basis.reciprocal_response_window).toBe(false);
+    expect(result.decision_basis.reciprocity_missing_guard).toBe(false);
+    expect(result.decision_basis.warm_low_pressure_buffer).toBe(true);
   });
 
   it('downgrades await_reply to soft_close through the limited-entry override helper', () => {

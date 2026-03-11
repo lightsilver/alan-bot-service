@@ -512,7 +512,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_act_type).toBe('retelling_update');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(result.kernel_entry?.limited_reply_validation_errors).toContain('CONTENT_FRAME_MISMATCH');
-    expect(result.reply).toBe('I wanted to bring back a small thing I noticed.');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
 
     const trace = engine.traceWriter.getById('trace-limited-retelling-frame-risk');
     expect(trace?.kernel_entry?.limited_decision_basis?.retelling_pending).toBe(true);
@@ -886,6 +886,200 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_decision_basis?.buffer_origin).toBe('retelling_ambient_lightness');
     expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('quiet_observational');
     expect(result.kernel_entry?.limited_decision_summary).toBe('Pending retelling is only a light ambient return, so the kernel keeps the share understated.');
+
+    engine.destroy();
+  });
+
+  it('warms an ambient retelling when the user comes back on their own to receive the share', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-retelling-user-return-');
+    writeFile('IDENTITY.md', '# Creator Twin');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Ella',
+      system_prompt: 'creator twin',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+      } as any),
+    });
+
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 74;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 38;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    await engine.publicLifeStore.saveRetellingHook({
+      hook_id: 'hook-retelling-user-return',
+      character_id: workspacePath.split('/').pop()!,
+      user_id: 'user-a',
+      dispatch_instance_id: 'dispatch-retelling-user-return',
+      source_type: 'ambient_return',
+      event_anchor_summary: 'dispatch completed in a quiet street',
+      tellable_summary: 'noticed the night air for a second',
+      retelling_pressure: 'low',
+      created_at: '2026-03-09T11:45:00.000Z',
+      consumed: false,
+    });
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-retelling-user-return',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T11:46:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T11:46:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'You crossed my mind.',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'tell me',
+      timestamp: '2026-03-09T11:46:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_rule_id).toBe('unconsumed_retelling_hook');
+    expect(result.kernel_entry?.limited_decision_basis?.user_initiated_retelling_return_window).toBe(true);
+    expect(result.kernel_entry?.limited_decision_basis?.warm_retelling_return_buffer).toBe(true);
+    expect(result.kernel_entry?.limited_decision_basis?.quiet_retelling_buffer).toBe(false);
+    expect(result.kernel_entry?.limited_decision_basis?.warmth_buffer_kind).toBe('retelling_return');
+    expect(result.kernel_entry?.limited_decision_basis?.buffer_origin).toBe('retelling_user_return');
+    expect(result.kernel_entry?.limited_reason_family).toBe('retelling_user_return');
+    expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('warm_reflective');
+    expect(result.kernel_entry?.limited_decision_summary).toBe('Pending retelling is light, and the user has come back on their own, so the share can land a little more personally.');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
+
+    engine.destroy();
+  });
+
+  it('gives a social retelling its own middle-layer explainability when the user comes back on their own', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-retelling-social-return-');
+    writeFile('IDENTITY.md', '# Creator Twin');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Ella',
+      system_prompt: 'creator twin',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+      } as any),
+    });
+
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    pre.relationship_profile.familiarity_score = 80;
+    pre.relationship_profile.safety_score = 78;
+    pre.relationship_profile.attachment_score = 74;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 32;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    await engine.publicLifeStore.saveRetellingHook({
+      hook_id: 'hook-retelling-social-return',
+      character_id: workspacePath.split('/').pop()!,
+      user_id: 'user-a',
+      dispatch_instance_id: 'dispatch-retelling-social-return',
+      source_type: 'social_echo_return',
+      event_anchor_summary: 'dispatch completed near the plaza',
+      tellable_summary: 'a small exchange stayed with me',
+      retelling_pressure: 'medium',
+      created_at: '2026-03-09T11:45:00.000Z',
+      consumed: false,
+    });
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-retelling-social-return',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T11:46:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T11:46:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'You crossed my mind.',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'tell me',
+      timestamp: '2026-03-09T11:46:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_rule_id).toBe('unconsumed_retelling_hook');
+    expect(result.kernel_entry?.limited_decision_basis?.user_initiated_retelling_return_window).toBe(true);
+    expect(result.kernel_entry?.limited_decision_basis?.social_retelling_return_buffer).toBe(true);
+    expect(result.kernel_entry?.limited_decision_basis?.warm_retelling_return_buffer).toBe(false);
+    expect(result.kernel_entry?.limited_decision_basis?.warmth_buffer_kind).toBe('retelling_social');
+    expect(result.kernel_entry?.limited_decision_basis?.buffer_origin).toBe('retelling_social_user_return');
+    expect(result.kernel_entry?.limited_reason_family).toBe('retelling_social_return');
+    expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('soft_personal_return');
+    expect(result.kernel_entry?.limited_decision_summary).toBe('Pending retelling carries a stronger social echo, and the user has come back on their own, so the share can land a little more personally without turning bright.');
+    expect(result.reply).toBe('I wanted to bring back something a little closer and tell you first.');
 
     engine.destroy();
   });
@@ -1431,6 +1625,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       domain_profile: 'companion_safe',
     });
     pre.relationship_profile.rupture_load = 31;
+    pre.temporal_context.interaction_momentum = 12;
     await engine.behaviorRuntimeStore.saveState(pre);
 
     const fakeRun = async () => ({
@@ -1481,6 +1676,9 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.entry_mode).toBe('limited');
     expect(result.kernel_entry?.limited_rule_id).toBe('high_rupture_withdrawal');
     expect(result.kernel_entry?.limited_act_type).toBe('withdrawal_marker');
+    expect(result.kernel_entry?.limited_decision_basis?.relationship_fatigue_withdrawal).toBe(true);
+    expect(result.kernel_entry?.limited_reason_family).toBe('withdrawal_relationship_fatigue');
+    expect(result.kernel_entry?.limited_decision_summary).toBe('Withdrawal is preferred because accumulated rupture is high and the relationship has been cooling into fatigue.');
 
     engine.destroy();
   });
@@ -1556,6 +1754,77 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_decision_basis?.repair_recovery_stage).toBe('settled');
     expect(result.kernel_entry?.limited_stability_band).toBe('settled');
     expect(result.kernel_entry?.limited_decision_summary).toBe("Repair stays open because trust, familiarity, safety, attachment, current-turn significance, still-live momentum, and the user's returned reply are strong enough to let the tone soften.");
+    expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('warm_reflective');
+
+    engine.destroy();
+  });
+
+  it('explains when repair stays warm because the user came back on their own to repair', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-user-return-repair-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 88;
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 82;
+    pre.relationship_profile.rupture_load = 14;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 28;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-user-return-repair',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'I hear you. It still hurt a little.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:24:30.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:24:30.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { trust: 0.6, sadness: 0.04, anger: 0.02, anxiety: 0.02 },
+        cognitive_projection: 'careful reconnection after strain',
+        wi_expansion: [], impulse_narrative: 'warm', memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'I hear you. It still hurt a little.', stream: undefined, segments: undefined, delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'I know I messed up',
+      timestamp: '2026-03-09T10:24:30.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_rule_id).toBe('repair_signal_or_marked_hurt');
+    expect(result.kernel_entry?.limited_decision_basis?.user_initiated_repair_return_window).toBe(true);
+    expect(result.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe(false);
+    expect(result.kernel_entry?.limited_decision_basis?.warm_repair_buffer).toBe(true);
+    expect(result.kernel_entry?.limited_reason_family).toBe('repair_user_return');
+    expect(result.kernel_entry?.limited_decision_summary).toBe("Repair stays open because trust, familiarity, safety, attachment, current-turn significance, still-live momentum, and the user's own return are strong enough to let the tone soften.");
     expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('warm_reflective');
 
     engine.destroy();
@@ -1847,6 +2116,80 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_reason_family).toBe('soft_contact_settled');
     expect(result.kernel_entry?.limited_stability_band).toBe('warming');
     expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('warm_reflective');
+
+    engine.destroy();
+  });
+
+  it('explains when the user returns on their own and that initiative is enough to warm low-pressure contact', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-user-initiated-return-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 88;
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 72;
+    pre.relationship_profile.initiative_habit = 40;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:05:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 54;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-user-initiated-return',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'I wanted to leave you a small thought.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:26:15.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:26:15.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [], impulse_narrative: 'warm', memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'I wanted to leave you a small thought.', stream: undefined, segments: undefined, delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:26:15.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(result.kernel_entry?.limited_decision_basis?.user_initiated_return_window).toBe(true);
+    expect(result.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe(false);
+    expect(result.kernel_entry?.limited_decision_basis?.reciprocity_missing_guard).toBe(false);
+    expect(result.kernel_entry?.limited_decision_basis?.warm_low_pressure_buffer).toBe(true);
+    expect(result.kernel_entry?.limited_reason_family).toBe('soft_contact_warm');
+    expect(result.kernel_entry?.limited_stability_band).toBe('warming');
+    expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('warm_reflective');
+    expect(result.kernel_entry?.limited_content_frame?.delivery_style).toBe('single');
+    expect(result.kernel_entry?.limited_decision_summary).toBe('The relationship is warm, and the user has come back on their own, so low-pressure contact can land a little warmer.');
 
     engine.destroy();
   });
