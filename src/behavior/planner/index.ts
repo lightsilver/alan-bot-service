@@ -1020,6 +1020,25 @@ function hasRepairBidWindow(input: ActRuleInput): boolean {
   );
 }
 
+function hasWarmRelationshipDepth(state: RuntimeState): boolean {
+  return state.relationship_profile.trust_score >= 85
+    && state.relationship_profile.familiarity_score >= 80
+    && state.relationship_profile.safety_score >= 80
+    && state.relationship_profile.attachment_score >= 80;
+}
+
+function hasCadenceRhythmDeviation(input: ActRuleInput): boolean {
+  return input.state.temporal_context.cadence_baseline_hours <= 6
+    && (
+      input.interpretation.event_interpretation.timing_read === 'hard_breach'
+      || input.interpretation.relationship_delta_hint.interaction_momentum <= -6
+    );
+}
+
+function initiativeThresholdOverride(state: RuntimeState): number {
+  return state.threshold_overrides.trigger_initiative ?? 0;
+}
+
 function isReactiveUserFacingTrigger(trigger: ActRuleInput['trigger']): boolean {
   return trigger === 'user_message' || trigger === 'direct_message';
 }
@@ -1113,6 +1132,24 @@ export const ACT_TYPE_RULES = [
       && hasRepairBidWindow(input),
   },
   {
+    id: 'warm_depth_momentum_emotional_bid',
+    act_type: 'emotional_bid' as const,
+    summary: 'Prefer emotional bid for ambiguous warm reconnection when relationship depth and momentum are both already strong.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.5
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.warmth >= 2
+      && input.interpretation.signals.engagement >= 2
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) < 12
+      && hasWarmRelationshipDepth(input.state)
+      && input.state.temporal_context.interaction_momentum >= 40
+      && input.interpretation.relationship_delta_hint.interaction_momentum >= 2,
+  },
+  {
     id: 'emotional_presence_bid',
     act_type: 'emotional_bid' as const,
     summary: 'Prefer emotional bid when the turn carries clear emotional presence without repair or withdrawal pressure.',
@@ -1131,6 +1168,21 @@ export const ACT_TYPE_RULES = [
           && input.interpretation.affect_delta_hint.arousal >= 18
         )
       ),
+  },
+  {
+    id: 'cadence_anomaly_reassurance_request',
+    act_type: 'reassurance_request' as const,
+    summary: 'Prefer reassurance request when an unusually off-rhythm turn lands against a normally fast relationship cadence.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.5
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.engagement >= 2
+      && input.interpretation.relationship_delta_hint.safety >= -1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) >= 10
+      && hasCadenceRhythmDeviation(input),
   },
   {
     id: 'reassurance_seeking_signal',
@@ -1158,6 +1210,21 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.relationship_delta_hint.rupture_load <= 1
       && hasTaskConfirmationIntent(input.interpretation)
       && !hasCuriousFollowUpIntent(input.interpretation),
+  },
+  {
+    id: 'initiative_override_open_question',
+    act_type: 'open_question' as const,
+    summary: 'Prefer open question for ambiguous curious mid-band turns when trigger initiative is explicitly raised.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.35
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.engagement >= 1
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && hasCuriousFollowUpIntent(input.interpretation)
+      && initiativeThresholdOverride(input.state) >= 8,
   },
   {
     id: 'curious_open_question',

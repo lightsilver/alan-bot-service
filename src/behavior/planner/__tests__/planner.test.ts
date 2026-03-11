@@ -592,6 +592,47 @@ describe('resolveActType', () => {
     expect(actType).toBe('low_pressure_checkin');
   });
 
+  it('promotes an ambiguous warm reconnection into emotional_bid when momentum and relationship depth are both high', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 44,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 87,
+        familiarity_score: 84,
+        safety_score: 82,
+        attachment_score: 84,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'warm reconnection that lands a little deeper than ordinary contact',
+        significance: 0.56,
+      },
+      signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 6, arousal: 14, tags: { longing: 10 } },
+      relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 3, initiative_habit: 1 },
+      behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('emotional_bid');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('warm_depth_momentum_emotional_bid');
+  });
+
   it('returns emotional_bid for soft_approach user messages with stronger emotional presence than ordinary low-pressure contact', () => {
     const actType = resolveActType({
       state: {
@@ -754,6 +795,48 @@ describe('resolveActType', () => {
     expect(actType).toBe('reassurance_request');
   });
 
+  it('treats unusual timing against a fast cadence baseline as reassurance_request even in the mid-band anxiety range', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        cadence_baseline_hours: 3,
+        interaction_momentum: 26,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 86,
+        safety_score: 80,
+        attachment_score: 80,
+        rupture_load: 8,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'hard_breach',
+        interaction_read: 'open',
+        primary_meaning: 'quietly seeking steadiness after an unusually long silence',
+        significance: 0.58,
+      },
+      signals: { warmth: 1, engagement: 2, repair: 1, boundary: 0 },
+      affect_delta_hint: { valence: 2, arousal: 10, tags: { anxiety: 10, trust: 12 } },
+      relationship_delta_hint: { trust: 1, safety: 0, rupture_load: 0, interaction_momentum: -7, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('reassurance_request');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('cadence_anomaly_reassurance_request');
+  });
+
   it('returns open_question for soft_approach user messages with clear curiosity or follow-up intent', () => {
     const actType = resolveActType({
       state: {
@@ -782,6 +865,45 @@ describe('resolveActType', () => {
     });
 
     expect(actType).toBe('open_question');
+  });
+
+  it('lets trigger_initiative override pull an ambiguous curious mid-band turn into open_question', () => {
+    const state = {
+      ...makeBaseState(),
+      threshold_overrides: {
+        trigger_initiative: 10,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'a gentle curious follow-up that is not quite strong enough on default thresholds',
+        significance: 0.38,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 1, arousal: 4, tags: { curiosity: 12 } },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 14,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+      },
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('open_question');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('initiative_override_open_question');
   });
 
   it('returns open_question for soft_approach direct messages with clear curiosity or follow-up intent', () => {
@@ -1656,9 +1778,12 @@ describe('resolveActType', () => {
       'high_rupture_withdrawal',
       'protest_bid_signal',
       'repair_bid_signal',
+      'warm_depth_momentum_emotional_bid',
       'emotional_presence_bid',
+      'cadence_anomaly_reassurance_request',
       'reassurance_seeking_signal',
       'task_confirmation_signal',
+      'initiative_override_open_question',
       'curious_open_question',
       'gentle_closure_signal',
       'proactive_low_pressure_checkin',
