@@ -113,6 +113,7 @@ export interface ProactiveEvaluateInput {
   due_commitments?: MemoryCommitmentSignal[];
   emotion_override?: Partial<EmotionSnapshot['current']>;
   goal_user_id?: string;
+  response_locale?: 'zh' | 'en' | 'ja';
 }
 
 export interface ProactiveEvaluateResult {

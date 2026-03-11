@@ -35,8 +35,8 @@ import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
 import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
 import { ClawtiStructuredMemoryPgStore } from './clawti-memory-pg.js';
 import {
-  prepareClawtiCardData,
   loadClawtiWorkspaceProfile,
+  prepareClawtiCardData,
   type PreparedClawtiWorkspaceProfile,
 } from './clawti-card-data-pg.js';
 import { clawtiQuery, getClawtiPool } from './clawti-pool.js';
@@ -269,7 +269,7 @@ export class AlanBotEngine {
   private workspaceRoot: string;
   private workspaceQueue = new WorkspaceSerialQueue();
 
-  /** Cached card data per workspace_key (rarely changes) */
+  /** Cached card data per workspace_key + locale (rarely changes) */
   private cardDataCache = new Map<string, CacheEntry<{
     cardData: import('../../card-import/mapper.js').CardData;
     soul: string;
@@ -278,7 +278,7 @@ export class AlanBotEngine {
     domainProfile?: DomainProfile;
   }>>();
 
-  /** Cached WI entries per workspace_key (rarely changes) */
+  /** Cached WI entries per workspace_key + locale (rarely changes) */
   private wiCache = new Map<string, CacheEntry<import('../../types/actions.js').WIEntry[]>>();
 
   /** Cached emotion snapshot per workspace_key */
@@ -354,11 +354,26 @@ export class AlanBotEngine {
     return `${workspaceKey}::user:${encodeURIComponent(normalizedUserId)}`;
   }
 
+  private normalizeStaticLocale(locale?: string | null): string {
+    const normalized = locale?.trim().toLowerCase();
+    if (!normalized) return 'source';
+    const [language] = normalized.split(/[-_]/);
+    return language || 'source';
+  }
+
+  private resolveLocalizedStaticCacheKey(
+    workspaceKey: string,
+    locale?: string | null,
+  ): string {
+    return `${workspaceKey}::locale:${this.normalizeStaticLocale(locale)}`;
+  }
+
   private async withWorkspaceLease<T>(
     input: string | {
       workspaceKey: string;
       userId?: string;
       requestKey?: string;
+      runtimeLocale?: string;
     },
     handler: (workspacePath: string) => Promise<T>,
   ): Promise<T> {
@@ -371,6 +386,9 @@ export class AlanBotEngine {
     const requestKey = typeof input === 'string'
       ? undefined
       : input.requestKey;
+    const runtimeLocale = typeof input === 'string'
+      ? undefined
+      : input.runtimeLocale;
     const executionScopeKey = this.resolvePrivateStateScopeKey(workspaceKey, userId);
     return this.workspaceQueue.run(executionScopeKey, async () => {
       const workspacePath = this.resolveWorkspacePath(
@@ -406,7 +424,11 @@ export class AlanBotEngine {
         }
 
         fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
-        await this.ensureWorkspacePackageFiles(workspaceKey, workspacePath);
+        await this.ensureWorkspacePackageFiles(
+          workspaceKey,
+          workspacePath,
+          runtimeLocale,
+        );
         return await handler(workspacePath);
       } finally {
         try {
@@ -433,9 +455,11 @@ export class AlanBotEngine {
   private async ensureWorkspacePackageFiles(
     workspaceKey: string,
     workspacePath: string,
+    locale?: string,
   ): Promise<void> {
     const now = Date.now();
-    const cachedCard = this.cardDataCache.get(workspaceKey);
+    const cacheKey = this.resolveLocalizedStaticCacheKey(workspaceKey, locale);
+    const cachedCard = this.cardDataCache.get(cacheKey);
     if (cachedCard && cachedCard.expiresAt > now) {
       const internalDir = path.join(workspacePath, 'internal');
       fs.mkdirSync(internalDir, { recursive: true });
@@ -464,9 +488,9 @@ export class AlanBotEngine {
       return;
     }
 
-    const prepared = await prepareClawtiCardData(workspacePath, workspaceKey);
+    const prepared = await prepareClawtiCardData(workspacePath, workspaceKey, locale);
     if (prepared) {
-      this.cardDataCache.set(workspaceKey, {
+      this.cardDataCache.set(cacheKey, {
         data: prepared,
         expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
       });
@@ -493,7 +517,7 @@ export class AlanBotEngine {
         identity,
         preset,
       };
-      this.cardDataCache.set(workspaceKey, {
+      this.cardDataCache.set(cacheKey, {
         data: fallbackPrepared,
         expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
       });
@@ -603,18 +627,37 @@ export class AlanBotEngine {
 
   private getPreparedWorkspaceProfile(
     workspaceKey: string,
+    locale?: string,
   ): PreparedClawtiWorkspaceProfile | null {
-    return this.cardDataCache.get(workspaceKey)?.data ?? null;
+    const exact = this.cardDataCache.get(
+      this.resolveLocalizedStaticCacheKey(workspaceKey, locale),
+    )?.data;
+    if (exact) return exact;
+    const source = this.cardDataCache.get(
+      this.resolveLocalizedStaticCacheKey(workspaceKey),
+    )?.data;
+    if (source) return source;
+
+    for (const [key, entry] of this.cardDataCache.entries()) {
+      if (key.startsWith(`${workspaceKey}::locale:`)) {
+        return entry.data;
+      }
+    }
+    return null;
   }
 
   private resolveWorkspaceBootstrapConfig(input: {
     workspaceKey: string;
+    locale?: string;
   }): {
     packageClass: CharacterPackageClass | undefined;
     domainProfile: DomainProfile | undefined;
     externalAgentIdentity: ExternalAgentIdentity | undefined;
   } {
-    const profile = this.getPreparedWorkspaceProfile(input.workspaceKey);
+    const profile = this.getPreparedWorkspaceProfile(
+      input.workspaceKey,
+      input.locale,
+    );
     return {
       packageClass:
         profile?.publicProfilePackageClass
@@ -745,6 +788,10 @@ export class AlanBotEngine {
         workspaceKey,
         userId: runContext.userId,
         requestKey: randomUUID(),
+        runtimeLocale: resolveResponseLanguage(
+          event,
+          this.baseConfig.character_language,
+        ),
       },
       async (workspacePath) => this.runPipeline(
         workspaceKey,
@@ -781,6 +828,7 @@ export class AlanBotEngine {
         this.baseConfig.character_language,
       ),
     };
+    const runtimeLocale = config.character_language ?? this.baseConfig.character_language;
     const resolvedGoalUserId = runContext.userId?.trim()
       || resolveGoalUserId(event.metadata);
     const goalScope = this.goalScope({ workspaceKey, workspacePath });
@@ -798,7 +846,7 @@ export class AlanBotEngine {
     // 3. Create PG stores (all using clawti schema)
     const emotionStore = new ClawtiEmotionStatePgStoreAsync();
     const chatHistory = new ClawtiChatHistoryPgStoreAsync();
-    const wiStore = new ClawtiWIStorePgSync(workspaceKey);
+    const wiStore = new ClawtiWIStorePgSync(workspaceKey, runtimeLocale);
     const stateScopeKey = this.resolvePrivateStateScopeKey(
       workspaceKey,
       runContext.userId,
@@ -809,8 +857,16 @@ export class AlanBotEngine {
     // 4. Preload stores — use cached card data + WI entries when warm
     const preloadStart = Date.now();
     const now = Date.now();
-    const cachedCard = this.cardDataCache.get(workspaceKey);
-    const cachedWI = this.wiCache.get(workspaceKey);
+    const cardCacheKey = this.resolveLocalizedStaticCacheKey(
+      workspaceKey,
+      runtimeLocale,
+    );
+    const wiCacheKey = this.resolveLocalizedStaticCacheKey(
+      workspaceKey,
+      runtimeLocale,
+    );
+    const cachedCard = this.cardDataCache.get(cardCacheKey);
+    const cachedWI = this.wiCache.get(wiCacheKey);
     const historyCacheKey = `${workspaceKey}:${runContext.userId ?? 'anon'}`;
     const cachedEmotion = this.emotionCache.get(stateScopeKey);
     const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
@@ -873,7 +929,11 @@ export class AlanBotEngine {
     let preparedCardProfile: PreparedClawtiWorkspaceProfile | null = null;
     let cardPreloadPromise: Promise<PreparedClawtiWorkspaceProfile | null> | null = null;
     if (!cardCacheHit) {
-      cardPreloadPromise = prepareClawtiCardData(workspacePath, workspaceKey);
+      cardPreloadPromise = prepareClawtiCardData(
+        workspacePath,
+        workspaceKey,
+        runtimeLocale,
+      );
       requiredPreloadTasks.push(cardPreloadPromise);
     }
 
@@ -932,7 +992,7 @@ export class AlanBotEngine {
       wiStore.setCacheDirectly(cachedWI.data);
     } else {
       // Cache the freshly loaded WI entries
-      this.wiCache.set(workspaceKey, {
+      this.wiCache.set(wiCacheKey, {
         data: wiStore.getAllEntries(),
         expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
       });
@@ -958,7 +1018,7 @@ export class AlanBotEngine {
       }
     } else {
       if (preparedCardProfile) {
-        this.cardDataCache.set(workspaceKey, {
+        this.cardDataCache.set(cardCacheKey, {
           data: preparedCardProfile,
           expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
         });
@@ -972,7 +1032,7 @@ export class AlanBotEngine {
           const preset = fs.existsSync(presetPath)
             ? JSON.parse(fs.readFileSync(presetPath, 'utf-8')) as Record<string, unknown>
             : null;
-          this.cardDataCache.set(workspaceKey, {
+          this.cardDataCache.set(cardCacheKey, {
             data: { cardData: JSON.parse(cardJson), soul, identity, preset },
             expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
           });
@@ -982,7 +1042,8 @@ export class AlanBotEngine {
       }
     }
 
-    const preparedWorkspaceProfile = this.cardDataCache.get(workspaceKey)?.data ?? preparedCardProfile;
+    const preparedWorkspaceProfile =
+      this.cardDataCache.get(cardCacheKey)?.data ?? preparedCardProfile;
     const effectiveDomainProfile = runContext.domainProfile
       ?? preparedWorkspaceProfile?.domainProfile
       ?? 'companion_safe';
@@ -1827,15 +1888,26 @@ export class AlanBotEngine {
 
   private async getProactiveCharacterSettings(input: {
     workspace_key: string;
+    locale?: 'zh' | 'en' | 'ja';
   }): Promise<{
     enabled: boolean;
     expressiveness: number;
   }> {
-    let profile = this.getPreparedWorkspaceProfile(input.workspace_key);
+    const cacheKey = this.resolveLocalizedStaticCacheKey(
+      input.workspace_key,
+      input.locale,
+    );
+    let profile = this.getPreparedWorkspaceProfile(
+      input.workspace_key,
+      input.locale,
+    );
     if (!profile) {
-      profile = await loadClawtiWorkspaceProfile(input.workspace_key);
+      profile = await loadClawtiWorkspaceProfile(
+        input.workspace_key,
+        input.locale,
+      );
       if (profile) {
-        this.cardDataCache.set(input.workspace_key, {
+        this.cardDataCache.set(cacheKey, {
           data: profile,
           expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
         });
@@ -1880,8 +1952,10 @@ export class AlanBotEngine {
     evaluation?: ProactiveEvaluateResult;
     message?: ProactiveMessage;
   }> {
+    const responseLocale = input.request?.response_locale;
     const settings = await this.getProactiveCharacterSettings({
       workspace_key: input.workspace_key,
+      locale: responseLocale,
     });
     const resultSettings = {
       enabled: settings.enabled,
@@ -1950,6 +2024,7 @@ export class AlanBotEngine {
             goal_source: evaluation.goal_context.source,
             goal_primary_hint: evaluation.goal_context.primary_prompt_hint,
             goal_secondary_hint: evaluation.goal_context.secondary_prompt_hint,
+            response_locale: responseLocale,
           },
         },
         {
@@ -2110,10 +2185,13 @@ export class AlanBotEngine {
       workspace_key: input.workspace_key,
       config: this.baseConfig,
     });
+    const responseLocale = input.request?.response_locale
+      ?? this.baseConfig.character_language
+      ?? 'en';
     const goalInfluence = await this.getGoalInfluence({
       workspace_key: input.workspace_key,
       user_id: input.user_id,
-      language: this.baseConfig.character_language ?? 'en',
+      language: responseLocale,
     });
     const emotionStore = new ClawtiEmotionStatePgStoreAsync();
     const stateScopeKey = this.resolvePrivateStateScopeKey(

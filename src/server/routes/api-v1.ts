@@ -209,6 +209,7 @@ type ProactiveEvaluateBody = {
   local_hour?: number;
   hours_since_last_interaction?: number;
   goal_user_id?: string;
+  response_locale?: 'zh' | 'en' | 'ja';
   due_commitments?: Array<{
     id: number;
     content: string;
@@ -1224,6 +1225,7 @@ export function apiV1Routes(
           goal_user_id: body.goal_user_id,
           due_commitments: body.due_commitments,
           emotion_override: body.emotion_override,
+          response_locale: normalizeResponseLocale(body.response_locale),
         };
         const result = await pgEngines.clawti!.runProactiveCheck({
           workspace_key: clawtiScope.workspaceKey,
@@ -1573,10 +1575,14 @@ export function apiV1Routes(
     }
     if (clawtiScope.kind === 'clawti') {
       try {
+        const responseLocale = normalizeResponseLocale(body.response_locale);
         const result = await pgEngines.clawti!.evaluateProactiveNow({
           workspace_key: clawtiScope.workspaceKey,
           user_id: body.goal_user_id?.trim() || clawtiScope.userId,
-          request: body,
+          request: {
+            ...body,
+            response_locale: responseLocale,
+          },
         });
         return c.json({ ok: true, data: { status: 'ok', ...result } });
       } catch (err) {
@@ -1619,6 +1625,9 @@ export function apiV1Routes(
             longing: c.req.query('emotion_longing') ? Number(c.req.query('emotion_longing')) : undefined,
             trust: c.req.query('emotion_trust') ? Number(c.req.query('emotion_trust')) : undefined,
           },
+          response_locale: normalizeResponseLocale(
+            c.req.query('response_locale') ?? undefined,
+          ),
         };
         const result = await pgEngines.clawti!.evaluateProactiveNow({
           workspace_key: clawtiScope.workspaceKey,
