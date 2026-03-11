@@ -32,6 +32,35 @@ export interface Soulvai2ProfileInjectionGatePayload {
   results: Soulvai2ProfileInjectionGateResultRow[];
 }
 
+const COLLECTIVE_RAW_PAYLOAD_KEYS = new Set([
+  'content',
+  'raw_content',
+  'private_text',
+  'user_message',
+  'assistant_message',
+  'transcript',
+]);
+
+export function collectiveSnapshotLeaksRawChatPayload(snapshot: unknown): boolean {
+  if (!snapshot || typeof snapshot !== 'object') {
+    return false;
+  }
+  if (Array.isArray(snapshot)) {
+    return snapshot.some((value) => collectiveSnapshotLeaksRawChatPayload(value));
+  }
+
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (COLLECTIVE_RAW_PAYLOAD_KEYS.has(key)) {
+      return true;
+    }
+    if (collectiveSnapshotLeaksRawChatPayload(value)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function parseProfileInjectionGateArgs(
   argv: string[],
 ): Soulvai2ProfileInjectionGateArgs {

@@ -17,6 +17,19 @@ describe('soulvai2 private state backfill tooling', () => {
     });
   });
 
+  it('treats malformed encoded user ids as skipped rows instead of throwing', () => {
+    expect(parseSyntheticPrivateScope('ws-1::user:%E0%A4%A')).toBeNull();
+
+    const plan = planSyntheticScopeRows([
+      { workspace_key: 'ws-1::user:%E0%A4%A', id: 1 },
+    ]);
+
+    expect(plan.parsed).toEqual([]);
+    expect(plan.skipped).toEqual([
+      { workspace_key: 'ws-1::user:%E0%A4%A', id: 1 },
+    ]);
+  });
+
   it('skips legacy shared rows that cannot be safely assigned to one user', () => {
     const plan = planSyntheticScopeRows([
       { workspace_key: 'ws-1::user:user-a', id: 1 },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectiveSnapshotLeaksRawChatPayload,
   evaluateProfileInjectionGate,
   parseProfileInjectionGateArgs,
 } from '../soulvai2-profile-injection-gate.js';
@@ -132,5 +133,24 @@ describe('soulvai2 profile injection gate', () => {
       ok: true,
       failures: [],
     });
+  });
+
+  it('treats collective snapshots with message/transcript fields as raw payload leaks', () => {
+    expect(collectiveSnapshotLeaksRawChatPayload({
+      summary: 'safe',
+      user_message: 'hello',
+    })).toBe(true);
+    expect(collectiveSnapshotLeaksRawChatPayload({
+      summary: 'safe',
+      assistant_message: 'hi',
+    })).toBe(true);
+    expect(collectiveSnapshotLeaksRawChatPayload({
+      summary: 'safe',
+      transcript: ['hello', 'hi'],
+    })).toBe(true);
+    expect(collectiveSnapshotLeaksRawChatPayload({
+      summary: 'safe',
+      safe_summary: 'no raw text',
+    })).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ import {
   type Soulvai2ProfileInjectionCandidate as CandidateRow,
 } from '../src/storage/pg/soulvai2-profile-injection-drill.js';
 import {
+  collectiveSnapshotLeaksRawChatPayload,
   evaluateProfileInjectionGate,
   maybeWriteProfileInjectionReport,
   parseProfileInjectionGateArgs,
@@ -125,13 +126,9 @@ async function queryCollectiveStateHealth(client: Client, workspaceKey: string) 
     [workspaceKey],
   );
   const snapshot = result.rows[0]?.snapshot;
-  const serialized = JSON.stringify(snapshot ?? {});
   return {
     snapshot_exists: result.rows.length > 0,
-    leaks_raw_chat_payload:
-      serialized.includes('"content"')
-      || serialized.includes('"raw_content"')
-      || serialized.includes('"private_text"'),
+    leaks_raw_chat_payload: collectiveSnapshotLeaksRawChatPayload(snapshot),
   };
 }
 

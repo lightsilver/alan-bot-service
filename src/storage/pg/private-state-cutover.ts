@@ -8,9 +8,15 @@ export function parseSyntheticPrivateScope(rawWorkspaceKey: string): {
   const workspace_key = rawWorkspaceKey.slice(0, index);
   const encodedUserId = rawWorkspaceKey.slice(index + marker.length);
   if (!workspace_key || !encodedUserId) return null;
+  let user_id: string;
+  try {
+    user_id = decodeURIComponent(encodedUserId);
+  } catch {
+    return null;
+  }
   return {
     workspace_key,
-    user_id: decodeURIComponent(encodedUserId),
+    user_id,
   };
 }
 
