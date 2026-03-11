@@ -52,3 +52,33 @@ export function buildPrivateStateVerificationReport(input: {
     collectiveSnapshotAvailable: input.collectiveSnapshotCount > 0,
   };
 }
+
+export function normalizeJsonbBackfillValue(value: unknown): unknown {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return value;
+}
+
+export function selectCollectiveSnapshotSeedWorkspaces(
+  rows: Array<{ workspace_key: string | null | undefined }>,
+): string[] {
+  const selected: string[] = [];
+  const seen = new Set<string>();
+
+  for (const row of rows) {
+    const workspaceKey = typeof row.workspace_key === 'string'
+      ? row.workspace_key.trim()
+      : '';
+    if (!workspaceKey || seen.has(workspaceKey)) {
+      continue;
+    }
+    seen.add(workspaceKey);
+    selected.push(workspaceKey);
+  }
+
+  return selected;
+}

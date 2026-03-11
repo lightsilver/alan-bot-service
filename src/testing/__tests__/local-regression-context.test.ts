@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  applyLocalRegressionPgEnv,
   buildLocalRegressionContextReport,
   loadLocalRegressionContext,
   parseLocalRegressionContextSection,
@@ -133,6 +134,38 @@ after
       characterId: 'restart-agent',
       sessionIdPrefix: 'restart-session',
     });
+  });
+
+  it('hydrates missing pg env vars from the local context without overwriting explicit values', () => {
+    const repoRoot = makeTempDir();
+    const contextFile = path.join(repoRoot, 'AGENTS.local.md');
+    fs.writeFileSync(
+      contextFile,
+      `<!-- alan-bot-service:local-regression-context:start -->
+\`\`\`json
+{
+  "pg": {
+    "url": "postgresql://local-context.example/postgres?schema=soulvai2"
+  }
+}
+\`\`\`
+<!-- alan-bot-service:local-regression-context:end -->
+`,
+    );
+
+    const env: NodeJS.ProcessEnv = {
+      SOULVAI_PG_URL: 'postgresql://already-set.example/postgres?schema=soulvai2',
+    };
+    const resolved = applyLocalRegressionPgEnv({
+      repoRoot,
+      contextFilePaths: [contextFile],
+      env,
+    });
+
+    expect(resolved).toBe('postgresql://already-set.example/postgres?schema=soulvai2');
+    expect(env.SOULVAI_PG_URL).toBe('postgresql://already-set.example/postgres?schema=soulvai2');
+    expect(env.ALAN_PG_URL).toBe('postgresql://already-set.example/postgres?schema=soulvai2');
+    expect(env.CLAWTI_PG_URL).toBe('postgresql://already-set.example/postgres?schema=soulvai2');
   });
 
   it('builds a redacted summary without leaking secrets', () => {

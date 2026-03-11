@@ -1,13 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { buildPrivateStateVerificationReport } from '../src/storage/pg/private-state-cutover';
+import { qualifySoulvai2DirectTable } from '../src/storage/pg/soulvai2-direct-schema.js';
 import { resolveSoulvai2PgUrl } from '../src/testing/local-regression-context.js';
 
 export { buildPrivateStateVerificationReport };
 
 async function countRows(client: Client, table: string): Promise<number> {
   const result = await client.query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM clawti.${table}`,
+    `SELECT COUNT(*)::text AS count FROM ${qualifySoulvai2DirectTable(table)}`,
   );
   return Number(result.rows[0]?.count ?? 0) || 0;
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Client } from 'pg';
+import { closeClawtiPool } from '../src/storage/pg/clawti-pool.js';
 import { prepareClawtiCardData } from '../src/storage/pg/clawti-card-data-pg.js';
 import {
   parseProfileInjectionDrillArgs,
@@ -14,7 +15,11 @@ import {
   maybeWriteProfileInjectionReport,
   parseProfileInjectionGateArgs,
 } from '../src/storage/pg/soulvai2-profile-injection-gate.js';
-import { resolveSoulvai2PgUrl } from '../src/testing/local-regression-context.js';
+import { qualifySoulvai2DirectTable } from '../src/storage/pg/soulvai2-direct-schema.js';
+import {
+  applyLocalRegressionPgEnv,
+  resolveSoulvai2PgUrl,
+} from '../src/testing/local-regression-context.js';
 
 async function queryCandidates(client: Client, latestCount: number) {
   const result = await client.query<CandidateRow>(
@@ -76,7 +81,7 @@ async function materializeWorkspace(workspaceKey: string) {
 async function queryPrivateStateHealth(client: Client, workspaceKey: string) {
   const count = async (table: string) => {
     const result = await client.query<{ count: string }>(
-      `select count(*)::text as count from clawti.${table} where workspace_key = $1`,
+      `select count(*)::text as count from ${qualifySoulvai2DirectTable(table)} where workspace_key = $1`,
       [workspaceKey],
     );
     return Number(result.rows[0]?.count ?? 0) || 0;
@@ -93,15 +98,16 @@ async function queryPrivateStateHealth(client: Client, workspaceKey: string) {
     alan_proactive_user_messages: await count('alan_proactive_user_messages'),
   };
 
-  const shared_scope_leak_count = (
-    await Promise.all([
-      count('alan_memory_facts'),
-      count('alan_memory_episodes'),
-      count('alan_memory_affective_traces'),
-      count('alan_memory_commitments'),
-      count('alan_fault_injection_state'),
-    ])
-  ).reduce((sum, value) => sum + value, 0);
+  let shared_scope_leak_count = 0;
+  for (const table of [
+    'alan_memory_facts',
+    'alan_memory_episodes',
+    'alan_memory_affective_traces',
+    'alan_memory_commitments',
+    'alan_fault_injection_state',
+  ]) {
+    shared_scope_leak_count += await count(table);
+  }
 
   return {
     user_scoped_counts,
@@ -112,7 +118,7 @@ async function queryPrivateStateHealth(client: Client, workspaceKey: string) {
 async function queryCollectiveStateHealth(client: Client, workspaceKey: string) {
   const result = await client.query<{ snapshot: unknown }>(
     `select snapshot
-     from clawti.alan_collective_snapshot
+     from ${qualifySoulvai2DirectTable('alan_collective_snapshot')}
      where workspace_key = $1`,
     [workspaceKey],
   );
@@ -128,6 +134,7 @@ async function main() {
   const args = parseProfileInjectionDrillArgs(argv);
   const gateArgs = parseProfileInjectionGateArgs(argv);
   const gateEnabled = argv.includes('--gate');
+  applyLocalRegressionPgEnv();
   const client = new Client({ connectionString: resolveSoulvai2PgUrl() });
   await client.connect();
   try {
@@ -171,6 +178,7 @@ async function main() {
     }
   } finally {
     await client.end();
+    await closeClawtiPool();
   }
 }
 

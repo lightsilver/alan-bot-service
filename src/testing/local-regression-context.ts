@@ -231,6 +231,28 @@ export function resolveSoulvai2PgUrl(
   );
 }
 
+export function applyLocalRegressionPgEnv(
+  options: LocalRegressionContextLoadOptions = {},
+): string {
+  const env = options.env ?? process.env;
+  const loaded = loadLocalRegressionContext(options);
+  const envNames = loaded.context.pg?.envNames?.length
+    ? loaded.context.pg.envNames
+    : [...DEFAULT_PG_ENV_NAMES];
+  const resolvedPgUrl = resolveSoulvai2PgUrl({
+    ...options,
+    env,
+  });
+
+  for (const envName of envNames) {
+    if (!trimToUndefined(env[envName])) {
+      env[envName] = resolvedPgUrl;
+    }
+  }
+
+  return resolvedPgUrl;
+}
+
 export function resolveRestartDrillDefaults(
   options: LocalRegressionContextLoadOptions = {},
 ): {
