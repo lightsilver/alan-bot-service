@@ -1,0 +1,24 @@
+{
+  "case_id": "BR-005",
+  "description": "Repeated non-response has cooled initiative into a more tentative proactive state",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 83,
+      "safety_score": 78,
+      "rupture_load": 14,
+      "initiative_habit": 18,
+      "attachment_score": 68,
+      "familiarity_score": 80
+    },
+    "temporal_context": {
+      "interaction_momentum": 12
+    },
+    "personality_profile": {
+      "initiative": 12,
+      "inhibition": 90
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

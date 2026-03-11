@@ -1,0 +1,22 @@
+{
+  "case_id": "BR-006",
+  "description": "High-conflict personality should still normalize under proactive authorization",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 85,
+      "safety_score": 80,
+      "rupture_load": 8,
+      "initiative_habit": 26,
+      "attachment_score": 70,
+      "familiarity_score": 82
+    },
+    "personality_profile": {
+      "initiative": 30,
+      "inhibition": 76,
+      "conflict_reactivity": 92
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

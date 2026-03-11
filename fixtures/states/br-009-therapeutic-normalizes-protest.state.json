@@ -1,0 +1,15 @@
+{
+  "case_id": "BR-009",
+  "description": "Therapeutic support should normalize protest into an allowed calmer act",
+  "state": {
+    "identity": {
+      "domain_profile": "therapeutic_support"
+    },
+    "relationship_profile": {
+      "trust_score": 80,
+      "safety_score": 76,
+      "rupture_load": 6,
+      "attachment_score": 72
+    }
+  }
+}

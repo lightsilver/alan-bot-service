@@ -1,0 +1,17 @@
+{
+  "case_id": "BR-007",
+  "expected_directions": {
+    "relationship_profile.rupture_load": "stable_or_decrease",
+    "relationship_profile.safety_score": "stable_or_increase"
+  },
+  "structural_output": {
+    "allowed_act_types": ["retelling_update"]
+  },
+  "expected_rule_id": "unconsumed_retelling_hook",
+  "expected_drop": true,
+  "expected_hook_consumption": false,
+  "expected_domain_policy": {
+    "domain_profile": "companion_safe",
+    "boundary_blocked": false
+  }
+}
