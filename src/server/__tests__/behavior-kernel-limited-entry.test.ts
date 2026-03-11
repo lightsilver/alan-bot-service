@@ -270,6 +270,56 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.rule_id).toBe('gentle_closure_signal');
   });
 
+  it('keeps an ambiguous calm soft-contact turn on low_pressure_checkin', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 78;
+    pre.relationship_profile.rupture_load = 8;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'just leaving a small calm touch here',
+        timestamp: '2026-03-11T12:40:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'neutral_reply' as any,
+          importance: 0.3,
+        },
+        emotional_interpretation: {
+          joy: 0.05,
+          trust: 0.05,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.05,
+        },
+        cognitive_projection: 'a small calm touch that still keeps connection lightly open',
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(result.rule_id).toBe('proactive_or_soft_approach');
+  });
+
 
 
   it('uses a pending retelling hook in limited entry and marks retelling_pending in decision basis', async () => {

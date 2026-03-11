@@ -668,6 +668,36 @@ describe('resolveActType', () => {
     expect(actType).toBe('closure');
   });
 
+  it('keeps ambiguous calm soft contact on low_pressure_checkin instead of over-closing into closure', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 84,
+          safety_score: 82,
+          attachment_score: 78,
+          rupture_load: 8,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'neutral_reply',
+          primary_meaning: 'a small calm touch that still keeps connection lightly open',
+          significance: 0.3,
+        },
+        signals: { warmth: 1, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 2, arousal: 4, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('low_pressure_checkin');
+  });
+
 
   it('uses a warmer low-pressure tone when trust and familiarity are already high', () => {
     const state = {
