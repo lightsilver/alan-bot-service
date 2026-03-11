@@ -78,7 +78,7 @@ function hasProtestBidIntent(input: System1Output): boolean {
 }
 
 export function mapLegacySystem1ToBehaviorInterpretation(input: {
-  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized' | 'system_event' | 'social_notification';
   system1: System1Output;
   domain_policy?: ResolvedDomainPolicy;
 }): EventInterpretationOutput {

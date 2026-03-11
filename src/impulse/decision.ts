@@ -33,6 +33,7 @@ export function decideBehavior(
     'social_notification',
     'fact_sync',
     'system_event',
+    'monetization_event',
   ];
 
   // Non-interactive triggers: binary fire/suppress

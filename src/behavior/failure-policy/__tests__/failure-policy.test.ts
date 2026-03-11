@@ -213,4 +213,44 @@ describe('failure policy router', () => {
     expect(factSync.strategy).toBe('DROP_AND_AUDIT');
     expect(factSync.audit_reason).toContain('fact_sync:TIME_SYNC_FAILED');
   });
+
+  it('routes system_event s1 failures through state-only audit semantics', () => {
+    const result = resolveFailurePolicy({
+      trigger: 'system_event',
+      failure_node: 'S1_TRANSPORT_FAILED',
+      recovery_exhausted: true,
+    });
+
+    expect(result.strategy).toBe('DROP_AND_AUDIT');
+    expect(result.audit_reason).toContain('system_event:S1_TRANSPORT_FAILED');
+    expect(result.cleanup.prevent_normal_s2_path).toBe(true);
+  });
+
+  it('gives social_notification one lightweight retry before dropping', () => {
+    const retry = resolveFailurePolicy({
+      trigger: 'social_notification',
+      failure_node: 'S1_TRANSPORT_FAILED',
+      recovery_exhausted: false,
+    });
+    const exhausted = resolveFailurePolicy({
+      trigger: 'social_notification',
+      failure_node: 'S1_TRANSPORT_FAILED',
+      recovery_exhausted: true,
+    });
+
+    expect(retry.strategy).toBe('RETRY_LITE');
+    expect(exhausted.strategy).toBe('DROP_AND_AUDIT');
+    expect(exhausted.audit_reason).toContain('social_notification:S1_TRANSPORT_FAILED');
+  });
+
+  it('drops promoted social_notification delivery failures without surfacing user-facing errors', () => {
+    const result = resolveFailurePolicy({
+      trigger: 'social_notification',
+      failure_node: 'DELIVERY_COMMIT_FAILED',
+    });
+
+    expect(result.strategy).toBe('DROP_AND_AUDIT');
+    expect(result.surface_structured_error).toBe(false);
+    expect(result.audit_reason).toContain('social_notification:DELIVERY_COMMIT_FAILED');
+  });
 });

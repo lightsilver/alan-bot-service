@@ -432,6 +432,11 @@ describe('Proactive scheduler lifecycle E2E', () => {
       trigger: 'social_notification',
       content: '[Social] friend-agent posted: 今天天气真好！',
       timestamp: new Date().toISOString(),
+      metadata: {
+        client_id: 'user-a',
+        social_notification_visibility: 'visible',
+        social_notification_delivery_scope: 'single',
+      },
     });
 
     // Pipeline processed the event — decision made
@@ -558,6 +563,11 @@ describe('Proactive scheduler lifecycle E2E', () => {
         trigger: 'social_notification',
         content: `[Social] friend-agent posted: tick ${i + 1}`,
         timestamp: new Date().toISOString(),
+        metadata: {
+          client_id: 'user-a',
+          social_notification_visibility: 'visible',
+          social_notification_delivery_scope: 'single',
+        },
       });
 
       expect(result.decision).toBeDefined();

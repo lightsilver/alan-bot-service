@@ -102,6 +102,142 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('admits system_event state_update as a state-only internal trigger', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'system_event',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        system_event: {
+          subtype: 'state_update',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      system_event_subtype: 'state_update',
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('admits system_event context_refresh as an s1-only internal trigger', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'system_event',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        system_event: {
+          subtype: 'context_refresh',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 's1_only',
+      reject_reasons: [],
+      system_event_subtype: 'context_refresh',
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('keeps social_notification internal by default with no delivery scope', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'social_notification',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      social_notification_audit: {
+        visibility: 'internal',
+        promoted: false,
+        delivery_scope: 'none',
+      },
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('admits promoted social_notification with constrained visible delivery scope', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'social_notification',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        social_notification: {
+          visibility: 'visible',
+          delivery_scope: 'minimal',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      social_notification_audit: {
+        visibility: 'visible',
+        promoted: true,
+        delivery_scope: 'minimal',
+      },
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
   it('admits user_message in limited mode under canary when all hard guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
@@ -368,5 +504,35 @@ describe('decideBehaviorKernelEntry', () => {
 
     expect(result.entry_mode).toBe('full');
     expect(result.capabilities?.public_life_side_effects_allowed).toBe(false);
+  });
+
+  it('rejects promoted social_notification when governed visible execution guarantees are missing', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'social_notification',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        social_notification: {
+          visibility: 'visible',
+          delivery_scope: 'single',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['planner_contract_unavailable'],
+      social_notification_audit: {
+        visibility: 'visible',
+        promoted: true,
+        delivery_scope: 'single',
+      },
+    });
   });
 });

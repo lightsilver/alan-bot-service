@@ -55,6 +55,10 @@ function isInternal(trigger: FailureTrigger): boolean {
   return trigger === 'heartbeat_tick' || trigger === 'cron' || trigger === 'fact_sync' || trigger === 'system_event';
 }
 
+function isRetryLiteThenDrop(trigger: FailureTrigger): boolean {
+  return trigger === 'social_notification' || trigger === 'monetization_event';
+}
+
 function baseCleanup(): FailureCleanup {
   return {
     prevent_ghost_await_contract: false,
@@ -106,6 +110,7 @@ export function resolveFailurePolicy(input: {
   const userFacing = isUserFacing(input.trigger);
   const internal = isInternal(input.trigger);
   const proactive = input.trigger === 'proactive_authorized';
+  const retryLiteThenDrop = isRetryLiteThenDrop(input.trigger);
   const cleanup = baseCleanup();
   const canUseSafeTemplateFallback = userFacing && input.safe_template_fallback_enabled === true;
   const dropAndAuditReason = auditReason({
@@ -146,6 +151,13 @@ export function resolveFailurePolicy(input: {
           cleanup,
         });
       }
+      if (retryLiteThenDrop) {
+        return decision({
+          strategy: 'DROP_AND_AUDIT',
+          audit_reason: dropAndAuditReason,
+          cleanup,
+        });
+      }
       return decision({
         strategy: userFacing ? 'FAIL_FAST' : proactive ? 'SILENT_DROP' : 'DROP_AND_AUDIT',
         surface_structured_error: userFacing,
@@ -167,6 +179,13 @@ export function resolveFailurePolicy(input: {
       if (input.repairable_schema) {
         return decision({
           strategy: 'RETRY_LITE',
+          cleanup,
+        });
+      }
+      if (retryLiteThenDrop) {
+        return decision({
+          strategy: 'DROP_AND_AUDIT',
+          audit_reason: dropAndAuditReason,
           cleanup,
         });
       }

@@ -16,7 +16,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import type { AlanConfig } from '../../types/actions.js';
+import type {
+  AlanConfig,
+  SocialNotificationDeliveryScope,
+  SocialNotificationVisibility,
+  SystemEventSubtype,
+} from '../../types/actions.js';
 import type {
   CoordinatorEvent,
   ActionList,
@@ -157,6 +162,8 @@ import type {
 } from '../../character-compilation/types.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../../behavior/domain-policy/index.js';
 import { runTimeSync } from '../../behavior/time-sync/index.js';
+import { preFilter } from '../../wi-engine/pre-filter.js';
+import { callSystem1, type System1Config } from '../../coordinator/system1/client.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -190,9 +197,11 @@ function mergeFailureAudit(validationErrors: string[], auditReason: string | nul
   return [...new Set([...validationErrors, auditReason])];
 }
 
-function makeInternalOnlySystem1Output(): import('../../types/index.js').System1Output {
+function makeInternalOnlySystem1Output(
+  triggerType: 'system_event' | 'social_notification' = 'system_event',
+): import('../../types/index.js').System1Output {
   return {
-    event_classification: { type: 'system_event', importance: 0.3 },
+    event_classification: { type: triggerType, importance: 0.3 },
     emotional_interpretation: {},
     cognitive_projection: '',
     wi_expansion: [],
@@ -218,8 +227,105 @@ function makeNeutralImpulse(): import('../../types/index.js').ImpulseResult {
   };
 }
 
-function isSchedulerOrStateOnlyMode(mode: string): mode is 'scheduler_only' | 'state_only' {
-  return mode === 'scheduler_only' || mode === 'state_only';
+function isInternalOnlyMode(mode: string): mode is 'scheduler_only' | 'state_only' | 's1_only' {
+  return mode === 'scheduler_only' || mode === 'state_only' || mode === 's1_only';
+}
+
+function readFileOr(filePath: string, fallback: string): string {
+  try {
+    return fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return fallback;
+  }
+}
+
+function resolveSystemEventSubtype(metadata: Record<string, unknown> | undefined): SystemEventSubtype {
+  const raw = metadata?.system_event_subtype;
+  if (raw === 'context_refresh' || raw === 'admin_command') {
+    return raw;
+  }
+  return 'state_update';
+}
+
+function resolveSocialNotificationAudit(metadata: Record<string, unknown> | undefined): {
+  visibility: SocialNotificationVisibility;
+  delivery_scope: SocialNotificationDeliveryScope;
+} {
+  return {
+    visibility: metadata?.social_notification_visibility === 'visible' ? 'visible' : 'internal',
+    delivery_scope: metadata?.social_notification_delivery_scope === 'minimal' ? 'minimal' : 'single',
+  };
+}
+
+function applySocialNotificationDeliveryScope(
+  result: ActionList,
+  deliveryScope: SocialNotificationDeliveryScope,
+): void {
+  let replyKept = false;
+  const nextActions = result.actions.flatMap((action) => {
+    if (action.type !== 'reply') {
+      return [action];
+    }
+    if (replyKept) {
+      return [];
+    }
+    replyKept = true;
+    return [{ ...action, delivery_mode: deliveryScope }];
+  });
+  if (!replyKept && typeof result.reply === 'string' && result.reply.trim().length > 0) {
+    nextActions.unshift({
+      type: 'reply',
+      content: result.reply,
+      delivery_mode: deliveryScope,
+    });
+    replyKept = true;
+  }
+  result.actions = nextActions;
+  result.delivery_mode = replyKept ? deliveryScope : undefined;
+  if (replyKept) {
+    const replyAction = nextActions.find((action) => action.type === 'reply');
+    if (replyAction && 'content' in replyAction) {
+      result.reply = replyAction.content;
+    }
+  }
+}
+
+async function runInternalOnlySystem1(input: {
+  config: AlanConfig;
+  workspacePath: string;
+  trigger: 'system_event' | 'social_notification';
+  content: string;
+  wiEntries: ReturnType<ClawtiWIStorePgSync['getAllEntries']>;
+  emotionState: import('../../types/index.js').EmotionState | undefined;
+}): Promise<import('../../types/index.js').System1Output | null> {
+  const wiCandidates = preFilter(
+    input.content,
+    null,
+    input.wiEntries.filter((entry) => entry.enabled !== false),
+    input.config.wi_weights,
+  ).map((candidate) => ({
+    id: candidate.id,
+    summary: candidate.content.slice(0, 100),
+  }));
+  const previousImpulse = readFileOr(path.join(input.workspacePath, 'IMPULSE.md'), '') || null;
+  const system1Config: System1Config = {
+    baseUrl: input.config.system1_base_url,
+    model: input.config.system1_model,
+    apiKey: input.config.s1_api_key,
+    apiFormat: input.config.system1_api_format,
+    timeoutMs: input.config.s1_timeout_ms,
+  };
+  return callSystem1({
+    characterFilter: readFileOr(path.join(input.workspacePath, 'IDENTITY.md'), ''),
+    emotionState: input.emotionState ?? makeEmotionState(0.5),
+    eventContent: input.content,
+    triggerType: input.trigger,
+    wiCandidates,
+    language: input.config.character_language,
+    previousImpulse,
+    oldImpulse: previousImpulse,
+    customEmotions: [],
+  }, system1Config);
 }
 
 export function maybeCloseCommitmentFromEvent(
@@ -1089,6 +1195,17 @@ export class AlanBotEngine {
       policy: domainPolicy,
       trigger: event.trigger,
     });
+    const triggerDetails = event.trigger === 'system_event'
+      ? {
+          system_event: {
+            subtype: resolveSystemEventSubtype(event.metadata),
+          },
+        }
+      : event.trigger === 'social_notification'
+        ? {
+            social_notification: resolveSocialNotificationAudit(event.metadata),
+          }
+        : undefined;
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
       public_life_side_effects_mode:
@@ -1126,6 +1243,7 @@ export class AlanBotEngine {
         }
         : undefined,
       domain_policy: domainPolicyAudit,
+      trigger_details: triggerDetails,
     });
     const enrichedEvent: CoordinatorEvent = {
       ...event,
@@ -1161,7 +1279,7 @@ export class AlanBotEngine {
     // 8. Auto-close commitments from user message (before pipeline)
     maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
 
-    if (isSchedulerOrStateOnlyMode(kernelEntry.entry_mode)) {
+    if (isInternalOnlyMode(kernelEntry.entry_mode)) {
       const runtimeStore = runContext.userId && runContext.characterId
         ? this.createBehaviorRuntimeStore({
             workspaceKey,
@@ -1184,10 +1302,15 @@ export class AlanBotEngine {
         run_kind: runKind,
         debug_capability_level: debugCapabilityLevel,
         trigger_class: triggerClass,
+        system_event_subtype: kernelEntry.system_event_subtype,
+        social_notification_audit: kernelEntry.social_notification_audit,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
         failure_policy: null,
       };
+      let system1Output = makeInternalOnlySystem1Output(
+        triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+      );
 
       if (runtimeStore && runContext.userId && runContext.characterId) {
         try {
@@ -1204,7 +1327,11 @@ export class AlanBotEngine {
           const failureDecision = resolveFailurePolicy({
             trigger: kernelEntry.entry_mode === 'scheduler_only'
               ? (triggerClass === 'heartbeat' ? 'heartbeat_tick' : 'cron')
-              : 'fact_sync',
+              : triggerClass === 'fact_sync'
+                ? 'fact_sync'
+                : triggerClass === 'system_event'
+                  ? 'system_event'
+                  : 'social_notification',
             failure_node: 'TIME_SYNC_FAILED',
           });
           nextKernelEntry = {
@@ -1212,6 +1339,63 @@ export class AlanBotEngine {
             failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision, 'time_sync'),
           };
         }
+      }
+
+      if (kernelEntry.entry_mode === 's1_only') {
+        const system1StartedAt = Date.now();
+        const resolvedSystem1 = await runInternalOnlySystem1({
+          config,
+          workspacePath,
+          trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+          content: enrichedEvent.content,
+          wiEntries: wiStore.getAllEntries(),
+          emotionState: emotionSnapshot.current,
+        });
+        if (resolvedSystem1) {
+          system1Output = resolvedSystem1;
+          const interpretation = mapLegacySystem1ToBehaviorInterpretation({
+            trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+            system1: resolvedSystem1,
+            domain_policy: domainPolicy,
+          });
+          nextKernelEntry = {
+            ...nextKernelEntry,
+            s1_audit: buildKernelS1Audit(interpretation, false),
+          };
+        } else {
+          const failureDecision = resolveFailurePolicy({
+            trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+            failure_node: 'S1_TRANSPORT_FAILED',
+            recovery_exhausted: true,
+          });
+          nextKernelEntry = {
+            ...nextKernelEntry,
+            failure_policy: buildKernelFailurePolicyAudit('S1_TRANSPORT_FAILED', failureDecision, 's1'),
+          };
+        }
+        const system1Ms = Date.now() - system1StartedAt;
+        return {
+          trace_id: randomUUID(),
+          decision: 'suppress',
+          actions: [],
+          metrics: {
+            timestamp: enrichedEvent.timestamp,
+            trigger: enrichedEvent.trigger,
+            duration_ms: system1Ms,
+            system1_ms: system1Ms,
+            system2_ms: 0,
+            emotion_delta: {},
+            wi_activated: 0,
+            wi_total: 0,
+            actions: [],
+            token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+            degraded: false,
+          },
+          impulse: makeNeutralImpulse(),
+          emotion: emotionSnapshot,
+          system1: system1Output,
+          kernel_entry: nextKernelEntry,
+        };
       }
 
       return {
@@ -1233,7 +1417,7 @@ export class AlanBotEngine {
         },
         impulse: makeNeutralImpulse(),
         emotion: emotionSnapshot,
-        system1: makeInternalOnlySystem1Output(),
+        system1: system1Output,
         kernel_entry: nextKernelEntry,
       };
     }
@@ -1246,13 +1430,20 @@ export class AlanBotEngine {
       ...kernelEntry,
       run_kind: runKind,
       debug_capability_level: debugCapabilityLevel,
-      trigger_class:
-        enrichedEvent.trigger === 'user_message'
-        || enrichedEvent.trigger === 'direct_message'
-        || enrichedEvent.trigger === 'proactive_authorized'
-          ? enrichedEvent.trigger
-          : undefined,
+      trigger_class: enrichedEvent.trigger,
     };
+    if (
+      enrichedEvent.trigger === 'social_notification'
+      && result.kernel_entry?.accepted === true
+      && result.kernel_entry.social_notification_audit?.visibility === 'visible'
+    ) {
+      applySocialNotificationDeliveryScope(
+        result,
+        result.kernel_entry.social_notification_audit.delivery_scope === 'none'
+          ? 'single'
+          : result.kernel_entry.social_notification_audit.delivery_scope,
+      );
+    }
     if (
       enrichedEvent.trigger === 'proactive_authorized'
       && result.kernel_entry?.accepted === false

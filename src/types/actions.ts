@@ -16,7 +16,12 @@ export type TriggerType =
   | 'direct_message'
   | 'social_notification'
   | 'fact_sync'
-  | 'system_event';
+  | 'system_event'
+  | 'monetization_event';
+
+export type SystemEventSubtype = 'state_update' | 'context_refresh' | 'admin_command';
+export type SocialNotificationVisibility = 'internal' | 'visible';
+export type SocialNotificationDeliveryScope = 'single' | 'minimal';
 
 // ============================================================
 // Delivery Modes
