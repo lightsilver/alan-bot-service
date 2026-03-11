@@ -131,6 +131,10 @@ export function buildS2SystemPrompt(input: {
         outing_allowed: input.domain_policy.capability_profile.allow_outing_offer,
         await_contract_max_urgency: input.domain_policy.await_contract_policy.max_urgency,
         proactive_intimacy_blocked: input.domain_policy.boundary_policy.block_proactive_intimacy,
+        blocked_tone_tags: input.domain_policy.capability_profile.blocked_tone_tags,
+        blocked_intimacy_modes: input.domain_policy.capability_profile.blocked_intimacy_modes,
+        persona_fidelity_lock: input.domain_policy.boundary_policy.persona_fidelity_lock,
+        semantic_frame: input.domain_policy.s1_policy.semantic_frame,
       })
     : null;
 

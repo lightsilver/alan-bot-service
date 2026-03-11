@@ -1293,6 +1293,7 @@ export class AlanBotEngine {
         interpretation: mapLegacySystem1ToBehaviorInterpretation({
           trigger: 'proactive_authorized',
           system1: result.system1,
+          domain_policy: domainPolicy,
         }),
         domain_policy: domainPolicy,
       });

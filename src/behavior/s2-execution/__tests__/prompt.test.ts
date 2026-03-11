@@ -173,6 +173,8 @@ function makeDomainPolicy(): ResolvedDomainPolicy {
     capability_profile: {
       planner_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
       proactive_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
+      blocked_tone_tags: [],
+      blocked_intimacy_modes: [],
       allow_outing_offer: true,
       allow_media_payload: false,
       allow_tool_orchestration: false,
@@ -180,16 +182,27 @@ function makeDomainPolicy(): ResolvedDomainPolicy {
     s1_policy: {
       interpretation_profile: 'creator_adult',
       boundary_bias: 'moderate',
+      semantic_frame: 'creator_bounded',
+    },
+    goal_policy: {
+      domain_goals: ['maintain_engagement'],
+      character_goal_hints: ['preserve_connection'],
+      allowed_turn_goal_tags: ['propose_public_dispatch'],
     },
     await_contract_policy: {
       allowed_kinds: ['closure', 'low_pressure_checkin'],
       max_urgency: 1,
       allow_repeated_high_urgency: false,
+      high_urgency_threshold: 1,
+      repeated_high_urgency_cooldown_turns: 2,
     },
     boundary_policy: {
       block_proactive_intimacy: true,
       block_explicit_content: true,
       require_creator_consent: true,
+      forbidden_tones: [],
+      persona_fidelity_lock: false,
+      escalation_signal_reserved: true,
     },
     creator_consent: null,
   };
@@ -300,6 +313,8 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('"outing_allowed":true');
     expect(prompt).toContain('"await_contract_max_urgency":1');
     expect(prompt).toContain('"proactive_intimacy_blocked":true');
+    expect(prompt).toContain('"persona_fidelity_lock":false');
+    expect(prompt).toContain('"semantic_frame":"creator_bounded"');
   });
 
   it('renders highlighted planner sub-blocks and explicit content-frame declaration', () => {

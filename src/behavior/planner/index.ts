@@ -127,6 +127,9 @@ function maybeBuildOutingOfferBlueprint(
   }
   if (state.identity.domain_profile !== 'creator_adult') return buildDisabledOutingOfferBlueprint();
   if (!state.goal_stack.turn_goals.includes('propose_public_dispatch')) return buildDisabledOutingOfferBlueprint();
+  if (domainPolicy && !domainPolicy.goal_policy.allowed_turn_goal_tags.includes('propose_public_dispatch')) {
+    return buildDisabledOutingOfferBlueprint();
+  }
   if (state.relationship_profile.safety_score < 70) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.rupture_load > 20) return buildDisabledOutingOfferBlueprint();
   if (
@@ -318,6 +321,55 @@ function normalizeActTypeForDomain(
   if (isPlannerActAllowedForDomain(domainPolicy, 'closure')) return 'closure';
   const fallback = domainPolicy.capability_profile.planner_allowed_act_types[0];
   return (fallback as ImplementedActType | undefined) ?? actType;
+}
+
+function intimacyModeForActType(actType: ImplementedActType): string {
+  switch (actType) {
+    case 'low_pressure_checkin':
+      return 'low_pressure';
+    case 'retelling_update':
+      return 'retelling';
+    case 'emotional_bid':
+      return 'emotional_presence';
+    case 'repair_acknowledgement':
+    case 'repair_bid':
+      return 'repair';
+    case 'reassurance_request':
+      return 'reassurance';
+    case 'open_question':
+      return 'question';
+    case 'task_confirmation':
+      return 'task';
+    case 'closure':
+      return 'closure';
+    case 'protest_bid':
+      return 'protest';
+    case 'withdrawal_marker':
+      return 'withdrawal';
+  }
+}
+
+function enforceConsentActConstraints(
+  actType: ImplementedActType,
+  plan: ReplyBehaviorPlan,
+  interpretation: EventInterpretationOutput,
+  domainPolicy?: ResolvedDomainPolicy,
+): { actType: ImplementedActType; plan: ReplyBehaviorPlan } {
+  if (!domainPolicy) return { actType, plan };
+  const intimacyMode = intimacyModeForActType(actType);
+  const toneBlocked = domainPolicy.capability_profile.blocked_tone_tags.includes(plan.content_strategy.emotional_tone)
+    || domainPolicy.boundary_policy.forbidden_tones.includes(plan.content_strategy.emotional_tone);
+  const intimacyBlocked = domainPolicy.capability_profile.blocked_intimacy_modes.includes(intimacyMode);
+  if (!toneBlocked && !intimacyBlocked) {
+    return { actType, plan };
+  }
+
+  const fallbackAct = normalizeActTypeForDomain('closure', domainPolicy);
+  const fallbackPlan = ACT_PLAN_BUILDERS[fallbackAct](interpretation);
+  return {
+    actType: fallbackAct,
+    plan: fallbackPlan,
+  };
 }
 
 
@@ -1179,10 +1231,11 @@ export function planReplyBehavior(input: {
     interpretation,
     retelling_hook: input.retelling_hook,
   });
-  const actType = normalizeActTypeForDomain(resolvedActType, input.domain_policy);
+  let actType = normalizeActTypeForDomain(resolvedActType, input.domain_policy);
 
   const buildPlan = ACT_PLAN_BUILDERS[actType];
   let plan = buildPlan(interpretation);
+  ({ actType, plan } = enforceConsentActConstraints(actType, plan, interpretation, input.domain_policy));
 
   if (override?.interaction_constraints) {
     plan = {
@@ -1256,6 +1309,22 @@ export function planReplyBehavior(input: {
             response_weight: 0,
           },
     };
+
+    const activeAwait = input.state.await_contract.status === 'active';
+    const repeatedHighUrgencyBlocked = activeAwait
+      && !input.domain_policy.await_contract_policy.allow_repeated_high_urgency
+      && plan.await_contract_blueprint.urgency >= input.domain_policy.await_contract_policy.high_urgency_threshold;
+    if (repeatedHighUrgencyBlocked) {
+      plan = {
+        ...plan,
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'closure',
+          urgency: 0,
+          response_weight: 0,
+        },
+      };
+    }
   }
 
   plan = applyRepairToneAdjustments(plan, input.state, input.interpretation);

@@ -876,6 +876,7 @@ export class AlanEngine {
       const proactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
         trigger: 'proactive_authorized',
         system1: result.system1,
+        domain_policy: domainPolicy,
       });
       const proactiveResult = await runBehaviorKernelLimitedProactiveEntry({
         runtimeStore: this.behaviorRuntimeStore,

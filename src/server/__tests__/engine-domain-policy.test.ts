@@ -88,6 +88,8 @@ describe('AlanEngine domain policy wiring', () => {
     expect(result.kernel_entry?.reject_reasons).toEqual(['policy_blocked']);
     expect(result.kernel_entry?.domain_policy?.boundary_blocked).toBe(true);
     expect(result.kernel_entry?.domain_policy?.boundary_reason).toBe('proactive_intimacy_blocked');
+    expect(result.kernel_entry?.domain_policy?.semantic_frame).toBe('creator_bounded');
+    expect(result.kernel_entry?.domain_policy?.persona_fidelity_lock).toBe(false);
     engine.destroy();
   });
 
@@ -148,6 +150,8 @@ describe('AlanEngine domain policy wiring', () => {
     });
 
     expect(result.kernel_entry?.domain_policy?.domain_profile).toBe('therapeutic_support');
+    expect(result.kernel_entry?.domain_policy?.semantic_frame).toBe('supportive_guarded');
+    expect(result.kernel_entry?.domain_policy?.blocked_tone_tags).toContain('sexualized');
     expect(result.kernel_entry?.limited_act_type).toBe('closure');
     engine.destroy();
   });

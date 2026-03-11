@@ -65,6 +65,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger: input.event.type,
     system1: input.system1,
+    domain_policy: input.domain_policy,
   });
   const processed = processIncomingEvent({
     state: ingested.next_state,
