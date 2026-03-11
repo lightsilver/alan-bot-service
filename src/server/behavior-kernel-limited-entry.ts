@@ -22,6 +22,7 @@ import {
 } from './behavior-kernel-limited-retelling-hook-flow.js';
 import type { RetellingHook } from '../public-life/retelling-hook.js';
 import { assertInvariants, assertOwnership } from '../behavior/state/ownership.js';
+import type { KernelOwnershipStage } from './behavior-kernel-audit-helpers.js';
 
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
@@ -38,7 +39,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   };
   system1: System1Output;
   domain_policy?: ResolvedDomainPolicy;
-}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: BehaviorKernelLimitedDecisionBasis }> {
+}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: BehaviorKernelLimitedDecisionBasis; ownership_stages: KernelOwnershipStage[] }> {
   const state = await input.runtimeStore.getOrCreateState({
     tenant_id: input.tenant_id,
     character_id: input.character_id,
@@ -60,6 +61,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   });
   assertOwnership(state, ingested.next_state, 'event_ingestion');
   assertInvariants(state, ingested.next_state, 'event_ingestion');
+  const ownershipStages: KernelOwnershipStage[] = ['event_ingestion'];
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger: input.event.type,
     system1: input.system1,
@@ -71,11 +73,13 @@ export async function runBehaviorKernelLimitedEntry(input: {
   });
   assertOwnership(ingested.next_state, processed.next_state, 'event_processor');
   assertInvariants(ingested.next_state, processed.next_state, 'event_processor');
+  ownershipStages.push('event_processor');
 
   const settledState = structuredClone(processed.next_state);
   settledState.temporal_context.last_state_settled_at = input.event.timestamp;
   assertOwnership(processed.next_state, settledState, 'event_settlement');
   assertInvariants(processed.next_state, settledState, 'event_settlement');
+  ownershipStages.push('event_settlement');
   await input.runtimeStore.saveState(settledState);
 
   const pendingRetellingHook = await loadLimitedPendingRetellingHook({
@@ -131,6 +135,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     rule_id: rule.id,
     rule_summary: rule.summary,
     decision_basis: decisionBasis,
+    ownership_stages: ownershipStages,
   };
 }
 
@@ -162,6 +167,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     decision_basis: BehaviorKernelLimitedDecisionBasis;
     pending_retelling_hook: RetellingHook | null;
     retelling_hook_consumption_pending: boolean;
+    ownership_stages: KernelOwnershipStage[];
   }
   | {
     status: 'drop';
@@ -174,6 +180,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     pending_retelling_hook: RetellingHook | null;
     attempted_act_type: ReplyBehaviorPlan['speech_act_blueprint']['act_type'];
     retelling_hook_consumption_pending: false;
+    ownership_stages: KernelOwnershipStage[];
   }
 > {
   const state = await input.runtimeStore.getOrCreateState({
@@ -187,6 +194,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
   const synced = runTimeSync(state, { now: input.event.timestamp });
   assertOwnership(state, synced.next_state, 'time_sync');
   assertInvariants(state, synced.next_state, 'time_sync');
+  const ownershipStages: KernelOwnershipStage[] = ['time_sync'];
   await input.runtimeStore.saveState(synced.next_state);
 
   const pendingRetellingHook = await loadLimitedPendingRetellingHook({
@@ -235,6 +243,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
       pending_retelling_hook: pendingRetellingHook,
       attempted_act_type: rule.act_type,
       retelling_hook_consumption_pending: false,
+      ownership_stages: ownershipStages,
     };
   }
 
@@ -248,5 +257,6 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     decision_basis: decisionBasis,
     pending_retelling_hook: pendingRetellingHook,
     retelling_hook_consumption_pending: plan.retelling_hook_consumed,
+    ownership_stages: ownershipStages,
   };
 }

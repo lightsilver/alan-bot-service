@@ -795,6 +795,16 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('limited');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(persisted.traceRecord?.kernel_entry?.trigger_class).toBe('user_message');
+    expect(persisted.traceRecord?.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
+    expect(persisted.traceRecord?.kernel_entry?.failure_policy?.strategy).toBe('FALLBACK_SAFE_TEMPLATE');
+    expect(persisted.traceRecord?.kernel_entry?.delivery_audit?.outcome).toBe('committed');
+    expect(persisted.traceRecord?.kernel_entry?.ownership_audit?.stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+      'delivery_commit',
+    ]);
     expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_attempted).toBe('boolean');
     expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_act_eligible).toBe('boolean');
     expect(persisted.traceRecord?.kernel_entry?.limited_s2_source).toBe('fallback_template');

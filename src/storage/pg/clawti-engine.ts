@@ -111,6 +111,12 @@ import {
 } from '../../server/engine.js';
 import type { ProactiveMessage, ProactiveStatus } from '../../server/routes/proactive.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from '../../server/behavior-kernel-limited-s1-adapter.js';
+import {
+  buildKernelDeliveryAudit,
+  buildKernelFailurePolicyAudit,
+  buildKernelOwnershipAudit,
+  buildKernelS1Audit,
+} from '../../server/behavior-kernel-audit-helpers.js';
 import { recordLimitedRetellingHookConsumption } from '../../server/behavior-kernel-limited-retelling-hook-flow.js';
 import {
   enqueueClawtiProactiveMessage,
@@ -1123,7 +1129,15 @@ export class AlanBotEngine {
     const pipelineStart = Date.now();
     const result = await pipeline.run(enrichedEvent, hooks);
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
-    result.kernel_entry = kernelEntry;
+    result.kernel_entry = {
+      ...kernelEntry,
+      trigger_class:
+        enrichedEvent.trigger === 'user_message'
+        || enrichedEvent.trigger === 'direct_message'
+        || enrichedEvent.trigger === 'proactive_authorized'
+          ? enrichedEvent.trigger
+          : undefined,
+    };
     if (
       enrichedEvent.trigger === 'proactive_authorized'
       && result.kernel_entry?.accepted === false
@@ -1151,6 +1165,10 @@ export class AlanBotEngine {
       && runContext.characterId
       && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
     ) {
+      const reactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
+        trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+        system1: result.system1,
+      });
       const domainProfileForKernel = effectiveDomainProfile;
       const limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore,
@@ -1202,10 +1220,29 @@ export class AlanBotEngine {
         enforce_planner_delivery_style: limitedS2.eligible,
         on_failure: reactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : undefined,
       });
+      const reactiveEnforcementPolicy = reactiveFailurePolicy ?? (
+        enforced.enforcement === 'safe_fallback' && enforced.validation_errors.length > 0
+          ? resolveFailurePolicy({
+              trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+              failure_node: 'S2_CONSTRAINT_VIOLATION',
+              safe_template_fallback_enabled: true,
+              safe_to_retry: false,
+            })
+          : null
+      );
       result.reply = enforced.reply;
       result.actions = enforced.actions;
       result.kernel_entry = {
         ...result.kernel_entry,
+        s1_audit: buildKernelS1Audit(reactiveInterpretation, result.metrics?.degraded === true),
+        failure_policy: reactiveEnforcementPolicy
+          ? buildKernelFailurePolicyAudit(
+              limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION',
+              reactiveEnforcementPolicy,
+            )
+          : null,
+        delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+        ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
         limited_s2_attempted: enforced.limited_s2_attempted,
@@ -1266,6 +1303,16 @@ export class AlanBotEngine {
         result.actions = [];
         result.kernel_entry = {
           ...result.kernel_entry,
+          s1_audit: buildKernelS1Audit(
+            mapLegacySystem1ToBehaviorInterpretation({
+              trigger: 'proactive_authorized',
+              system1: result.system1,
+            }),
+            result.metrics?.degraded === true,
+          ),
+          failure_policy: buildKernelFailurePolicyAudit('PLANNER_FAILED', plannerFailurePolicy),
+          delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
+          ownership_audit: buildKernelOwnershipAudit(proactiveResult.ownership_stages, true),
           limited_reply_enforcement: 'dropped',
           limited_reply_validation_errors: mergeFailureAudit(
             [proactiveResult.drop_reason],
@@ -1277,6 +1324,10 @@ export class AlanBotEngine {
         };
       } else {
         const limitedPlan = proactiveResult;
+        const proactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
+          trigger: 'proactive_authorized',
+          system1: result.system1,
+        });
         proactiveRetellingConsumption = {
           hook: proactiveResult.pending_retelling_hook,
           retelling_hook_consumed: proactiveResult.retelling_hook_consumption_pending,
@@ -1303,6 +1354,7 @@ export class AlanBotEngine {
               safe_to_retry: false,
             })
           : null;
+        const proactiveFailureNode = limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION';
         const enforced = enforceLimitedReply({
           reply: candidateReply,
           actions: candidateActions,
@@ -1327,6 +1379,14 @@ export class AlanBotEngine {
         result.actions = enforced.actions;
         result.kernel_entry = {
           ...result.kernel_entry,
+          s1_audit: buildKernelS1Audit(proactiveInterpretation, result.metrics?.degraded === true),
+          failure_policy: proactiveEnforcementPolicy
+            ? buildKernelFailurePolicyAudit(proactiveFailureNode, proactiveEnforcementPolicy)
+            : null,
+          delivery_audit: buildKernelDeliveryAudit(
+            enforced.enforcement === 'dropped' ? 'dropped_before_delivery' : 'not_attempted',
+          ),
+          ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
           limited_reply_enforcement: enforced.enforcement,
           limited_reply_validation_errors: mergeFailureAudit(
             enforced.validation_errors,
@@ -1377,6 +1437,15 @@ export class AlanBotEngine {
         committed_at: enrichedEvent.timestamp,
       });
       await runtimeStore.saveState(committed.next_state);
+      if (result.kernel_entry?.ownership_audit) {
+        result.kernel_entry.ownership_audit = buildKernelOwnershipAudit(
+          [...result.kernel_entry.ownership_audit.stages, 'delivery_commit'],
+          true,
+        );
+      }
+      if (result.kernel_entry) {
+        result.kernel_entry.delivery_audit = buildKernelDeliveryAudit('committed');
+      }
       if (proactiveRetellingConsumption) {
         await recordLimitedRetellingHookConsumption({
           store: createPgPublicLifeStore({
@@ -1386,6 +1455,8 @@ export class AlanBotEngine {
           retelling_hook_consumed: proactiveRetellingConsumption.retelling_hook_consumed,
         });
       }
+    } else if (limitedDeliveryAttempt && !dispatchResult.success && result.kernel_entry) {
+      result.kernel_entry.delivery_audit = buildKernelDeliveryAudit('failed');
     }
 
     // 12. Post-run: flush updated emotion state back to PG

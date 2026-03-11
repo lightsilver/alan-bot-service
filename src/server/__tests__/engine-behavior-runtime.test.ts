@@ -1391,6 +1391,22 @@ describe('AlanEngine behavior runtime wiring', () => {
 
     expect(result.reply).toBe('我在呢。[SPLIT]慢慢说。');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+    expect(result.kernel_entry?.trigger_class).toBe('user_message');
+    expect(result.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
+    expect(result.kernel_entry?.failure_policy).toBeNull();
+    expect(result.kernel_entry?.delivery_audit).toEqual({
+      attempted: true,
+      committed: true,
+      outcome: 'committed',
+    });
+    expect(result.kernel_entry?.ownership_audit?.asserted).toBe(true);
+    expect(result.kernel_entry?.ownership_audit?.passed).toBe(true);
+    expect(result.kernel_entry?.ownership_audit?.stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+      'delivery_commit',
+    ]);
 
     engine.destroy();
   });
@@ -1503,6 +1519,20 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.reply).not.toContain('新计划');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(Array.isArray(result.kernel_entry?.limited_reply_validation_errors)).toBe(true);
+    expect(result.kernel_entry?.trigger_class).toBe('user_message');
+    expect(result.kernel_entry?.failure_policy?.strategy).toBe('FALLBACK_SAFE_TEMPLATE');
+    expect(result.kernel_entry?.failure_policy?.failure_node).toBe('S2_CONSTRAINT_VIOLATION');
+    expect(result.kernel_entry?.delivery_audit).toEqual({
+      attempted: true,
+      committed: true,
+      outcome: 'committed',
+    });
+    expect(result.kernel_entry?.ownership_audit?.stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+      'delivery_commit',
+    ]);
 
     engine.destroy();
   });

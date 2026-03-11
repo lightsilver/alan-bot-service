@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildKernelDeliveryAudit,
+  buildKernelFailurePolicyAudit,
+  buildKernelOwnershipAudit,
+  buildKernelS1Audit,
+} from '../behavior-kernel-audit-helpers.js';
+import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
+
+function makeInterpretation(): EventInterpretationOutput {
+  return {
+    event_interpretation: {
+      timing_read: 'recent_reply',
+      interaction_read: 'user_message',
+      primary_meaning: 'gentle reconnection',
+      significance: 0.6,
+    },
+    signals: {
+      warmth: 2,
+      engagement: 3,
+      repair: 0,
+      boundary: 0,
+    },
+    affect_delta_hint: {
+      valence: 4,
+      arousal: 8,
+      tags: {},
+    },
+    relationship_delta_hint: {
+      trust: 1,
+      safety: 1,
+      rupture_load: 0,
+      interaction_momentum: 1,
+      initiative_habit: 0,
+    },
+    behavior_hint: {
+      stance: 'soft_approach',
+      urgency: 60,
+      reply_pressure: 'low',
+      delivery_bias: 'minimal',
+      await_reply_from_user: true,
+    },
+  };
+}
+
+describe('behavior kernel audit helpers', () => {
+  it('builds a compact S1 audit summary from interpretation', () => {
+    const audit = buildKernelS1Audit(makeInterpretation(), false);
+
+    expect(audit).toEqual({
+      degraded: false,
+      interaction_read: 'user_message',
+      primary_meaning: 'gentle reconnection',
+      significance: 0.6,
+      signals: {
+        warmth: 2,
+        engagement: 3,
+        repair: 0,
+        boundary: 0,
+      },
+    });
+  });
+
+  it('maps failure policy decisions into a compact audit block', () => {
+    const audit = buildKernelFailurePolicyAudit('S2_CONSTRAINT_VIOLATION', {
+      strategy: 'FALLBACK_SAFE_TEMPLATE',
+      surface_structured_error: false,
+      mark_degraded: true,
+      continue_without_tool_result: false,
+      audit_reason: null,
+      allow_safe_template_fallback: true,
+      allow_graceful_degraded_continue: false,
+      cleanup: {
+        prevent_ghost_await_contract: true,
+        prevent_false_last_character_message_at: true,
+        prevent_normal_s2_path: false,
+        discard_staged_tool_result_context: false,
+      },
+    });
+
+    expect(audit).toEqual({
+      failure_node: 'S2_CONSTRAINT_VIOLATION',
+      strategy: 'FALLBACK_SAFE_TEMPLATE',
+      audit_reason: null,
+      mark_degraded: true,
+      allow_safe_template_fallback: true,
+      allow_graceful_degraded_continue: false,
+    });
+  });
+
+  it('builds delivery and ownership audit summaries', () => {
+    expect(buildKernelDeliveryAudit('committed')).toEqual({
+      attempted: true,
+      committed: true,
+      outcome: 'committed',
+    });
+
+    expect(buildKernelOwnershipAudit(['event_ingestion', 'event_processor'], true)).toEqual({
+      asserted: true,
+      passed: true,
+      stages: ['event_ingestion', 'event_processor'],
+    });
+  });
+});

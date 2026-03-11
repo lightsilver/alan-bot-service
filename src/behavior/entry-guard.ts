@@ -1,6 +1,7 @@
 import type { TriggerType } from '../types/actions.js';
 import type { ImplementedActType, ReplyBehaviorPlan } from '../behavior/planner/index.js';
 import type { DomainPolicyAudit } from './domain-policy/index.js';
+import type { FailureNode, FailureStrategy } from './failure-policy/index.js';
 import {
   projectLimitedContentFrame,
   projectLimitedDecisionSummary,
@@ -96,6 +97,37 @@ export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
+  trigger_class?: 'user_message' | 'direct_message' | 'proactive_authorized';
+  s1_audit?: {
+    degraded: boolean;
+    interaction_read: string;
+    primary_meaning: string;
+    significance: number;
+    signals: {
+      warmth: number;
+      engagement: number;
+      repair: number;
+      boundary: number;
+    };
+  };
+  failure_policy?: {
+    failure_node: FailureNode;
+    strategy: FailureStrategy;
+    audit_reason: string | null;
+    mark_degraded: boolean;
+    allow_safe_template_fallback: boolean;
+    allow_graceful_degraded_continue: boolean;
+  } | null;
+  delivery_audit?: {
+    attempted: boolean;
+    committed: boolean;
+    outcome: 'not_attempted' | 'committed' | 'dropped_before_delivery' | 'rolled_back' | 'failed';
+  };
+  ownership_audit?: {
+    asserted: boolean;
+    passed: boolean;
+    stages: Array<'event_ingestion' | 'event_processor' | 'time_sync' | 'event_settlement' | 'delivery_commit'>;
+  };
   proactive?: BehaviorKernelProactiveAudit;
   domain_policy?: DomainPolicyAudit;
   capabilities?: {
