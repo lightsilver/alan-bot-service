@@ -21,22 +21,84 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
-  it('rejects all unsupported triggers without comparing output quality', () => {
+  it('admits heartbeat as a scheduler-only internal trigger', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
       trigger: 'heartbeat',
       runtime_state_available: true,
-      planner_contract_available: true,
-      s2_execution_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
       policy_allows_entry: true,
       state_integrity_safe: true,
       execution_reliability_safe: true,
     });
 
     expect(result).toEqual({
-      accepted: false,
-      entry_mode: 'reject',
-      reject_reasons: ['unsupported_trigger'],
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('admits cron as a scheduler-only internal trigger', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'cron',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('admits fact_sync as a state-only internal trigger', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'fact_sync',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
     });
   });
 

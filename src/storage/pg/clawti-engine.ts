@@ -150,6 +150,7 @@ import type {
   ExternalAgentIdentity,
 } from '../../character-compilation/types.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../../behavior/domain-policy/index.js';
+import { runTimeSync } from '../../behavior/time-sync/index.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -181,6 +182,38 @@ function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | u
 function mergeFailureAudit(validationErrors: string[], auditReason: string | null): string[] {
   if (!auditReason) return validationErrors;
   return [...new Set([...validationErrors, auditReason])];
+}
+
+function makeInternalOnlySystem1Output(): import('../../types/index.js').System1Output {
+  return {
+    event_classification: { type: 'system_event', importance: 0.3 },
+    emotional_interpretation: {},
+    cognitive_projection: '',
+    wi_expansion: [],
+    impulse_narrative: '',
+    memory_consolidation: { should_save: false, summary: '' },
+  };
+}
+
+function makeNeutralImpulse(): import('../../types/index.js').ImpulseResult {
+  return {
+    value: 0,
+    components: {
+      base_impulse: 0,
+      emotion_urgency: 0,
+      suppression_pressure: 0,
+      memory_pressure: 0,
+      time_pressure: 0,
+      event_importance: 0,
+      user_message_increment: 0,
+    },
+    fire_threshold: 1,
+    fired: false,
+  };
+}
+
+function isSchedulerOrStateOnlyMode(mode: string): mode is 'scheduler_only' | 'state_only' {
+  return mode === 'scheduler_only' || mode === 'state_only';
 }
 
 export function maybeCloseCommitmentFromEvent(
@@ -1124,6 +1157,81 @@ export class AlanBotEngine {
 
     // 8. Auto-close commitments from user message (before pipeline)
     maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
+
+    if (isSchedulerOrStateOnlyMode(kernelEntry.entry_mode)) {
+      const runtimeStore = runContext.userId && runContext.characterId
+        ? this.createBehaviorRuntimeStore({
+            workspaceKey,
+            workspacePath,
+            characterId: runContext.characterId,
+          })
+        : null;
+      const triggerClass = enrichedEvent.trigger;
+      const emotionSnapshot = emotionStore.read(stateScopeKey) ?? {
+        current: makeEmotionState(0.5),
+        baseline: makeEmotionState(0.5),
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        memory_pools: { attachment_pool: 0, stress_pool: 0 },
+        custom_state: {},
+        last_interaction: enrichedEvent.timestamp,
+        session_start: enrichedEvent.timestamp,
+      };
+      let nextKernelEntry = {
+        ...kernelEntry,
+        trigger_class: triggerClass,
+        delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+        ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
+        failure_policy: null,
+      };
+
+      if (runtimeStore && runContext.userId && runContext.characterId) {
+        try {
+          const state = await runtimeStore.getOrCreateState({
+            tenant_id: workspaceKey,
+            character_id: runContext.characterId,
+            user_id: runContext.userId,
+            session_id: sessionIdForKernel,
+            domain_profile: effectiveDomainProfile,
+          });
+          const synced = runTimeSync(state, { now: enrichedEvent.timestamp });
+          await runtimeStore.saveState(synced.next_state);
+        } catch {
+          const failureDecision = resolveFailurePolicy({
+            trigger: kernelEntry.entry_mode === 'scheduler_only'
+              ? (triggerClass === 'heartbeat' ? 'heartbeat_tick' : 'cron')
+              : 'fact_sync',
+            failure_node: 'TIME_SYNC_FAILED',
+          });
+          nextKernelEntry = {
+            ...nextKernelEntry,
+            failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision),
+          };
+        }
+      }
+
+      return {
+        trace_id: randomUUID(),
+        decision: 'suppress',
+        actions: [],
+        metrics: {
+          timestamp: enrichedEvent.timestamp,
+          trigger: enrichedEvent.trigger,
+          duration_ms: 0,
+          system1_ms: 0,
+          system2_ms: 0,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: [],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: makeNeutralImpulse(),
+        emotion: emotionSnapshot,
+        system1: makeInternalOnlySystem1Output(),
+        kernel_entry: nextKernelEntry,
+      };
+    }
 
     // 9. Run the pipeline
     const pipelineStart = Date.now();

@@ -837,6 +837,31 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persistedState?.identity.session_id).toBe('session-creator');
   });
 
+  it('routes heartbeat through scheduler-only handling without invoking the conversational pipeline', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'heartbeat',
+        content: 'tick',
+        timestamp: '2026-03-10T10:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry?.accepted).toBe(true);
+    expect(result.kernel_entry?.entry_mode).toBe('scheduler_only');
+  });
+
   it('uses the prepared workspace domain profile when the caller omits one', async () => {
     preparedCardProfile.domainProfile = 'creator_adult';
     const engine = new ClawtiEngine(makeConfig());

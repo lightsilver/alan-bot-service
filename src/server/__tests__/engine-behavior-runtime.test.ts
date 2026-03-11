@@ -1103,7 +1103,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
-  it('records entry-guard audit metadata for unsupported triggers on engine.run', async () => {
+  it('routes heartbeat through scheduler-only kernel handling without invoking the conversational pipeline', async () => {
     workspacePath = createTempWorkspace('alan-engine-entry-guard-');
     writeFile('IDENTITY.md', '# Test Character');
     writeFile('SOUL.md', '# Soul');
@@ -1114,16 +1114,106 @@ describe('AlanEngine behavior runtime wiring', () => {
     }, null, 2));
 
     const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
     const result = await engine.run({
       trigger: 'heartbeat',
       content: 'tick',
       timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
     });
 
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
     expect(result.kernel_entry).toEqual(expect.objectContaining({
-      accepted: false,
-      entry_mode: 'reject',
-      reject_reasons: ['unsupported_trigger'],
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
+
+    engine.destroy();
+  });
+
+  it('routes cron through scheduler-only kernel handling without invoking the conversational pipeline', async () => {
+    workspacePath = createTempWorkspace('alan-engine-cron-entry-guard-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'cron',
+      content: 'daily maintenance',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
+
+    engine.destroy();
+  });
+
+  it('routes fact_sync through state-only kernel handling without invoking the conversational pipeline', async () => {
+    workspacePath = createTempWorkspace('alan-engine-fact-sync-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'fact_sync',
+      content: 'sync memory pointers',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
       domain_policy: expect.objectContaining({
         domain_profile: 'companion_safe',
         boundary_blocked: false,

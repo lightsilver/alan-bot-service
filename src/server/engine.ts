@@ -65,6 +65,7 @@ import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limi
 import { recordLimitedRetellingHookConsumption } from './behavior-kernel-limited-retelling-hook-flow.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../behavior/domain-policy/index.js';
 import { resolveFailurePolicy } from '../behavior/failure-policy/index.js';
+import { runTimeSync } from '../behavior/time-sync/index.js';
 import {
   buildKernelDeliveryAudit,
   buildKernelFailurePolicyAudit,
@@ -83,6 +84,21 @@ function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' |
 function mergeFailureAudit(validationErrors: string[], auditReason: string | null): string[] {
   if (!auditReason) return validationErrors;
   return [...new Set([...validationErrors, auditReason])];
+}
+
+function makeInternalOnlySystem1Output(): import('../types/index.js').System1Output {
+  return {
+    event_classification: { type: 'system_event', importance: 0.3 },
+    emotional_interpretation: {},
+    cognitive_projection: '',
+    wi_expansion: [],
+    impulse_narrative: '',
+    memory_consolidation: { should_save: false, summary: '' },
+  };
+}
+
+function resultLikeSchedulerOrStateOnly(mode: string): mode is 'scheduler_only' | 'state_only' {
+  return mode === 'scheduler_only' || mode === 'state_only';
 }
 
 function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
@@ -691,6 +707,72 @@ export class AlanEngine {
     const prevLastInteraction = this.emotionStore
       .read(this.config.workspace_path)
       ?.last_interaction ?? null;
+
+    if (
+      resultLikeSchedulerOrStateOnly(kernelEntry.entry_mode)
+    ) {
+      const triggerClass = enrichedEvent.trigger;
+      const emotionSnapshot = this.emotionStore.read(this.config.workspace_path) ?? {
+        current: makeEmotionState(0.5),
+        baseline: makeEmotionState(0.5),
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: enrichedEvent.timestamp,
+        session_start: enrichedEvent.timestamp,
+      };
+      let nextKernelEntry = {
+        ...kernelEntry,
+        trigger_class: triggerClass,
+        delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+        ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
+        failure_policy: null,
+      };
+      try {
+        const state = await this.behaviorRuntimeStore.getOrCreateState({
+          tenant_id: this.config.agent_id,
+          character_id: this.getBehaviorCharacterId(),
+          user_id: goalUserId,
+          session_id: sessionIdForKernel,
+          domain_profile: domainProfileForKernel,
+        });
+        const synced = runTimeSync(state, { now: enrichedEvent.timestamp });
+        await this.behaviorRuntimeStore.saveState(synced.next_state);
+      } catch {
+        const failureDecision = resolveFailurePolicy({
+          trigger: kernelEntry.entry_mode === 'scheduler_only'
+            ? (triggerClass === 'heartbeat' ? 'heartbeat_tick' : 'cron')
+            : 'fact_sync',
+          failure_node: 'TIME_SYNC_FAILED',
+        });
+        nextKernelEntry = {
+          ...nextKernelEntry,
+          failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision),
+        };
+      }
+
+      const result: ActionList = {
+        trace_id: randomUUID(),
+        decision: 'suppress',
+        actions: [],
+        metrics: {
+          timestamp: enrichedEvent.timestamp,
+          trigger: enrichedEvent.trigger,
+          duration_ms: 0,
+          system1_ms: 0,
+          system2_ms: 0,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: [],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: this.makeNeutralImpulse(),
+        emotion: emotionSnapshot,
+        system1: makeInternalOnlySystem1Output(),
+        kernel_entry: nextKernelEntry,
+      };
+      return result;
+    }
 
     // Auto-close matched open commitment when user explicitly confirms completion.
     if (enrichedEvent.trigger === 'user_message') {

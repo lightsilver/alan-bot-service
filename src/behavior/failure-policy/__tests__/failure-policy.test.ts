@@ -193,4 +193,24 @@ describe('failure policy router', () => {
     expect(reactive.allow_safe_template_fallback).toBe(true);
     expect(proactive.allow_safe_template_fallback).toBe(false);
   });
+
+  it('routes internal scheduler and state-only triggers to the expected non-user-facing strategies', () => {
+    const heartbeat = resolveFailurePolicy({
+      trigger: 'heartbeat_tick',
+      failure_node: 'PRECHECK_FAILED',
+    });
+    const cron = resolveFailurePolicy({
+      trigger: 'cron',
+      failure_node: 'PRECHECK_FAILED',
+    });
+    const factSync = resolveFailurePolicy({
+      trigger: 'fact_sync',
+      failure_node: 'TIME_SYNC_FAILED',
+    });
+
+    expect(heartbeat.strategy).toBe('SILENT_DROP');
+    expect(cron.strategy).toBe('SILENT_DROP');
+    expect(factSync.strategy).toBe('DROP_AND_AUDIT');
+    expect(factSync.audit_reason).toContain('fact_sync:TIME_SYNC_FAILED');
+  });
 });

@@ -27,7 +27,7 @@ export type {
 
 export type BehaviorKernelEntryMode = 'off' | 'canary' | 'primary';
 export type BehaviorPublicLifeSideEffectsMode = 'inherit' | 'off' | 'on';
-export type BehaviorKernelEntryDecisionMode = 'full' | 'limited' | 'reject';
+export type BehaviorKernelEntryDecisionMode = 'full' | 'limited' | 'scheduler_only' | 'state_only' | 'reject';
 export type BehaviorKernelEntryRejectReason =
   | 'mode_disabled'
   | 'unsupported_trigger'
@@ -97,7 +97,7 @@ export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
-  trigger_class?: 'user_message' | 'direct_message' | 'proactive_authorized';
+  trigger_class?: 'user_message' | 'direct_message' | 'proactive_authorized' | 'heartbeat' | 'cron' | 'fact_sync';
   s1_audit?: {
     degraded: boolean;
     interaction_read: string;
@@ -185,6 +185,56 @@ export function decideBehaviorKernelEntry(input: {
       entry_mode: 'reject',
       reject_reasons: ['mode_disabled'],
       domain_policy: input.domain_policy,
+    };
+  }
+
+  if (input.trigger === 'heartbeat' || input.trigger === 'cron') {
+    if (!input.runtime_state_available || !input.state_integrity_safe) {
+      return {
+        accepted: false,
+        entry_mode: 'reject',
+        reject_reasons: ['runtime_state_unavailable'],
+        domain_policy: input.domain_policy,
+      };
+    }
+    return {
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
+      domain_policy: input.domain_policy,
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    };
+  }
+
+  if (input.trigger === 'fact_sync') {
+    if (!input.runtime_state_available || !input.state_integrity_safe) {
+      return {
+        accepted: false,
+        entry_mode: 'reject',
+        reject_reasons: ['runtime_state_unavailable'],
+        domain_policy: input.domain_policy,
+      };
+    }
+    return {
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      domain_policy: input.domain_policy,
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
     };
   }
 
