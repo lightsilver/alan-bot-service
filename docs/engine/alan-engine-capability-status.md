@@ -63,6 +63,31 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Fail-closed fallback
   - Trace/audit visibility
   - Engine/trace propagation for both `SEMANTIC_RISK_BLOCKED` and `CONTENT_FRAME_MISMATCH`
+- **Field Ownership / Runtime Invariants**
+  - Limited-path protected field ownership is now enforced with runtime assertions.
+  - Cross-boundary mutations for protected temporal, await, and relationship fields now fail fast.
+  - Delivery commit, proactive Time Sync, reactive ingestion, and event settlement now all run through ownership/invariant checks.
+- **Planner Optional Blocks Hardening**
+  - `outing_offer_blueprint` remains execution-compatible with the existing public-life flow and is now gated by turn-conditioned low-boundary semantics instead of only a static domain/goal gate.
+  - `retelling_hook_consumed` is now invariant-safe: it only becomes true when a real unconsumed hook exists and the selected act actually uses it.
+  - `cognitive_modifier_proposals` now exists as planner-output shape on all current V1 acts and defaults to `[]` pending any future materializer.
+  - Existing `turn_goals` influence on planner optional blocks is now explicitly covered by tests.
+- **Failure-Policy Hardening**
+  - `resolveFailurePolicy()` is now the canonical limited-path router for trigger-dependent fallback/drop/error semantics.
+  - Proactive planner/S2/delivery failures now resolve to explicit `DROP_AND_AUDIT` behavior with audit reasons.
+  - Reactive S2 failure handling now distinguishes transport failure from constraint failure and exposes safe-template fallback permission explicitly.
+  - Degraded-but-usable S1 continuation now has an explicit policy branch rather than only implicit runtime behavior.
+- **Observability Audit Completeness**
+  - `kernel_entry` now carries compact execution-summary audit blocks for:
+    - trigger class
+    - compact S1 audit
+    - failure-policy decision
+    - delivery outcome
+    - ownership assertion status
+  - These audit blocks are now populated on success, fallback, proactive drop, and persisted trace / PG observability paths.
+- **S2 Dynamic Input Completeness**
+  - Limited S2 prompt assembly now includes explicit identity/domain context, interpretation context, highlighted planner sub-blocks, domain constraint summary, target content frame, and optional-block status.
+  - All 11 current V1 acts now receive explicit content-frame input reinforcement in prompt assembly rather than relying only on raw planner JSON plus post-generation validation.
 
 ### In Progress
 - **Limited Private-Chat Path**
@@ -116,12 +141,18 @@ The following are already on the engine mainline and should **not** be reimpleme
 - Semantic risk gate for passthrough replies
 - Fail-closed fallback behavior
 - Limited-path audit fields in `kernel_entry`
+- Runtime ownership assertions for protected limited-path state transitions
+- Trigger-dependent failure-policy routing for reactive fallback and proactive drop/audit semantics
+- Complete compact `kernel_entry` execution audit blocks for limited-path success, fallback, and drop paths
 
 ### Planner Decision Infrastructure
 - Explicit ordered rule table: `ACT_TYPE_RULES`
 - Single-source rule resolver: `resolveActRule()`
 - Builder dispatch map: `ACT_PLAN_BUILDERS`
 - Builder coverage test contract
+- Planner optional-block shape for `cognitive_modifier_proposals`
+- Turn-conditioned `outing_offer_blueprint` gating
+- Retelling-hook consumption invariants on planner output
 
 ### Implemented Limited-Path Behavior Differentiation
 Current limited path can already distinguish and audit:
@@ -250,7 +281,8 @@ These items are actively being developed on the mainline. Other branches should 
   - `BR-008` creator-adult proactive blocked without consent
   - `BR-009` therapeutic-domain protest normalization
   - `BR-010` await hard-limit collapse
-  - content-frame matrix pass/fail coverage for all 11 current V1 acts
+- content-frame matrix pass/fail coverage for all 11 current V1 acts
+- all 11 current V1 acts now also receive explicit content-frame declaration and richer structured behavioral context in limited S2 prompt assembly
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
@@ -289,6 +321,8 @@ These items are actively being developed on the mainline. Other branches should 
 - continued extraction of limited orchestration from `engine.ts`
 - language parity improvements for non-English candidate variants where needed
 - further decision enrichment of newer soft acts before adding more broad coverage where appropriate
+- fuller replay/state-injection/override debug surfaces beyond the current compact audit completeness
+- broader optional-block execution beyond the current limited-path text-first contract
 
 ### Out Of Scope For Now
 - changing engine architecture to preserve old frontend habits
