@@ -22,7 +22,7 @@ type JsonValue =
 type Snapshot = {
   historyCount: number;
   containsDrillMessage: boolean;
-  containsCannedReply: boolean;
+  containsAssistantReply: boolean;
   latestSessionId: string | null;
   latestMessageCount: number | null;
   emotionPresent: boolean;
@@ -174,7 +174,11 @@ async function apiRequest<T extends JsonValue>(input: {
   return payload as T;
 }
 
-async function captureSnapshot(baseUrl: string, serviceKey: string): Promise<Snapshot> {
+async function captureSnapshotForReply(
+  baseUrl: string,
+  serviceKey: string,
+  expectedAssistantReply: string,
+): Promise<Snapshot> {
   const query = {
     product: 'soulvai2',
     character_id: regressionCharacterId,
@@ -248,7 +252,7 @@ async function captureSnapshot(baseUrl: string, serviceKey: string): Promise<Sna
   return {
     historyCount: messages.length,
     containsDrillMessage: messages.some((item) => item.content === drillMessage),
-    containsCannedReply: messages.some((item) => item.content === cannedReply),
+    containsAssistantReply: messages.some((item) => item.content === expectedAssistantReply),
     latestSessionId: session?.session_id ?? null,
     latestMessageCount: session?.message_count ?? null,
     emotionPresent: !!state.data.emotion?.current,
@@ -267,7 +271,7 @@ async function captureSnapshot(baseUrl: string, serviceKey: string): Promise<Sna
 
 function compareSnapshots(before: Snapshot, after: Snapshot): void {
   assert(after.containsDrillMessage, 'chat history lost drill user message after restart');
-  assert(after.containsCannedReply, 'chat history lost canned assistant reply after restart');
+  assert(after.containsAssistantReply, 'chat history lost assistant reply after restart');
   assert(after.historyCount >= before.historyCount, 'chat history count regressed after restart');
   assert(after.emotionPresent, 'emotion snapshot missing after restart');
   assert(after.latestSessionId === before.latestSessionId, 'latest session id changed after restart');
@@ -397,7 +401,7 @@ async function writeReplyMode(
 
 async function runDrill(): Promise<void> {
   assert(fs.existsSync(envFile), `.env.local not found at ${envFile}`);
-  const fileEnv = loadEnvFile(envFile);
+  const fileEnv = loadSimpleEnvFile(envFile);
   const serviceKey =
     fileEnv.ALAN_SERVICE_KEY
     || fileEnv.CLAWTI_SERVICE_KEY
@@ -440,7 +444,7 @@ async function runDrill(): Promise<void> {
       canned_text: cannedReply,
     });
 
-    await apiRequest<{ reply: string }>({
+    const chatResponse = await apiRequest<{ reply: string }>({
       baseUrl,
       serviceKey,
       path: '/soulvai2/chat',
@@ -451,6 +455,11 @@ async function runDrill(): Promise<void> {
         user_id: regressionUserId,
       },
     });
+    const expectedAssistantReply = chatResponse.reply;
+    assert(
+      typeof expectedAssistantReply === 'string' && expectedAssistantReply.trim().length > 0,
+      'chat response did not return a persisted assistant reply',
+    );
 
     const simulate = await apiRequest<{
       ok: boolean;
@@ -517,7 +526,7 @@ async function runDrill(): Promise<void> {
       'seeded runtime state did not persist before restart',
     );
 
-    const before = await captureSnapshot(baseUrl, serviceKey);
+    const before = await captureSnapshotForReply(baseUrl, serviceKey, expectedAssistantReply);
 
     await stopServer(serverA.child);
     deleteDirIfExists(drillWorkspaceRoot);
@@ -525,7 +534,7 @@ async function runDrill(): Promise<void> {
     serverB = startServer(drillEnv);
     await waitForHealth(baseUrl);
 
-    const after = await captureSnapshot(baseUrl, serviceKey);
+    const after = await captureSnapshotForReply(baseUrl, serviceKey, expectedAssistantReply);
     compareSnapshots(before, after);
 
     const runtimeAfterRestart = await backupRuntimeState(workspaceKey);

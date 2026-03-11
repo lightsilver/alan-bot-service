@@ -155,9 +155,11 @@ describe('AlanEngine behavior runtime wiring', () => {
       s1_output: makeInterpretation(),
     });
 
-    expect(result.public_life.created_offer).toBe(true);
-    expect(result.public_life.created_dispatch).toBe(true);
-    expect(result.public_life.created_retelling_hook).toBe(true);
+    expect(result.public_life).toEqual({
+      created_offer: true,
+      created_dispatch: true,
+      created_retelling_hook: true,
+    });
     expect(result.retelling.consumed_pending_hook).toBe(false);
 
     const profile = await engine.getPublicProfile({ user_id: 'user-a' });
@@ -239,6 +241,78 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(plaza.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
 
     engineB.destroy();
+  });
+
+  it('resolves an active await contract before processing public-life bridge input', async () => {
+    workspacePath = createTempWorkspace('alan-engine-public-life-await-contract-');
+    writeFile('IDENTITY.md', '# Creator Twin');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Ella',
+      system_prompt: 'creator twin',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+      } as any),
+    });
+
+    const state = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.await_contract = {
+      status: 'active',
+      target: 'user',
+      kind: 'emotional_bid',
+      urgency: 3,
+      response_weight: 0.7,
+      temporal_bounds: {
+        created_at: '2026-03-07T10:00:00.000Z',
+        soft_expires_at: '2026-03-07T12:00:00.000Z',
+        hard_expires_at: '2026-03-07T14:00:00.000Z',
+        sleep_pause_enabled: false,
+      },
+      breach_penalty: {
+        rupture_weight: 'medium',
+        safety_weight: 'medium',
+      },
+    };
+    state.temporal_context.awaiting_reply_from = 'user';
+    await engine.behaviorRuntimeStore.saveState(state);
+
+    const result = await engine.runBehaviorPublicLifeBridge({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+      event: {
+        type: 'user_message',
+        content: '我们去哪里转转？',
+        timestamp: '2026-03-08T12:00:00.000Z',
+      },
+      s1_output: makeInterpretation(),
+    });
+
+    expect(result.public_life).toEqual({
+      created_offer: false,
+      created_dispatch: false,
+      created_retelling_hook: false,
+    });
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    expect(after.await_contract.status).toBe('resolved');
+    expect(after.temporal_context.awaiting_reply_from).toBe('none');
+
+    engine.destroy();
   });
 
 

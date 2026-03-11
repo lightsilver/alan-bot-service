@@ -1821,6 +1821,7 @@ export class AlanBotEngine {
 
   async getReplyTestMode(input: {
     workspace_key: string;
+    user_id?: string;
   }): Promise<ReturnType<typeof buildReplyModePayload>> {
     const faults = await this.getFaultInjectionState(input);
     return buildReplyModePayload(faults);
@@ -1828,15 +1829,20 @@ export class AlanBotEngine {
 
   async setReplyTestMode(input: {
     workspace_key: string;
+    user_id?: string;
     mode: ReplyTestMode;
     canned_text?: string;
   }): Promise<ReturnType<typeof buildReplyModePayload>> {
-    return this.workspaceQueue.run(input.workspace_key, async () => {
-      const store = await this.loadFaultStore(input.workspace_key);
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
+      input.workspace_key,
+      input.user_id,
+    );
+    return this.workspaceQueue.run(stateScopeKey, async () => {
+      const store = await this.loadFaultStore(input.workspace_key, input.user_id);
       const faults = await store.replace(
         buildReplyModeFaultState(input.mode, input.canned_text),
       );
-      this.setFaultCache(input.workspace_key, faults);
+      this.setFaultCache(stateScopeKey, faults);
       return buildReplyModePayload(faults);
     });
   }

@@ -116,11 +116,11 @@ describe('processIncomingEvent', () => {
       },
     });
 
-    expect(result.next_state.await_contract.status).toBe('resolved');
-    expect(result.debug.mechanical.await_contract_resolved).toBe(true);
+    expect(result.next_state.await_contract.status).toBe('active');
+    expect(result.debug.mechanical.await_contract_resolved).toBe(false);
     expect(result.next_state.temporal_context.last_user_message_at).toBe(state.temporal_context.last_user_message_at);
     expect(result.next_state.temporal_context.turn_count).toBe(state.temporal_context.turn_count);
-    expect(result.next_state.temporal_context.awaiting_reply_from).toBe('none');
+    expect(result.next_state.temporal_context.awaiting_reply_from).toBe('user');
     expect(result.next_state.relationship_profile.rupture_load).toBeLessThan(28);
     expect(result.next_state.relationship_profile.safety_score).toBeGreaterThan(58);
   });

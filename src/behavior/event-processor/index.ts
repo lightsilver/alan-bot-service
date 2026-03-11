@@ -1,4 +1,3 @@
-import { resolveAwaitContractInState } from '../await-contract/manager.js';
 import type { RuntimeState } from '../state/types.js';
 
 export interface EventInterpretationOutput {
@@ -71,13 +70,6 @@ export function processIncomingEvent(input: {
   };
 } {
   let next: RuntimeState = structuredClone(input.state);
-  let resolved = false;
-
-  if (next.await_contract.status === 'active' && next.await_contract.target === 'user') {
-    const settled = resolveAwaitContractInState(next);
-    next = settled.next_state;
-    resolved = settled.resolved;
-  }
 
   const rel = input.s1Output.relationship_delta_hint;
   next.relationship_profile.trust_score = clamp(
@@ -125,7 +117,7 @@ export function processIncomingEvent(input: {
     next_state: next,
     debug: {
       mechanical: {
-        await_contract_resolved: resolved,
+        await_contract_resolved: false,
       },
     },
   };

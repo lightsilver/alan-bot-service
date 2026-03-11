@@ -1156,6 +1156,7 @@ export function apiV1Routes(
         const limit = parseLimit(c.req.query('limit') ?? undefined, 50, 100);
         const messages = await pgEngines.clawti!.listProactiveMessages({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
           unread_only: unreadOnly,
           limit,
         });
@@ -1188,6 +1189,7 @@ export function apiV1Routes(
       try {
         const status = await pgEngines.clawti!.getProactiveStatus({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
         });
         return c.json({ ok: true, data: status });
       } catch (err) {
@@ -1267,6 +1269,7 @@ export function apiV1Routes(
       try {
         const ok = await pgEngines.clawti!.markProactiveMessageRead({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
           id: c.req.param('id'),
         });
         if (!ok) {
@@ -1302,6 +1305,7 @@ export function apiV1Routes(
       try {
         const ok = await pgEngines.clawti!.muteProactiveMessage({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
           id: c.req.param('id'),
         });
         if (!ok) {
@@ -1340,6 +1344,7 @@ export function apiV1Routes(
       try {
         const msg = await pgEngines.clawti!.enqueueProactiveMessage({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: resolvedUserId ?? clawtiScope.userId,
           message: {
             characterId: body.characterId ?? clawtiScope.characterId,
             content: body.content,
@@ -1978,6 +1983,7 @@ export function apiV1Routes(
       try {
         const payload = await pgEngines.clawti!.getReplyTestMode({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
         });
         return c.json({ ok: true, data: payload });
       } catch (err) {
@@ -2033,6 +2039,7 @@ export function apiV1Routes(
             )
           : await pgEngines.clawti!.setReplyTestMode({
               workspace_key: clawtiScope.workspaceKey,
+              user_id: clawtiScope.userId,
               mode: body.mode,
               canned_text: body.canned_text,
             });

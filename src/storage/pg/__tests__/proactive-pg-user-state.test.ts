@@ -12,8 +12,11 @@ vi.mock('../clawti-pool.js', () => ({
 import {
   enqueueClawtiProactiveMessage,
   getClawtiProactivePolicy,
+  getClawtiProactiveStatus,
   getClawtiProactiveRuntimeState,
   listClawtiProactiveMessages,
+  markClawtiProactiveRead,
+  muteClawtiProactiveMessage,
   setClawtiProactiveTyping,
 } from '../proactive-pg.js';
 
@@ -167,5 +170,71 @@ describe('proactive-pg user state', () => {
 
     expect(forUserA.map((row) => row.id)).toEqual(['msg-a']);
     expect(forUserB.map((row) => row.id)).toEqual(['msg-b']);
+  });
+
+  it('fails fast when proactive message reads omit user scope', async () => {
+    await expect(listClawtiProactiveMessages({
+      workspace_key: 'ws-1',
+    })).rejects.toThrow(/user_id/i);
+
+    await expect(getClawtiProactiveStatus({
+      workspace_key: 'ws-1',
+    })).rejects.toThrow(/user_id/i);
+
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('alan_proactive_messages'),
+      ),
+    ).toBe(false);
+  });
+
+  it('fails fast when proactive message writes omit user scope', async () => {
+    await expect(enqueueClawtiProactiveMessage({
+      workspace_key: 'ws-1',
+      message: {
+        characterId: 'char-1',
+        content: 'hello there',
+      },
+    })).rejects.toThrow(/user_id/i);
+
+    await expect(markClawtiProactiveRead({
+      workspace_key: 'ws-1',
+      id: 'msg-a',
+    })).rejects.toThrow(/user_id/i);
+
+    await expect(muteClawtiProactiveMessage({
+      workspace_key: 'ws-1',
+      id: 'msg-a',
+    })).rejects.toThrow(/user_id/i);
+
+    await expect(setClawtiProactiveTyping({
+      workspace_key: 'ws-1',
+      typing: true,
+    })).rejects.toThrow(/user_id/i);
+
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('alan_proactive_messages')
+        || String(call[0]).includes('alan_proactive_runtime'),
+      ),
+    ).toBe(false);
+  });
+
+  it('does not recreate legacy shared proactive tables during scoped operations', async () => {
+    clawtiQueryMock.mockClear();
+
+    await listClawtiProactiveMessages({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      limit: 10,
+    });
+
+    const executedSql = clawtiQueryMock.mock.calls.map((call) => String(call[0]));
+    expect(executedSql.some((sql) =>
+      sql.includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_messages'),
+    )).toBe(false);
+    expect(executedSql.some((sql) =>
+      sql.includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_runtime'),
+    )).toBe(false);
   });
 });

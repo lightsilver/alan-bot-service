@@ -362,38 +362,20 @@ function buildSuppressionSummary(
   };
 }
 
+function requireScopedUserId(input: {
+  workspace_key: string;
+  user_id?: string;
+}): string {
+  const userId = normalizeOptionalUserId(input.user_id);
+  if (!userId) {
+    throw new Error(`user_id is required for proactive user-scoped storage in workspace ${input.workspace_key}`);
+  }
+  return userId;
+}
+
 export async function ensureClawtiProactiveTables(): Promise<void> {
   if (!ensureProactiveTablesPromise) {
     ensureProactiveTablesPromise = (async () => {
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_proactive_messages (
-          id TEXT PRIMARY KEY,
-          workspace_key TEXT NOT NULL,
-          character_id TEXT NOT NULL,
-          content TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          is_read BOOLEAN NOT NULL DEFAULT FALSE,
-          is_muted BOOLEAN NOT NULL DEFAULT FALSE,
-          trigger_reason TEXT,
-          trigger_type TEXT,
-          trigger_confidence DOUBLE PRECISION,
-          trigger_rank INTEGER,
-          trigger_metadata JSONB,
-          goal_context JSONB,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `);
-      await clawtiQuery(`
-        CREATE INDEX IF NOT EXISTS idx_alan_proactive_messages_workspace_created
-        ON clawti.alan_proactive_messages(workspace_key, created_at DESC)
-      `);
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_proactive_runtime (
-          workspace_key TEXT PRIMARY KEY,
-          state JSONB NOT NULL DEFAULT '{}'::jsonb,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `);
       await clawtiQuery(`
         CREATE TABLE IF NOT EXISTS clawti.alan_proactive_user_runtime (
           workspace_key TEXT NOT NULL,
@@ -459,32 +441,22 @@ export async function listClawtiProactiveMessages(input: {
   unread_only?: boolean;
   limit?: number;
 }): Promise<ProactiveMessage[]> {
+  const userId = requireScopedUserId(input);
   await ensureClawtiProactiveTables();
   const limit = Number.isFinite(input.limit) && (input.limit ?? 0) > 0
     ? Math.min(Math.trunc(input.limit!), 100)
     : 50;
   const unreadClause = input.unread_only ? 'AND is_read = FALSE' : '';
-  const userId = normalizeOptionalUserId(input.user_id);
   const rows = await clawtiQuery<Record<string, unknown>>(
-    userId
-      ? `SELECT *
-         FROM clawti.alan_proactive_user_messages
-         WHERE workspace_key = $1
-           AND user_id = $2
-           AND is_muted = FALSE
-           ${unreadClause}
-         ORDER BY created_at DESC
-         LIMIT $3`
-      : `SELECT *
-         FROM clawti.alan_proactive_messages
-         WHERE workspace_key = $1
-           AND is_muted = FALSE
-           ${unreadClause}
-         ORDER BY created_at DESC
-         LIMIT $2`,
-    userId
-      ? [input.workspace_key, userId, limit]
-      : [input.workspace_key, limit],
+    `SELECT *
+     FROM clawti.alan_proactive_user_messages
+     WHERE workspace_key = $1
+       AND user_id = $2
+       AND is_muted = FALSE
+       ${unreadClause}
+     ORDER BY created_at DESC
+     LIMIT $3`,
+    [input.workspace_key, userId, limit],
   );
   return rows.map(normalizeMessage);
 }
@@ -494,8 +466,8 @@ export async function enqueueClawtiProactiveMessage(input: {
   user_id?: string;
   message: Omit<ProactiveMessage, 'id' | 'createdAt' | 'isRead' | 'isMuted'>;
 }): Promise<ProactiveMessage> {
+  const userId = requireScopedUserId(input);
   await ensureClawtiProactiveTables();
-  const userId = normalizeOptionalUserId(input.user_id);
   const entry: ProactiveMessage = {
     id: randomUUID(),
     createdAt: new Date().toISOString(),
@@ -503,56 +475,30 @@ export async function enqueueClawtiProactiveMessage(input: {
     isMuted: false,
     ...input.message,
   };
-  if (userId) {
-    await clawtiQuery(
-      `INSERT INTO clawti.alan_proactive_user_messages (
-         id, workspace_key, user_id, character_id, content, created_at, is_read, is_muted,
-         trigger_reason, trigger_type, trigger_confidence, trigger_rank,
-         trigger_metadata, goal_context, updated_at
-       ) VALUES (
-         $1, $2, $3, $4, $5, $6, FALSE, FALSE,
-         $7, $8, $9, $10, $11::jsonb, $12::jsonb, NOW()
-       )`,
-      [
-        entry.id,
-        input.workspace_key,
-        userId,
-        entry.characterId,
-        entry.content,
-        entry.createdAt,
-        entry.triggerReason ?? null,
-        entry.triggerType ?? null,
-        entry.triggerConfidence ?? null,
-        entry.triggerRank ?? null,
-        JSON.stringify(entry.triggerMetadata ?? null),
-        JSON.stringify(entry.goalContext ?? null),
-      ],
-    );
-  } else {
-    await clawtiQuery(
-      `INSERT INTO clawti.alan_proactive_messages (
-         id, workspace_key, character_id, content, created_at, is_read, is_muted,
-         trigger_reason, trigger_type, trigger_confidence, trigger_rank,
-         trigger_metadata, goal_context, updated_at
-       ) VALUES (
-         $1, $2, $3, $4, $5, FALSE, FALSE,
-         $6, $7, $8, $9, $10::jsonb, $11::jsonb, NOW()
-       )`,
-      [
-        entry.id,
-        input.workspace_key,
-        entry.characterId,
-        entry.content,
-        entry.createdAt,
-        entry.triggerReason ?? null,
-        entry.triggerType ?? null,
-        entry.triggerConfidence ?? null,
-        entry.triggerRank ?? null,
-        JSON.stringify(entry.triggerMetadata ?? null),
-        JSON.stringify(entry.goalContext ?? null),
-      ],
-    );
-  }
+  await clawtiQuery(
+    `INSERT INTO clawti.alan_proactive_user_messages (
+       id, workspace_key, user_id, character_id, content, created_at, is_read, is_muted,
+       trigger_reason, trigger_type, trigger_confidence, trigger_rank,
+       trigger_metadata, goal_context, updated_at
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, FALSE, FALSE,
+       $7, $8, $9, $10, $11::jsonb, $12::jsonb, NOW()
+     )`,
+    [
+      entry.id,
+      input.workspace_key,
+      userId,
+      entry.characterId,
+      entry.content,
+      entry.createdAt,
+      entry.triggerReason ?? null,
+      entry.triggerType ?? null,
+      entry.triggerConfidence ?? null,
+      entry.triggerRank ?? null,
+      JSON.stringify(entry.triggerMetadata ?? null),
+      JSON.stringify(entry.goalContext ?? null),
+    ],
+  );
   return entry;
 }
 
@@ -561,21 +507,14 @@ export async function markClawtiProactiveRead(input: {
   user_id?: string;
   id: string;
 }): Promise<boolean> {
+  const userId = requireScopedUserId(input);
   await ensureClawtiProactiveTables();
-  const userId = normalizeOptionalUserId(input.user_id);
   const rows = await clawtiQuery<{ id: string }>(
-    userId
-      ? `UPDATE clawti.alan_proactive_user_messages
-         SET is_read = TRUE, updated_at = NOW()
-         WHERE workspace_key = $1 AND user_id = $2 AND id = $3
-         RETURNING id`
-      : `UPDATE clawti.alan_proactive_messages
-         SET is_read = TRUE, updated_at = NOW()
-         WHERE workspace_key = $1 AND id = $2
-         RETURNING id`,
-    userId
-      ? [input.workspace_key, userId, input.id]
-      : [input.workspace_key, input.id],
+    `UPDATE clawti.alan_proactive_user_messages
+     SET is_read = TRUE, updated_at = NOW()
+     WHERE workspace_key = $1 AND user_id = $2 AND id = $3
+     RETURNING id`,
+    [input.workspace_key, userId, input.id],
   );
   return rows.length > 0;
 }
@@ -585,21 +524,14 @@ export async function muteClawtiProactiveMessage(input: {
   user_id?: string;
   id: string;
 }): Promise<boolean> {
+  const userId = requireScopedUserId(input);
   await ensureClawtiProactiveTables();
-  const userId = normalizeOptionalUserId(input.user_id);
   const rows = await clawtiQuery<{ id: string }>(
-    userId
-      ? `UPDATE clawti.alan_proactive_user_messages
-         SET is_muted = TRUE, updated_at = NOW()
-         WHERE workspace_key = $1 AND user_id = $2 AND id = $3
-         RETURNING id`
-      : `UPDATE clawti.alan_proactive_messages
-         SET is_muted = TRUE, updated_at = NOW()
-         WHERE workspace_key = $1 AND id = $2
-         RETURNING id`,
-    userId
-      ? [input.workspace_key, userId, input.id]
-      : [input.workspace_key, input.id],
+    `UPDATE clawti.alan_proactive_user_messages
+     SET is_muted = TRUE, updated_at = NOW()
+     WHERE workspace_key = $1 AND user_id = $2 AND id = $3
+     RETURNING id`,
+    [input.workspace_key, userId, input.id],
   );
   return rows.length > 0;
 }
@@ -609,41 +541,30 @@ export async function setClawtiProactiveTyping(input: {
   user_id?: string;
   typing: boolean;
 }): Promise<void> {
-  const userId = normalizeOptionalUserId(input.user_id);
-  const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId ?? undefined);
+  const userId = requireScopedUserId(input);
+  const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId);
   state.is_typing = input.typing;
-  if (userId) {
-    await clawtiQuery(
-      `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
-       VALUES ($1, $2, $3::jsonb, NOW())
-       ON CONFLICT (workspace_key, user_id)
-       DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-      [input.workspace_key, userId, JSON.stringify(state)],
-    );
-  } else {
-    await clawtiQuery(
-      `INSERT INTO clawti.alan_proactive_runtime (workspace_key, state, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (workspace_key)
-       DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-      [input.workspace_key, JSON.stringify(state)],
-    );
-  }
+  await clawtiQuery(
+    `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (workspace_key, user_id)
+     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
+    [input.workspace_key, userId, JSON.stringify(state)],
+  );
 }
 
 export async function getClawtiProactiveRuntimeState(
   workspaceKey: string,
   userId?: string,
 ): Promise<ProactiveRuntimeState> {
+  const scopedUserId = requireScopedUserId({
+    workspace_key: workspaceKey,
+    user_id: userId,
+  });
   await ensureClawtiProactiveTables();
-  const normalizedUserId = normalizeOptionalUserId(userId);
   const row = await clawtiQueryOne<{ state: unknown }>(
-    normalizedUserId
-      ? 'SELECT state FROM clawti.alan_proactive_user_runtime WHERE workspace_key = $1 AND user_id = $2'
-      : 'SELECT state FROM clawti.alan_proactive_runtime WHERE workspace_key = $1',
-    normalizedUserId
-      ? [workspaceKey, normalizedUserId]
-      : [workspaceKey],
+    'SELECT state FROM clawti.alan_proactive_user_runtime WHERE workspace_key = $1 AND user_id = $2',
+    [workspaceKey, scopedUserId],
   );
   return normalizeRuntimeState(row?.state);
 }
@@ -654,55 +575,38 @@ export async function setClawtiProactiveLastTriggerAt(input: {
   trigger_type: ActiveProactiveTriggerType;
   timestamp: string;
 }): Promise<void> {
-  const userId = normalizeOptionalUserId(input.user_id);
-  const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId ?? undefined);
+  const userId = requireScopedUserId(input);
+  const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId);
   state.last_trigger_at = {
     ...(state.last_trigger_at ?? {}),
     [input.trigger_type]: input.timestamp,
   };
-  if (userId) {
-    await clawtiQuery(
-      `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
-       VALUES ($1, $2, $3::jsonb, NOW())
-       ON CONFLICT (workspace_key, user_id)
-       DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-      [input.workspace_key, userId, JSON.stringify(state)],
-    );
-  } else {
-    await clawtiQuery(
-      `INSERT INTO clawti.alan_proactive_runtime (workspace_key, state, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (workspace_key)
-       DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-      [input.workspace_key, JSON.stringify(state)],
-    );
-  }
+  await clawtiQuery(
+    `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (workspace_key, user_id)
+     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
+    [input.workspace_key, userId, JSON.stringify(state)],
+  );
 }
 
 export async function getClawtiProactiveStatus(input: {
   workspace_key: string;
   user_id?: string;
 }): Promise<ProactiveStatus> {
+  const userId = requireScopedUserId(input);
   await ensureClawtiProactiveTables();
-  const userId = normalizeOptionalUserId(input.user_id);
   const [state, row] = await Promise.all([
-    getClawtiProactiveRuntimeState(input.workspace_key, userId ?? undefined),
+    getClawtiProactiveRuntimeState(input.workspace_key, userId),
     clawtiQueryOne<{
       last_message_time: string | null;
       unread_count: string | number;
     }>(
-      userId
-        ? `SELECT MAX(created_at) AS last_message_time,
-                COUNT(*) FILTER (WHERE is_read = FALSE AND is_muted = FALSE)::int AS unread_count
-           FROM clawti.alan_proactive_user_messages
-           WHERE workspace_key = $1 AND user_id = $2`
-        : `SELECT MAX(created_at) AS last_message_time,
-                COUNT(*) FILTER (WHERE is_read = FALSE AND is_muted = FALSE)::int AS unread_count
-           FROM clawti.alan_proactive_messages
-           WHERE workspace_key = $1`,
-      userId
-        ? [input.workspace_key, userId]
-        : [input.workspace_key],
+      `SELECT MAX(created_at) AS last_message_time,
+              COUNT(*) FILTER (WHERE is_read = FALSE AND is_muted = FALSE)::int AS unread_count
+         FROM clawti.alan_proactive_user_messages
+         WHERE workspace_key = $1 AND user_id = $2`,
+      [input.workspace_key, userId],
     ),
   ]);
   return {

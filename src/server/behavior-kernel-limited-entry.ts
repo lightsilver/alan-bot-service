@@ -3,6 +3,7 @@ import type { PublicLifeStore } from '../public-life/store.js';
 import { mergeUserTurnBatch } from '../behavior/intake/turn-assembler.js';
 import { ingestMergedUserTurn } from '../behavior/intake/state-ingestion.js';
 import { processIncomingEvent, type EventInterpretationOutput } from '../behavior/event-processor/index.js';
+import { resolveAwaitContractInState } from '../behavior/await-contract/manager.js';
 import { isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, type ReplyBehaviorPlan } from '../behavior/planner/index.js';
 import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
 import type { DomainProfile, RuntimeState } from '../behavior/state/types.js';
@@ -60,17 +61,20 @@ export async function runBehaviorKernelLimitedEntry(input: {
   });
   assertOwnership(state, ingested.next_state, 'event_ingestion');
   assertInvariants(state, ingested.next_state, 'event_ingestion');
+  const awaitContractSettled = resolveAwaitContractInState(ingested.next_state);
+  assertOwnership(ingested.next_state, awaitContractSettled.next_state, 'await_contract_manager');
+  assertInvariants(ingested.next_state, awaitContractSettled.next_state, 'await_contract_manager');
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger: input.event.type,
     system1: input.system1,
   });
   const processed = processIncomingEvent({
-    state: ingested.next_state,
+    state: awaitContractSettled.next_state,
     event: input.event,
     s1Output: interpretation,
   });
-  assertOwnership(ingested.next_state, processed.next_state, 'event_processor');
-  assertInvariants(ingested.next_state, processed.next_state, 'event_processor');
+  assertOwnership(awaitContractSettled.next_state, processed.next_state, 'event_processor');
+  assertInvariants(awaitContractSettled.next_state, processed.next_state, 'event_processor');
 
   const settledState = structuredClone(processed.next_state);
   settledState.temporal_context.last_state_settled_at = input.event.timestamp;
