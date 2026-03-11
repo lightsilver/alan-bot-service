@@ -67,6 +67,38 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.plan.interaction_constraints.reply_length).not.toBe('long');
   });
 
+  it('accepts direct_message and returns a normal limited plan', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'direct_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:40:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(result.rule_id).toBe('soft_approach_low_pressure');
+  });
+
   it('routes a higher-significance soft approach into emotional_bid instead of low-pressure contact', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();

@@ -2520,6 +2520,69 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
+  it('routes direct_message through the local limited kernel path with the same audit surface as user_message', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-direct-message-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn().mockResolvedValue({
+      trace_id: 'trace-limited-direct-message',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:40:00.000Z',
+        trigger: 'direct_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:40:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'direct_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2, longing: 0.1, anxiety: 0, sadness: 0, anger: 0 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'You crossed my mind.',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'direct_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:40:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.entry_mode).toBe('limited');
+    expect(result.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
+    expect(result.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBeTruthy();
+    engine.destroy();
+  });
+
   it('surfaces task_confirmation through limited kernel-entry audit when the user confirms a concrete next step', async () => {
     workspacePath = createTempWorkspace('alan-engine-limited-task-confirmation-');
     writeFile('IDENTITY.md', '# Test Character');

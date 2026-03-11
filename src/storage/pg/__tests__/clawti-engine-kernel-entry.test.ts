@@ -849,6 +849,31 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persistedState?.identity.domain_profile).toBe('creator_adult');
   });
 
+  it('routes direct_message through the PG limited kernel path with the same audit surface as user_message', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'direct_message',
+        content: 'hello there',
+        timestamp: '2026-03-10T10:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-dm',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+    }));
+    expect(result.kernel_entry?.limited_reply_enforcement).toBeTruthy();
+  });
+
   it('isolates private emotion, memory, and fault scopes by workspace and user', async () => {
     const engine = new ClawtiEngine(makeConfig());
 

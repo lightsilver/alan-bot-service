@@ -579,6 +579,27 @@ describe('resolveActType', () => {
     expect(actType).toBe('emotional_bid');
   });
 
+  it('returns emotional_bid for soft_approach direct messages with stronger emotional presence than ordinary low-pressure contact', () => {
+    const actType = resolveActType({
+      state: makeBaseState(),
+      trigger: 'direct_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'emotionally present reach',
+          significance: 0.8,
+        },
+        signals: { warmth: 3, engagement: 4, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 4, arousal: 18, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 20, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('emotional_bid');
+  });
+
   it('returns reassurance_request for soft_approach user messages that lightly seek steadiness rather than only expressing emotion', () => {
     const actType = resolveActType({
       state: {
@@ -603,6 +624,27 @@ describe('resolveActType', () => {
         affect_delta_hint: { valence: 3, arousal: 16, tags: { anxiety: 24, trust: 10 } },
         relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
         behavior_hint: { stance: 'soft_approach', urgency: 22, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('reassurance_request');
+  });
+
+  it('returns reassurance_request for soft_approach direct messages that lightly seek steadiness', () => {
+    const actType = resolveActType({
+      state: makeBaseState(),
+      trigger: 'direct_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'quiet reassurance seeking',
+          significance: 0.8,
+        },
+        signals: { warmth: 1, engagement: 2, repair: 1, boundary: 1 },
+        affect_delta_hint: { valence: 2, arousal: 4, tags: { anxiety: 16 } },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
       },
     });
 
@@ -693,6 +735,27 @@ describe('resolveActType', () => {
         affect_delta_hint: { valence: 2, arousal: 8, tags: { curiosity: 20 } },
         relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
         behavior_hint: { stance: 'soft_approach', urgency: 16, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('open_question');
+  });
+
+  it('returns open_question for soft_approach direct messages with clear curiosity or follow-up intent', () => {
+    const actType = resolveActType({
+      state: makeBaseState(),
+      trigger: 'direct_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'curious follow-up question',
+          significance: 0.6,
+        },
+        signals: { warmth: 0, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: { curiosity: 12 } },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 15, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
       },
     });
 

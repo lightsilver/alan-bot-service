@@ -721,7 +721,7 @@ export class AlanEngine {
       result.kernel_entry?.accepted === true
       && result.kernel_entry.entry_mode === 'limited'
       && result.kernel_entry.capabilities?.state_update_allowed === true
-      && enrichedEvent.trigger === 'user_message'
+      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
     ) {
       limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore: this.behaviorRuntimeStore,
@@ -732,7 +732,7 @@ export class AlanEngine {
         session_id: sessionIdForKernel,
         domain_profile: domainProfileForKernel,
         event: {
-          type: 'user_message',
+          type: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
           content: enrichedEvent.content,
           timestamp: enrichedEvent.timestamp,
         },

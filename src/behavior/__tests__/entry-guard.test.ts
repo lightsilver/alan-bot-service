@@ -68,6 +68,34 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('admits direct_message in limited mode under canary when all hard guarantees pass', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
+      trigger: 'direct_message',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
   it('admits supported triggers in full mode when all hard guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'primary',

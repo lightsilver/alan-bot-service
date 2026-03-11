@@ -912,6 +912,10 @@ function hasRepairBidWindow(input: ActRuleInput): boolean {
   );
 }
 
+function isReactiveUserFacingTrigger(trigger: ActRuleInput['trigger']): boolean {
+  return trigger === 'user_message' || trigger === 'direct_message';
+}
+
 export function hasActBuilder(actType: ImplementedActType): boolean {
   return actType in ACT_PLAN_BUILDERS;
 }
@@ -979,7 +983,7 @@ export const ACT_TYPE_RULES = [
     id: 'protest_bid_signal',
     act_type: 'protest_bid' as const,
     summary: 'Prefer protest bid when the turn expresses bounded pushback without fully withdrawing or reaching to repair.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.signals.boundary >= 1
       && input.interpretation.signals.boundary <= 3
@@ -992,7 +996,7 @@ export const ACT_TYPE_RULES = [
     id: 'repair_bid_signal',
     act_type: 'repair_bid' as const,
     summary: 'Prefer repair bid when the turn is actively trying to mend or reconnect inside an existing repair window.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.signals.boundary <= 1
       && input.interpretation.relationship_delta_hint.safety >= 0
@@ -1004,7 +1008,7 @@ export const ACT_TYPE_RULES = [
     id: 'emotional_presence_bid',
     act_type: 'emotional_bid' as const,
     summary: 'Prefer emotional bid when the turn carries clear emotional presence without repair or withdrawal pressure.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.event_interpretation.significance >= 0.7
       && input.interpretation.signals.boundary <= 1
@@ -1024,7 +1028,7 @@ export const ACT_TYPE_RULES = [
     id: 'reassurance_seeking_signal',
     act_type: 'reassurance_request' as const,
     summary: 'Prefer reassurance request when the turn lightly seeks steadiness without repair or withdrawal pressure.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.event_interpretation.significance >= 0.7
       && input.interpretation.signals.boundary <= 2
@@ -1038,7 +1042,7 @@ export const ACT_TYPE_RULES = [
     id: 'task_confirmation_signal',
     act_type: 'task_confirmation' as const,
     summary: 'Prefer task confirmation when the turn clearly accepts a concrete next step without reopening the conversation.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.signals.boundary <= 1
       && input.interpretation.signals.repair <= 1
@@ -1051,7 +1055,7 @@ export const ACT_TYPE_RULES = [
     id: 'curious_open_question',
     act_type: 'open_question' as const,
     summary: 'Prefer open question when the turn carries a clear grounded follow-up curiosity rather than only soft contact.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.event_interpretation.significance >= 0.45
       && input.interpretation.signals.boundary <= 1
@@ -1065,7 +1069,7 @@ export const ACT_TYPE_RULES = [
     id: 'gentle_closure_signal',
     act_type: 'closure' as const,
     summary: 'Prefer closure when the turn is better handled as calm settling than continued contact.',
-    when: (input: ActRuleInput) => input.trigger === 'user_message'
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.event_interpretation.interaction_read === 'neutral_reply'
       && input.interpretation.event_interpretation.significance <= 0.3

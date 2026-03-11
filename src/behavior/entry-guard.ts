@@ -156,7 +156,7 @@ export function decideBehaviorKernelEntry(input: {
     };
   }
 
-  if (input.trigger !== 'user_message' && input.trigger !== 'proactive_authorized') {
+  if (input.trigger !== 'user_message' && input.trigger !== 'direct_message' && input.trigger !== 'proactive_authorized') {
     return {
       accepted: false,
       entry_mode: 'reject',
