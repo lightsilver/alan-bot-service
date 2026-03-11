@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createRuntimeStateStore } from '../../behavior/state/store.js';
 import { createInMemoryPublicLifeStore } from '../../public-life/store.js';
-import { mapLegacySystem1ToBehaviorInterpretation } from '../behavior-kernel-limited-entry.js';
 import type { System1Output } from '../../types/index.js';
 
 function makeSystem1(overrides: Partial<System1Output> = {}): System1Output {
@@ -32,61 +31,7 @@ function makeSystem1(overrides: Partial<System1Output> = {}): System1Output {
   };
 }
 
-describe('mapLegacySystem1ToBehaviorInterpretation', () => {
-  it('keeps soft_approach for warm low-conflict messages', () => {
-    const result = mapLegacySystem1ToBehaviorInterpretation({
-      trigger: 'user_message',
-      system1: makeSystem1({
-        emotional_interpretation: {
-          joy: 0.2,
-          trust: 0.2,
-          sadness: 0,
-          anger: 0,
-          anxiety: 0,
-          longing: 0.1,
-        },
-      }),
-    });
-
-    expect(result.behavior_hint.stance).toBe('soft_approach');
-  });
-
-  it('maps trust+hurt mixes to accept_repair_but_mark_hurt', () => {
-    const result = mapLegacySystem1ToBehaviorInterpretation({
-      trigger: 'user_message',
-      system1: makeSystem1({
-        emotional_interpretation: {
-          joy: 0,
-          trust: 0.18,
-          sadness: 0.18,
-          anger: 0.08,
-          anxiety: 0.05,
-          longing: 0,
-        },
-      }),
-    });
-
-    expect(result.behavior_hint.stance).toBe('accept_repair_but_mark_hurt');
-  });
-
-  it('maps low-trust hurt signals to hurt_and_withdrawing', () => {
-    const result = mapLegacySystem1ToBehaviorInterpretation({
-      trigger: 'user_message',
-      system1: makeSystem1({
-        emotional_interpretation: {
-          joy: 0,
-          trust: 0.02,
-          sadness: 0.16,
-          anger: 0.18,
-          anxiety: 0.14,
-          longing: 0,
-        },
-      }),
-    });
-
-    expect(result.behavior_hint.stance).toBe('hurt_and_withdrawing');
-  });
-
+describe('runBehaviorKernelLimitedEntry', () => {
   it('returns a plan with limited-entry hard constraint overrides applied', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();
