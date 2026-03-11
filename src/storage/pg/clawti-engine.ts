@@ -63,6 +63,10 @@ import { createPgPublicLifeStore } from './public-life-pg-store.js';
 import { buildControlPlaneDebugSummaryFromBootstrap } from '../../control-plane/debug.js';
 import { persistClawtiChatTurn } from './clawti-chat-persistence.js';
 import { ClawtiFaultInjectionPgStore } from './clawti-faults-pg.js';
+import {
+  appendCollectiveEvent,
+  loadCollectiveSnapshot,
+} from './collective-state-pg.js';
 import { WorkspaceSerialQueue } from './workspace-serial-queue.js';
 import {
   getClawtiTraceById,
@@ -982,6 +986,7 @@ export class AlanBotEngine {
         kernel_entry: kernelEntry,
       },
     };
+    const collectiveSnapshot = await loadCollectiveSnapshot(workspaceKey);
 
     // 6. Create Pipeline with PG stores (duck typing via `as any`)
     const pipeline = new Pipeline(
@@ -1221,6 +1226,25 @@ export class AlanBotEngine {
           }`,
         );
       }
+    }
+
+    if (
+      runContext.userId
+      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
+    ) {
+      await appendCollectiveEvent({
+        workspace_key: workspaceKey,
+        actor_user_id: runContext.userId,
+        event_type: 'chat_turn_summary',
+        visibility: 'workspace',
+        payload: {
+          collective_snapshot_version: collectiveSnapshot.version,
+          domain_profile: effectiveDomainProfile,
+          kernel_entry_mode: result.kernel_entry?.entry_mode ?? null,
+          goal_transition_reason: result.goal_runtime?.transition?.reason ?? null,
+          public_life_bridge_executed: Boolean(result.public_life_bridge),
+        },
+      });
     }
 
     if (result.trace_id) {
