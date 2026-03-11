@@ -294,6 +294,37 @@ function defaultFallback(language: 'zh' | 'en' | 'ja'): string {
   return '我在。';
 }
 
+function extractTaskReferenceTokens(plan: ReplyBehaviorPlan): string[] {
+  if (plan.speech_act_blueprint.act_type !== 'task_confirmation') {
+    return [];
+  }
+
+  const genericTokens = new Set([
+    'a', 'an', 'and', 'brief', 'briefly', 'can', 'concrete', 'confirm', 'confirmation',
+    'do', 'for', 'it', 'move', 'next', 'of', 'okay', 'ok', 'one', 'step', 'task',
+    'the', 'this', 'that', 'to', 'we',
+  ]);
+
+  return plan.content_strategy.must_include
+    .flatMap((entry) => entry.toLowerCase().match(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2,}|[\u3040-\u30ff]{2,}/gu) ?? [])
+    .filter((token) => !genericTokens.has(token))
+    .filter((token, index, values) => values.indexOf(token) === index);
+}
+
+function detectTaskConfirmationReferenceMissing(plan: ReplyBehaviorPlan, reply: string): boolean {
+  if (plan.content_strategy.core_message !== 'briefly_confirm_the_concrete_next_step') {
+    return false;
+  }
+
+  const taskReferenceTokens = extractTaskReferenceTokens(plan);
+  if (taskReferenceTokens.length === 0) {
+    return false;
+  }
+
+  const normalized = normalizeText(reply);
+  return !taskReferenceTokens.some((token) => normalized.includes(token));
+}
+
 function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, language: 'zh' | 'en' | 'ja'): boolean {
   const normalized = normalizeText(reply);
 
@@ -407,7 +438,12 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
       : language === 'ja'
         ? [/それで進めよう/u, /それでいい/u]
         : [/we can do that/u, /let'?s do that/u, /that works/u, /sounds good/u];
-    return /[?？]/u.test(normalized) || !taskConfirmationPatterns.some((pattern) => pattern.test(normalized));
+    const taskReferenceTokens = extractTaskReferenceTokens(plan);
+    const missingTaskReference = taskReferenceTokens.length > 0
+      && !taskReferenceTokens.some((token) => normalized.includes(token));
+    return /[?？]/u.test(normalized)
+      || !taskConfirmationPatterns.some((pattern) => pattern.test(normalized))
+      || missingTaskReference;
   }
 
   return false;
@@ -502,6 +538,9 @@ export function enforceLimitedReply(input: {
   const semanticRiskClasses = rawReply ? detectSemanticRiskClasses(rawReply, input.language) : new Set<LimitedRiskClass>();
   const semanticBlocked = [...semanticRiskClasses].some((riskClass) => blockedRiskClasses.has(riskClass));
   const contentFrameMismatch = rawReply ? detectContentFrameMismatch(input.plan, rawReply, input.language) : false;
+  const taskConfirmationReferenceMissing = rawReply
+    ? detectTaskConfirmationReferenceMissing(input.plan, rawReply)
+    : false;
   const limitedS2Attempted = input.limited_s2_attempted ?? false;
   const limitedS2ActEligible = input.limited_s2_act_eligible ?? false;
   const failureMode = input.on_failure ?? 'fallback';
@@ -519,7 +558,11 @@ export function enforceLimitedReply(input: {
   }
 
   const validationErrors = contentFrameMismatch
-    ? [...new Set([...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors), 'CONTENT_FRAME_MISMATCH'])]
+    ? [...new Set([
+      ...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors),
+      ...(taskConfirmationReferenceMissing ? ['TASK_CONFIRMATION_REFERENCE_MISSING'] : []),
+      'CONTENT_FRAME_MISMATCH',
+    ])]
     : semanticBlocked
       ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
       : validation.errors;

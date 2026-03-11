@@ -432,4 +432,56 @@ describe('runLimitedS2Execution', () => {
     expect(result.reply).toBeUndefined();
     expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
   });
+
+  it('rejects a low-pressure live S2 reply that drifts into emotional_bid framing', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'I wanted you to know that reached me.' }));
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('low_pressure_checkin'),
+      situation_summary: 'The user sent a small reconnection message.',
+      language: 'en',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.eligible).toBe(true);
+    expect(result.attempted).toBe(true);
+    expect(result.reply).toBeUndefined();
+    expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
+  });
+
+  it('rejects a task_confirmation live S2 reply that omits the concrete next step reference', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'Okay, we can do that.' }));
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: {
+        ...makePlan('task_confirmation'),
+        content_strategy: {
+          core_message: 'briefly_confirm_the_concrete_next_step',
+          emotional_tone: 'grounded_practical',
+          must_include: ['send the calendar invite tonight'],
+          must_avoid: ['opening a new topic'],
+        },
+      },
+      situation_summary: 'The user confirmed that the invite should go out tonight.',
+      language: 'en',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.eligible).toBe(true);
+    expect(result.attempted).toBe(true);
+    expect(result.reply).toBeUndefined();
+    expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
+  });
 });

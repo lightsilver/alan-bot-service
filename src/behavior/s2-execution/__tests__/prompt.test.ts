@@ -547,7 +547,9 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('Target Content Frame:');
     expect(prompt).toContain('"act_type":"repair_bid"');
     expect(prompt).toContain('"emotional_tone":"careful_repair"');
+    expect(prompt).toContain('You MUST produce output that clearly matches the repair content frame.');
     expect(prompt).toContain('You MUST NOT drift into a different act frame than the target content frame.');
+    expect(prompt).toContain('You MUST NOT produce content matching these alternative frames:');
     expect(prompt).toContain('Optional Execution Blocks:');
     expect(prompt).toContain('Outing Offer Blueprint:');
   });

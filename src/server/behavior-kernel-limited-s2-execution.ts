@@ -11,6 +11,7 @@ import type {
   OptionalExecutionContext,
   StructuredToolResultContext,
 } from '../behavior/s2-execution/tool-result-context.js';
+import { validateS2Output } from '../behavior/s2-execution/validator.js';
 import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
 const LIMITED_LIVE_S2_QUEUE = new S2Queue();
@@ -54,6 +55,7 @@ export interface RunLimitedS2ExecutionInput {
   state: RuntimeState;
   plan: ReplyBehaviorPlan;
   situation_summary: string;
+  language?: AlanConfig['character_language'];
   tool_result_context?: StructuredToolResultContext;
   optional_execution_context?: OptionalExecutionContext;
   retelling_context?: RetellingContextSummary | null;
@@ -127,6 +129,25 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
   try {
     const result = await (input.executePrompt ?? defaultExecutePrompt)(prompt, input.system2Config);
     if (!isUsableGeneratedReply(result.text)) {
+      return {
+        eligible: true,
+        attempted: true,
+        failure_reason: 'S2_CONSTRAINT_VIOLATION',
+      };
+    }
+    const plannerValidation = validateS2Output(input.plan, result.text, input.language);
+    const singleSurfaceValidation = plannerValidation.errors.length === 1
+      && plannerValidation.errors[0] === 'SPLIT_COUNT_MISMATCH'
+      ? validateS2Output({
+        ...input.plan,
+        speech_act_blueprint: {
+          ...input.plan.speech_act_blueprint,
+          delivery_style: 'single',
+        },
+      }, result.text, input.language)
+      : null;
+    const validation = singleSurfaceValidation?.ok ? singleSurfaceValidation : plannerValidation;
+    if (!validation.ok) {
       return {
         eligible: true,
         attempted: true,

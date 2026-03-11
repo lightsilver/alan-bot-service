@@ -126,4 +126,49 @@ describe('validateS2Output', () => {
     if (result.ok) throw new Error('expected validator to reject malformed output');
     expect(result.errors).toContain('MALFORMED_OUTPUT');
   });
+
+  it('rejects emotionally confessional replies when low_pressure_checkin needs a cleaner frame match', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'single',
+      },
+      content_strategy: {
+        core_message: 'gently_reach_out_without_pressure',
+        emotional_tone: 'shy_but_warm',
+        must_include: ['lightly express remembering the user'],
+        must_avoid: [],
+      },
+    });
+    const result = validateS2Output(plan, 'I wanted you to know that reached me.', 'en');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject emotional_bid drift');
+    expect(result.errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+  it('rejects task_confirmation replies that omit the concrete next step reference', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'task_confirmation',
+        delivery_style: 'single',
+      },
+      content_strategy: {
+        core_message: 'briefly_confirm_the_concrete_next_step',
+        emotional_tone: 'grounded_practical',
+        must_include: ['send the calendar invite tonight'],
+        must_avoid: [],
+      },
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        reply_length: 'micro',
+      },
+    });
+    const result = validateS2Output(plan, 'Okay, we can do that.', 'en');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject missing task reference');
+    expect(result.errors).toContain('CONTENT_FRAME_MISMATCH');
+    expect(result.errors).toContain('TASK_CONFIRMATION_REFERENCE_MISSING');
+  });
 });

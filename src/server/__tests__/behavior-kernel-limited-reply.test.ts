@@ -1745,6 +1745,51 @@ describe('enforceLimitedReply', () => {
     expect(result.validation_errors).toContain('QUESTION_BUDGET_EXCEEDED');
   });
 
+  it('records a task-specific content-frame error when task_confirmation omits the concrete next step reference', () => {
+    const result = enforceLimitedReply({
+      reply: 'Okay, we can do that.',
+      actions: [{ type: 'reply', content: 'Okay, we can do that.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'task_confirmation',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'briefly_confirm_the_concrete_next_step',
+          emotional_tone: 'grounded_practical',
+          must_include: ['send the calendar invite tonight'],
+          must_avoid: ['opening a new topic'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'task_confirmation',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('Okay, we can do that.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+    expect(result.validation_errors).toContain('TASK_CONFIRMATION_REFERENCE_MISSING');
+  });
+
   it('records fallback observability when the act is not eligible for live limited S2', () => {
     const result = enforceLimitedReply({
       reply: undefined,

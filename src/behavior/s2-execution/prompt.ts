@@ -118,6 +118,23 @@ function contentFrameLabel(actType: ReplyBehaviorPlan['speech_act_blueprint']['a
   }
 }
 
+function alternativeContentFrames(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']): string[] {
+  const allFrames = [
+    'repair',
+    'protest',
+    'withdrawal',
+    'retelling',
+    'reassurance',
+    'task',
+    'question',
+    'closure',
+    'emotional_presence',
+    'low_pressure',
+  ];
+  const targetFrame = contentFrameLabel(actType);
+  return allFrames.filter((frame) => frame !== targetFrame);
+}
+
 export function buildS2SystemPrompt(input: {
   state: RuntimeState;
   plan: ReplyBehaviorPlan;
@@ -212,7 +229,12 @@ export function buildS2SystemPrompt(input: {
       frame: contentFrameLabel(input.plan.speech_act_blueprint.act_type),
       emotional_tone: input.plan.content_strategy.emotional_tone,
     }),
-    'Content Frame Rule:\nYou MUST NOT drift into a different act frame than the target content frame.',
+    [
+      'Content Frame Rule:',
+      `You MUST produce output that clearly matches the ${contentFrameLabel(input.plan.speech_act_blueprint.act_type)} content frame.`,
+      'You MUST NOT drift into a different act frame than the target content frame.',
+      `You MUST NOT produce content matching these alternative frames: ${alternativeContentFrames(input.plan.speech_act_blueprint.act_type).join(', ')}.`,
+    ].join('\n'),
     '',
     'Planner Blueprint:',
     JSON.stringify(input.plan, null, 2),
