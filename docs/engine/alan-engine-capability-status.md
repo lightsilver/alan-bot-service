@@ -25,6 +25,7 @@ This document exists to help other Alan-based implementation partners answer fou
 - `docs/plans/2026-03-10-alan-engine-capability-status-design.md`
 - `docs/plans/2026-03-11-emotional-bid-design.md`
 - `docs/plans/2026-03-11-reassurance-request-design.md`
+- `docs/plans/2026-03-11-open-question.md`
 - `docs/plans/2026-03-11-closure-design.md`
 
 ### Conflict rule
@@ -113,6 +114,7 @@ Current limited path can already distinguish and audit:
 - `closure`
 - `repair_acknowledgement`
 - `withdrawal_marker`
+- `open_question`
 - `retelling_update` routing on the planner side
 - relationship-driven withdrawal and recovery transitions based on accumulated rupture
 - real pending-retelling-hook routing on the limited path (not only planner-level theoretical support)
@@ -121,9 +123,11 @@ Current limited path can already distinguish and audit:
 - relationship-presence differentiation that now distinguishes:
   - ordinary low-pressure contact
   - restrained emotional presence (`emotional_bid`)
+  - grounded follow-up curiosity (`open_question`)
   - light reassurance-seeking (`reassurance_request`)
   - calm settling / non-reopening closure (`closure`)
 - narrower soft-act boundaries so the limited path can now distinguish:
+  - ordinary soft contact vs grounded follow-up curiosity
   - emotional presence vs reassurance-seeking
   - reassurance-seeking vs visible repair
   - calm closure vs ordinary low-pressure contact
@@ -151,6 +155,7 @@ These items are actively being developed on the mainline. Other branches should 
 - limited decision-basis audit
 - broader limited act coverage now including:
   - `emotional_bid`
+  - `open_question`
   - `reassurance_request`
   - `closure`
 - recovery-path contracts for `high_rupture_withdrawal`
@@ -170,9 +175,11 @@ These items are actively being developed on the mainline. Other branches should 
 - repair softness now also exposes `repair_cooldown_guard`, so internal partners can see when repair remains open but the relationship has mostly settled enough that the tone no longer leans warmer
 - low-pressure warmth now also exposes `reciprocal_response_window`, so internal partners can tell when a warmer low-pressure turn is not only relationship-deep but also landing on a turn where the user actually came back and replied
 - low-pressure warmth now also exposes `soft_contact_reciprocity_wait`, so internal partners can distinguish “the relationship is warm” from “the relationship is warm and the user has actually stepped back into the rhythm”
+- open-question routing now also exposes its own grounded-curiosity decision signals in limited decision basis, so internal partners can see that curiosity and engagement, not only generic soft-contact fallback, drove the act choice
 - these explainability layers are now coherent across `limited_reason_family`, `limited_stability_band`, `warmth_buffer_kind`, `buffer_origin`, and `cooling_guard_kind`, so internal partners can reason about both *what* the kernel chose and *how stable / warm / tentative* that choice currently is
 - newer soft-act explainability now also distinguishes:
   - `emotional_bid`
+  - `open_question`
   - `reassurance_request`
   - `closure`
 - soft-act routing has now been tightened so:
@@ -184,7 +191,7 @@ These items are actively being developed on the mainline. Other branches should 
 - gradually let more real decision and recovery signals shape planner act selection
 - continue moving from pure safety net behavior toward more genuine private-chat control
 - expand content-frame use from audit-only into tighter but still deterministic expression control
-- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling / emotional presence / reassurance / closure
+- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling / emotional presence / grounded curiosity / reassurance / closure
 - continue letting long-term relationship state and public-life state shape private-chat decisions without introducing a second generator
 
 **Do not parallel-build:**
@@ -235,6 +242,7 @@ These items are actively being developed on the mainline. Other branches should 
 - current limited act coverage and internal audit surfacing for:
   - `low_pressure_checkin`
   - `emotional_bid`
+  - `open_question`
   - `reassurance_request`
   - `closure`
   - `repair_acknowledgement`
