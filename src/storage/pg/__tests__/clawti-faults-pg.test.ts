@@ -18,8 +18,8 @@ describe('clawti-faults-pg', () => {
     clawtiQueryOneMock.mockResolvedValue(null);
   });
 
-  it('defaults to the empty fault state when no row exists', async () => {
-    const store = new ClawtiFaultInjectionPgStore('ws-1');
+  it('defaults to the empty fault state when no private row exists', async () => {
+    const store = new ClawtiFaultInjectionPgStore('ws-1::user:user-a');
     const state = await store.preload();
 
     expect(state).toEqual({
@@ -31,9 +31,19 @@ describe('clawti-faults-pg', () => {
       force_decision: null,
       force_reply_text: null,
     });
+    expect(
+      clawtiQueryOneMock.mock.calls.some((call) =>
+        String(call[0]).includes('FROM clawti.alan_private_fault_state'),
+      ),
+    ).toBe(true);
+    expect(
+      clawtiQueryOneMock.mock.calls.some((call) =>
+        Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
+      ),
+    ).toBe(true);
   });
 
-  it('normalizes stored rows and persists patched state back to PG', async () => {
+  it('normalizes stored private rows and persists patched state back to the private table', async () => {
     clawtiQueryOneMock.mockResolvedValueOnce({
       state: {
         enabled: true,
@@ -43,7 +53,7 @@ describe('clawti-faults-pg', () => {
       },
     });
 
-    const store = new ClawtiFaultInjectionPgStore('ws-1');
+    const store = new ClawtiFaultInjectionPgStore('ws-1::user:user-a');
     await store.preload();
     const next = await store.set({
       force_s2_degraded: true,
@@ -60,11 +70,18 @@ describe('clawti-faults-pg', () => {
       force_reply_text: 'canned',
     });
     expect(
-      clawtiQueryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO clawti.alan_fault_injection_state')),
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('INSERT INTO clawti.alan_private_fault_state'),
+      ),
+    ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
+      ),
     ).toBe(true);
   });
 
-  it('parses JSON string rows and resets to defaults', async () => {
+  it('keeps workspace-scoped fallback callers on the legacy table', async () => {
     clawtiQueryOneMock.mockResolvedValueOnce({
       state: JSON.stringify({
         enabled: true,
@@ -79,5 +96,61 @@ describe('clawti-faults-pg', () => {
     expect(next.enabled).toBe(false);
     expect(next.disable_wi).toBe(false);
     expect(next.force_reply_text).toBeNull();
+    expect(
+      clawtiQueryOneMock.mock.calls.some((call) =>
+        String(call[0]).includes('FROM clawti.alan_fault_injection_state'),
+      ),
+    ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('INSERT INTO clawti.alan_fault_injection_state'),
+      ),
+    ).toBe(true);
+  });
+
+  it('loads separate private fault rows for different users on the same workspace', async () => {
+    clawtiQueryOneMock.mockImplementation(async (text: string, params?: unknown[]) => {
+      if (!text.includes('clawti.alan_private_fault_state')) {
+        return null;
+      }
+      const workspaceKey = String(params?.[0] ?? '');
+      const userId = String(params?.[1] ?? '');
+      if (workspaceKey !== 'ws-1') {
+        return null;
+      }
+      if (userId === 'user-a') {
+        return {
+          state: {
+            enabled: true,
+            force_reply_text: 'reply-a',
+          },
+        };
+      }
+      if (userId === 'user-b') {
+        return {
+          state: {
+            disable_wi: true,
+            force_reply_text: 'reply-b',
+          },
+        };
+      }
+      return null;
+    });
+
+    const storeA = new ClawtiFaultInjectionPgStore('ws-1::user:user-a');
+    const storeB = new ClawtiFaultInjectionPgStore('ws-1::user:user-b');
+
+    const stateA = await storeA.preload();
+    const stateB = await storeB.preload();
+
+    expect(stateA.enabled).toBe(true);
+    expect(stateA.force_reply_text).toBe('reply-a');
+    expect(stateB.disable_wi).toBe(true);
+    expect(stateB.force_reply_text).toBe('reply-b');
+    expect(
+      clawtiQueryOneMock.mock.calls.filter((call) =>
+        String(call[0]).includes('clawti.alan_private_fault_state'),
+      ),
+    ).toHaveLength(2);
   });
 });

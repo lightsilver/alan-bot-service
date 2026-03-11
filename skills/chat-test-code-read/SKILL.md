@@ -42,6 +42,8 @@ description: Use when auditing whether a soulvai2 chat route really reaches Alan
 - emotion
 - runtime state
 - goals
+- proactive runtime/messages
+- collective snapshot
 - trace / metrics
 
 其中:
@@ -52,6 +54,10 @@ description: Use when auditing whether a soulvai2 chat route really reaches Alan
 - `internal/preset.json`
 
 会先从 PG 物化到 runtime workspace。
+
+私聊执行期间，runtime workspace 临时路径应细化到:
+
+- `(workspace/user/request)`
 
 当前 canonical 模块入口:
 
@@ -72,6 +78,12 @@ npm run verify:soulvai2:release-gate
 
 现在默认会遍历最近 14 张活跃且 profile 完整的 `soulvai2` 角色卡，不再只抽 2 个样本。
 
+此外还要确认:
+
+- private user state 已不再落回 shared workspace rows
+- collective snapshot 已存在
+- collective snapshot 不含 raw chat payload
+
 ## Concurrency / Cross-Talk Checklist
 
 按这个顺序核:
@@ -90,8 +102,11 @@ npm run verify:soulvai2:release-gate
 - `chatHistoryCache` 是否按 `workspace:user` 分桶
 - `emotion` / `structuredMemory` / `fault state` 对私聊主路径是否按 `workspace:user` 存
 - `runtime_state` 是否是 `(workspace_key, user_id)` 主键
-- `WorkspaceSerialQueue` 是否把同一个 `workspace` 串行化
-- `pg_try_advisory_lock(hashtext(workspace_key))` 在当前 pooler 下是否真的拿得到
+- `goal/proactive` 是否分别落在 `alan_goal_user_state` / `alan_proactive_user_runtime` / `alan_proactive_user_messages`
+- collective snapshot 是否只按 `workspace_key` 共享，且不混入私聊 raw payload
+- `WorkspaceSerialQueue` 是否按 `(workspace, user)` 串行，而不是把整个 `workspace` 串行化
+- advisory lock 是否对同一 `(workspace, user)` 生效，并允许同 workspace 不同 user 并发
+- runtime workspace path 是否按 `(workspace/user/request)` 隔离
 
 结论口径要分开写:
 

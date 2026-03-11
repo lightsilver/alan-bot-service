@@ -88,6 +88,15 @@ async function ensureGoalTables(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
+      await clawtiQuery(`
+        CREATE TABLE IF NOT EXISTS clawti.alan_goal_user_state (
+          workspace_key TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          state JSONB NOT NULL DEFAULT '{}'::jsonb,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (workspace_key, user_id)
+        )
+      `);
     })().catch((err) => {
       ensureGoalTablesPromise = null;
       throw err;
@@ -148,13 +157,29 @@ export async function saveGoalConfig(scope: GoalStoreScope, config: GoalConfig):
 export async function loadGoalState(scope: GoalStoreScope): Promise<GoalStateFile> {
   const fallback = readGoalStateFromFile(scope.workspacePath);
   await ensureGoalTables();
+  const userRows = await clawtiQuery<{ user_id: string; state: GoalUserState }>(
+    `SELECT user_id, state
+     FROM clawti.alan_goal_user_state
+     WHERE workspace_key = $1
+     ORDER BY user_id ASC`,
+    [scope.workspaceKey],
+  );
+  if (userRows.length > 0) {
+    const state: GoalStateFile = {
+      users: Object.fromEntries(
+        userRows.map((row) => [row.user_id, row.state]),
+      ),
+    };
+    writeGoalStateToFile(scope.workspacePath, state);
+    return state;
+  }
   const row = await clawtiQueryOne<{ state: unknown }>(
     'SELECT state FROM clawti.alan_goal_state WHERE workspace_key = $1',
     [scope.workspaceKey],
   );
   if (row?.state) {
     const state = normalizeGoalState(row.state);
-    writeGoalStateToFile(scope.workspacePath, state);
+    await saveGoalState(scope, state);
     return state;
   }
   if (hasGoalState(fallback)) {
@@ -170,12 +195,19 @@ export async function saveGoalState(scope: GoalStoreScope, state: GoalStateFile)
   writeGoalStateToFile(scope.workspacePath, normalized);
   await ensureGoalTables();
   await clawtiQuery(
-    `INSERT INTO clawti.alan_goal_state (workspace_key, state, updated_at)
-     VALUES ($1, $2::jsonb, NOW())
-     ON CONFLICT (workspace_key)
-     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-    [scope.workspaceKey, JSON.stringify(normalized)],
+    'DELETE FROM clawti.alan_goal_user_state WHERE workspace_key = $1',
+    [scope.workspaceKey],
   );
+  const entries = Object.entries(normalized.users);
+  for (const [userId, userState] of entries) {
+    await clawtiQuery(
+      `INSERT INTO clawti.alan_goal_user_state (workspace_key, user_id, state, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW())
+       ON CONFLICT (workspace_key, user_id)
+       DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
+      [scope.workspaceKey, userId, JSON.stringify(userState)],
+    );
+  }
 }
 
 export async function hydrateGoalWorkspace(scope: GoalStoreScope): Promise<void> {

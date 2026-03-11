@@ -11,6 +11,7 @@ import {
 const behaviorStates = new Map<string, RuntimeState>();
 const goalConfigs = new Map<string, Record<string, unknown>>();
 const goalStates = new Map<string, { users: Record<string, unknown> }>();
+const goalUserStates = new Map<string, Record<string, unknown>>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
@@ -54,6 +55,8 @@ let capturedWorkspaceMaterialization: null | {
 const emotionScopeKeys: string[] = [];
 const structuredMemoryScopeKeys: string[] = [];
 const faultScopeKeys: string[] = [];
+const collectiveSnapshotKeys: string[] = [];
+const collectiveEvents: Array<Record<string, unknown>> = [];
 
 function stateKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
@@ -193,6 +196,35 @@ async function handleBehaviorQuery(
       users: Record<string, unknown>;
     };
     goalStates.set(workspaceKey, structuredClone(state));
+    return [];
+  }
+
+  if (sql.startsWith('select user_id, state from clawti.alan_goal_user_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    return Array.from(goalUserStates.entries())
+      .filter(([key]) => key.startsWith(`${workspaceKey}:`))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, state]) => ({
+        user_id: key.slice(workspaceKey.length + 1),
+        state: structuredClone(state),
+      }));
+  }
+
+  if (sql.startsWith('delete from clawti.alan_goal_user_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    for (const key of Array.from(goalUserStates.keys())) {
+      if (key.startsWith(`${workspaceKey}:`)) {
+        goalUserStates.delete(key);
+      }
+    }
+    return [];
+  }
+
+  if (sql.startsWith('insert into clawti.alan_goal_user_state')) {
+    const workspaceKey = String(params[0] ?? '');
+    const userId = String(params[1] ?? '');
+    const state = JSON.parse(String(params[2] ?? '{}')) as Record<string, unknown>;
+    goalUserStates.set(`${workspaceKey}:${userId}`, structuredClone(state));
     return [];
   }
 
@@ -379,6 +411,23 @@ vi.mock('../clawti-faults-pg.js', () => ({
   },
 }));
 
+vi.mock('../collective-state-pg.js', () => ({
+  appendCollectiveEvent: async (input: Record<string, unknown>) => {
+    collectiveEvents.push(structuredClone(input));
+  },
+  loadCollectiveSnapshot: async (workspaceKey: string) => {
+    collectiveSnapshotKeys.push(workspaceKey);
+    return {
+      snapshot: {
+        shared_milestones: ['first_call'],
+      },
+      version: 1,
+      updated_at: '2026-03-11T04:00:00.000Z',
+    };
+  },
+  saveCollectiveSnapshot: async () => {},
+}));
+
 vi.mock('../../emotion-state.js', () => ({
   EmotionStateStore: class {
     read() {
@@ -460,6 +509,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     behaviorStates.clear();
     goalConfigs.clear();
     goalStates.clear();
+    goalUserStates.clear();
     behaviorStates.set(stateKey(TEST_WORKSPACE_KEY, 'user-a'), makeState());
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();
@@ -482,6 +532,8 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     emotionScopeKeys.length = 0;
     structuredMemoryScopeKeys.length = 0;
     faultScopeKeys.length = 0;
+    collectiveSnapshotKeys.length = 0;
+    collectiveEvents.length = 0;
     persistChatTurnMock.mockImplementation(async (_client, input: {
       sessionId: string;
       assistantMessage?: string | null;
@@ -803,6 +855,37 @@ describe('ClawtiEngine kernel-entry convergence', () => {
         system_prefix: 'preset-prefix',
       },
     });
+  });
+
+  it('reads the collective snapshot and appends bounded collective events without raw private chat content', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'this raw private message must not leak',
+        timestamp: '2026-03-11T04:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-collective',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(collectiveSnapshotKeys).toEqual([TEST_WORKSPACE_KEY]);
+    expect(collectiveEvents).toHaveLength(1);
+    expect(collectiveEvents[0]).toEqual(expect.objectContaining({
+      workspace_key: TEST_WORKSPACE_KEY,
+      actor_user_id: 'user-a',
+      event_type: 'chat_turn_summary',
+      visibility: 'workspace',
+    }));
+    expect(JSON.stringify(collectiveEvents[0]?.payload ?? {})).not.toContain(
+      'this raw private message must not leak',
+    );
   });
 
   it('runs the public-life bridge during normal chat when kernel entry allows side effects', async () => {

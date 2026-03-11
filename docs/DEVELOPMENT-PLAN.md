@@ -1,6 +1,6 @@
 # Alan Engine Development Plan
 
-更新时间: 2026-03-10
+更新时间: 2026-03-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -45,6 +45,10 @@ single product path
 6. public_profile / plaza PG 读路径
 7. traces / metrics / faults PG 读写
 8. goals / proactive 的 PG-scope API 与状态读写
+9. `soulvai2` 主链 private/shared/collective state 已显式拆分
+10. `fault state` / structured memory / goals / proactive runtime 已切到 `(workspace_key, user_id)`
+11. collective snapshot / event log 已独立于 private chat state
+12. 执行 lease、advisory lock、runtime workspace path 已下沉到 `(workspace_key, user_id, request)`
 
 ### 2.3 验证
 
@@ -57,6 +61,7 @@ single product path
 5. `soulvai2` 主路径支持显式 `domain_profile`
 6. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已批量初始化为 `companion_safe`
 7. `public-life` side-effect policy 已从只看 entry mode 提升为显式可配置
+8. private-state backfill / cutover / release-gate 校验链路已补齐
 
 ## 3. 当前状态判断
 
@@ -68,6 +73,9 @@ single product path
 2. `/api/v1/*` 的 PG-scope chat/profile/plaza/debug/goals/proactive
 3. 单 app 部署
 4. restart persistence 演练
+5. `soulvai2` 主链 private/shared/collective 状态边界
+6. `soulvai2` 私聊路径的 `(workspace_key, user_id)` 持久化隔离
+7. `soulvai2` 主链的 `(workspace, user)` 执行隔离
 
 ### 3.2 仍未完全收敛的部分
 
@@ -95,6 +103,15 @@ single product path
 ```bash
 npm run verify:soulvai2:release-gate
 ```
+
+9. private-state cutover 还新增独立验证:
+
+```bash
+npm run verify:soulvai2:private-state
+```
+
+10. `soulvai2` 主链现在默认要求 private/shared/collective 边界显式可审计
+11. `soulvai2` 私聊执行隔离已下沉到 `(workspace, user)`
 
 ## 4. 剩余计划
 
@@ -260,6 +277,7 @@ npm run verify:soulvai2:release-gate
 
 ```bash
 npm run typecheck
+npm run verify:soulvai2:private-state
 npm run test:contract
 npx vitest run \
   src/server/routes/__tests__/soulvai2.test.ts \
@@ -270,6 +288,7 @@ npx vitest run \
   src/public-life/__tests__/sqlite-store.conformance.test.ts \
   src/storage/pg/__tests__/clawti-engine-kernel-entry.test.ts \
   src/storage/pg/__tests__/soulvai-engine-kernel-entry.test.ts
+npm run verify:soulvai2:release-gate
 ```
 
 ### 6.3 上线前 smoke
