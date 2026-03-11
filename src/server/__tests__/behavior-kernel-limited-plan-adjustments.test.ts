@@ -84,6 +84,31 @@ describe('behavior-kernel limited plan adjustments', () => {
     expect(result.interaction_constraints.reply_length).toBe('medium');
   });
 
+  it('preserves a single grounded question for open_question through limited-entry overrides', () => {
+    const result = applyLimitedEntryPlanOverrides(makePlan({
+      speech_act_blueprint: {
+        act_type: 'open_question' as any,
+        delivery_style: 'single',
+      },
+      interaction_constraints: {
+        may_ask_question: true,
+        question_count_max: 1,
+        may_open_new_topic: false,
+        max_new_information_units: 1,
+        max_emotional_intensity: 1,
+        max_accusation_level: 0,
+        max_submission_level: 0,
+        ending_shape: 'await_reply',
+        reply_length: 'short',
+      },
+    }));
+
+    expect(result.interaction_constraints.may_ask_question).toBe(true);
+    expect(result.interaction_constraints.question_count_max).toBe(1);
+    expect(result.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(result.interaction_constraints.ending_shape).toBe('await_reply');
+  });
+
   it('warms a social retelling when the user comes back on their own', () => {
     const result = applyRetellingUserReturnAdjustments({
       plan: makePlan({

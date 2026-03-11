@@ -668,6 +668,36 @@ describe('resolveActType', () => {
     expect(actType).toBe('reassurance_request');
   });
 
+  it('returns open_question for soft_approach user messages with clear curiosity or follow-up intent', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 82,
+          safety_score: 80,
+          attachment_score: 74,
+          rupture_load: 8,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gently asking a curious follow-up question to understand a little more',
+          significance: 0.62,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 2, arousal: 8, tags: { curiosity: 20 } },
+        relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 16, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('open_question');
+  });
+
   it('still keeps explicit hurt-marked repair on repair_acknowledgement even when reassurance-seeking anxiety is also visible', () => {
     const actType = resolveActType({
       state: {
@@ -1170,6 +1200,7 @@ describe('resolveActType', () => {
       'high_rupture_withdrawal',
       'emotional_presence_bid',
       'reassurance_seeking_signal',
+      'curious_open_question',
       'gentle_closure_signal',
       'proactive_or_soft_approach',
       'fallback_withdrawal',
@@ -1191,6 +1222,7 @@ describe('resolveActType', () => {
     expect(hasActBuilder('retelling_update')).toBe(true);
     expect(hasActBuilder('low_pressure_checkin')).toBe(true);
     expect(hasActBuilder('emotional_bid')).toBe(true);
+    expect(hasActBuilder('open_question' as any)).toBe(true);
     expect(hasActBuilder('reassurance_request' as any)).toBe(true);
     expect(hasActBuilder('closure' as any)).toBe(true);
     expect(hasActBuilder('repair_acknowledgement')).toBe(true);
@@ -1421,6 +1453,63 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.interaction_constraints.question_count_max).toBe(0);
     expect(plan.interaction_constraints.reply_length).toBe('short');
     expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+  });
+
+  it('builds an open question plan', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 82,
+        safety_score: 80,
+        attachment_score: 74,
+        rupture_load: 8,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'gently asking a curious follow-up question to understand a little more',
+        significance: 0.62,
+      },
+      signals: { warmth: 1, engagement: 3, repair: 0, boundary: 0 },
+      affect_delta_hint: {
+        valence: 2,
+        arousal: 8,
+        tags: { curiosity: 20 },
+      },
+      relationship_delta_hint: {
+        trust: 1,
+        safety: 1,
+        rupture_load: 0,
+        interaction_momentum: 1,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 16,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'open_question' as any,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('open_question');
+    expect(plan.content_strategy.core_message).toBe('lightly_ask_one_grounded_follow_up_question');
+    expect(plan.interaction_constraints.may_ask_question).toBe(true);
+    expect(plan.interaction_constraints.question_count_max).toBe(1);
+    expect(plan.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(plan.interaction_constraints.ending_shape).toBe('await_reply');
+    expect(plan.await_contract_blueprint.kind).toBe('open_question');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(true);
   });
 
   it('builds a closure plan', () => {

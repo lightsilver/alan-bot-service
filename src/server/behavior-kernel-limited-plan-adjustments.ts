@@ -55,15 +55,18 @@ export function applyRetellingUserReturnAdjustments(input: {
 }
 
 export function applyLimitedEntryPlanOverrides(basePlan: ReplyBehaviorPlan): ReplyBehaviorPlan {
+  const allowSingleQuestion = basePlan.speech_act_blueprint.act_type === 'open_question';
   return {
     ...basePlan,
     interaction_constraints: {
       ...basePlan.interaction_constraints,
-      may_ask_question: false,
-      question_count_max: 0,
+      may_ask_question: allowSingleQuestion,
+      question_count_max: allowSingleQuestion ? 1 : 0,
       may_open_new_topic: false,
       ending_shape: basePlan.interaction_constraints.ending_shape === 'await_reply'
-        ? 'soft_close'
+        ? allowSingleQuestion
+          ? 'await_reply'
+          : 'soft_close'
         : basePlan.interaction_constraints.ending_shape,
       reply_length: basePlan.interaction_constraints.reply_length === 'long'
         ? 'medium'

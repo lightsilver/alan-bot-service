@@ -326,6 +326,46 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('I just needed a little steadiness from this.');
   });
 
+  it('uses a safe fallback for open_question', () => {
+    const result = enforceLimitedReply({
+      reply: 'Tell me everything right now. What happened next? What else?',
+      actions: [{ type: 'reply', content: 'Tell me everything right now. What happened next? What else?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'open_question' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_ask_one_grounded_follow_up_question',
+          emotional_tone: 'curious_and_grounded',
+          must_include: ['ask one small grounded follow-up question'],
+          must_avoid: ['strong pressure', 'new topic sprawl', 'accusation'],
+        },
+        interaction_constraints: {
+          may_ask_question: true,
+          question_count_max: 1,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'await_reply',
+          reply_length: 'short',
+        },
+        await_contract_blueprint: {
+          expects_reply: true,
+          kind: 'open_question',
+          urgency: 1,
+          response_weight: 0.3,
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('What was that like for you?');
+  });
+
   it('uses a safe fallback for closure', () => {
     const result = enforceLimitedReply({
       reply: 'Can we keep talking about this?',

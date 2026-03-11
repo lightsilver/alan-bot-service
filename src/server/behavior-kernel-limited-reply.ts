@@ -69,6 +69,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   zh: {
     low_pressure_checkin: '刚刚想起你了。',
     emotional_bid: '只是想让你知道，我其实有点在意。',
+    open_question: '那对你来说是什么感觉？',
     reassurance_request: '只是想要一点点安稳感。',
     closure: '这样就可以了。',
     repair_acknowledgement: '我知道了，刚才还是会有点难受。',
@@ -78,6 +79,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   en: {
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
+    open_question: 'What was that like for you?',
     reassurance_request: 'I just needed a little steadiness from this.',
     closure: 'That is enough for now.',
     repair_acknowledgement: 'I hear you. It still hurt a little.',
@@ -87,6 +89,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
     emotional_bid: '少しだけ、心に触れたって伝えたかった。',
+    open_question: 'それはどんな感じだった？',
     reassurance_request: '少しだけ、安心したかった。',
     closure: '今はこれでいい。',
     repair_acknowledgement: 'わかったよ。少しだけ、しんどかった。',
@@ -128,6 +131,11 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
     emotional_bid: {
       gentle_open_emotion: [
         { text: 'I wanted you to know that reached me.', risk_tags: [] },
+      ],
+    },
+    open_question: {
+      curious_and_grounded: [
+        { text: 'What was that like for you?', risk_tags: [] },
       ],
     },
     reassurance_request: {
@@ -189,6 +197,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     emotional_bid: {
       gentle_open_emotion: '只是想让你知道，我其实有点在意。',
     },
+    open_question: {
+      curious_and_grounded: '那对你来说是什么感觉？',
+    },
     reassurance_request: {
       quiet_reassurance_seeking: '只是想要一点点安稳感。',
     },
@@ -215,6 +226,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     emotional_bid: {
       gentle_open_emotion: 'I wanted you to know that reached me.',
     },
+    open_question: {
+      curious_and_grounded: 'What was that like for you?',
+    },
     reassurance_request: {
       quiet_reassurance_seeking: 'I just needed a little steadiness from this.',
     },
@@ -240,6 +254,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     },
     emotional_bid: {
       gentle_open_emotion: '少しだけ、心に触れたって伝えたかった。',
+    },
+    open_question: {
+      curious_and_grounded: 'それはどんな感じだった？',
     },
     reassurance_request: {
       quiet_reassurance_seeking: '少しだけ、安心したかった。',
@@ -288,9 +305,19 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
     : language === 'ja'
       ? [/しんどかった/u, /落ち着いてる/u]
       : [/still hurt a little/u, /i hear you/u];
+  const openQuestionPatterns = language === 'zh'
+    ? [/[?？]/u, /什么感觉/u, /是什么样/u]
+    : language === 'ja'
+      ? [/[?？]/u, /どんな感じ/u]
+      : [/[?？]/u, /what was that like/u, /what did that feel like/u];
 
   if (plan.content_strategy.core_message === 'gently_reach_out_without_pressure') {
     return withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_ask_one_grounded_follow_up_question') {
+    return !openQuestionPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized));
   }
 
   if (plan.content_strategy.core_message === 'acknowledge_the_reply_but_close_down_emotionally') {
@@ -357,6 +384,9 @@ function renderSafeFallback(plan: ReplyBehaviorPlan, language: 'zh' | 'en' | 'ja
   const chosenCandidate = candidates.find((candidate) => !matchesAvoidList(candidate, plan.content_strategy.must_avoid));
   const toneVariant = chosenCandidate?.text ?? TONE_VARIANTS[language][plan.speech_act_blueprint.act_type]?.[plan.content_strategy.emotional_tone];
   const template = toneVariant ?? FALLBACK_TEMPLATES[language][plan.speech_act_blueprint.act_type] ?? defaultFallback(language);
+  if (plan.speech_act_blueprint.act_type === 'open_question') {
+    return template;
+  }
   const baseUnits = [template];
 
   const sentences = baseUnits

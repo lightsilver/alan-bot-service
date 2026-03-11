@@ -269,6 +269,58 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.rule_id).toBe('reassurance_seeking_signal');
   });
 
+  it('routes a curious soft approach into open_question instead of ordinary low-pressure contact', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 82;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'what was that part like for you?',
+        timestamp: '2026-03-11T13:40:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 1.0,
+        },
+        emotional_interpretation: {
+          joy: 0.08,
+          trust: 0.1,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.22,
+        },
+        cognitive_projection: 'gently asking a curious follow-up question to understand a little more',
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('open_question');
+    expect(result.plan.interaction_constraints.may_ask_question).toBe(true);
+    expect(result.plan.interaction_constraints.question_count_max).toBe(1);
+    expect(result.rule_id).toBe('curious_open_question');
+  });
+
   it('routes a calm soft approach into closure when the moment is better settled than reopened', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();
