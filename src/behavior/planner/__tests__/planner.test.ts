@@ -60,6 +60,49 @@ function makeBaseState(): RuntimeState {
   };
 }
 
+function makeNeutralInterpretation(overrides: Partial<EventInterpretationOutput> = {}): EventInterpretationOutput {
+  return {
+    event_interpretation: {
+      timing_read: 'on_time',
+      interaction_read: 'neutral_reply',
+      primary_meaning: 'neutral_reply',
+      significance: 0.2,
+      ...overrides.event_interpretation,
+    },
+    signals: {
+      warmth: 0,
+      engagement: 0,
+      repair: 0,
+      boundary: 0,
+      ...overrides.signals,
+    },
+    affect_delta_hint: {
+      valence: 0,
+      arousal: 0,
+      ...overrides.affect_delta_hint,
+      tags: {
+        ...(overrides.affect_delta_hint?.tags ?? {}),
+      },
+    },
+    relationship_delta_hint: {
+      trust: 0,
+      safety: 0,
+      rupture_load: 0,
+      interaction_momentum: 0,
+      initiative_habit: 0,
+      ...overrides.relationship_delta_hint,
+    },
+    behavior_hint: {
+      stance: 'withdraw_after_injury',
+      urgency: 0,
+      reply_pressure: 'low',
+      delivery_bias: 'single',
+      await_reply_from_user: false,
+      ...overrides.behavior_hint,
+    },
+  };
+}
+
 
 describe('resolveActRule', () => {
   it('returns the complete matched rule tuple for delayed repair', () => {
@@ -1908,34 +1951,7 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
   it('always includes outing_offer_blueprint and defaults it to disabled', () => {
     const state = makeBaseState();
-    const interpretation: EventInterpretationOutput = {
-      event_interpretation: {
-        timing_read: 'on_time',
-        interaction_read: 'neutral_reply',
-        primary_meaning: 'neutral_reply',
-        significance: 0.2,
-      },
-      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
-      affect_delta_hint: {
-        valence: 0,
-        arousal: 0,
-        tags: {},
-      },
-      relationship_delta_hint: {
-        trust: 0,
-        safety: 0,
-        rupture_load: 0,
-        interaction_momentum: 0,
-        initiative_habit: 0,
-      },
-      behavior_hint: {
-        stance: 'withdraw_after_injury',
-        urgency: 0,
-        reply_pressure: 'low',
-        delivery_bias: 'single',
-        await_reply_from_user: false,
-      },
-    };
+    const interpretation = makeNeutralInterpretation();
 
     const plan = planReplyBehavior({
       state,
@@ -1945,6 +1961,38 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.outing_offer_blueprint).toBeDefined();
     expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('always includes cognitive_modifier_proposals and defaults them to an empty array for every current act builder', () => {
+    const actTypes = [
+      'retelling_update',
+      'low_pressure_checkin',
+      'emotional_bid',
+      'protest_bid',
+      'repair_bid',
+      'task_confirmation',
+      'open_question',
+      'reassurance_request',
+      'closure',
+      'repair_acknowledgement',
+      'withdrawal_marker',
+    ] as const;
+
+    for (const actType of actTypes) {
+      const plan = planReplyBehavior({
+        state: makeBaseState(),
+        trigger: 'user_message',
+        interpretation: makeNeutralInterpretation({
+          behavior_hint: {
+            stance: actType === 'withdrawal_marker' ? 'withdraw_after_injury' : 'soft_approach',
+          },
+        }),
+        preResolvedActType: actType,
+      });
+
+      expect(plan).toHaveProperty('cognitive_modifier_proposals');
+      expect(plan.cognitive_modifier_proposals).toEqual([]);
+    }
   });
 
   it('builds an emotional bid plan', () => {
@@ -2381,6 +2429,63 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.outing_offer_blueprint.candidate_hubs.length).toBeGreaterThan(0);
   });
 
+  it('does not emit public dispatch proposal when boundary pressure is high even if domain and goals allow it', () => {
+    const state = {
+      ...makeBaseState(),
+      identity: {
+        ...makeBaseState().identity,
+        domain_profile: 'creator_adult',
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'proactive_authorized',
+      interpretation: makeNeutralInterpretation({
+        event_interpretation: {
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'gentle_safe_reach_out',
+          significance: 0.58,
+        },
+        signals: {
+          warmth: 2,
+          engagement: 1,
+          repair: 0,
+          boundary: 4,
+        },
+        affect_delta_hint: {
+          valence: 4,
+          arousal: 2,
+          tags: { anticipation: 6 },
+        },
+        relationship_delta_hint: {
+          safety: -3,
+          interaction_momentum: 5,
+          initiative_habit: 1,
+        },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 28,
+          reply_pressure: 'low',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+        },
+      }),
+    });
+
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
 
   it('does not emit public dispatch proposal when no relevant goal is present', () => {
     const state = {
@@ -2476,18 +2581,24 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
   it('keeps behavior unchanged when no retelling hook is present', () => {
     const state = makeBaseState();
-    const interpretation: EventInterpretationOutput = {
-      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
-      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
-      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
-      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
-      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
-    };
+    const interpretation = makeNeutralInterpretation();
 
     const plan = planReplyBehavior({ state, trigger: 'user_message', interpretation });
 
     expect(plan.retelling_hook_consumed).toBe(false);
     expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+  });
+
+  it('does not mark retelling_hook_consumed true when retelling_update is forced without a pending hook', () => {
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: makeNeutralInterpretation(),
+      preResolvedActType: 'retelling_update',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(plan.retelling_hook_consumed).toBe(false);
   });
 
   it('can consume a medium retelling hook as a low-pressure retelling reply without creating a new await contract', () => {
@@ -2533,6 +2644,23 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.retelling_hook_consumed).toBe(false);
     expect(plan.speech_act_blueprint.act_type).not.toBe('retelling_update');
+  });
+
+  it('does not mark retelling_hook_consumed for a non-retelling act even when a pending hook exists', () => {
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: makeNeutralInterpretation({
+        behavior_hint: {
+          stance: 'soft_approach',
+        },
+      }),
+      retelling_hook: makeRetellingHook(),
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.retelling_hook_consumed).toBe(false);
   });
 
 

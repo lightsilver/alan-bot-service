@@ -85,6 +85,12 @@ export interface ReplyBehaviorPlan {
     response_weight: number;
   };
   retelling_hook_consumed: boolean;
+  cognitive_modifier_proposals: Array<{
+    tag: string;
+    intensity: number;
+    ttl_hours: number;
+    rationale: string;
+  }>;
 }
 
 const PROACTIVE_ALLOWED_ACT_TYPES = new Set<ImplementedActType>([
@@ -113,6 +119,7 @@ function buildDisabledOutingOfferBlueprint(): ReplyBehaviorPlan['outing_offer_bl
 
 function maybeBuildOutingOfferBlueprint(
   state: RuntimeState,
+  interpretation: EventInterpretationOutput,
   domainPolicy?: ResolvedDomainPolicy,
 ): ReplyBehaviorPlan['outing_offer_blueprint'] {
   if (domainPolicy && !domainPolicy.capability_profile.allow_outing_offer) {
@@ -122,6 +129,12 @@ function maybeBuildOutingOfferBlueprint(
   if (!state.goal_stack.turn_goals.includes('propose_public_dispatch')) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.safety_score < 70) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.rupture_load > 20) return buildDisabledOutingOfferBlueprint();
+  if (
+    interpretation.signals.boundary >= 3
+    && interpretation.relationship_delta_hint.safety <= -2
+  ) {
+    return buildDisabledOutingOfferBlueprint();
+  }
 
   return {
     enabled: true,
@@ -188,6 +201,7 @@ function buildRetellingPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: true,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -366,6 +380,7 @@ function buildRepairAcknowledgementPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -420,6 +435,7 @@ function buildDismissiveWithdrawalPlan(interpretation: EventInterpretationOutput
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -474,6 +490,7 @@ function buildSafeProactivePlan(): ReplyBehaviorPlan {
       response_weight: 0.25,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -528,6 +545,7 @@ function buildEmotionalBidPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -582,6 +600,7 @@ function buildProtestBidPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -636,6 +655,7 @@ function buildRepairBidPlan(): ReplyBehaviorPlan {
       response_weight: 0.2,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -690,6 +710,7 @@ function buildOpenQuestionPlan(): ReplyBehaviorPlan {
       response_weight: 0.3,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -744,6 +765,7 @@ function buildTaskConfirmationPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -798,6 +820,7 @@ function buildReassuranceRequestPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -852,6 +875,7 @@ function buildClosurePlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -1240,6 +1264,13 @@ export function planReplyBehavior(input: {
 
   return {
     ...plan,
-    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.domain_policy),
+    retelling_hook_consumed: Boolean(
+      input.retelling_hook
+      && !input.retelling_hook.consumed
+      && plan.speech_act_blueprint.act_type === 'retelling_update'
+      && plan.retelling_hook_consumed,
+    ),
+    cognitive_modifier_proposals: plan.cognitive_modifier_proposals ?? [],
+    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.interpretation, input.domain_policy),
   };
 }
