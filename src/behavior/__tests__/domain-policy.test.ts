@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDomainPolicy } from '../domain-policy/index.js';
+import { resolveDomainPolicy, resolveToolOrchestrationPolicy } from '../domain-policy/index.js';
 
 describe('resolveDomainPolicy', () => {
   it('returns companion_safe limited defaults', () => {
@@ -92,5 +92,48 @@ describe('resolveDomainPolicy', () => {
     expect(policy.await_contract_policy.allow_repeated_high_urgency).toBe(false);
     expect(policy.await_contract_policy.high_urgency_threshold).toBeGreaterThanOrEqual(1);
     expect(policy.await_contract_policy.repeated_high_urgency_cooldown_turns).toBeGreaterThan(0);
+  });
+
+  it('blocks tool orchestration when the domain capability profile disables it', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'companion_safe',
+    });
+
+    expect(resolveToolOrchestrationPolicy(policy, {
+      tool_needed: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: false,
+      blocking: true,
+    })).toEqual({
+      allowed: false,
+      reason: 'domain_disabled',
+      broker_mode: 'none',
+      continue_without_tool_result: false,
+      failure_node: 'TOOL_ORCHESTRATION_FAILED',
+    });
+  });
+
+  it('allows contract-only tool orchestration when capability is enabled and blueprint is well formed', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'companion_safe',
+      capability_overrides: {
+        allow_tool_orchestration: true,
+      },
+    });
+
+    expect(resolveToolOrchestrationPolicy(policy, {
+      tool_needed: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: false,
+      blocking: false,
+    })).toEqual({
+      allowed: true,
+      reason: 'allowed_contract_only',
+      broker_mode: 'contract_only',
+      continue_without_tool_result: true,
+      failure_node: null,
+    });
   });
 });

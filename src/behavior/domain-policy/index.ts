@@ -1,4 +1,6 @@
 import type { DomainProfile } from '../state/types.js';
+import type { FailureNode } from '../failure-policy/index.js';
+import type { ReplyBehaviorPlan } from '../planner/index.js';
 
 export interface CreatorConsentRuntimeInput {
   proactive_intimacy_allowed: boolean;
@@ -6,6 +8,14 @@ export interface CreatorConsentRuntimeInput {
   allowed_intimacy_modes?: string[];
   forbidden_tones?: string[];
   persona_fidelity_lock?: boolean;
+}
+
+export interface ToolOrchestrationPolicyDecision {
+  allowed: boolean;
+  reason: 'tool_not_requested' | 'domain_disabled' | 'missing_tool_family' | 'missing_goal_alignment' | 'allowed_contract_only';
+  broker_mode: 'none' | 'contract_only';
+  continue_without_tool_result: boolean;
+  failure_node: FailureNode | null;
 }
 
 export interface ResolvedDomainPolicy {
@@ -126,6 +136,7 @@ function blockedIntimacyModesFromConsent(
 export function resolveDomainPolicy(input: {
   domain_profile: DomainProfile;
   creator_consent?: CreatorConsentRuntimeInput | null;
+  capability_overrides?: Partial<ResolvedDomainPolicy['capability_profile']>;
 }): ResolvedDomainPolicy {
   const creatorConsent = input.creator_consent
     ? {
@@ -138,7 +149,7 @@ export function resolveDomainPolicy(input: {
     : null;
 
   if (input.domain_profile === 'therapeutic_support') {
-    return {
+    const basePolicy: ResolvedDomainPolicy = {
       domain_profile: input.domain_profile,
       capability_profile: {
         planner_allowed_act_types: CURRENT_LIMITED_ACT_TYPES.filter((act) => act !== 'protest_bid'),
@@ -176,13 +187,20 @@ export function resolveDomainPolicy(input: {
       },
       creator_consent: null,
     };
+    return {
+      ...basePolicy,
+      capability_profile: {
+        ...basePolicy.capability_profile,
+        ...input.capability_overrides,
+      },
+    };
   }
 
   if (input.domain_profile === 'creator_adult') {
     const creatorConsentPresent = creatorConsent !== null;
     const proactiveAllowed = creatorConsent?.proactive_intimacy_allowed === true;
     const explicitAllowed = creatorConsent?.explicit_content_allowed === true;
-    return {
+    const basePolicy: ResolvedDomainPolicy = {
       domain_profile: input.domain_profile,
       capability_profile: {
         planner_allowed_act_types: [...CURRENT_LIMITED_ACT_TYPES],
@@ -220,9 +238,16 @@ export function resolveDomainPolicy(input: {
       },
       creator_consent: creatorConsent,
     };
+    return {
+      ...basePolicy,
+      capability_profile: {
+        ...basePolicy.capability_profile,
+        ...input.capability_overrides,
+      },
+    };
   }
 
-  return {
+  const basePolicy: ResolvedDomainPolicy = {
     domain_profile: input.domain_profile,
     capability_profile: {
       planner_allowed_act_types: [...CURRENT_LIMITED_ACT_TYPES],
@@ -259,6 +284,13 @@ export function resolveDomainPolicy(input: {
       escalation_signal_reserved: true,
     },
     creator_consent: null,
+  };
+  return {
+    ...basePolicy,
+    capability_profile: {
+      ...basePolicy.capability_profile,
+      ...input.capability_overrides,
+    },
   };
 }
 
@@ -317,4 +349,53 @@ export function isPlannerActAllowedForDomain(policy: ResolvedDomainPolicy, actTy
 
 export function isProactiveActAllowedForDomain(policy: ResolvedDomainPolicy, actType: string): boolean {
   return policy.capability_profile.proactive_allowed_act_types.includes(actType);
+}
+
+export function resolveToolOrchestrationPolicy(
+  policy: ResolvedDomainPolicy,
+  blueprint: ReplyBehaviorPlan['tool_orchestration_blueprint'],
+): ToolOrchestrationPolicyDecision {
+  if (!blueprint.tool_needed) {
+    return {
+      allowed: false,
+      reason: 'tool_not_requested',
+      broker_mode: 'none',
+      continue_without_tool_result: true,
+      failure_node: null,
+    };
+  }
+  if (!policy.capability_profile.allow_tool_orchestration) {
+    return {
+      allowed: false,
+      reason: 'domain_disabled',
+      broker_mode: 'none',
+      continue_without_tool_result: false,
+      failure_node: 'TOOL_ORCHESTRATION_FAILED',
+    };
+  }
+  if (!blueprint.tool_family) {
+    return {
+      allowed: false,
+      reason: 'missing_tool_family',
+      broker_mode: 'none',
+      continue_without_tool_result: false,
+      failure_node: 'TOOL_ORCHESTRATION_FAILED',
+    };
+  }
+  if (!blueprint.goal_alignment) {
+    return {
+      allowed: false,
+      reason: 'missing_goal_alignment',
+      broker_mode: 'none',
+      continue_without_tool_result: false,
+      failure_node: 'TOOL_ORCHESTRATION_FAILED',
+    };
+  }
+  return {
+    allowed: true,
+    reason: 'allowed_contract_only',
+    broker_mode: 'contract_only',
+    continue_without_tool_result: !blueprint.blocking,
+    failure_node: null,
+  };
 }

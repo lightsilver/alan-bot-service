@@ -253,4 +253,33 @@ describe('failure policy router', () => {
     expect(result.surface_structured_error).toBe(false);
     expect(result.audit_reason).toContain('social_notification:DELIVERY_COMMIT_FAILED');
   });
+
+  it('treats tool broker unavailability as orchestration failure readiness', () => {
+    const blocking = resolveFailurePolicy({
+      trigger: 'user_message',
+      failure_node: 'TOOL_BROKER_UNAVAILABLE',
+      blocking_tool_path: true,
+    });
+    const nonBlocking = resolveFailurePolicy({
+      trigger: 'system_event',
+      failure_node: 'TOOL_BROKER_UNAVAILABLE',
+      blocking_tool_path: false,
+    });
+
+    expect(blocking.strategy).toBe('FAIL_FAST');
+    expect(nonBlocking.strategy).toBe('DROP_AND_AUDIT');
+    expect(nonBlocking.cleanup.discard_staged_tool_result_context).toBe(true);
+  });
+
+  it('treats malformed tool-result payloads as execution-path failures', () => {
+    const result = resolveFailurePolicy({
+      trigger: 'social_notification',
+      failure_node: 'TOOL_RESULT_SCHEMA_INVALID',
+      blocking_tool_path: false,
+    });
+
+    expect(result.strategy).toBe('DROP_AND_AUDIT');
+    expect(result.continue_without_tool_result).toBe(true);
+    expect(result.cleanup.discard_staged_tool_result_context).toBe(true);
+  });
 });

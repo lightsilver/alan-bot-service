@@ -7,7 +7,10 @@ import type { RuntimeState } from '../behavior/state/types.js';
 import type { AlanConfig } from '../types/actions.js';
 import type { EventInterpretationOutput } from '../behavior/event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
-import type { StructuredToolResultContext } from '../behavior/s2-execution/tool-result-context.js';
+import type {
+  OptionalExecutionContext,
+  StructuredToolResultContext,
+} from '../behavior/s2-execution/tool-result-context.js';
 import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
 const LIMITED_LIVE_S2_QUEUE = new S2Queue();
@@ -52,6 +55,7 @@ export interface RunLimitedS2ExecutionInput {
   plan: ReplyBehaviorPlan;
   situation_summary: string;
   tool_result_context?: StructuredToolResultContext;
+  optional_execution_context?: OptionalExecutionContext;
   retelling_context?: RetellingContextSummary | null;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
@@ -107,6 +111,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       plan: input.plan,
       situation_summary: input.situation_summary,
       tool_result_context: input.tool_result_context,
+      optional_execution_context: input.optional_execution_context,
       retelling_context: input.retelling_context,
       interpretation: input.interpretation,
       domain_policy: input.domain_policy,

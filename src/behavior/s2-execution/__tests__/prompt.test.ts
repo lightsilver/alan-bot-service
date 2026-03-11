@@ -6,6 +6,7 @@ import type { EventInterpretationOutput } from '../../event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../../domain-policy/index.js';
 import type { StructuredToolResultContext } from '../tool-result-context.js';
 import type { RetellingContextSummary } from '../../../server/behavior-kernel-retelling-context.js';
+import { buildOptionalExecutionContext } from '../tool-result-context.js';
 
 function makeState(): RuntimeState {
   return {
@@ -219,6 +220,11 @@ function makeStructuredToolResultContext(): StructuredToolResultContext {
     user_visible: false,
     result_summary: 'Found one suitable evening slot next week.',
     provenance_label: 'calendar.lookup',
+    broker_id: null,
+    failure_node: null,
+    failure_summary: null,
+    requested_at: null,
+    resolved_at: null,
   };
 }
 
@@ -289,10 +295,105 @@ describe('buildS2SystemPrompt', () => {
       tool_result_context: makeStructuredToolResultContext(),
     });
 
-    expect(prompt).toContain('Structured Tool Result Context:');
+    expect(prompt).toContain('Tool Result Lifecycle Context:');
     expect(prompt).toContain('"tool_family":"calendar"');
     expect(prompt).toContain('"status":"success"');
     expect(prompt).toContain('"result_summary":"Found one suitable evening slot next week."');
+  });
+
+  it('renders a unified optional execution context bundle with media and outing summaries', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        tool_orchestration_blueprint: {
+          tool_needed: true,
+          tool_family: 'calendar',
+          goal_alignment: 'schedule_reconnect',
+          user_visible: false,
+          blocking: false,
+        },
+        media_payload_blueprint: {
+          enabled: true,
+          artifact_type: 'image',
+          delivery_presentation: 'in_character_message',
+          source_mode: 'asset_library',
+          artifact_intent: 'share_memory',
+          caption_required: true,
+        },
+        outing_offer_blueprint: {
+          enabled: true,
+          offer_type: 'public_dispatch',
+          dispatch_intent: 'gentle_public_presence',
+          intent_summary: 'Bring back a small public-life update.',
+          candidate_hubs: ['the_midnight_convenience_store'],
+          tone_profile: 'share_not_beg',
+          user_visible_pitch: 'I might wander a little and bring it back to you.',
+          shadow_ref: 'shadow:alan',
+          public_identity_handle: null,
+        },
+      }),
+      situation_summary: 'A structured optional execution bundle is available.',
+      optional_execution_context: buildOptionalExecutionContext({
+        plan: makePlan({
+          tool_orchestration_blueprint: {
+            tool_needed: true,
+            tool_family: 'calendar',
+            goal_alignment: 'schedule_reconnect',
+            user_visible: false,
+            blocking: false,
+          },
+          media_payload_blueprint: {
+            enabled: true,
+            artifact_type: 'image',
+            delivery_presentation: 'in_character_message',
+            source_mode: 'asset_library',
+            artifact_intent: 'share_memory',
+            caption_required: true,
+          },
+          outing_offer_blueprint: {
+            enabled: true,
+            offer_type: 'public_dispatch',
+            dispatch_intent: 'gentle_public_presence',
+            intent_summary: 'Bring back a small public-life update.',
+            candidate_hubs: ['the_midnight_convenience_store'],
+            tone_profile: 'share_not_beg',
+            user_visible_pitch: 'I might wander a little and bring it back to you.',
+            shadow_ref: 'shadow:alan',
+            public_identity_handle: null,
+          },
+        }),
+      }),
+    });
+
+    expect(prompt).toContain('Optional Execution Context Bundle:');
+    expect(prompt).toContain('Tool Result Lifecycle Context:');
+    expect(prompt).toContain('"status":"planned_only"');
+    expect(prompt).toContain('Media Execution Context Summary:');
+    expect(prompt).toContain('"artifact_intent":"share_memory"');
+    expect(prompt).toContain('Outing Execution Context Summary:');
+    expect(prompt).toContain('"candidate_hubs":["the_midnight_convenience_store"]');
+  });
+
+  it('renders tool orchestration policy summary when domain policy blocks broker execution', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        tool_orchestration_blueprint: {
+          tool_needed: true,
+          tool_family: 'calendar',
+          goal_alignment: 'schedule_reconnect',
+          user_visible: false,
+          blocking: true,
+        },
+      }),
+      situation_summary: 'A blocked tool request should remain visible to S2 as policy context.',
+      domain_policy: makeDomainPolicy(),
+    });
+
+    expect(prompt).toContain('Tool Orchestration Policy Summary:');
+    expect(prompt).toContain('"allowed":false');
+    expect(prompt).toContain('"reason":"domain_disabled"');
+    expect(prompt).toContain('"broker_mode":"none"');
   });
 
   it('renders retelling context and staged cognitive modifier proposals when present', () => {

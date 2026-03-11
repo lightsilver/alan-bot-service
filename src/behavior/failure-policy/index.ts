@@ -4,8 +4,10 @@ export type FailureNode =
   | 'S1_TRANSPORT_FAILED'
   | 'S1_SCHEMA_INVALID'
   | 'PLANNER_FAILED'
+  | 'TOOL_BROKER_UNAVAILABLE'
   | 'TOOL_ORCHESTRATION_FAILED'
   | 'TOOL_EXECUTION_FAILED'
+  | 'TOOL_RESULT_SCHEMA_INVALID'
   | 'S2_TRANSPORT_FAILED'
   | 'S2_CONSTRAINT_VIOLATION'
   | 'DELIVERY_COMMIT_FAILED';
@@ -205,8 +207,10 @@ export function resolveFailurePolicy(input: {
         cleanup,
       });
 
+    case 'TOOL_BROKER_UNAVAILABLE':
     case 'TOOL_ORCHESTRATION_FAILED':
     case 'TOOL_EXECUTION_FAILED':
+    case 'TOOL_RESULT_SCHEMA_INVALID':
       cleanup.discard_staged_tool_result_context = true;
       if (input.blocking_tool_path) {
         return decision({

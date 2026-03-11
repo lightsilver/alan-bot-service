@@ -3,7 +3,14 @@ import type { RuntimeState } from '../state/types.js';
 import type { EventInterpretationOutput } from '../event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../domain-policy/index.js';
 import type { RetellingContextSummary } from '../../server/behavior-kernel-retelling-context.js';
-import { compactStructuredToolResultContext, type StructuredToolResultContext } from './tool-result-context.js';
+import {
+  buildOptionalExecutionContext,
+  compactOptionalExecutionContext,
+  compactStructuredToolResultContext,
+  type OptionalExecutionContext,
+  type StructuredToolResultContext,
+} from './tool-result-context.js';
+import { resolveToolOrchestrationPolicy } from '../domain-policy/index.js';
 
 function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): string {
   switch (replyLength) {
@@ -116,6 +123,7 @@ export function buildS2SystemPrompt(input: {
   plan: ReplyBehaviorPlan;
   situation_summary: string;
   tool_result_context?: StructuredToolResultContext;
+  optional_execution_context?: OptionalExecutionContext;
   retelling_context?: RetellingContextSummary | null;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
@@ -132,6 +140,8 @@ export function buildS2SystemPrompt(input: {
     ? compactJson({
         domain_profile: input.domain_policy.domain_profile,
         outing_allowed: input.domain_policy.capability_profile.allow_outing_offer,
+        media_payload_allowed: input.domain_policy.capability_profile.allow_media_payload,
+        tool_orchestration_allowed: input.domain_policy.capability_profile.allow_tool_orchestration,
         await_contract_max_urgency: input.domain_policy.await_contract_policy.max_urgency,
         proactive_intimacy_blocked: input.domain_policy.boundary_policy.block_proactive_intimacy,
         blocked_tone_tags: input.domain_policy.capability_profile.blocked_tone_tags,
@@ -139,6 +149,13 @@ export function buildS2SystemPrompt(input: {
         persona_fidelity_lock: input.domain_policy.boundary_policy.persona_fidelity_lock,
         semantic_frame: input.domain_policy.s1_policy.semantic_frame,
       })
+    : null;
+  const optionalExecutionContext = input.optional_execution_context ?? buildOptionalExecutionContext({
+    plan: input.plan,
+    tool_result_context: input.tool_result_context,
+  });
+  const toolPolicySummary = input.domain_policy
+    ? compactJson(resolveToolOrchestrationPolicy(input.domain_policy, input.plan.tool_orchestration_blueprint))
     : null;
 
   return [
@@ -186,6 +203,9 @@ export function buildS2SystemPrompt(input: {
     input.plan.cognitive_modifier_proposals.length > 0 ? 'Cognitive Modifier Proposals:' : '',
     input.plan.cognitive_modifier_proposals.length > 0 ? compactJson(input.plan.cognitive_modifier_proposals) : '',
     '',
+    'Optional Execution Context Bundle:',
+    compactOptionalExecutionContext(optionalExecutionContext),
+    '',
     'Target Content Frame:',
     compactJson({
       act_type: input.plan.speech_act_blueprint.act_type,
@@ -197,8 +217,14 @@ export function buildS2SystemPrompt(input: {
     'Planner Blueprint:',
     JSON.stringify(input.plan, null, 2),
     '',
-    input.tool_result_context ? 'Structured Tool Result Context:' : '',
-    input.tool_result_context ? compactStructuredToolResultContext(input.tool_result_context) : '',
+    optionalExecutionContext.tool_result_context ? 'Tool Result Lifecycle Context:' : '',
+    optionalExecutionContext.tool_result_context ? compactStructuredToolResultContext(optionalExecutionContext.tool_result_context) : '',
+    'Media Execution Context Summary:',
+    compactJson(optionalExecutionContext.media_execution_context),
+    'Outing Execution Context Summary:',
+    compactJson(optionalExecutionContext.outing_execution_context),
+    toolPolicySummary ? 'Tool Orchestration Policy Summary:' : '',
+    toolPolicySummary ?? '',
     input.retelling_context ? 'Retelling Context:' : '',
     input.retelling_context ? compactJson(input.retelling_context) : '',
     '',
