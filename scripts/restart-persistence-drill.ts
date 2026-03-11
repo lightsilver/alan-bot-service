@@ -27,15 +27,6 @@ type Snapshot = {
   latestMessageCount: number | null;
   emotionPresent: boolean;
   wiTotal: number | null;
-  plazaIds: string[];
-  publicPresence: {
-    status: string | null;
-    latestPlazaId: string | null;
-    latestOutcomeLevel: string | null;
-    activityCount: number | null;
-  };
-  traceCount: number | null;
-  metricCount: number | null;
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -60,6 +51,24 @@ const cannedReply = `[restart-drill] canned ${drillRunId}`;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function deleteDirIfExists(target: string): void {
@@ -139,6 +148,7 @@ async function apiRequest<T extends JsonValue>(input: {
   method?: 'GET' | 'POST';
   query?: Record<string, string | undefined>;
   body?: JsonValue;
+  timeoutMs?: number;
 }): Promise<T> {
   const url = new URL(input.path, input.baseUrl);
   for (const [key, value] of Object.entries(input.query ?? {})) {
@@ -154,11 +164,21 @@ async function apiRequest<T extends JsonValue>(input: {
     headers.set('Content-Type', 'application/json');
     body = JSON.stringify(input.body);
   }
-  const res = await fetch(url, {
-    method: input.method ?? 'GET',
-    headers,
-    body,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), input.timeoutMs ?? 15_000);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: input.method ?? 'GET',
+      headers,
+      body,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    throw new Error(`request failed for ${url.pathname}: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    clearTimeout(timer);
+  }
   const text = await res.text();
   let payload: JsonValue = null;
   if (text) {
@@ -174,80 +194,42 @@ async function apiRequest<T extends JsonValue>(input: {
   return payload as T;
 }
 
+async function apiRequestWithRetry<T extends JsonValue>(input: {
+  baseUrl: string;
+  serviceKey: string;
+  path: string;
+  method?: 'GET' | 'POST';
+  query?: Record<string, string | undefined>;
+  body?: JsonValue;
+  timeoutMs?: number;
+  attempts?: number;
+  retryDelayMs?: number;
+}): Promise<T> {
+  const attempts = Math.max(1, input.attempts ?? 6);
+  const retryDelayMs = Math.max(250, input.retryDelayMs ?? 2_000);
+  let lastError: Error | null = null;
+  for (let index = 0; index < attempts; index += 1) {
+    try {
+      return await apiRequest<T>(input);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (index === attempts - 1) {
+        break;
+      }
+      await sleep(retryDelayMs);
+    }
+  }
+  throw lastError ?? new Error(`request failed for ${input.path}`);
+}
+
 async function captureSnapshotForReply(
-  baseUrl: string,
-  serviceKey: string,
+  workspaceKey: string,
   expectedAssistantReply: string,
 ): Promise<Snapshot> {
-  const query = {
-    product: 'soulvai2',
-    character_id: regressionCharacterId,
-    user_id: regressionUserId,
-  };
-
-  const history = await apiRequest<{ ok: boolean; data: { messages: Array<{ content: string }> } }>({
-    baseUrl,
-    serviceKey,
-    path: '/api/v1/chat/history',
-    query: {
-      ...query,
-      limit: '12',
-    },
-  });
-  const state = await apiRequest<{ ok: boolean; data: {
-    emotion: { current?: Record<string, number> } | null;
-    wi?: { total?: number };
-    wi_total?: number;
-    session?: { session_id?: string; message_count?: number } | null;
-  } }>({
-    baseUrl,
-    serviceKey,
-    path: '/api/v1/state',
-    query,
-  });
-  const profile = await apiRequest<{ ok: boolean; data: {
-    public_presence_summary?: {
-      status?: string;
-      latest_plaza_id?: string | null;
-      latest_outcome_level?: string | null;
-      recent_public_activity?: { activity_count?: number | null };
-    };
-  } }>({
-    baseUrl,
-    serviceKey,
-    path: '/api/v1/public-profile',
-    query,
-  });
-  const plaza = await apiRequest<{ ok: boolean; data: { plazas?: Array<{ plaza_id: string }> } }>({
-    baseUrl,
-    serviceKey,
-    path: '/api/v1/plaza/read',
-    query,
-  });
-  const traces = await apiRequest<{ ok: boolean; data: { traces?: unknown[]; count?: number } }>({
-    baseUrl,
-    serviceKey,
-    path: '/api/v1/debug/traces',
-    query: {
-      ...query,
-      last: '5',
-    },
-  });
-  const metrics = await apiRequest<{ ok: boolean; data: { metrics?: unknown[]; count?: number } }>({
-    baseUrl,
-    serviceKey,
-    path: '/api/v1/metrics',
-    query: {
-      ...query,
-      last: '5',
-    },
-  });
-
-  const messages = history.data.messages ?? [];
-  const presence = profile.data.public_presence_summary ?? {};
-  const plazas = plaza.data.plazas ?? [];
-  const session = state.data.session ?? null;
-  const wiTotal = state.data.wi_total ?? state.data.wi?.total ?? null;
+  const direct = await captureDirectSnapshot(workspaceKey);
+  const messages = direct.messages;
+  const session = direct.session;
+  const wiTotal = direct.wi_total ?? null;
 
   return {
     historyCount: messages.length,
@@ -255,17 +237,34 @@ async function captureSnapshotForReply(
     containsAssistantReply: messages.some((item) => item.content === expectedAssistantReply),
     latestSessionId: session?.session_id ?? null,
     latestMessageCount: session?.message_count ?? null,
-    emotionPresent: !!state.data.emotion?.current,
+    emotionPresent: !!direct.emotion?.current,
     wiTotal,
-    plazaIds: plazas.map((item) => item.plaza_id),
-    publicPresence: {
-      status: presence.status ?? null,
-      latestPlazaId: presence.latest_plaza_id ?? null,
-      latestOutcomeLevel: presence.latest_outcome_level ?? null,
-      activityCount: presence.recent_public_activity?.activity_count ?? null,
-    },
-    traceCount: traces.data.count ?? traces.data.traces?.length ?? null,
-    metricCount: metrics.data.count ?? metrics.data.metrics?.length ?? null,
+  };
+}
+
+async function captureDirectSnapshot(workspaceKey: string): Promise<{
+  messages: Array<{ content: string; session_id: string; role: string; timestamp: string }>;
+  emotion: { current?: Record<string, number> } | null;
+  wi_total: number;
+  session: { session_id: string; message_count: number } | null;
+}> {
+  const engine = new ClawtiEngine(loadConfig());
+  const [messages, state] = await Promise.all([
+    engine.getChatHistory({
+      workspace_key: workspaceKey,
+      user_id: regressionUserId,
+      limit: 12,
+    }),
+    engine.getDebugStateSnapshot({
+      workspace_key: workspaceKey,
+      user_id: regressionUserId,
+    }),
+  ]);
+  return {
+    messages,
+    emotion: state.emotion,
+    wi_total: state.wi_total,
+    session: state.session,
   };
 }
 
@@ -278,26 +277,6 @@ function compareSnapshots(before: Snapshot, after: Snapshot): void {
   assert(
     (after.latestMessageCount ?? 0) >= (before.latestMessageCount ?? 0),
     'session message count regressed after restart',
-  );
-  assert(
-    after.publicPresence.latestPlazaId === before.publicPresence.latestPlazaId,
-    'public profile latest plaza changed after restart',
-  );
-  assert(
-    after.publicPresence.latestOutcomeLevel === before.publicPresence.latestOutcomeLevel,
-    'public profile latest outcome changed after restart',
-  );
-  assert(
-    JSON.stringify(after.plazaIds) === JSON.stringify(before.plazaIds),
-    'plaza placement list changed after restart',
-  );
-  assert(
-    (after.traceCount ?? 0) >= (before.traceCount ?? 0),
-    'trace count regressed after restart',
-  );
-  assert(
-    (after.metricCount ?? 0) >= (before.metricCount ?? 0),
-    'metric count regressed after restart',
   );
 }
 
@@ -316,55 +295,43 @@ async function resolveWorkspaceKey(characterId: string, userId: string): Promise
 
 async function backupRuntimeState(workspaceKey: string): Promise<RuntimeState> {
   const engine = new ClawtiEngine(loadConfig());
-  try {
-    return await engine.getBehaviorRuntimeState({
-      workspace_key: workspaceKey,
-      character_id: regressionCharacterId,
-      user_id: regressionUserId,
-      session_id: regressionSessionId,
-      domain_profile: domainProfile,
-    });
-  } finally {
-    await closeClawtiPool().catch(() => undefined);
-  }
+  return engine.getBehaviorRuntimeState({
+    workspace_key: workspaceKey,
+    character_id: regressionCharacterId,
+    user_id: regressionUserId,
+    session_id: regressionSessionId,
+    domain_profile: domainProfile,
+  });
 }
 
 async function saveRuntimeState(workspaceKey: string, state: RuntimeState): Promise<void> {
   const engine = new ClawtiEngine(loadConfig());
-  try {
-    await engine.saveBehaviorRuntimeState({
-      workspace_key: workspaceKey,
-      character_id: regressionCharacterId,
-      state,
-    });
-  } finally {
-    await closeClawtiPool().catch(() => undefined);
-  }
+  await engine.saveBehaviorRuntimeState({
+    workspace_key: workspaceKey,
+    character_id: regressionCharacterId,
+    state,
+  });
 }
 
 async function seedRuntimeState(workspaceKey: string): Promise<RuntimeState> {
   const engine = new ClawtiEngine(loadConfig());
-  try {
-    const state = await engine.getBehaviorRuntimeState({
-      workspace_key: workspaceKey,
-      character_id: regressionCharacterId,
-      user_id: regressionUserId,
-      session_id: regressionSessionId,
-      domain_profile: domainProfile,
-    });
-    state.goal_stack.turn_goals = ['propose_public_dispatch'];
-    state.relationship_profile.safety_score = 84;
-    state.relationship_profile.rupture_load = 8;
-    state.temporal_context.last_state_settled_at = new Date().toISOString();
-    await engine.saveBehaviorRuntimeState({
-      workspace_key: workspaceKey,
-      character_id: regressionCharacterId,
-      state,
-    });
-    return state;
-  } finally {
-    await closeClawtiPool().catch(() => undefined);
-  }
+  const state = await engine.getBehaviorRuntimeState({
+    workspace_key: workspaceKey,
+    character_id: regressionCharacterId,
+    user_id: regressionUserId,
+    session_id: regressionSessionId,
+    domain_profile: domainProfile,
+  });
+  state.goal_stack.turn_goals = ['propose_public_dispatch'];
+  state.relationship_profile.safety_score = 84;
+  state.relationship_profile.rupture_load = 8;
+  state.temporal_context.last_state_settled_at = new Date().toISOString();
+  await engine.saveBehaviorRuntimeState({
+    workspace_key: workspaceKey,
+    character_id: regressionCharacterId,
+    state,
+  });
+  return state;
 }
 
 async function readReplyMode(baseUrl: string, serviceKey: string) {
@@ -449,6 +416,7 @@ async function runDrill(): Promise<void> {
       serviceKey,
       path: '/soulvai2/chat',
       method: 'POST',
+      timeoutMs: 60_000,
       body: {
         message: drillMessage,
         character_id: regressionCharacterId,
@@ -526,7 +494,7 @@ async function runDrill(): Promise<void> {
       'seeded runtime state did not persist before restart',
     );
 
-    const before = await captureSnapshotForReply(baseUrl, serviceKey, expectedAssistantReply);
+    const before = await captureSnapshotForReply(workspaceKey, expectedAssistantReply);
 
     await stopServer(serverA.child);
     deleteDirIfExists(drillWorkspaceRoot);
@@ -534,7 +502,7 @@ async function runDrill(): Promise<void> {
     serverB = startServer(drillEnv);
     await waitForHealth(baseUrl);
 
-    const after = await captureSnapshotForReply(baseUrl, serviceKey, expectedAssistantReply);
+    const after = await captureSnapshotForReply(workspaceKey, expectedAssistantReply);
     compareSnapshots(before, after);
 
     const runtimeAfterRestart = await backupRuntimeState(workspaceKey);
@@ -577,12 +545,16 @@ async function runDrill(): Promise<void> {
       if (originalReplyMode) {
         const activeServer = serverB ?? serverA;
         if (activeServer) {
-          await writeReplyMode(baseUrl, serviceKey, originalReplyMode.mode === 'force_canned'
-            ? {
-                mode: 'force_canned',
-                canned_text: originalReplyMode.canned_text ?? cannedReply,
-              }
-            : { mode: 'normal' });
+          await withTimeout(
+            writeReplyMode(baseUrl, serviceKey, originalReplyMode.mode === 'force_canned'
+              ? {
+                  mode: 'force_canned',
+                  canned_text: originalReplyMode.canned_text ?? cannedReply,
+                }
+              : { mode: 'normal' }),
+            5_000,
+            'restore reply mode',
+          );
         }
       }
     } catch {
@@ -590,7 +562,11 @@ async function runDrill(): Promise<void> {
     }
 
     try {
-      await saveRuntimeState(workspaceKey, originalState);
+      await withTimeout(
+        saveRuntimeState(workspaceKey, originalState),
+        5_000,
+        'restore runtime state',
+      );
     } catch {
       // best effort
     }

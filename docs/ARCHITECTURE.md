@@ -1,6 +1,6 @@
 # Alan Engine Architecture
 
-更新时间: 2026-03-11
+更新时间: 2026-03-12
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -44,6 +44,11 @@ single app
 0.0.0.0:${ALAN_PORT:-7088}
 ```
 
+补充:
+
+- `7088` 是服务独立启动时的默认监听口径
+- 与 `soulvai2` 本地联调栈配套时，常见对接端口是 `7090`
+
 对外路由族:
 
 - `/health`
@@ -55,6 +60,12 @@ single app
 - `/console/*`
 
 没有第二个独立的 `internalApp`。
+
+当前角色分工:
+
+- `/soulvai2/*`: 主产品聊天 consumer
+- `/clawti/*`: 兼容入口
+- `/api/v1/*`: capability / control / debug surface；其中 proactive 目前仍是 `soulvai2` 服务端内部依赖的主实现面
 
 ## 4. 分层
 
@@ -186,6 +197,12 @@ single app
 npm run verify:soulvai2:release-gate
 ```
 
+补充:
+
+- `response_locale` 已进入 `soulvai2` / `api-v1` 的 PG request metadata
+- runtime static package materialization 当前优先读取 `alan_profile_locale(locale)` 与 `alan_wi_entry(locale)`；缺 localized row 时回退 source locale / `locale IS NULL`
+- `migrations/004_soulvai2_alan_profile_locale.sql` 已把 `soulvai2.alan_profile_locale` 固化为 canonical localized profile table，并从 `alan_profile` 批量回填 source locale rows
+
 ## 5. Control-Plane Truth
 
 按 spec，正式的 control-plane 对象链应为:
@@ -216,7 +233,8 @@ PackageSourceRequest
 当前主产品路径将这份 truth 及相关行为数据持久化到 PG:
 
 - chat history / sessions
-- emotion / WI / structured memory
+- localized profile package source
+- emotion / localized WI / structured memory
 - runtime_state
 - public_life
 - goal config + user-scoped goal runtime
@@ -300,6 +318,7 @@ Git 概念:
 7. fault state / structured memory / goals / proactive runtime 已切到 `(workspace_key, user_id)`
 8. collective snapshot / event log 已从 private chat state 中独立出来
 9. `soulvai2` 主链执行隔离已下沉到 `(workspace_key, user_id, request)`
+10. `soulvai2.alan_profile_locale` 已作为 canonical localized profile source 建表并完成 source locale 回填
 
 ### 9.2 仍未完全收敛的部分
 
@@ -309,6 +328,7 @@ Git 概念:
 4. `SoulvaiEngine` 仍是 reduced-contract legacy adapter，不是完整 parity path
 5. 不是每条 `/api/v1/*` / admin helper 都已收敛到统一 product adapter
 6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
+7. localized static materialization 已可运行，但 localized profile 的公开 authoring/admin contract 还没有正式收口
 
 ## 10. 主文档集合
 

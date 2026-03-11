@@ -1,6 +1,6 @@
 # Alan Engine Development Plan
 
-更新时间: 2026-03-11
+更新时间: 2026-03-12
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -21,6 +21,13 @@ single product path
 -> shared trace contract
 -> controlled fallback surface
 ```
+
+## 1.1 当前冻结口径
+
+- `/soulvai2/*` 是当前主产品聊天 consumer
+- `/clawti/*` 只保留兼容角色
+- `/api/v1/proactive/*` 是当前 `soulvai2` 服务端内部依赖的 user-scoped 能力面
+- `7088` 表示服务独立启动默认监听；`7090` 表示与 `soulvai2` 本地联调栈对接时的常见 backend 端口
 
 ## 2. 已完成基线
 
@@ -50,6 +57,7 @@ single product path
 11. collective snapshot / event log 已独立于 private chat state
 12. 执行 lease、advisory lock、runtime workspace path 已下沉到 `(workspace_key, user_id, request)`
 13. user-scoped proactive delivery 已经恢复到 `/api/v1/proactive/*` PG-scope 路径
+14. `soulvai2.alan_profile_locale` 已通过 migration 建表，并从 `alan_profile` 回填 source locale rows
 
 ### 2.3 验证
 
@@ -64,6 +72,7 @@ single product path
 7. `public-life` side-effect policy 已从只看 entry mode 提升为显式可配置
 8. private-state backfill / cutover / release-gate 校验链路已补齐
 9. `api-v1` proactive user fallback 与 user-scoped delivery 回归已补齐
+10. locale profile schema migration 已恢复 `soulvai2` release gate，并固定了 profile materialization 的建表前提
 
 ## 3. 当前状态判断
 
@@ -79,6 +88,7 @@ single product path
 6. `soulvai2` 私聊路径的 `(workspace_key, user_id)` 持久化隔离
 7. `soulvai2` 主链的 `(workspace, user)` 执行隔离
 8. `/api/v1/proactive/messages|status|read|mute|evaluate|check` 的 user-scoped 队列与投递
+9. `response_locale` 驱动的 locale-aware static profile / WI materialization
 
 ### 3.2 仍未完全收敛的部分
 
@@ -117,6 +127,9 @@ npm run verify:soulvai2:private-state
 11. `soulvai2` 主链现在默认要求 private/shared/collective 边界显式可审计
 12. `soulvai2` 私聊执行隔离已下沉到 `(workspace, user)`
 13. proactive queue/runtime/messages 已对齐 user scope，并恢复了 API v1 投递链路
+14. `response_locale` 已进入 `/soulvai2/*`、`/api/v1/chat/*`、`/api/v1/debug/simulate`、`/api/v1/proactive/*` 的 PG request metadata
+15. static profile materialization 当前优先读取 `alan_profile_locale(locale)`，缺 localized row 时退回 source locale，再退回 legacy `alan_profile`
+16. repo 已补 `migrations/004_soulvai2_alan_profile_locale.sql`，release gate 不再依赖缺失表的隐式容错
 
 ### 3.3 当前项目风险
 
@@ -125,6 +138,7 @@ npm run verify:soulvai2:private-state
 3. `AlanEngine` fallback/admin/debug 路径还挂在同一个对外服务面上，边界继续漂移会增加回归与文档失真的风险
 4. 未 review 的旧卡仍可能缺少 canonical domain 字段，repair/fallback 逻辑还不能完全下线
 5. collective snapshot 当前是 bounded projection；如果 snapshot 刷新策略或事件摘要约束失效，容易出现集体态漂移或泄漏风险
+6. `response_locale` 现在依赖 `alan_profile_locale` 与 `alan_wi_entry.locale` 的内容一致性；localized row 缺失或漂移时会回退 source locale，容易造成语言层面的非预期降级
 
 ## 4. 剩余计划
 

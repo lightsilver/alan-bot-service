@@ -1734,13 +1734,20 @@ export class AlanBotEngine {
     preset: unknown;
     session: { session_id: string; last_message: string; message_count: number } | null;
   }> {
-    return this.withWorkspaceLease(
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
       input.workspace_key,
+      input.user_id,
+    );
+    return this.withWorkspaceLease(
+      {
+        workspaceKey: input.workspace_key,
+        userId: input.user_id,
+      },
       async (workspacePath) => {
         const emotionStore = new ClawtiEmotionStatePgStoreAsync();
         const wiStore = new ClawtiWIStorePgSync(input.workspace_key);
         await Promise.all([
-          emotionStore.preload(input.workspace_key),
+          emotionStore.preload(stateScopeKey),
           wiStore.preload(),
         ]);
 
@@ -1767,7 +1774,7 @@ export class AlanBotEngine {
         });
 
         return {
-          emotion: emotionStore.read(input.workspace_key) ?? null,
+          emotion: emotionStore.read(stateScopeKey) ?? null,
           impulse,
           wi_total: wiStore.getAllEntries().length,
           card,

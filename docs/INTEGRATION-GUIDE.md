@@ -1,6 +1,6 @@
 # Alan Engine Integration Guide
 
-更新时间: 2026-03-11
+更新时间: 2026-03-12
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -44,6 +44,11 @@ single app
 0.0.0.0:${ALAN_PORT:-7088}
 ```
 
+联调时要区分:
+
+- `7088`: 服务独立启动默认监听
+- `7090`: `soulvai2` 本地联调栈常用 backend 端口
+
 对外路由族:
 
 - `GET /health`
@@ -55,6 +60,12 @@ single app
 - `/console/*`
 
 不存在第二个独立的 `internalApp`。
+
+当前产品口径:
+
+- `/soulvai2/*` 是主产品聊天入口
+- `/clawti/*` 是兼容入口
+- `/api/v1/proactive/*` 是当前 `soulvai2` server-to-server 内部能力面，不把它当浏览器主契约
 
 ## 4. 总调用链
 
@@ -159,12 +170,16 @@ external client
 5. 当前 canonical domain source 是 `alan_profile.preset.runtime_domain_profile`
 6. `vibe_agent.metadata.domain_profile` 仅作为兼容 mirror，读取优先级低于 preset
 7. 请求返回会显式带回 `effective_domain_profile`
-8. runtime materialization 前如果发现 canonical/mirror 缺失，会在 reviewed 卡上自动补齐为 `companion_safe`
-9. `kernel_entry` 已进入返回、trace 和 debug 面
-10. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
-11. 执行 lease、advisory lock 与 runtime workspace path 已下沉到 `(workspace_key, user_id, request)` 粒度
-12. 每次私聊运行都会先读取 `alan_collective_snapshot`，并在 turn 结束后追加 bounded collective event，不写入原始私聊文本
-13. `public_life_side_effects_allowed` 当前由两层配置控制:
+8. `response_locale` 现已作为可选请求输入写入 event metadata
+9. runtime static profile 当前优先读取 `alan_profile_locale(locale)`；没有 localized row 时退回 source locale，再退回 legacy `alan_profile`
+10. localized WI 当前优先读取 `alan_wi_entry(locale)`；没有 localized row 时退回 `locale IS NULL`
+11. `soulvai2.alan_profile_locale` 已通过 `migrations/004_soulvai2_alan_profile_locale.sql` 固化，并从 `alan_profile` 回填 source locale rows
+12. runtime materialization 前如果发现 canonical/mirror 缺失，会在 reviewed 卡上自动补齐为 `companion_safe`
+13. `kernel_entry` 已进入返回、trace 和 debug 面
+14. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
+15. 执行 lease、advisory lock 与 runtime workspace path 已下沉到 `(workspace_key, user_id, request)` 粒度
+16. 每次私聊运行都会先读取 `alan_collective_snapshot`，并在 turn 结束后追加 bounded collective event，不写入原始私聊文本
+17. `public_life_side_effects_allowed` 当前由两层配置控制:
    - `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
    - `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
 
@@ -267,8 +282,9 @@ npm run verify:soulvai2:release-gate
 
 - `/api/v1/chat/messages` 与 `/api/v1/chat/messages/stream` 当前直接以 `domainProfile: 'companion_safe'` 调 `AlanBotEngine.run(...)`
 - `/api/v1/debug/simulate` 当前同样直接以 `domainProfile: 'companion_safe'` 调 PG engine
+- PG-scope chat / simulate / proactive 已经会透传 `response_locale` 到 PG engine，并触发 locale-aware static materialization
 - `/api/v1/debug/control-plane/runtime` 与 `/api/v1/debug/behavior/public-life/simulate` 已支持显式 `domain_profile`
-- 因此 `/api/v1/*` 内部的 domain-policy parity 仍未完全收敛
+- 因此 `/api/v1/*` 内部当前是“locale 已接通、domain 仍未 parity”的混合状态
 
 ### 6.4 当前仍保留 Alan fallback 的能力
 

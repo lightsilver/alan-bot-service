@@ -1,6 +1,6 @@
 # Alan Engine API Reference
 
-更新时间: 2026-03-11
+更新时间: 2026-03-12
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -9,9 +9,10 @@
 
 这份文档描述当前真实可用的 HTTP 面，并给出每组 API 的调用链、domain-policy 约束、以及当前仍存在的 transitional debt。
 
-当前只有一个 base URL:
+当前要区分两种 base URL 口径:
 
-- `http://localhost:7088`
+- 服务独立启动默认监听: `http://localhost:7088`
+- 与 `soulvai2` 本地联调栈对接时常见入口: `http://127.0.0.1:7090`
 
 ## 2. 架构性说明
 
@@ -38,12 +39,16 @@ API 文档的架构主语是:
 
 当前实现状态:
 
-1. `/soulvai2/*` 与 `/clawti/*` 当前已经支持显式 `domain_profile` 输入，并会在响应中带回 `effective_domain_profile`
-2. 未显式提供时，会先读取 `alan_profile.preset.runtime_domain_profile`，再读取 `vibe_agent.metadata.domain_profile` mirror
-3. reviewed 最新 14 张活跃 `soulvai2` 卡已初始化为显式 `companion_safe` 绑定
-4. 未 review 的旧卡仍可能缺少显式 domain 字段，因此仍有 fallback/repair 空间
-5. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 的 PG-scope 仍硬编码 `companion_safe`
-6. 这是已知架构债，不应被误写成“已完全满足 spec”
+1. `/soulvai2/*` 是当前主产品聊天 consumer；`/clawti/*` 只保留兼容入口角色
+2. `/soulvai2/*` 与 `/clawti/*` 当前都支持显式 `domain_profile` 输入，并会在响应中带回 `effective_domain_profile`
+3. 未显式提供时，会先读取 `alan_profile.preset.runtime_domain_profile`，再读取 `vibe_agent.metadata.domain_profile` mirror
+4. reviewed 最新 14 张活跃 `soulvai2` 卡已初始化为显式 `companion_safe` 绑定
+5. `response_locale` 已进入 `/soulvai2/*` 与 `/api/v1/*` 的 PG-scope request metadata，并驱动 locale-aware static profile / WI 选择
+6. repo 当前通过 `migrations/004_soulvai2_alan_profile_locale.sql` 提供 canonical localized profile table，并从 `alan_profile` 回填 source locale rows
+7. proactive 当前主实现仍是 `/api/v1/proactive/*` 的 PG user-scoped 能力面，供 `soulvai2` 服务端内部调用
+8. `migrations/005_deprecate_shared_proactive_tables.sql` 已把 shared proactive 表降级为备份/迁移用途，正常逻辑不再把它们当 fallback 真相源
+9. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 的 PG-scope 仍硬编码 `companion_safe`
+10. 这是已知架构债，不应被误写成“已完全满足 spec”
 
 ### 2.3 Trace Rule
 
@@ -109,6 +114,14 @@ API 文档的架构主语是:
 - `primary + inherit` -> 执行
 - `canary + on` -> 执行
 - `primary + off` -> 不执行
+
+### 4.4 Response Locale / Localized Static Package
+
+当前实现里，`response_locale` 是与 domain 独立的一条静态资料选择输入。
+
+- `/soulvai2/chat`、`/soulvai2/chat/stream`、`/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate`、`/api/v1/proactive/check`、`/api/v1/proactive/evaluate` 当前都支持 `response_locale`
+- 运行时会优先读取 `alan_profile_locale(locale)` 与 `alan_wi_entry(locale)`；缺 localized row 时退回 source locale / `locale IS NULL`
+- `migrations/004_soulvai2_alan_profile_locale.sql` 已把 `soulvai2.alan_profile_locale` 固化为 canonical localized profile table
 
 ## 5. 路由家族总表
 
@@ -176,6 +189,8 @@ API 文档的架构主语是:
 1. `domain_profile` 已作为对外 contract 显式输入
 2. 自动 domain binding 当前只认 PG 里的明确元数据字段，不做推断
 3. reviewed 最新 14 张活跃卡已具备这类字段，但旧卡未必如此
+4. 可选 `response_locale` 会进入 request metadata，并驱动 locale-aware static materialization
+5. static profile 当前优先读 `alan_profile_locale`，没有 localized row 时退回 source locale / legacy `alan_profile`
 
 发布前 gate:
 
@@ -288,6 +303,11 @@ npm run verify:soulvai2:release-gate
 
 ### 8.4 Proactive
 
+当前口径补充:
+
+- 这组路由是当前 `soulvai2` server-to-server 的内部能力面，不是浏览器侧产品主契约
+- PG scope 下的读写必须进入 `(workspace_key, user_id)` 维度，不能再回退 shared proactive 表
+
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/proactive/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.listProactiveMessages` or Alan fallback |
@@ -394,7 +414,8 @@ curl --request POST \
   --data '{
     "message": "你好",
     "character_id": "agent-uuid",
-    "user_id": "user-uuid"
+    "user_id": "user-uuid",
+    "response_locale": "en"
   }'
 ```
 
@@ -403,7 +424,8 @@ curl --request POST \
 1. 当前已支持显式传 `domain_profile`
 2. 未显式传入时，当前实现会先读 `alan_profile.preset.runtime_domain_profile`，再读 metadata mirror，只有缺失时才回退 `companion_safe`
 3. 返回体会显式带回 `effective_domain_profile`
-4. 自动 domain binding 仍是已知架构债，不代表最终 contract
+4. 可选 `response_locale` 会驱动 locale-aware static profile / WI 选择
+5. 自动 domain binding 仍是已知架构债，不代表最终 contract
 
 ### 10.2 `api/v1` PG-scope chat
 
@@ -416,7 +438,8 @@ curl --request POST \
     "message": "你好",
     "product": "soulvai2",
     "character_id": "agent-uuid",
-    "user_id": "user-uuid"
+    "user_id": "user-uuid",
+    "response_locale": "en"
   }'
 ```
 
@@ -424,6 +447,7 @@ curl --request POST \
 
 1. 当前 PG-scope chat path 仍会把 domain 处理写死为 `companion_safe`
 2. 因此它不能被视为与 `/soulvai2/chat` 完全等价的最终 contract
+3. 但 `response_locale` 已经会被透传到 PG engine，因此它在 locale 维度上已经不是纯 legacy 行为
 
 ### 10.3 control-plane runtime debug
 
