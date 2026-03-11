@@ -161,7 +161,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.retelling.consumed_pending_hook).toBe(false);
 
     const profile = await engine.getPublicProfile({ user_id: 'user-a' });
-    expect(profile.public_presence_summary).toEqual({
+    expect(profile.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -170,7 +170,7 @@ describe('AlanEngine behavior runtime wiring', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
 
     const plaza = await engine.getPlazaReadModel({ user_id: 'user-a' });
     expect(plaza.plazas).toHaveLength(1);
@@ -225,7 +225,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     const profile = await engineB.getPublicProfile({ user_id: 'user-a' });
     const plaza = await engineB.getPlazaReadModel({ user_id: 'user-a' });
 
-    expect(profile.public_presence_summary).toEqual({
+    expect(profile.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -234,7 +234,7 @@ describe('AlanEngine behavior runtime wiring', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
     expect(plaza.plazas).toHaveLength(1);
     expect(plaza.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
 

@@ -912,7 +912,7 @@ describe('api-v1 routes', () => {
       };
     }>;
     expect(profileRes.status).toBe(200);
-    expect(profilePayload.data.public_presence_summary).toEqual({
+    expect(profilePayload.data.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -921,7 +921,7 @@ describe('api-v1 routes', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
 
     const plazaRes = await app.request('http://local/api/v1/plaza/read?user_id=user-a');
     const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;
@@ -4202,7 +4202,7 @@ describe('api-v1 routes', () => {
 
     expect(res.status).toBe(200);
     expect(payload.ok).toBe(true);
-    expect(payload.data.public_presence_summary).toEqual({
+    expect(payload.data.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -4211,7 +4211,7 @@ describe('api-v1 routes', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
     expect(payload.data.public_shadow).toBeDefined();
     expect(typeof payload.data.public_shadow?.shadow_id).toBe('string');
     expect(typeof payload.data.public_shadow?.status).toBe('string');
@@ -4302,7 +4302,7 @@ describe('api-v1 routes', () => {
 
       expect(res.status).toBe(200);
       expect(payload.ok).toBe(true);
-      expect(payload.data.public_presence_summary).toEqual({
+      expect(payload.data.public_presence_summary).toEqual(expect.objectContaining({
         status: 'recent_activity',
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
@@ -4311,7 +4311,7 @@ describe('api-v1 routes', () => {
           latest_plaza_id: 'the_midnight_convenience_store',
           latest_outcome_level: 'social_echo_return',
         },
-      });
+      }));
       expect(payload.data.public_shadow?.latest_anchor).toEqual({
         plaza_id: 'the_midnight_convenience_store',
         outcome_level: 'social_echo_return',
@@ -4487,7 +4487,7 @@ it('keeps public-profile and plaza api data across engine recreation for the sam
       };
     }>;
     expect(profileRes.status).toBe(200);
-    expect(profilePayload.data.public_presence_summary).toEqual({
+    expect(profilePayload.data.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -4496,7 +4496,7 @@ it('keeps public-profile and plaza api data across engine recreation for the sam
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
 
     const plazaRes = await appB.request('http://local/api/v1/plaza/read?user_id=user-a');
     const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;

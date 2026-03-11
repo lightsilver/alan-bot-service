@@ -23,6 +23,24 @@ export interface PublicProfile {
     status: 'inactive' | 'recent_activity';
     latest_plaza_id: string | null;
     latest_outcome_level: string | null;
+    latest_dispatch_intent?: string | null;
+    latest_intent_summary?: string | null;
+    latest_significance?: number | null;
+    latest_outcome?: {
+      outcome_level: string | null;
+      primary_outcome_eligible: boolean;
+      source_type: string;
+      retelling_pressure: 'low' | 'medium' | 'high' | null;
+    } | null;
+    latest_presence?: {
+      dispatch_type: 'private_outing' | 'public_dispatch';
+      selected_hub: string | null;
+      placement_count: number;
+      live_placement_count: number;
+      visible_placement_count: number;
+      completed_at: string | null;
+      has_retelling_hook: boolean;
+    } | null;
     recent_public_activity: {
       activity_count: number;
       latest_plaza_id: string | null;
