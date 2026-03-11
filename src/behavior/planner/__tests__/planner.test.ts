@@ -608,6 +608,36 @@ describe('resolveActType', () => {
     expect(actType).toBe('reassurance_request');
   });
 
+  it('prefers reassurance_request over emotional_bid when emotional presence also carries visible reassurance-seeking anxiety', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 86,
+          safety_score: 76,
+          attachment_score: 82,
+          rupture_load: 8,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'emotionally present but quietly looking for steadiness',
+          significance: 0.72,
+        },
+        signals: { warmth: 4, engagement: 4, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 6, arousal: 11, tags: { anxiety: 12, trust: 18, longing: 22 } },
+        relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 22, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('reassurance_request');
+  });
+
   it('returns closure for soft_approach user messages that are better handled as calm settling than continued contact', () => {
     const actType = resolveActType({
       state: {

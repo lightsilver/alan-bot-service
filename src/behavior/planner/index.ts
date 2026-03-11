@@ -693,6 +693,7 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.signals.repair <= 2
       && input.interpretation.relationship_delta_hint.safety >= 0
       && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) < 12
       && (
         input.interpretation.signals.engagement >= 4
         || (
@@ -709,11 +710,11 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.event_interpretation.significance >= 0.7
       && input.interpretation.signals.boundary <= 2
-      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.repair <= 2
       && input.interpretation.signals.engagement >= 3
       && input.interpretation.relationship_delta_hint.safety >= -1
       && input.interpretation.relationship_delta_hint.rupture_load <= 0
-      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) >= 20,
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) >= 12,
   },
   {
     id: 'gentle_closure_signal',
