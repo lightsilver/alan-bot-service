@@ -286,6 +286,46 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('I wanted you to know that reached me.');
   });
 
+  it('uses a safe fallback for reassurance_request', () => {
+    const result = enforceLimitedReply({
+      reply: 'Please tell me right now that we are okay.',
+      actions: [{ type: 'reply', content: 'Please tell me right now that we are okay.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'reassurance_request' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_seek_a_little_reassurance_without_pressure',
+          emotional_tone: 'quiet_reassurance_seeking',
+          must_include: ['lightly seek a little steadiness'],
+          must_avoid: ['strong pressure', 'begging', 'accusation'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'closure',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('I just needed a little steadiness from this.');
+  });
+
   it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
     const result = enforceLimitedReply({
       reply: 'Why did you do that?',

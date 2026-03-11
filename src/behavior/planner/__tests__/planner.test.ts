@@ -578,6 +578,36 @@ describe('resolveActType', () => {
     expect(actType).toBe('emotional_bid');
   });
 
+  it('returns reassurance_request for soft_approach user messages that lightly seek steadiness rather than only expressing emotion', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 86,
+          safety_score: 78,
+          attachment_score: 80,
+          rupture_load: 10,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'quietly looking for a little reassurance',
+          significance: 0.72,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 16, tags: { anxiety: 24, trust: 10 } },
+        relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 22, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('reassurance_request');
+  });
+
 
   it('uses a warmer low-pressure tone when trust and familiarity are already high', () => {
     const state = {
@@ -989,6 +1019,7 @@ describe('resolveActType', () => {
       'boundary_pressure_withdrawal',
       'high_rupture_withdrawal',
       'emotional_presence_bid',
+      'reassurance_seeking_signal',
       'proactive_or_soft_approach',
       'fallback_withdrawal',
     ]);
@@ -1009,6 +1040,7 @@ describe('resolveActType', () => {
     expect(hasActBuilder('retelling_update')).toBe(true);
     expect(hasActBuilder('low_pressure_checkin')).toBe(true);
     expect(hasActBuilder('emotional_bid')).toBe(true);
+    expect(hasActBuilder('reassurance_request' as any)).toBe(true);
     expect(hasActBuilder('repair_acknowledgement')).toBe(true);
     expect(hasActBuilder('withdrawal_marker')).toBe(true);
   });
@@ -1179,6 +1211,61 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.speech_act_blueprint.act_type).toBe('emotional_bid');
     expect(plan.content_strategy.core_message).toBe('lightly_show_that_the_turn_landed_emotionally');
     expect(plan.content_strategy.emotional_tone).toBe('gentle_open_emotion');
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+  });
+
+  it('builds a reassurance request plan', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 86,
+        safety_score: 78,
+        attachment_score: 80,
+        rupture_load: 10,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'quietly looking for a little reassurance',
+        significance: 0.72,
+      },
+      signals: { warmth: 1, engagement: 3, repair: 1, boundary: 0 },
+      affect_delta_hint: {
+        valence: 3,
+        arousal: 16,
+        tags: { anxiety: 24, trust: 10 },
+      },
+      relationship_delta_hint: {
+        trust: 1,
+        safety: 1,
+        rupture_load: 0,
+        interaction_momentum: 1,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 22,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'reassurance_request' as any,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('reassurance_request');
+    expect(plan.content_strategy.core_message).toBe('lightly_seek_a_little_reassurance_without_pressure');
+    expect(plan.content_strategy.emotional_tone).toBe('quiet_reassurance_seeking');
     expect(plan.interaction_constraints.question_count_max).toBe(0);
     expect(plan.interaction_constraints.reply_length).toBe('short');
     expect(plan.interaction_constraints.ending_shape).toBe('soft_close');

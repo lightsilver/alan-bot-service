@@ -118,6 +118,57 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.rule_id).toBe('emotional_presence_bid');
   });
 
+  it('routes a reassurance-seeking soft approach into reassurance_request', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 86;
+    pre.relationship_profile.safety_score = 78;
+    pre.relationship_profile.attachment_score = 80;
+    pre.relationship_profile.rupture_load = 10;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'I just needed to know this is still okay',
+        timestamp: '2026-03-11T11:00:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 1.0,
+        },
+        emotional_interpretation: {
+          joy: 0.11,
+          trust: 0.1,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0.2,
+          longing: 0.2,
+        },
+        cognitive_projection: 'quietly looking for a little reassurance',
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('reassurance_request');
+    expect(result.plan.content_strategy.emotional_tone).toBe('quiet_reassurance_seeking');
+    expect(result.rule_id).toBe('reassurance_seeking_signal');
+  });
+
 
 
   it('uses a pending retelling hook in limited entry and marks retelling_pending in decision basis', async () => {

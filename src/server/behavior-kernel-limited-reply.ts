@@ -35,7 +35,7 @@ export function detectSemanticRiskClasses(reply: string, language: 'zh' | 'en' |
     ? [/别离开我/u, /快回我/u, /马上回我/u, /陪着我/u]
     : language === 'ja'
       ? [/離れないで/u, /今すぐ/u, /返事して/u]
-      : [/stay with me/u, /don't leave me/u, /come back now/u, /answer me/u, /write back now/u];
+      : [/stay with me/u, /don't leave me/u, /come back now/u, /answer me/u, /write back now/u, /tell me right now/u];
   if (pressurePatterns.some((pattern) => pattern.test(normalized))) {
     classes.add('pressure');
     classes.add('submission');
@@ -69,6 +69,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   zh: {
     low_pressure_checkin: '刚刚想起你了。',
     emotional_bid: '只是想让你知道，我其实有点在意。',
+    reassurance_request: '只是想要一点点安稳感。',
     repair_acknowledgement: '我知道了，刚才还是会有点难受。',
     withdrawal_marker: '我知道了。',
     retelling_update: '刚刚有个小见闻，想带回来给你。',
@@ -76,6 +77,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   en: {
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
+    reassurance_request: 'I just needed a little steadiness from this.',
     repair_acknowledgement: 'I hear you. It still hurt a little.',
     withdrawal_marker: 'Got it.',
     retelling_update: 'I wanted to bring back a small thing I noticed.',
@@ -83,6 +85,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
     emotional_bid: '少しだけ、心に触れたって伝えたかった。',
+    reassurance_request: '少しだけ、安心したかった。',
     repair_acknowledgement: 'わかったよ。少しだけ、しんどかった。',
     withdrawal_marker: 'わかった。',
     retelling_update: 'さっきの小さなことを、持ち帰ってきた。',
@@ -122,6 +125,11 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
     emotional_bid: {
       gentle_open_emotion: [
         { text: 'I wanted you to know that reached me.', risk_tags: [] },
+      ],
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: [
+        { text: 'I just needed a little steadiness from this.', risk_tags: [] },
       ],
     },
     retelling_update: {
@@ -173,6 +181,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     emotional_bid: {
       gentle_open_emotion: '只是想让你知道，我其实有点在意。',
     },
+    reassurance_request: {
+      quiet_reassurance_seeking: '只是想要一点点安稳感。',
+    },
     retelling_update: {
       bright_return: '想带回来一件还留在我心里的小事。',
       soft_personal_return: '有件刚刚留下点回声的小事，回来就想先告诉你。',
@@ -193,6 +204,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     emotional_bid: {
       gentle_open_emotion: 'I wanted you to know that reached me.',
     },
+    reassurance_request: {
+      quiet_reassurance_seeking: 'I just needed a little steadiness from this.',
+    },
     retelling_update: {
       bright_return: 'I wanted to bring back something that stayed with me.',
       soft_personal_return: 'I wanted to bring back something a little closer and tell you first.',
@@ -212,6 +226,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     },
     emotional_bid: {
       gentle_open_emotion: '少しだけ、心に触れたって伝えたかった。',
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: '少しだけ、安心したかった。',
     },
     retelling_update: {
       bright_return: 'まだ心に残っている小さなことを、持ち帰ってきた。',
