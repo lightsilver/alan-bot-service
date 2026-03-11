@@ -15,12 +15,14 @@
 已新增 migration 草案:
 
 1. `migrations/002_soulvai2_private_state_refactor.sql`
+2. `migrations/003_soulvai2_private_state_schema_fix.sql`
 
 当前状态:
 
 1. 先以 migration 固化 private / collective 目标表
 2. 不在这一步做 destructive drop
 3. 后续任务再逐项切 fault / memory / goals / proactive / collective 读写
+4. `003` 是对 `002` 早期误落到 `clawti.*` 的纠偏，direct PG client 统一以 `soulvai2.*` 为准
 
 ### 2026-03-11 Final Cutover
 
@@ -31,6 +33,7 @@
 3. 执行隔离粒度已从 `workspace` 下沉到 `(workspace, user)`，runtime workspace path 细化到 `(workspace/user/request)`
 4. 已补齐 `backfill:soulvai2:private-state` 与 `verify:soulvai2:private-state`
 5. `verify:soulvai2:release-gate` 现在同时校验 reviewed 卡的 runtime materialization、private-state cutover 和 collective snapshot hygiene
+6. direct PG migration / backfill / verification queries 已明确落到 `soulvai2.*`，不再依赖 `clawti.*` 直连
 
 ## 1. 背景
 
