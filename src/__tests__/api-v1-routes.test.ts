@@ -3101,6 +3101,304 @@ describe('api-v1 routes', () => {
     expect(payload.data.debug.stage_envelope.t6_s2_execution).toBeDefined();
   });
 
+  it('returns structured optional execution context, retelling context, and cognitive modifier audit via the S2 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['I wanted to bring back a small thing I noticed.'])));
+
+    const plan = makeDebugPlan();
+    plan.speech_act_blueprint.act_type = 'retelling_update';
+    plan.content_strategy.core_message = 'lightly_share_a_recent_public_life_result';
+    plan.content_strategy.emotional_tone = 'warm_reflective';
+    plan.tool_orchestration_blueprint = {
+      tool_needed: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: false,
+      blocking: false,
+    };
+    plan.media_payload_blueprint = {
+      enabled: true,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'share_memory',
+      caption_required: true,
+    };
+    plan.outing_offer_blueprint = {
+      enabled: true,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'gentle_public_presence',
+      intent_summary: 'Bring back a small public-life update.',
+      candidate_hubs: ['the_midnight_convenience_store'],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: 'I might wander a little and bring it back to you.',
+      shadow_ref: 'shadow:alan',
+      public_identity_handle: null,
+    };
+    plan.cognitive_modifier_proposals = [
+      { tag: 'honeymoon_phase', intensity: 62, ttl_hours: 24, rationale: 'recent warmth spike' },
+      { tag: '', intensity: 40, ttl_hours: 12, rationale: 'invalid should reject' },
+    ];
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        plan,
+        situation_summary: 'Debug stage execution.',
+        retelling_context: {
+          anchor_kind: 'social_echo_return',
+          anchor_summary: 'Wanted to bring back a public-life echo.',
+          retelling_pressure: 'medium',
+          relationship_rendering: 'warm_reflective',
+          fact_stability_rule: 'Preserve hard public event anchors.',
+        },
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        optional_execution_context: {
+          tool_result_context: { tool_family: string } | null;
+          media_execution_context: { status: string };
+          outing_execution_context: { status: string; candidate_hubs: string[] };
+        };
+        retelling_context: { anchor_kind: string; relationship_rendering: string } | null;
+        cognitive_modifier_audit: { proposed_count: number; accepted_count: number; accepted_tags: string[]; rejected: Array<{ tag: string }> };
+      };
+      debug: {
+        stage_envelope: {
+          stage: string;
+          t4_planner_output?: { cognitive_modifier_audit?: { proposed_count: number } };
+          t6_s2_execution?: {
+            optional_execution_context?: { tool_result_context: { tool_family: string } | null };
+            retelling_context?: { anchor_kind: string } | null;
+          };
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.business_output.optional_execution_context.tool_result_context?.tool_family).toBe('calendar');
+    expect(payload.data.business_output.optional_execution_context.media_execution_context.status).toBe('planned_only');
+    expect(payload.data.business_output.optional_execution_context.outing_execution_context.candidate_hubs).toEqual(['the_midnight_convenience_store']);
+    expect(payload.data.business_output.retelling_context?.anchor_kind).toBe('social_echo_return');
+    expect(payload.data.business_output.retelling_context?.relationship_rendering).toBe('warm_reflective');
+    expect(payload.data.business_output.cognitive_modifier_audit.proposed_count).toBe(2);
+    expect(payload.data.business_output.cognitive_modifier_audit.accepted_count).toBe(1);
+    expect(payload.data.business_output.cognitive_modifier_audit.accepted_tags).toEqual(['honeymoon_phase']);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s2');
+    expect(payload.data.debug.stage_envelope.t4_planner_output?.cognitive_modifier_audit?.proposed_count).toBe(2);
+    expect(payload.data.debug.stage_envelope.t6_s2_execution?.optional_execution_context?.tool_result_context?.tool_family).toBe('calendar');
+    expect(payload.data.debug.stage_envelope.t6_s2_execution?.retelling_context?.anchor_kind).toBe('social_echo_return');
+  });
+
+  it('runs state override debug without persisting the override', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['You crossed my mind.'])));
+
+    const before = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/state-override', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        trigger_event: {
+          trigger: 'user_message',
+          content: 'hello debug override',
+          timestamp: '2026-03-12T10:00:00.000Z',
+        },
+        state_override: {
+          relationship_profile: {
+            rupture_load: 88,
+          },
+        },
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        final: { reply: string | null };
+      };
+      debug: {
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t0_state?: { relationship_profile?: { rupture_load?: number } };
+          t7_delivery?: { delivery_mode?: string | null };
+        };
+      };
+    }>;
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('full');
+    expect(payload.data.business_output.final.reply).toBeTruthy();
+    expect(payload.data.debug.debug_capability_level).toBe(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('full');
+    expect(payload.data.debug.stage_envelope.t0_state?.relationship_profile?.rupture_load).toBe(88);
+    expect(typeof payload.data.debug.stage_envelope.t7_delivery?.delivery_mode === 'string' || payload.data.debug.stage_envelope.t7_delivery?.delivery_mode === null).toBe(true);
+    expect(before.relationship_profile.rupture_load).not.toBe(88);
+    expect(after.relationship_profile.rupture_load).toBe(before.relationship_profile.rupture_load);
+  });
+
+  it('runs replay debug against a provided state snapshot without persisting anything', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['You crossed my mind.'])));
+
+    const before = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    const stateSnapshot = makeDebugState();
+    stateSnapshot.temporal_context.turn_count = 42;
+    stateSnapshot.relationship_profile.rupture_load = 17;
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/replay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: 'debug-char',
+        state_snapshot: stateSnapshot,
+        trigger_event: {
+          trigger: 'user_message',
+          content: 'hello debug replay',
+          timestamp: '2026-03-12T10:05:00.000Z',
+        },
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+        planner: { rule_id: string; plan: { speech_act_blueprint: { act_type: string } } };
+        s2: { attempted: boolean; eligible: boolean };
+        delivery: { delivery_mode: string | null };
+        final: { reply: string | null };
+      };
+      debug: {
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t0_state?: { temporal_context?: { turn_count?: number } };
+          t3_s1_output?: unknown;
+          t4_planner_output?: unknown;
+          t6_s2_execution?: unknown;
+          t7_delivery?: unknown;
+        };
+      };
+    }>;
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('full');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBeTruthy();
+    expect(typeof payload.data.business_output.planner.rule_id).toBe('string');
+    expect(payload.data.business_output.planner.plan.speech_act_blueprint.act_type).toBeTruthy();
+    expect(payload.data.business_output.s2.attempted).toBe(true);
+    expect(typeof payload.data.business_output.delivery.delivery_mode === 'string' || payload.data.business_output.delivery.delivery_mode === null).toBe(true);
+    expect(payload.data.business_output.final.reply).toBeTruthy();
+    expect(payload.data.debug.debug_capability_level).toBe(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('full');
+    expect(payload.data.debug.stage_envelope.t0_state?.temporal_context?.turn_count).toBe(42);
+    expect(payload.data.debug.stage_envelope.t3_s1_output).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t4_planner_output).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t6_s2_execution).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t7_delivery).toBeDefined();
+    expect(after.temporal_context.turn_count).toBe(before.temporal_context.turn_count);
+    expect(after.relationship_profile.rupture_load).toBe(before.relationship_profile.rupture_load);
+  });
+
+  it('gates state override and replay debug routes by debug capability level', async () => {
+    const debugOffEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: ({ debug_mode: false } as any),
+    });
+
+    try {
+      const app = createApiV1TestApp(debugOffEngine);
+      const stateOverrideRes = await app.request('http://local/api/v1/debug/state-override', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: 'user-a',
+          session_id: 'session-1',
+          domain_profile: 'companion_safe',
+          trigger_event: {
+            trigger: 'user_message',
+            content: 'hello debug override',
+          },
+          state_override: {
+            relationship_profile: { rupture_load: 88 },
+          },
+        }),
+      });
+      const replayRes = await app.request('http://local/api/v1/debug/replay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspace_id: 'debug-char',
+          state_snapshot: makeDebugState(),
+          trigger_event: {
+            trigger: 'user_message',
+            content: 'hello debug replay',
+          },
+        }),
+      });
+
+      expect(stateOverrideRes.status).toBe(404);
+      expect(replayRes.status).toBe(404);
+    } finally {
+      debugOffEngine.destroy();
+    }
+  });
+
   it('supports fault injection management via api-v1 debug routes', async () => {
     const app = createApiV1TestApp(engine);
 

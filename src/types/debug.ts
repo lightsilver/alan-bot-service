@@ -1,6 +1,36 @@
+import type { RuntimeState } from '../behavior/state/types.js';
+
 export type DebugRunKind = 'real' | 'synthetic' | 'debug';
 
 export type DebugCapabilityLevel = 0 | 1;
+
+export type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends Array<infer U>
+    ? U[]
+    : T[K] extends object
+      ? DeepPartial<T[K]>
+      : T[K];
+};
+
+export interface DebugTriggerEventInput {
+  trigger: 'user_message' | 'direct_message';
+  content: string;
+  timestamp?: string;
+}
+
+export interface DebugStateOverrideRequest {
+  user_id?: string;
+  session_id?: string;
+  domain_profile?: string;
+  trigger_event: DebugTriggerEventInput;
+  state_override: DeepPartial<RuntimeState>;
+}
+
+export interface DebugReplayRequest {
+  workspace_id: string;
+  state_snapshot: RuntimeState;
+  trigger_event: DebugTriggerEventInput;
+}
 
 export interface TraceStageEnvelope {
   stage: 'full' | 's1' | 'planner' | 's2';

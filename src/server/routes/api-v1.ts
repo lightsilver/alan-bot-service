@@ -2407,6 +2407,16 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.post('/api/v1/debug/state-override', async (c) => {
+    const res = await forward(debugApp, '/debug/state-override', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/replay', async (c) => {
+    const res = await forward(debugApp, '/debug/replay', c, 'POST');
+    return wrapForward(c, res);
+  });
+
   app.post('/api/v1/debug/behavior/public-life/simulate', async (c) => {
     const body = await readJsonBody<BehaviorPublicLifeSimulateBody>(c.req.raw);
 

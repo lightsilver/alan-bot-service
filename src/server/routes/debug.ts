@@ -19,9 +19,11 @@ import { loadModelRegistry, opsStoreScopeForEngine } from '../ops-state.js';
 import { FAULT_PRESETS, getFaultPreset } from './shared/fault-injection.js';
 import { resolveDebugCapabilityLevel } from '../../types/debug.js';
 import {
+  runDebugReplay,
   runDebugPlannerStage,
   runDebugS1Stage,
   runDebugS2Stage,
+  runDebugStateOverride,
 } from '../debug-stage-runner.js';
 
 function asInt(value: string | undefined, fallback: number, min: number, max: number): number {
@@ -301,6 +303,8 @@ export function debugRoutes(engine: AlanEngine) {
       plan?: import('../../behavior/planner/index.js').ReplyBehaviorPlan;
       situation_summary?: string;
       interpretation?: import('../../behavior/event-processor/index.js').EventInterpretationOutput;
+      optional_execution_context?: import('../../behavior/s2-execution/tool-result-context.js').OptionalExecutionContext;
+      retelling_context?: import('../behavior-kernel-retelling-context.js').RetellingContextSummary | null;
     }>().catch(() => null);
     if (!body?.state || !body.plan) {
       return c.json({ error: 'state and plan are required' }, 400);
@@ -310,7 +314,40 @@ export function debugRoutes(engine: AlanEngine) {
       plan: body.plan,
       situation_summary: body.situation_summary,
       interpretation: body.interpretation,
+      optional_execution_context: body.optional_execution_context,
+      retelling_context: body.retelling_context,
     }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/state-override', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugStateOverrideRequest>().catch(() => null);
+    if (!body?.trigger_event?.content?.trim()) {
+      return c.json({ error: 'trigger_event.content is required' }, 400);
+    }
+    if (body.trigger_event.trigger !== 'user_message' && body.trigger_event.trigger !== 'direct_message') {
+      return c.json({ error: 'trigger_event.trigger must be user_message or direct_message' }, 400);
+    }
+    return c.json(await runDebugStateOverride(engine, body, debugCapabilityLevel));
+  });
+
+  app.post('/debug/replay', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugReplayRequest>().catch(() => null);
+    if (!body?.workspace_id?.trim() || !body.state_snapshot) {
+      return c.json({ error: 'workspace_id and state_snapshot are required' }, 400);
+    }
+    if (!body.trigger_event?.content?.trim()) {
+      return c.json({ error: 'trigger_event.content is required' }, 400);
+    }
+    if (body.trigger_event.trigger !== 'user_message' && body.trigger_event.trigger !== 'direct_message') {
+      return c.json({ error: 'trigger_event.trigger must be user_message or direct_message' }, 400);
+    }
+    return c.json(await runDebugReplay(engine, body, debugCapabilityLevel));
   });
 
   if (engine.config.debug_mode === true) {
