@@ -21,6 +21,7 @@ import {
   recordLimitedRetellingHookConsumption,
 } from './behavior-kernel-limited-retelling-hook-flow.js';
 import type { RetellingHook } from '../public-life/retelling-hook.js';
+import { assertInvariants, assertOwnership } from '../behavior/state/ownership.js';
 
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
@@ -57,6 +58,8 @@ export async function runBehaviorKernelLimitedEntry(input: {
     state,
     turn: mergedTurn,
   });
+  assertOwnership(state, ingested.next_state, 'event_ingestion');
+  assertInvariants(state, ingested.next_state, 'event_ingestion');
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger: input.event.type,
     system1: input.system1,
@@ -66,23 +69,29 @@ export async function runBehaviorKernelLimitedEntry(input: {
     event: input.event,
     s1Output: interpretation,
   });
-  processed.next_state.temporal_context.last_state_settled_at = input.event.timestamp;
-  await input.runtimeStore.saveState(processed.next_state);
+  assertOwnership(ingested.next_state, processed.next_state, 'event_processor');
+  assertInvariants(ingested.next_state, processed.next_state, 'event_processor');
+
+  const settledState = structuredClone(processed.next_state);
+  settledState.temporal_context.last_state_settled_at = input.event.timestamp;
+  assertOwnership(processed.next_state, settledState, 'event_settlement');
+  assertInvariants(processed.next_state, settledState, 'event_settlement');
+  await input.runtimeStore.saveState(settledState);
 
   const pendingRetellingHook = await loadLimitedPendingRetellingHook({
     store: input.publicLifeStore,
-    character_id: processed.next_state.identity.character_id,
-    user_id: processed.next_state.identity.user_id,
+    character_id: settledState.identity.character_id,
+    user_id: settledState.identity.user_id,
   });
 
   const rule = resolveActRule({
-    state: processed.next_state,
+    state: settledState,
     trigger: input.event.type,
     interpretation,
     retelling_hook: pendingRetellingHook,
   });
   const basePlan = planReplyBehavior({
-    state: processed.next_state,
+    state: settledState,
     trigger: input.event.type,
     interpretation,
     retelling_hook: pendingRetellingHook,
@@ -91,7 +100,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   });
   const decisionBasis = buildLimitedDecisionBasis({
     pre_state: state,
-    next_state: processed.next_state,
+    next_state: settledState,
     trigger: input.event.type,
     interpretation,
     rule_act_type: rule.act_type,
@@ -117,7 +126,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
 
   return {
     plan,
-    base_state: processed.next_state,
+    base_state: settledState,
     behavior_stance: interpretation.behavior_hint.stance,
     rule_id: rule.id,
     rule_summary: rule.summary,
@@ -176,6 +185,8 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
   });
 
   const synced = runTimeSync(state, { now: input.event.timestamp });
+  assertOwnership(state, synced.next_state, 'time_sync');
+  assertInvariants(state, synced.next_state, 'time_sync');
   await input.runtimeStore.saveState(synced.next_state);
 
   const pendingRetellingHook = await loadLimitedPendingRetellingHook({

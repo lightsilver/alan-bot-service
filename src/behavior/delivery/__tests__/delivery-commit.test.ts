@@ -163,4 +163,20 @@ describe('delivery commit safety', () => {
     expect(rolledBack.next_state.temporal_context.last_character_message_at).toBeNull();
     expect(rolledBack.next_state.temporal_context.awaiting_reply_from).toBe('none');
   });
+
+  it('fails fast if delivery flow carries a forbidden protected-field mutation', () => {
+    const state = makeState();
+    const attempt = beginDeliveryAttempt({
+      state,
+      plan: makePlan(),
+      created_at: '2026-03-07T12:00:00.000Z',
+      message_text: '今天有点安静。',
+    });
+
+    attempt.next_state.relationship_profile.safety_score = 62;
+
+    expect(() => commitDeliveryAttempt(attempt, {
+      committed_at: '2026-03-07T12:00:09.000Z',
+    })).toThrow(/relationship_profile\.safety_score/);
+  });
 });

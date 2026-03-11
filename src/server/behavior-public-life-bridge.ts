@@ -8,6 +8,7 @@ import { materializeOutingOffer } from '../public-life/materialize-offer.js';
 import { acceptOutingOffer } from '../public-life/offer-manager.js';
 import { runDispatchInstance } from '../public-life/dispatch-runner.js';
 import type { PublicLifeStore } from '../public-life/store.js';
+import { assertInvariants, assertOwnership } from '../behavior/state/ownership.js';
 
 export interface BehaviorPublicLifeBridgeInput {
   tenant_id: string;
@@ -63,6 +64,8 @@ export async function runBehaviorPublicLifeBridge(input: {
     state,
     turn: mergedTurn,
   });
+  assertOwnership(state, ingested.next_state, 'event_ingestion');
+  assertInvariants(state, ingested.next_state, 'event_ingestion');
   const processed = processIncomingEvent({
     state: ingested.next_state,
     event: {
@@ -72,12 +75,18 @@ export async function runBehaviorPublicLifeBridge(input: {
     },
     s1Output: input.payload.s1_output,
   });
-  processed.next_state.temporal_context.last_state_settled_at = input.payload.event.timestamp;
-  await input.runtimeStore.saveState(processed.next_state);
+  assertOwnership(ingested.next_state, processed.next_state, 'event_processor');
+  assertInvariants(ingested.next_state, processed.next_state, 'event_processor');
+
+  const settledState = structuredClone(processed.next_state);
+  settledState.temporal_context.last_state_settled_at = input.payload.event.timestamp;
+  assertOwnership(processed.next_state, settledState, 'event_settlement');
+  assertInvariants(processed.next_state, settledState, 'event_settlement');
+  await input.runtimeStore.saveState(settledState);
 
   const planned = await planWithPendingRetellingHook({
     store: input.publicLifeStore,
-    state: processed.next_state,
+    state: settledState,
     interpretation: input.payload.s1_output,
     trigger: input.payload.event.type,
   });
@@ -87,8 +96,8 @@ export async function runBehaviorPublicLifeBridge(input: {
   let createdRetellingHook = false;
 
   const offer = materializeOutingOffer({
-    character_id: processed.next_state.identity.character_id,
-    user_id: processed.next_state.identity.user_id,
+    character_id: settledState.identity.character_id,
+    user_id: settledState.identity.user_id,
     created_at: input.payload.event.timestamp,
     expires_at: expiresAtFrom(input.payload.event.timestamp),
     blueprint: planned.plan.outing_offer_blueprint,
