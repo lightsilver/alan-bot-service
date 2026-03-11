@@ -1,6 +1,6 @@
 # Alan Engine API Reference
 
-更新时间: 2026-03-10
+更新时间: 2026-03-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -38,11 +38,12 @@ API 文档的架构主语是:
 
 当前实现状态:
 
-1. `/soulvai2/*` 当前已经支持显式 `domain_profile` 输入
-2. 未显式提供时，会先读取 PG-backed workspace profile 中的明确 domain 元数据
+1. `/soulvai2/*` 与 `/clawti/*` 当前已经支持显式 `domain_profile` 输入，并会在响应中带回 `effective_domain_profile`
+2. 未显式提供时，会先读取 `alan_profile.preset.runtime_domain_profile`，再读取 `vibe_agent.metadata.domain_profile` mirror
 3. reviewed 最新 14 张活跃 `soulvai2` 卡已初始化为显式 `companion_safe` 绑定
-4. 未 review 的旧卡仍可能缺少显式 domain 字段，因此仍有 fallback 空间
-5. 这是已知架构债，不应被误写成“已完全满足 spec”
+4. 未 review 的旧卡仍可能缺少显式 domain 字段，因此仍有 fallback/repair 空间
+5. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 的 PG-scope 仍硬编码 `companion_safe`
+6. 这是已知架构债，不应被误写成“已完全满足 spec”
 
 ### 2.3 Trace Rule
 
@@ -90,7 +91,8 @@ API 文档的架构主语是:
 ### 4.2 当前实现状态
 
 - `/soulvai2/*` 与 `/clawti/*`: 显式输入优先，其次读取 `alan_profile.preset.runtime_domain_profile`，再读 `vibe_agent.metadata.domain_profile` mirror，否则回退 `companion_safe`
-- `/api/v1/*` 的 PG-scope chat/simulate path: 当前实现默认等价于 `companion_safe`
+- `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate`: PG-scope 当前实现直接写死 `companion_safe`
+- `/api/v1/debug/behavior/public-life/simulate` 与 `/api/v1/debug/control-plane/runtime`: 支持显式 `domain_profile`
 - `/api/v1/debug/control-plane/*`: 支持显式 `domain_profile` 查询，用于调试 bootstrap/runtime parity
 - `/v1/messages`: 当前没有显式 domain contract，应视为 compatibility host path
 
@@ -219,12 +221,17 @@ npm run verify:soulvai2:release-gate
 -> apiV1Routes()
 -> resolveClawtiScope()
 -> if PG scope:
-     bind domain policy (currently defaulted on several paths)
+     route-specific domain handling
      -> current AlanBotEngine helper / PG-backed path
    else:
      AlanEngine host path or Alan-backed fallback apps
 -> { ok, data | error }
 ```
+
+补充:
+
+1. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 当前仍是 hard-coded `companion_safe`
+2. `/api/v1/debug/control-plane/runtime` 与 `public-life/simulate` 已支持显式 domain 输入
 
 ## 8. `/api/v1/*` 端点索引
 
@@ -233,11 +240,11 @@ npm run verify:soulvai2:release-gate
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/health` | 否 | `apiV1Routes -> uptime/config snapshot` |
-| `GET` | `/api/v1/state` | 是 | `resolveClawtiScope -> ClawtiEngine.getDebugStateSnapshot` or Alan fallback |
+| `GET` | `/api/v1/state` | 是 | `resolveClawtiScope -> AlanBotEngine.getDebugStateSnapshot` or Alan fallback |
 | `GET` | `/api/v1/schema` | 否 | `apiV1Routes -> buildSchema(engine.config)` |
 | `GET` | `/api/v1/config` | 否 | `loadConfigOverrides(ops scope)` |
 | `POST` | `/api/v1/config` | 否 | `saveConfigOverrides -> apply runtime overrides` |
-| `GET` | `/api/v1/metrics` | 是 | `ClawtiEngine.listMetrics` or Alan fallback |
+| `GET` | `/api/v1/metrics` | 是 | `resolveClawtiScope -> AlanBotEngine.listMetrics` or Alan fallback |
 
 ### 8.2 Cards / Presets / Worldbooks / Models
 
@@ -272,55 +279,56 @@ npm run verify:soulvai2:release-gate
 
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/chat/sessions` | 是 | `ClawtiEngine.listChatSessions` or Alan fallback |
-| `GET` | `/api/v1/chat/history` | 是 | `ClawtiEngine.getChatHistory` or Alan fallback |
-| `POST` | `/api/v1/chat/messages` | 是 | `resolveClawtiScope -> domain binding(defaulted) -> ClawtiEngine.run` or `AlanEngine.inbox.submit` |
-| `POST` | `/api/v1/chat/messages/stream` | 是 | `resolveClawtiScope -> domain binding(defaulted) -> ClawtiEngine.run(hooks)` or Alan SSE |
-| `GET` | `/api/v1/public-profile` | 是 | `ClawtiEngine.getPublicProfile` or Alan fallback |
-| `GET` | `/api/v1/plaza/read` | 是 | `ClawtiEngine.getPlazaReadModel` or Alan fallback |
+| `GET` | `/api/v1/chat/sessions` | 是 | `resolveClawtiScope -> AlanBotEngine.listChatSessions` or Alan fallback |
+| `GET` | `/api/v1/chat/history` | 是 | `resolveClawtiScope -> AlanBotEngine.getChatHistory` or Alan fallback |
+| `POST` | `/api/v1/chat/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.run(domainProfile='companion_safe' for PG scope) -> response envelope` or `AlanEngine.inbox.submit` |
+| `POST` | `/api/v1/chat/messages/stream` | 是 | `resolveClawtiScope -> AlanBotEngine.run(domainProfile='companion_safe' for PG scope, hooks) -> SSE envelope` or Alan SSE |
+| `GET` | `/api/v1/public-profile` | 是 | `resolveClawtiScope -> AlanBotEngine.getPublicProfile` or Alan fallback |
+| `GET` | `/api/v1/plaza/read` | 是 | `resolveClawtiScope -> AlanBotEngine.getPlazaReadModel` or Alan fallback |
 
 ### 8.4 Proactive
 
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/proactive/messages` | 是 | `ClawtiEngine.listProactiveMessages` or Alan fallback |
-| `GET` | `/api/v1/proactive/status` | 是 | `ClawtiEngine.getProactiveStatus` or Alan fallback |
-| `POST` | `/api/v1/proactive/messages/:id/read` | 是 | `ClawtiEngine.markProactiveMessageRead` or Alan fallback |
-| `POST` | `/api/v1/proactive/messages/:id/mute` | 是 | `ClawtiEngine.muteProactiveMessage` or Alan fallback |
-| `POST` | `/api/v1/proactive/messages` | 是 | `ClawtiEngine.enqueueProactiveMessage` or Alan fallback |
-| `GET` | `/api/v1/proactive/policy` | 是 | `ClawtiEngine.getProactivePolicyInfo` or Alan fallback |
-| `POST` | `/api/v1/proactive/policy` | 是 | `ClawtiEngine.updateProactivePolicy` or Alan fallback |
-| `POST` | `/api/v1/proactive/policy/reset` | 是 | `ClawtiEngine.resetProactivePolicy` or Alan fallback |
-| `GET` | `/api/v1/proactive/policy/templates` | 是 | `ClawtiEngine.listProactivePolicyTemplates` or Alan fallback |
-| `POST` | `/api/v1/proactive/policy/templates/:id/apply` | 是 | `ClawtiEngine.applyProactivePolicyTemplate` or Alan fallback |
-| `GET` | `/api/v1/proactive/policy/audit` | 是 | `ClawtiEngine.getProactivePolicyAudit` or Alan fallback |
-| `POST` | `/api/v1/proactive/evaluate` | 是 | `ClawtiEngine.evaluateProactiveNow` or Alan fallback |
-| `GET` | `/api/v1/proactive/evaluate` | 是 | `ClawtiEngine.evaluateProactiveNow` or Alan fallback |
+| `GET` | `/api/v1/proactive/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.listProactiveMessages` or Alan fallback |
+| `GET` | `/api/v1/proactive/status` | 是 | `resolveClawtiScope -> AlanBotEngine.getProactiveStatus` or Alan fallback |
+| `POST` | `/api/v1/proactive/check` | 是 | `resolveClawtiScope -> AlanBotEngine.runProactiveCheck` |
+| `POST` | `/api/v1/proactive/messages/:id/read` | 是 | `resolveClawtiScope -> AlanBotEngine.markProactiveMessageRead` or Alan fallback |
+| `POST` | `/api/v1/proactive/messages/:id/mute` | 是 | `resolveClawtiScope -> AlanBotEngine.muteProactiveMessage` or Alan fallback |
+| `POST` | `/api/v1/proactive/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.enqueueProactiveMessage` or Alan fallback |
+| `GET` | `/api/v1/proactive/policy` | 是 | `resolveClawtiScope -> AlanBotEngine.getProactivePolicyInfo` or Alan fallback |
+| `POST` | `/api/v1/proactive/policy` | 是 | `resolveClawtiScope -> AlanBotEngine.updateProactivePolicy` or Alan fallback |
+| `POST` | `/api/v1/proactive/policy/reset` | 是 | `resolveClawtiScope -> AlanBotEngine.resetProactivePolicy` or Alan fallback |
+| `GET` | `/api/v1/proactive/policy/templates` | 是 | `resolveClawtiScope -> AlanBotEngine.listProactivePolicyTemplates` or Alan fallback |
+| `POST` | `/api/v1/proactive/policy/templates/:id/apply` | 是 | `resolveClawtiScope -> AlanBotEngine.applyProactivePolicyTemplate` or Alan fallback |
+| `GET` | `/api/v1/proactive/policy/audit` | 是 | `resolveClawtiScope -> AlanBotEngine.getProactivePolicyAudit` or Alan fallback |
+| `POST` | `/api/v1/proactive/evaluate` | 是 | `resolveClawtiScope -> AlanBotEngine.evaluateProactiveNow` or Alan fallback |
+| `GET` | `/api/v1/proactive/evaluate` | 是 | `resolveClawtiScope -> AlanBotEngine.evaluateProactiveNow` or Alan fallback |
 
 ### 8.5 Goals
 
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/goals/state` | 是 | `ClawtiEngine.getGoalState` or Alan fallback |
-| `GET` | `/api/v1/goals/audit` | 是 | `ClawtiEngine.getGoalAudit` or Alan fallback |
-| `POST` | `/api/v1/goals/mission` | 是 | `ClawtiEngine.setMissionGoals` or Alan fallback |
-| `POST` | `/api/v1/goals/mission/clear` | 是 | `ClawtiEngine.clearMissionGoals` or Alan fallback |
-| `POST` | `/api/v1/goals/mission/swap` | 是 | `ClawtiEngine.swapMissionGoals` or Alan fallback |
-| `GET` | `/api/v1/goals/config` | 是 | `ClawtiEngine.getGoalConfig` or Alan fallback |
-| `POST` | `/api/v1/goals/config` | 是 | `ClawtiEngine.saveGoalConfig` or Alan fallback |
-| `POST` | `/api/v1/goals/config/validate` | 是 | `ClawtiEngine.validateGoalConfig` or Alan fallback |
+| `GET` | `/api/v1/goals/state` | 是 | `resolveClawtiScope -> AlanBotEngine.getGoalState` or Alan fallback |
+| `GET` | `/api/v1/goals/audit` | 是 | `resolveClawtiScope -> AlanBotEngine.getGoalAudit` or Alan fallback |
+| `POST` | `/api/v1/goals/mission` | 是 | `resolveClawtiScope -> AlanBotEngine.setMissionGoals` or Alan fallback |
+| `POST` | `/api/v1/goals/mission/clear` | 是 | `resolveClawtiScope -> AlanBotEngine.clearMissionGoals` or Alan fallback |
+| `POST` | `/api/v1/goals/mission/swap` | 是 | `resolveClawtiScope -> AlanBotEngine.swapMissionGoals` or Alan fallback |
+| `GET` | `/api/v1/goals/config` | 是 | `resolveClawtiScope -> AlanBotEngine.getGoalConfig` or Alan fallback |
+| `POST` | `/api/v1/goals/config` | 是 | `resolveClawtiScope -> AlanBotEngine.saveGoalConfig` or Alan fallback |
+| `POST` | `/api/v1/goals/config/validate` | 是 | `resolveClawtiScope -> AlanBotEngine.validateGoalConfig` or Alan fallback |
 
 ### 8.6 Testing / Memory / Admin
 
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/testing/reply-mode` | 是 | `ClawtiEngine.getReplyTestMode` or Alan fallback |
-| `POST` | `/api/v1/testing/reply-mode` | 是 | `ClawtiEngine.setReplyTestMode` or Alan fallback |
-| `GET` | `/api/v1/memory/commitments` | 是 | `ClawtiEngine.listCommitments` or Alan fallback |
-| `GET` | `/api/v1/memory/snapshot` | 是 | `ClawtiEngine.getStructuredMemorySnapshot` or Alan fallback |
-| `GET` | `/api/v1/memory/persist-stats` | 是 | `ClawtiEngine.getStructuredMemoryPersistStats` or Alan fallback |
-| `POST` | `/api/v1/memory/persist-stats/reset` | 是 | `ClawtiEngine.resetStructuredMemoryPersistStats` or Alan fallback |
-| `POST` | `/api/v1/memory/commitments/:id/status` | 是 | `ClawtiEngine.setCommitmentStatus` or Alan fallback |
+| `GET` | `/api/v1/testing/reply-mode` | 是 | `resolveClawtiScope -> AlanBotEngine.getReplyTestMode` or Alan fallback |
+| `POST` | `/api/v1/testing/reply-mode` | 是 | `resolveClawtiScope -> AlanBotEngine.setReplyTestMode` or Alan fallback |
+| `GET` | `/api/v1/memory/commitments` | 是 | `resolveClawtiScope -> AlanBotEngine.listCommitments` or Alan fallback |
+| `GET` | `/api/v1/memory/snapshot` | 是 | `resolveClawtiScope -> AlanBotEngine.getStructuredMemorySnapshot` or Alan fallback |
+| `GET` | `/api/v1/memory/persist-stats` | 是 | `resolveClawtiScope -> AlanBotEngine.getStructuredMemoryPersistStats` or Alan fallback |
+| `POST` | `/api/v1/memory/persist-stats/reset` | 是 | `resolveClawtiScope -> AlanBotEngine.resetStructuredMemoryPersistStats` or Alan fallback |
+| `POST` | `/api/v1/memory/commitments/:id/status` | 是 | `resolveClawtiScope -> AlanBotEngine.setCommitmentStatus` or Alan fallback |
 | `GET` | `/api/v1/admin/memory-extraction` | 否 | `forward(adminApp,/admin/memory-extraction)` |
 | `POST` | `/api/v1/admin/memory-extraction/reload` | 否 | `forward(adminApp,/admin/memory-extraction/reload)` |
 
@@ -328,19 +336,19 @@ npm run verify:soulvai2:release-gate
 
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/debug/simulate` | 是 | `ClawtiEngine.run` or Alan fallback |
-| `POST` | `/api/v1/debug/behavior/public-life/simulate` | 是 | `ClawtiEngine.runBehaviorPublicLifeBridge` or Alan fallback |
-| `GET` | `/api/v1/debug/control-plane/runtime` | 是 | `ClawtiEngine.getBehaviorRuntimeControlPlaneDebug` or Alan fallback |
-| `GET` | `/api/v1/debug/control-plane/public-profile` | 是 | `ClawtiEngine.getPublicProfileControlPlaneDebug` or Alan fallback |
-| `GET` | `/api/v1/debug/control-plane/compare` | 是 | `ClawtiEngine.compareControlPlaneParity` or Alan fallback |
-| `GET` | `/api/v1/debug/traces` | 是 | `ClawtiEngine.listTraces` or Alan fallback |
-| `GET` | `/api/v1/debug/traces/:id` | 是 | `ClawtiEngine.getTraceDetail` or Alan fallback |
+| `POST` | `/api/v1/debug/simulate` | 是 | `resolveClawtiScope -> AlanBotEngine.run(domainProfile='companion_safe' for PG scope)` or Alan fallback |
+| `POST` | `/api/v1/debug/behavior/public-life/simulate` | 是 | `resolveClawtiScope -> AlanBotEngine.runBehaviorPublicLifeBridge(domain_profile from body)` or Alan fallback |
+| `GET` | `/api/v1/debug/control-plane/runtime` | 是 | `resolveClawtiScope -> AlanBotEngine.getBehaviorRuntimeControlPlaneDebug(domain_profile from query)` or Alan fallback |
+| `GET` | `/api/v1/debug/control-plane/public-profile` | 是 | `resolveClawtiScope -> AlanBotEngine.getPublicProfileControlPlaneDebug` or Alan fallback |
+| `GET` | `/api/v1/debug/control-plane/compare` | 是 | `resolveClawtiScope -> runtime debug + public-profile debug + compareControlPlaneDebugSummaries` or Alan fallback |
+| `GET` | `/api/v1/debug/traces` | 是 | `resolveClawtiScope -> AlanBotEngine.listTraces` or Alan fallback |
+| `GET` | `/api/v1/debug/traces/:id` | 是 | `resolveClawtiScope -> AlanBotEngine.getTraceById` or Alan fallback |
 | `POST` | `/api/v1/debug/wi/explain` | 否 | `forward(debugApp,/debug/wi/explain)` |
-| `GET` | `/api/v1/debug/faults` | 是 | `ClawtiEngine.getFaultInjectionState` or Alan fallback |
-| `POST` | `/api/v1/debug/faults` | 是 | `ClawtiEngine.setFaultInjectionState` or Alan fallback |
-| `GET` | `/api/v1/debug/faults/presets` | 是 | `ClawtiEngine.listFaultInjectionPresets` or Alan fallback |
-| `POST` | `/api/v1/debug/faults/presets/:id` | 是 | `ClawtiEngine.applyFaultInjectionPreset` or Alan fallback |
-| `GET` | `/api/v1/debug/export` | 是 | `ClawtiEngine debug export bundle` or Alan fallback |
+| `GET` | `/api/v1/debug/faults` | 是 | `resolveClawtiScope -> AlanBotEngine.getFaultInjectionState` or Alan fallback |
+| `POST` | `/api/v1/debug/faults` | 是 | `resolveClawtiScope -> AlanBotEngine.setFaultInjectionState` or Alan fallback |
+| `GET` | `/api/v1/debug/faults/presets` | 是 | `apiV1Routes -> FAULT_PRESETS for PG scope` or Alan fallback |
+| `POST` | `/api/v1/debug/faults/presets/:id` | 是 | `resolveClawtiScope -> AlanBotEngine.applyFaultPreset` or Alan fallback |
+| `GET` | `/api/v1/debug/export` | 是 | `resolveClawtiScope -> AlanBotEngine debug export bundle` or Alan fallback |
 | `GET` | `/api/v1/custom-emotions` | 否 | `forward(adminApp,/admin/custom-emotions)` |
 | `POST` | `/api/v1/custom-emotions` | 否 | `forward(adminApp,/admin/custom-emotions)` |
 
@@ -393,8 +401,9 @@ curl --request POST \
 说明:
 
 1. 当前已支持显式传 `domain_profile`
-2. 未显式传入时，当前实现会落到默认 `companion_safe`
-3. 自动 domain binding 仍是已知架构债，不代表最终 contract
+2. 未显式传入时，当前实现会先读 `alan_profile.preset.runtime_domain_profile`，再读 metadata mirror，只有缺失时才回退 `companion_safe`
+3. 返回体会显式带回 `effective_domain_profile`
+4. 自动 domain binding 仍是已知架构债，不代表最终 contract
 
 ### 10.2 `api/v1` PG-scope chat
 
@@ -410,6 +419,11 @@ curl --request POST \
     "user_id": "user-uuid"
   }'
 ```
+
+说明:
+
+1. 当前 PG-scope chat path 仍会把 domain 处理写死为 `companion_safe`
+2. 因此它不能被视为与 `/soulvai2/chat` 完全等价的最终 contract
 
 ### 10.3 control-plane runtime debug
 

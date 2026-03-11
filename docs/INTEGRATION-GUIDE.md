@@ -1,6 +1,6 @@
 # Alan Engine Integration Guide
 
-更新时间: 2026-03-10
+更新时间: 2026-03-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -158,10 +158,13 @@ external client
 4. 未显式提供 `domain_profile` 时，会先尝试读取 PG-backed workspace profile 中的明确 domain 元数据
 5. 当前 canonical domain source 是 `alan_profile.preset.runtime_domain_profile`
 6. `vibe_agent.metadata.domain_profile` 仅作为兼容 mirror，读取优先级低于 preset
-7. runtime materialization 前如果发现 canonical/mirror 缺失，会在 reviewed 卡上自动补齐为 `companion_safe`
-8. `kernel_entry` 已进入返回、trace 和 debug 面
-9. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
-10. `public_life_side_effects_allowed` 当前由两层配置控制:
+7. 请求返回会显式带回 `effective_domain_profile`
+8. runtime materialization 前如果发现 canonical/mirror 缺失，会在 reviewed 卡上自动补齐为 `companion_safe`
+9. `kernel_entry` 已进入返回、trace 和 debug 面
+10. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
+11. 执行 lease、advisory lock 与 runtime workspace path 已下沉到 `(workspace_key, user_id, request)` 粒度
+12. 每次私聊运行都会先读取 `alan_collective_snapshot`，并在 turn 结束后追加 bounded collective event，不写入原始私聊文本
+13. `public_life_side_effects_allowed` 当前由两层配置控制:
    - `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
    - `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
 
@@ -174,8 +177,8 @@ npm run verify:soulvai2:release-gate
 当前架构债:
 
 1. 文档目标是“domain policy first”
-2. 但当前实现仍没有把“自动 domain 绑定结果”公开给调用方
-3. 未 review 的旧卡仍可能缺少显式 `domain_profile/runtime_domain_profile` 字段，因此自动绑定不能被视为对全库完全收敛
+2. `/soulvai2/*` 已把 effective domain 暴露给调用方，但未 review 的旧卡仍可能缺少显式 `domain_profile/runtime_domain_profile` 字段
+3. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 仍把 PG-scope domain 处理写死为 `companion_safe`
 4. 这仍是 transitional debt，不是最终架构
 
 ### 5.3 `POST /soulvai2/chat/stream`
@@ -234,9 +237,9 @@ npm run verify:soulvai2:release-gate
 -> serviceKeyAuth
 -> apiV1Routes()
 -> resolveClawtiScope()
--> bind effective domain policy
 -> if PG scope:
-     current AlanBotEngine helper / PG-backed path
+     route-specific domain handling
+     -> current AlanBotEngine helper / PG-backed path
    else:
      AlanEngine-backed fallback/admin/debug path
 -> envelope JSON
@@ -254,13 +257,20 @@ npm run verify:soulvai2:release-gate
 - chat / sessions / history
 - public-profile / plaza
 - goals
-- proactive
+- proactive / proactive check
 - testing reply-mode
 - structured memory / commitments / persist-stats
 - debug simulate / traces / faults / control-plane / export
 - metrics
 
-### 6.3 当前仍保留 Alan fallback 的能力
+### 6.3 当前 PG-scope 仍存在的 domain debt
+
+- `/api/v1/chat/messages` 与 `/api/v1/chat/messages/stream` 当前直接以 `domainProfile: 'companion_safe'` 调 `AlanBotEngine.run(...)`
+- `/api/v1/debug/simulate` 当前同样直接以 `domainProfile: 'companion_safe'` 调 PG engine
+- `/api/v1/debug/control-plane/runtime` 与 `/api/v1/debug/behavior/public-life/simulate` 已支持显式 `domain_profile`
+- 因此 `/api/v1/*` 内部的 domain-policy parity 仍未完全收敛
+
+### 6.4 当前仍保留 Alan fallback 的能力
 
 - cards / presets / worldbooks
 - 部分 admin helper
@@ -283,7 +293,9 @@ npm run verify:soulvai2:release-gate
 - emotion / WI / structured memory
 - runtime_state
 - public_life
-- proactive / goals
+- goal config + user-scoped goal runtime
+- proactive policy + user-scoped runtime/messages
+- collective snapshot / event log
 - traces / metrics / faults
 - config overrides / model registry
 
@@ -301,8 +313,9 @@ npm run verify:soulvai2:release-gate
 正确链路是:
 
 ```text
-PG hydrate
--> runtime workspace materialize
+control-plane/bootstrap resolution
+-> PG hydrate
+-> runtime workspace materialize (scoped by workspace, user, request)
 -> kernel / pipeline execution
 -> flush back to PG
 ```
@@ -356,10 +369,11 @@ PackageSourceRequest
 以下是当前实现仍未完全满足 spec 的点:
 
 1. `domain_profile` 已成为 `soulvai2` 主路径的显式输入，但还没有在所有产品路径上收敛
-2. 部分产品路径今天仍以 `companion_safe` 作为实现默认值
+2. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 今天仍以 `companion_safe` 作为实现默认值
 3. `AlanEngine` 仍承载部分 fallback/admin/debug 路由
 4. control-plane/bootstrap 虽然已存在正式对象，但并非每条产品路径都完全共享同一套绑定语义
-5. 文档之外的部分代码注释与类名仍会让人误解为“多个平级引擎”
+5. 未 review 的旧卡仍可能缺少 canonical domain 字段，因此 repair/fallback 逻辑仍存在
+6. 文档之外的部分代码注释与类名仍会让人误解为“多个平级引擎”
 
 ## 10. 文档关系
 

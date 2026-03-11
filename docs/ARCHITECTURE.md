@@ -1,6 +1,6 @@
 # Alan Engine Architecture
 
-更新时间: 2026-03-10
+更新时间: 2026-03-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -219,7 +219,9 @@ PackageSourceRequest
 - emotion / WI / structured memory
 - runtime_state
 - public_life
-- goals / proactive
+- goal config + user-scoped goal runtime
+- proactive policy + user-scoped proactive runtime/messages
+- collective snapshot / event log
 - traces / metrics / faults
 - config overrides / model registry
 
@@ -233,6 +235,9 @@ workspace 仍然是执行缓存，因为 pipeline / compiler / debug 仍依赖�
 - `internal/card-data.json`
 - `internal/models.json`
 - `config.json`
+
+`soulvai2` 私聊执行 lease、advisory lock 与 runtime workspace path 已下沉到
+`(workspace_key, user_id, request)` 粒度，但这仍是执行隔离，不是新的持久化真源。
 
 执行顺序:
 
@@ -291,14 +296,19 @@ Git 概念:
 3. `AlanBotEngine` 已是当前最主要的 PG 产品适配器类
 4. behavior-kernel `kernel_entry` 已进入产品路径审计面
 5. control-plane debug 与 public-profile parity 已有正式对象基础
+6. `soulvai2` 主链 private/shared/collective state 已显式拆分
+7. fault state / structured memory / goals / proactive runtime 已切到 `(workspace_key, user_id)`
+8. collective snapshot / event log 已从 private chat state 中独立出来
+9. `soulvai2` 主链执行隔离已下沉到 `(workspace_key, user_id, request)`
 
 ### 9.2 仍未完全收敛的部分
 
 1. `domain_profile` 还不是所有产品路径的一等输入
-2. `soulvai2` 主路径当前仍以 `companion_safe` 作为实现默认值
+2. `soulvai2` 主聊天路径已支持显式输入与 PG metadata 绑定，但 `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 仍以 `companion_safe` 作为实现默认值
 3. `AlanEngine` 仍承担部分 fallback/admin/debug 宿主职责
 4. `SoulvaiEngine` 仍是 reduced-contract legacy adapter，不是完整 parity path
 5. 不是每条 `/api/v1/*` / admin helper 都已收敛到统一 product adapter
+6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
 
 ## 10. 主文档集合
 

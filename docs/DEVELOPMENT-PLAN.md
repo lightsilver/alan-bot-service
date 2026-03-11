@@ -49,6 +49,7 @@ single product path
 10. `fault state` / structured memory / goals / proactive runtime 已切到 `(workspace_key, user_id)`
 11. collective snapshot / event log 已独立于 private chat state
 12. 执行 lease、advisory lock、runtime workspace path 已下沉到 `(workspace_key, user_id, request)`
+13. user-scoped proactive delivery 已经恢复到 `/api/v1/proactive/*` PG-scope 路径
 
 ### 2.3 验证
 
@@ -62,6 +63,7 @@ single product path
 6. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已批量初始化为 `companion_safe`
 7. `public-life` side-effect policy 已从只看 entry mode 提升为显式可配置
 8. private-state backfill / cutover / release-gate 校验链路已补齐
+9. `api-v1` proactive user fallback 与 user-scoped delivery 回归已补齐
 
 ## 3. 当前状态判断
 
@@ -70,12 +72,13 @@ single product path
 以下已经可用于联调和上线:
 
 1. `soulvai2` 主聊天面
-2. `/api/v1/*` 的 PG-scope chat/profile/plaza/debug/goals/proactive
+2. `/api/v1/*` 的 PG-scope profile/plaza/debug/goals/proactive
 3. 单 app 部署
 4. restart persistence 演练
 5. `soulvai2` 主链 private/shared/collective 状态边界
 6. `soulvai2` 私聊路径的 `(workspace_key, user_id)` 持久化隔离
 7. `soulvai2` 主链的 `(workspace, user)` 执行隔离
+8. `/api/v1/proactive/messages|status|read|mute|evaluate|check` 的 user-scoped 队列与投递
 
 ### 3.2 仍未完全收敛的部分
 
@@ -83,7 +86,7 @@ single product path
 
 最主要缺口:
 
-1. `domain_profile` 已进入 `soulvai2` 主路径，但还没有在所有主产品路径上成为一等输入
+1. `domain_profile` 已进入 `soulvai2` 主路径，但 `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 还没有成为同级别的一等输入
 2. `Domain Policy Layer` 还没有在每条产品路径里被显式表达出来
 3. trace contract 还没有按 spec 的最低层级被统一文档化和逐路径验收
 4. bootstrap/control-plane truth 还存在 adapter-specific wiring
@@ -91,27 +94,37 @@ single product path
 
 补充现状:
 
-1. `soulvai2` 现已支持显式 `domain_profile`
+1. `soulvai2` 现已支持显式 `domain_profile`，并把 `effective_domain_profile` 返回给调用方
 2. 未显式提供时，当前实现会先读取 `alan_profile.preset.runtime_domain_profile`
 3. `vibe_agent.metadata.domain_profile` 现在只作为兼容 mirror 使用
 4. reviewed 最新 14 张活跃 `soulvai2` 角色卡已具备显式 `companion_safe` 绑定
 5. 未 review 的旧卡仍可能缺少显式 domain 字段
-6. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
-7. `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE` 已可独立覆盖 canary/primary 的默认 side-effect 语义
-8. release gate 已收敛为:
+6. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 当前仍写死 `companion_safe`
+7. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
+8. `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE` 已可独立覆盖 canary/primary 的默认 side-effect 语义
+9. release gate 已收敛为:
 
 ```bash
 npm run verify:soulvai2:release-gate
 ```
 
-9. private-state cutover 还新增独立验证:
+10. private-state cutover 还新增独立验证:
 
 ```bash
 npm run verify:soulvai2:private-state
 ```
 
-10. `soulvai2` 主链现在默认要求 private/shared/collective 边界显式可审计
-11. `soulvai2` 私聊执行隔离已下沉到 `(workspace, user)`
+11. `soulvai2` 主链现在默认要求 private/shared/collective 边界显式可审计
+12. `soulvai2` 私聊执行隔离已下沉到 `(workspace, user)`
+13. proactive queue/runtime/messages 已对齐 user scope，并恢复了 API v1 投递链路
+
+### 3.3 当前项目风险
+
+1. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 仍硬编码 `companion_safe`，会让 product path 与 PG-scope debug path 的 domain 语义继续分叉
+2. runtime 仍依赖临时 workspace materialization，意味着 I/O、文件写入失败和并发清理仍会直接影响主链稳定性
+3. `AlanEngine` fallback/admin/debug 路径还挂在同一个对外服务面上，边界继续漂移会增加回归与文档失真的风险
+4. 未 review 的旧卡仍可能缺少 canonical domain 字段，repair/fallback 逻辑还不能完全下线
+5. collective snapshot 当前是 bounded projection；如果 snapshot 刷新策略或事件摘要约束失效，容易出现集体态漂移或泄漏风险
 
 ## 4. 剩余计划
 
@@ -148,10 +161,10 @@ npm run verify:soulvai2:private-state
 
 必须完成:
 
-1. `soulvai2` 主聊天路径不再依赖隐式 `companion_safe` 默认
-2. `/api/v1/chat/messages` 与 PG-scope simulate path 同样显式绑定有效 domain
+1. `/soulvai2` 主聊天路径继续保留显式输入与 canonical metadata 绑定，不再把 fallback/repair 写成默认契约
+2. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream` 与 PG-scope simulate path 不再硬编码 `companion_safe`
 3. 任何产品路径都不得从用户文本推断 domain
-4. domain binding 的来源优先级必须固定并可调试
+4. domain binding 的来源优先级必须固定、可调试，并在产品/API 返回里可见
 
 验收:
 
