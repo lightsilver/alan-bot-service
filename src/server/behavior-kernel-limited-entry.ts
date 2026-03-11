@@ -23,6 +23,9 @@ import {
 import type { RetellingHook } from '../public-life/retelling-hook.js';
 import { assertInvariants, assertOwnership } from '../behavior/state/ownership.js';
 import type { KernelOwnershipStage } from './behavior-kernel-audit-helpers.js';
+import { learnCadenceBaseline } from '../behavior/state/cadence-learner.js';
+import { finalizeTurnGoals, refreshTurnGoals } from '../behavior/state/turn-goals.js';
+import { refreshThresholdOverrides } from '../behavior/state/threshold-overrides.js';
 
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
@@ -47,6 +50,10 @@ export async function runBehaviorKernelLimitedEntry(input: {
     session_id: input.session_id,
     domain_profile: input.domain_profile,
   });
+  const cadenceLearned = learnCadenceBaseline(state, {
+    actor: 'user',
+    observed_at: input.event.timestamp,
+  });
 
   const mergedTurn = mergeUserTurnBatch([
     {
@@ -56,11 +63,11 @@ export async function runBehaviorKernelLimitedEntry(input: {
     },
   ]);
   const ingested = ingestMergedUserTurn({
-    state,
+    state: cadenceLearned.next_state,
     turn: mergedTurn,
   });
-  assertOwnership(state, ingested.next_state, 'event_ingestion');
-  assertInvariants(state, ingested.next_state, 'event_ingestion');
+  assertOwnership(cadenceLearned.next_state, ingested.next_state, 'event_ingestion');
+  assertInvariants(cadenceLearned.next_state, ingested.next_state, 'event_ingestion');
   const ownershipStages: KernelOwnershipStage[] = ['event_ingestion'];
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger: input.event.type,
@@ -76,10 +83,14 @@ export async function runBehaviorKernelLimitedEntry(input: {
   assertInvariants(ingested.next_state, processed.next_state, 'event_processor');
   ownershipStages.push('event_processor');
 
-  const settledState = structuredClone(processed.next_state);
+  const thresholdRefreshed = refreshThresholdOverrides(processed.next_state);
+  const turnGoalsRefreshed = refreshTurnGoals(thresholdRefreshed.next_state, {
+    interpretation,
+  });
+  const settledState = structuredClone(turnGoalsRefreshed.next_state);
   settledState.temporal_context.last_state_settled_at = input.event.timestamp;
-  assertOwnership(processed.next_state, settledState, 'event_settlement');
-  assertInvariants(processed.next_state, settledState, 'event_settlement');
+  assertOwnership(turnGoalsRefreshed.next_state, settledState, 'event_settlement');
+  assertInvariants(turnGoalsRefreshed.next_state, settledState, 'event_settlement');
   ownershipStages.push('event_settlement');
   await input.runtimeStore.saveState(settledState);
 
@@ -122,6 +133,8 @@ export async function runBehaviorKernelLimitedEntry(input: {
     }),
     relationshipReturnWindow: decisionBasis.reciprocal_response_window || decisionBasis.user_initiated_return_window,
   });
+  const finalizedGoals = finalizeTurnGoals(settledState, { plan });
+  await input.runtimeStore.saveState(finalizedGoals.next_state);
 
   await recordLimitedRetellingHookConsumption({
     store: input.publicLifeStore,
@@ -131,7 +144,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
 
   return {
     plan,
-    base_state: settledState,
+    base_state: finalizedGoals.next_state,
     behavior_stance: interpretation.behavior_hint.stance,
     rule_id: rule.id,
     rule_summary: rule.summary,

@@ -150,6 +150,154 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.rule_id).toBe('emotional_presence_bid');
   });
 
+  it('learns cadence baseline hours across accepted user turns', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+
+    await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'first turn',
+        timestamp: '2026-03-09T10:00:00.000Z',
+      },
+      system1: makeSystem1(),
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'second turn',
+        timestamp: '2026-03-09T16:00:00.000Z',
+      },
+      system1: makeSystem1(),
+    });
+
+    expect(result.base_state.temporal_context.cadence_baseline_hours).toBeCloseTo(21.3, 3);
+  });
+
+  it('refreshes and then clears ephemeral turn goals after planner consumption', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const state = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.relationship_profile.safety_score = 82;
+    state.relationship_profile.rupture_load = 8;
+    state.goal_stack.domain_goals = ['maintain_engagement'];
+    state.goal_stack.character_goals = ['preserve_connection'];
+    state.goal_stack.turn_goals = ['propose_public_dispatch'];
+    await store.saveState(state);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+      event: {
+        type: 'user_message',
+        content: 'maybe go out later',
+        timestamp: '2026-03-09T16:00:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.2,
+        },
+        cognitive_projection: 'warmly reconnecting and open to sharing something small',
+      }),
+    });
+
+    const loaded = await store.loadState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+    });
+
+    expect(result.plan.outing_offer_blueprint.enabled).toBe(true);
+    expect(loaded?.goal_stack.turn_goals).toEqual([]);
+  });
+
+  it('refreshes sparse threshold overrides into the saved limited-path state', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const state = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    state.relationship_profile.safety_score = 34;
+    state.relationship_profile.rupture_load = 48;
+    state.temporal_context.interaction_momentum = 12;
+    state.current_emotion_state.sparse_tags.anxiety = 42;
+    await store.saveState(state);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'this still feels rough',
+        timestamp: '2026-03-09T16:00:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0,
+          sadness: 0.1,
+          anger: 0.1,
+          anxiety: 0.2,
+          longing: 0,
+        },
+        cognitive_projection: 'still feeling strained and wary',
+      }),
+    });
+
+    const loaded = await store.loadState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+    });
+
+    expect(result.base_state.threshold_overrides.trigger_initiative).toBeGreaterThan(0);
+    expect(loaded?.threshold_overrides.trigger_initiative).toBeGreaterThan(0);
+  });
+
   it('routes a reassurance-seeking soft approach into reassurance_request', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();

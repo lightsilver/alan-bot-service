@@ -152,6 +152,8 @@ function maybeBuildOutingOfferBlueprint(
   interpretation: EventInterpretationOutput,
   domainPolicy?: ResolvedDomainPolicy,
 ): ReplyBehaviorPlan['outing_offer_blueprint'] {
+  const initiativeOverride = state.threshold_overrides.trigger_initiative ?? 0;
+  const requiredSafety = Math.max(55, Math.min(90, 70 + Math.round(initiativeOverride / 2)));
   if (domainPolicy && !domainPolicy.capability_profile.allow_outing_offer) {
     return buildDisabledOutingOfferBlueprint();
   }
@@ -160,7 +162,7 @@ function maybeBuildOutingOfferBlueprint(
   if (domainPolicy && !domainPolicy.goal_policy.allowed_turn_goal_tags.includes('propose_public_dispatch')) {
     return buildDisabledOutingOfferBlueprint();
   }
-  if (state.relationship_profile.safety_score < 70) return buildDisabledOutingOfferBlueprint();
+  if (state.relationship_profile.safety_score < requiredSafety) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.rupture_load > 20) return buildDisabledOutingOfferBlueprint();
   if (
     interpretation.signals.boundary >= 3

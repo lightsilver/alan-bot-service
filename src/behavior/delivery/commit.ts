@@ -3,6 +3,7 @@ import { buildArtifactBundle, type ArtifactBundle } from '../artifacts/types.js'
 import type { ReplyBehaviorPlan } from '../planner/index.js';
 import type { RuntimeState } from '../state/types.js';
 import { assertInvariants, assertOwnership } from '../state/ownership.js';
+import { learnCadenceBaseline } from '../state/cadence-learner.js';
 
 export interface CommittedDeliveryPayload {
   message_text: string;
@@ -50,7 +51,11 @@ export function commitDeliveryAttempt(
   attempt: DeliveryAttempt,
   input: { committed_at: string },
 ): { next_state: RuntimeState; committed_delivery: CommittedDeliveryPayload } {
-  let nextState = structuredClone(attempt.next_state);
+  const cadenceLearned = learnCadenceBaseline(attempt.next_state, {
+    actor: 'character',
+    observed_at: input.committed_at,
+  });
+  let nextState = cadenceLearned.next_state;
   nextState.temporal_context.last_character_message_at = input.committed_at;
   if (attempt.staged.await_contract.status === 'staged') {
     nextState = activateAwaitContractInState(nextState, attempt.staged.await_contract);
