@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACT_TYPE_RULES, hasActBuilder, isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
+import { ACT_TYPE_RULES, hasActBuilder, isProactiveActTypeAllowed, normalizeOptionalExecutionBlueprints, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
 import { resolveDomainPolicy } from '../../domain-policy/index.js';
 import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
@@ -3051,6 +3051,86 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
     expect(plan.interaction_constraints.ending_shape).toBe('hard_close');
+  });
+
+  it('normalizes inert tool and media optional blocks when they are disabled', () => {
+    const normalized = normalizeOptionalExecutionBlueprints({
+      action_decision: {
+        suggest_will_reply: true,
+        suggest_delay_seconds: 0,
+      },
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'single',
+      },
+      content_strategy: {
+        core_message: 'gently_reach_out_without_pressure',
+        emotional_tone: 'shy_but_warm',
+        must_include: [],
+        must_avoid: [],
+      },
+      interaction_constraints: {
+        may_ask_question: false,
+        question_count_max: 0,
+        may_open_new_topic: false,
+        max_new_information_units: 0,
+        max_emotional_intensity: 1,
+        max_accusation_level: 0,
+        max_submission_level: 0,
+        ending_shape: 'soft_close',
+        reply_length: 'micro',
+      },
+      tool_orchestration_blueprint: {
+        tool_needed: false,
+        tool_family: 'calendar',
+        goal_alignment: 'schedule_reconnect',
+        user_visible: true,
+        blocking: true,
+      },
+      media_payload_blueprint: {
+        enabled: false,
+        artifact_type: 'image',
+        delivery_presentation: 'in_character_message',
+        source_mode: 'tool_result',
+        artifact_intent: 'share_memory',
+        caption_required: true,
+      },
+      outing_offer_blueprint: {
+        enabled: false,
+        offer_type: 'public_dispatch',
+        dispatch_intent: 'none',
+        intent_summary: '',
+        candidate_hubs: [],
+        tone_profile: 'share_not_beg',
+        user_visible_pitch: '',
+        shadow_ref: null,
+        public_identity_handle: null,
+      },
+      await_contract_blueprint: {
+        expects_reply: false,
+        kind: 'closure',
+        urgency: 0,
+        response_weight: 0,
+      },
+      retelling_hook_consumed: false,
+      cognitive_modifier_proposals: [],
+    });
+
+    expect(normalized.tool_orchestration_blueprint).toEqual({
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    });
+    expect(normalized.media_payload_blueprint).toEqual({
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    });
   });
 
 

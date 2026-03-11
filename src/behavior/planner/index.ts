@@ -93,6 +93,36 @@ export interface ReplyBehaviorPlan {
   }>;
 }
 
+export function normalizeOptionalExecutionBlueprints(plan: ReplyBehaviorPlan): ReplyBehaviorPlan {
+  return {
+    ...plan,
+    tool_orchestration_blueprint: plan.tool_orchestration_blueprint.tool_needed
+      ? {
+          ...plan.tool_orchestration_blueprint,
+          tool_family: plan.tool_orchestration_blueprint.tool_family?.trim() || null,
+          goal_alignment: plan.tool_orchestration_blueprint.goal_alignment?.trim() || null,
+        }
+      : {
+          tool_needed: false,
+          tool_family: null,
+          goal_alignment: null,
+          user_visible: false,
+          blocking: false,
+        },
+    media_payload_blueprint: plan.media_payload_blueprint.enabled
+      ? {
+          ...plan.media_payload_blueprint,
+          artifact_intent: plan.media_payload_blueprint.artifact_intent.trim() || 'none',
+        }
+      : {
+          ...plan.media_payload_blueprint,
+          source_mode: 'asset_library',
+          artifact_intent: 'none',
+          caption_required: false,
+        },
+  };
+}
+
 const PROACTIVE_ALLOWED_ACT_TYPES = new Set<ImplementedActType>([
   'low_pressure_checkin',
   'retelling_update',
@@ -1331,7 +1361,7 @@ export function planReplyBehavior(input: {
   plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
   plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
 
-  return {
+  return normalizeOptionalExecutionBlueprints({
     ...plan,
     retelling_hook_consumed: Boolean(
       input.retelling_hook
@@ -1341,5 +1371,5 @@ export function planReplyBehavior(input: {
     ),
     cognitive_modifier_proposals: plan.cognitive_modifier_proposals ?? [],
     outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.interpretation, input.domain_policy),
-  };
+  });
 }

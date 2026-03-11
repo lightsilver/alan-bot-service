@@ -1484,6 +1484,22 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.trigger_class).toBe('user_message');
     expect(result.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
     expect(result.kernel_entry?.failure_policy).toBeNull();
+    expect(result.kernel_entry?.tool_blueprint_audit).toEqual({
+      requested: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+      execution_status: 'not_requested',
+    });
+    expect(result.kernel_entry?.media_blueprint_audit).toEqual({
+      enabled: false,
+      artifact_type: null,
+      source_mode: null,
+      artifact_intent: null,
+      caption_required: false,
+      execution_status: 'disabled',
+    });
     expect(result.kernel_entry?.delivery_audit).toEqual({
       attempted: true,
       committed: true,

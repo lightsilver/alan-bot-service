@@ -226,6 +226,37 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('You MUST return only the final user-visible text.');
   });
 
+  it('surfaces tool and media blueprint slots explicitly outside the raw planner JSON', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        tool_orchestration_blueprint: {
+          tool_needed: true,
+          tool_family: 'calendar',
+          goal_alignment: 'schedule_reconnect',
+          user_visible: false,
+          blocking: false,
+        },
+        media_payload_blueprint: {
+          enabled: true,
+          artifact_type: 'image',
+          delivery_presentation: 'in_character_message',
+          source_mode: 'asset_library',
+          artifact_intent: 'share_memory',
+          caption_required: true,
+        },
+      }),
+      situation_summary: 'The user came back after a soft silence.',
+    });
+
+    expect(prompt).toContain('Tool Orchestration Blueprint:');
+    expect(prompt).toContain('"tool_family":"calendar"');
+    expect(prompt).toContain('Media Payload Blueprint:');
+    expect(prompt).toContain('"artifact_intent":"share_memory"');
+    expect(prompt).toContain('You MUST NOT narrate imaginary tool completion.');
+    expect(prompt).toContain('You MUST NOT emit attachment markup');
+  });
+
   it('renders await-reply and single-question rules as hard constraints', () => {
     const prompt = buildS2SystemPrompt({
       state: makeState(),

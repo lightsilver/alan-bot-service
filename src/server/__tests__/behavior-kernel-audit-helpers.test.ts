@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildKernelDeliveryAudit,
   buildKernelFailurePolicyAudit,
+  buildKernelMediaBlueprintAudit,
   buildKernelOwnershipAudit,
   buildKernelS1Audit,
+  buildKernelToolBlueprintAudit,
 } from '../behavior-kernel-audit-helpers.js';
 import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
 
@@ -99,6 +101,43 @@ describe('behavior kernel audit helpers', () => {
       asserted: true,
       passed: true,
       stages: ['event_ingestion', 'event_processor'],
+    });
+  });
+
+  it('builds compact tool and media blueprint audit summaries', () => {
+    expect(buildKernelToolBlueprintAudit({
+      tool_orchestration_blueprint: {
+        tool_needed: true,
+        tool_family: 'calendar',
+        goal_alignment: 'schedule_reconnect',
+        user_visible: false,
+        blocking: false,
+      },
+    })).toEqual({
+      requested: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: false,
+      blocking: false,
+      execution_status: 'planned_only_unsupported',
+    });
+
+    expect(buildKernelMediaBlueprintAudit({
+      media_payload_blueprint: {
+        enabled: true,
+        artifact_type: 'image',
+        delivery_presentation: 'in_character_message',
+        source_mode: 'asset_library',
+        artifact_intent: 'share_memory',
+        caption_required: true,
+      },
+    }, false)).toEqual({
+      enabled: true,
+      artifact_type: 'image',
+      source_mode: 'asset_library',
+      artifact_intent: 'share_memory',
+      caption_required: true,
+      execution_status: 'planned_only',
     });
   });
 });

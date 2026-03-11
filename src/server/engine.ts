@@ -69,8 +69,10 @@ import { runTimeSync } from '../behavior/time-sync/index.js';
 import {
   buildKernelDeliveryAudit,
   buildKernelFailurePolicyAudit,
+  buildKernelMediaBlueprintAudit,
   buildKernelOwnershipAudit,
   buildKernelS1Audit,
+  buildKernelToolBlueprintAudit,
 } from './behavior-kernel-audit-helpers.js';
 
 
@@ -928,6 +930,8 @@ export class AlanEngine {
           : null,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
+        tool_blueprint_audit: buildKernelToolBlueprintAudit(limitedPlan.plan),
+        media_blueprint_audit: buildKernelMediaBlueprintAudit(limitedPlan.plan, false),
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
         limited_s2_attempted: enforced.limited_s2_attempted,
@@ -1004,6 +1008,29 @@ export class AlanEngine {
           failure_policy: buildKernelFailurePolicyAudit('PLANNER_FAILED', plannerFailurePolicy),
           delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
           ownership_audit: buildKernelOwnershipAudit(proactiveResult.ownership_stages, true),
+          tool_blueprint_audit: proactiveResult.attempted_act_type
+            ? buildKernelToolBlueprintAudit({
+                tool_orchestration_blueprint: {
+                  tool_needed: false,
+                  tool_family: null,
+                  goal_alignment: null,
+                  user_visible: false,
+                  blocking: false,
+                },
+              })
+            : undefined,
+          media_blueprint_audit: proactiveResult.attempted_act_type
+            ? buildKernelMediaBlueprintAudit({
+                media_payload_blueprint: {
+                  enabled: false,
+                  artifact_type: 'image',
+                  delivery_presentation: 'in_character_message',
+                  source_mode: 'asset_library',
+                  artifact_intent: 'none',
+                  caption_required: false,
+                },
+              }, false)
+            : undefined,
           limited_reply_enforcement: 'dropped',
           limited_reply_validation_errors: mergeFailureAudit(
             [proactiveResult.drop_reason],
@@ -1105,6 +1132,8 @@ export class AlanEngine {
             enforced.enforcement === 'dropped' ? 'dropped_before_delivery' : 'not_attempted',
           ),
           ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
+          tool_blueprint_audit: buildKernelToolBlueprintAudit(limitedPlan.plan),
+          media_blueprint_audit: buildKernelMediaBlueprintAudit(limitedPlan.plan, false),
           limited_reply_enforcement: enforced.enforcement,
           limited_reply_validation_errors: mergeFailureAudit(
             enforced.validation_errors,
@@ -1143,6 +1172,12 @@ export class AlanEngine {
           result.segments = deliveryPayload.segments;
           result.delivery_mode = deliveryPayload.delivery_mode;
           result.artifact_bundle = deliveryPayload.artifact_bundle ?? null;
+          if (result.kernel_entry?.media_blueprint_audit && result.artifact_bundle) {
+            result.kernel_entry.media_blueprint_audit = {
+              ...result.kernel_entry.media_blueprint_audit,
+              execution_status: 'artifact_bundle_staged',
+            };
+          }
           break;
         }
       }

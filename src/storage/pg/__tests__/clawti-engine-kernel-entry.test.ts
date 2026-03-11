@@ -766,6 +766,22 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(result.kernel_entry?.entry_mode).toBe('limited');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(result.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(result.kernel_entry?.tool_blueprint_audit).toEqual({
+      requested: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+      execution_status: 'not_requested',
+    });
+    expect(result.kernel_entry?.media_blueprint_audit).toEqual({
+      enabled: false,
+      artifact_type: null,
+      source_mode: null,
+      artifact_intent: null,
+      caption_required: false,
+      execution_status: 'disabled',
+    });
     expect(result.reply).not.toBe('Stay with me.');
     expect(
       result.actions.find((action) => action.type === 'reply' && 'content' in action)?.content,
@@ -788,6 +804,25 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           limited_s2_attempted?: boolean;
           limited_s2_act_eligible?: boolean;
           limited_s2_source?: string;
+          trigger_class?: string;
+          s1_audit?: {
+            interaction_read?: string;
+          };
+          failure_policy?: {
+            strategy?: string;
+          };
+          tool_blueprint_audit?: {
+            execution_status?: string;
+          };
+          media_blueprint_audit?: {
+            execution_status?: string;
+          };
+          delivery_audit?: {
+            outcome?: string;
+          };
+          ownership_audit?: {
+            stages?: string[];
+          };
         };
       } | null;
     };
@@ -798,6 +833,8 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persisted.traceRecord?.kernel_entry?.trigger_class).toBe('user_message');
     expect(persisted.traceRecord?.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
     expect(persisted.traceRecord?.kernel_entry?.failure_policy?.strategy).toBe('FALLBACK_SAFE_TEMPLATE');
+    expect(persisted.traceRecord?.kernel_entry?.tool_blueprint_audit?.execution_status).toBe('not_requested');
+    expect(persisted.traceRecord?.kernel_entry?.media_blueprint_audit?.execution_status).toBe('disabled');
     expect(persisted.traceRecord?.kernel_entry?.delivery_audit?.outcome).toBe('committed');
     expect(persisted.traceRecord?.kernel_entry?.ownership_audit?.stages).toEqual([
       'event_ingestion',

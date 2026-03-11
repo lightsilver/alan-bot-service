@@ -128,6 +128,22 @@ export interface BehaviorKernelEntryAudit {
     passed: boolean;
     stages: Array<'event_ingestion' | 'event_processor' | 'time_sync' | 'event_settlement' | 'delivery_commit'>;
   };
+  tool_blueprint_audit?: {
+    requested: boolean;
+    tool_family: string | null;
+    goal_alignment: string | null;
+    user_visible: boolean;
+    blocking: boolean;
+    execution_status: 'not_requested' | 'planned_only_unsupported';
+  };
+  media_blueprint_audit?: {
+    enabled: boolean;
+    artifact_type: 'image' | 'voice_note' | 'link' | null;
+    source_mode: 'asset_library' | 'tool_result' | 'external_link' | null;
+    artifact_intent: string | null;
+    caption_required: boolean;
+    execution_status: 'disabled' | 'planned_only' | 'artifact_bundle_staged';
+  };
   proactive?: BehaviorKernelProactiveAudit;
   domain_policy?: DomainPolicyAudit;
   capabilities?: {
