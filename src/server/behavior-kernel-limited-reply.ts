@@ -416,11 +416,11 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
 export interface LimitedReplyEnforcementResult {
   reply: string | undefined;
   actions: Action[];
-  enforcement: 'validated_passthrough' | 'safe_fallback';
+  enforcement: 'validated_passthrough' | 'safe_fallback' | 'dropped';
   validation_errors: string[];
   limited_s2_attempted: boolean;
   limited_s2_act_eligible: boolean;
-  limited_s2_source: 'generated' | 'fallback_template';
+  limited_s2_source: 'generated' | 'fallback_template' | 'dropped';
 }
 
 function budgetSentenceCount(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): number {
@@ -485,6 +485,7 @@ export function enforceLimitedReply(input: {
   limited_s2_attempted?: boolean;
   limited_s2_act_eligible?: boolean;
   enforce_planner_delivery_style?: boolean;
+  on_failure?: 'fallback' | 'drop';
 }): LimitedReplyEnforcementResult {
   const rawReply = input.reply?.trim() ?? '';
   const validationPlan: ReplyBehaviorPlan = input.enforce_planner_delivery_style
@@ -503,6 +504,7 @@ export function enforceLimitedReply(input: {
   const contentFrameMismatch = rawReply ? detectContentFrameMismatch(input.plan, rawReply, input.language) : false;
   const limitedS2Attempted = input.limited_s2_attempted ?? false;
   const limitedS2ActEligible = input.limited_s2_act_eligible ?? false;
+  const failureMode = input.on_failure ?? 'fallback';
 
   if (validation.ok && !semanticBlocked && !contentFrameMismatch) {
     return {
@@ -516,6 +518,24 @@ export function enforceLimitedReply(input: {
     };
   }
 
+  const validationErrors = contentFrameMismatch
+    ? [...new Set([...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors), 'CONTENT_FRAME_MISMATCH'])]
+    : semanticBlocked
+      ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
+      : validation.errors;
+
+  if (failureMode === 'drop') {
+    return {
+      reply: undefined,
+      actions: input.actions.filter((action) => action.type !== 'reply'),
+      enforcement: 'dropped',
+      validation_errors: validationErrors,
+      limited_s2_attempted: limitedS2Attempted,
+      limited_s2_act_eligible: limitedS2ActEligible,
+      limited_s2_source: 'dropped',
+    };
+  }
+
   const fallbackReply = renderSafeFallback(input.plan, input.language);
   const fallbackActions = input.actions.map((action) =>
     action.type === 'reply' ? { ...action, content: fallbackReply } : action,
@@ -525,11 +545,7 @@ export function enforceLimitedReply(input: {
     reply: fallbackReply,
     actions: fallbackActions,
     enforcement: 'safe_fallback',
-    validation_errors: contentFrameMismatch
-      ? [...new Set([...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors), 'CONTENT_FRAME_MISMATCH'])]
-      : semanticBlocked
-        ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
-        : validation.errors,
+    validation_errors: validationErrors,
     limited_s2_attempted: limitedS2Attempted,
     limited_s2_act_eligible: limitedS2ActEligible,
     limited_s2_source: 'fallback_template',

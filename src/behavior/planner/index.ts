@@ -85,6 +85,15 @@ export interface ReplyBehaviorPlan {
   retelling_hook_consumed: boolean;
 }
 
+const PROACTIVE_ALLOWED_ACT_TYPES = new Set<ImplementedActType>([
+  'low_pressure_checkin',
+  'retelling_update',
+]);
+
+export function isProactiveActTypeAllowed(actType: ImplementedActType): boolean {
+  return PROACTIVE_ALLOWED_ACT_TYPES.has(actType);
+}
+
 
 function buildDisabledOutingOfferBlueprint(): ReplyBehaviorPlan['outing_offer_blueprint'] {
   return {
@@ -1050,11 +1059,17 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.affect_delta_hint.arousal <= 4,
   },
   {
-    id: 'proactive_or_soft_approach',
+    id: 'proactive_low_pressure_checkin',
     act_type: 'low_pressure_checkin' as const,
-    summary: 'Default to low-pressure contact for proactive sends or soft approach stance.',
+    summary: 'Default proactive sends to low-pressure contact unless a higher-priority proactive-safe rule already matched.',
     // Proactive sends always stay low-pressure, even if the carried stance is hurt-leaning.
-    when: (input: ActRuleInput) => input.interpretation.behavior_hint.stance === 'soft_approach' || input.trigger === 'proactive_authorized',
+    when: (input: ActRuleInput) => input.trigger === 'proactive_authorized',
+  },
+  {
+    id: 'soft_approach_low_pressure',
+    act_type: 'low_pressure_checkin' as const,
+    summary: 'Default soft-approach user turns to low-pressure contact when no more specific soft act matched.',
+    when: (input: ActRuleInput) => input.interpretation.behavior_hint.stance === 'soft_approach',
   },
   {
     id: 'fallback_withdrawal',
@@ -1138,6 +1153,38 @@ export function planReplyBehavior(input: {
       interaction_constraints: {
         ...plan.interaction_constraints,
         reply_length: normalized.reply_length,
+      },
+    };
+  }
+
+  if (trigger === 'proactive_authorized') {
+    plan = {
+      ...plan,
+      speech_act_blueprint: {
+        ...plan.speech_act_blueprint,
+        delivery_style: plan.speech_act_blueprint.delivery_style === 'burst_candidate'
+          ? 'short_split'
+          : plan.speech_act_blueprint.delivery_style,
+      },
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        reply_length: plan.interaction_constraints.reply_length === 'long'
+          ? 'short'
+          : plan.interaction_constraints.reply_length === 'medium'
+            ? 'short'
+            : plan.interaction_constraints.reply_length,
+        may_open_new_topic: false,
+        max_new_information_units: Math.min(plan.interaction_constraints.max_new_information_units, 1),
+        max_emotional_intensity: Math.min(plan.interaction_constraints.max_emotional_intensity, 2),
+        max_accusation_level: 0,
+        max_submission_level: Math.min(plan.interaction_constraints.max_submission_level, 1),
+      },
+      await_contract_blueprint: {
+        ...plan.await_contract_blueprint,
+        expects_reply: plan.speech_act_blueprint.act_type === 'retelling_update'
+          ? false
+          : plan.await_contract_blueprint.expects_reply,
+        urgency: Math.min(plan.await_contract_blueprint.urgency, 1),
       },
     };
   }

@@ -159,4 +159,26 @@ describe('behavior-kernel limited s1 adapter', () => {
     expect(result.behavior_hint.stance).toBe('soft_approach');
     expect((result.behavior_hint as any).protest_bid_intent).toBe(true);
   });
+
+  it('does not mark proactive_authorized as explicitly awaiting a user reply', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'proactive_authorized',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'gentle_safe_reach_out' as any,
+          importance: 0.58 as any,
+        },
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.1,
+        },
+      }),
+    });
+
+    expect(result.behavior_hint.await_reply_from_user).toBe(false);
+  });
 });

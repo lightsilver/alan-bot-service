@@ -172,15 +172,15 @@ describe('entry-guard projectors', () => {
     });
 
     expect(projectLimitedReasonFamily({
-      rule_id: 'proactive_or_soft_approach',
+      rule_id: 'soft_approach_low_pressure',
       decision_basis: basis,
     })).toBe('soft_contact_cooling');
     expect(projectLimitedDecisionSummary({
-      rule_id: 'proactive_or_soft_approach',
+      rule_id: 'soft_approach_low_pressure',
       decision_basis: basis,
     })).toBe('The relationship is warm, but recent momentum has cooled, so low-pressure contact stays tentative.');
     expect(projectLimitedStabilityBand({
-      rule_id: 'proactive_or_soft_approach',
+      rule_id: 'soft_approach_low_pressure',
       decision_basis: basis,
     })).toBe('fragile');
   });

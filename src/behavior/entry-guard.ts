@@ -36,6 +36,13 @@ export type BehaviorKernelEntryRejectReason =
   | 'state_integrity_risk'
   | 'execution_reliability_risk';
 
+export interface BehaviorKernelProactiveAudit {
+  authorization_present: boolean;
+  runtime_policy_authorized: boolean;
+  consent_allowed: boolean;
+  await_stack_clear: boolean;
+}
+
 export interface BehaviorKernelLimitedDecisionBasis {
   interaction_read: string;
   signal_engagement: number;
@@ -88,6 +95,7 @@ export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
+  proactive?: BehaviorKernelProactiveAudit;
   capabilities?: {
     state_update_allowed: boolean;
     planner_allowed: boolean;
@@ -105,11 +113,11 @@ export interface BehaviorKernelEntryAudit {
   limited_stability_band?: BehaviorKernelLimitedStabilityBand;
   limited_content_frame?: BehaviorKernelLimitedContentFrame;
   limited_decision_basis?: BehaviorKernelLimitedDecisionBasis;
-  limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
+  limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback' | 'dropped';
   limited_reply_validation_errors?: string[];
   limited_s2_attempted?: boolean;
   limited_s2_act_eligible?: boolean;
-  limited_s2_source?: 'generated' | 'fallback_template';
+  limited_s2_source?: 'generated' | 'fallback_template' | 'dropped';
 }
 
 // Keep decision distinct from the shared audit shape so future entry-only fields can diverge
@@ -125,8 +133,17 @@ export function decideBehaviorKernelEntry(input: {
   policy_allows_entry: boolean;
   state_integrity_safe: boolean;
   execution_reliability_safe: boolean;
+  proactive?: Partial<BehaviorKernelProactiveAudit>;
 }): BehaviorKernelEntryDecision {
   const publicLifeMode = input.public_life_side_effects_mode ?? 'inherit';
+  const proactiveAudit = input.trigger === 'proactive_authorized'
+    ? {
+        authorization_present: input.proactive?.authorization_present === true,
+        runtime_policy_authorized: input.proactive?.runtime_policy_authorized === true,
+        consent_allowed: input.proactive?.consent_allowed === true,
+        await_stack_clear: input.proactive?.await_stack_clear === true,
+      }
+    : undefined;
   if (input.mode === 'off') {
     return {
       accepted: false,
@@ -135,11 +152,20 @@ export function decideBehaviorKernelEntry(input: {
     };
   }
 
-  if (input.trigger !== 'user_message') {
+  if (input.trigger !== 'user_message' && input.trigger !== 'proactive_authorized') {
     return {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
+    };
+  }
+
+  if (input.trigger === 'proactive_authorized' && input.mode === 'primary') {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['unsupported_trigger'],
+      proactive: proactiveAudit,
     };
   }
 
@@ -150,12 +176,21 @@ export function decideBehaviorKernelEntry(input: {
   if (!input.policy_allows_entry) reasons.push('policy_blocked');
   if (!input.state_integrity_safe) reasons.push('state_integrity_risk');
   if (!input.execution_reliability_safe) reasons.push('execution_reliability_risk');
+  if (input.trigger === 'proactive_authorized' && proactiveAudit) {
+    if (!proactiveAudit.authorization_present || !proactiveAudit.await_stack_clear) {
+      reasons.push('state_integrity_risk');
+    }
+    if (!proactiveAudit.runtime_policy_authorized || !proactiveAudit.consent_allowed) {
+      reasons.push('policy_blocked');
+    }
+  }
 
   if (reasons.length > 0) {
     return {
       accepted: false,
       entry_mode: 'reject',
-      reject_reasons: reasons,
+      reject_reasons: [...new Set(reasons)],
+      proactive: proactiveAudit,
     };
   }
 
@@ -165,6 +200,7 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'limited',
       reject_reasons: [],
+      proactive: proactiveAudit,
       capabilities: {
         state_update_allowed: true,
         planner_allowed: true,
@@ -181,6 +217,7 @@ export function decideBehaviorKernelEntry(input: {
     accepted: true,
     entry_mode: 'full',
     reject_reasons: [],
+    proactive: proactiveAudit,
     capabilities: {
       state_update_allowed: true,
       planner_allowed: true,

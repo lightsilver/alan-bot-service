@@ -419,7 +419,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
     });
 
     expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
-    expect(result.rule_id).toBe('proactive_or_soft_approach');
+    expect(result.rule_id).toBe('soft_approach_low_pressure');
   });
 
 
@@ -738,6 +738,172 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.decision_basis.reciprocal_response_window).toBe(false);
     expect(result.decision_basis.reciprocity_missing_guard).toBe(false);
     expect(result.decision_basis.warm_low_pressure_buffer).toBe(true);
+  });
+
+  it('runs proactive limited entry without user-turn ingestion', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:05:00.000Z';
+    pre.temporal_context.last_state_settled_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.turn_count = 12;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedProactiveEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'proactive_authorized',
+        timestamp: '2026-03-09T10:40:00.000Z',
+      },
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'on_time',
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'gentle_safe_reach_out',
+          significance: 0.58,
+        },
+        signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: 4, arousal: 2, tags: { anticipation: 6 } },
+        relationship_delta_hint: {
+          trust: 0,
+          safety: 2,
+          rupture_load: 0,
+          interaction_momentum: 5,
+          initiative_habit: 1,
+        },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 28,
+          reply_pressure: 'low',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+        },
+      },
+    });
+
+    expect(result.status).toBe('ready');
+    if (result.status !== 'ready') throw new Error('expected proactive ready result');
+    expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(result.rule_id).toBe('proactive_low_pressure_checkin');
+    expect(result.base_state.temporal_context.last_user_message_at).toBe('2026-03-09T10:05:00.000Z');
+    expect(result.base_state.temporal_context.turn_count).toBe(12);
+    expect(result.base_state.temporal_context.last_state_settled_at).toBe('2026-03-09T10:40:00.000Z');
+  });
+
+  it('allows proactive limited entry to route pending retelling hooks without user-turn ingestion', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:05:00.000Z';
+    pre.temporal_context.turn_count = 12;
+    await store.saveState(pre);
+
+    await publicLifeStore.saveRetellingHook({
+      hook_id: 'hook-proactive-retelling',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      dispatch_instance_id: 'dispatch-proactive-retelling',
+      source_type: 'ambient_return',
+      event_anchor_summary: 'dispatch completed quietly',
+      tellable_summary: 'brought back a small thing',
+      retelling_pressure: 'low',
+      created_at: '2026-03-09T10:30:00.000Z',
+      consumed: false,
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedProactiveEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'proactive_authorized',
+        timestamp: '2026-03-09T10:40:00.000Z',
+      },
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'hurt_and_withdrawing', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+    });
+
+    expect(result.status).toBe('ready');
+    if (result.status !== 'ready') throw new Error('expected proactive ready result');
+    expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(result.rule_id).toBe('unconsumed_retelling_hook');
+    expect(result.retelling_hook_consumption_pending).toBe(true);
+    expect(result.base_state.temporal_context.last_user_message_at).toBe('2026-03-09T10:05:00.000Z');
+    expect(result.base_state.temporal_context.turn_count).toBe(12);
+
+    const pendingAfter = await publicLifeStore.loadPendingRetellingHooks('char-a', 'user-a');
+    expect(pendingAfter).toHaveLength(1);
+  });
+
+  it('drops proactive limited entry instead of throwing when the resolved act is not proactive-safe', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedProactiveEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'proactive_authorized',
+        timestamp: '2026-03-09T10:40:00.000Z',
+      },
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+      test_override: {
+        preResolvedActType: 'emotional_bid',
+      },
+    });
+
+    expect(result.status).toBe('drop');
+    if (result.status === 'drop') {
+      expect(result.drop_reason).toBe('UNSUPPORTED_PROACTIVE_ACT');
+    }
   });
 
 });

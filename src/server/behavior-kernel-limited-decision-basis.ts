@@ -27,7 +27,7 @@ function hasCuriousFollowUpIntent(interpretation: EventInterpretationOutput): bo
 export function buildLimitedDecisionBasis(input: {
   pre_state: RuntimeState;
   next_state: RuntimeState;
-  trigger: 'user_message' | 'direct_message';
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
   interpretation: EventInterpretationOutput;
   rule_act_type: ImplementedActType;
   retelling_hook: RetellingHook | null;

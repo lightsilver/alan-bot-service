@@ -77,7 +77,7 @@ function hasProtestBidIntent(input: System1Output): boolean {
 }
 
 export function mapLegacySystem1ToBehaviorInterpretation(input: {
-  trigger: 'user_message' | 'direct_message';
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
   system1: System1Output;
 }): EventInterpretationOutput {
   const emotions = input.system1.emotional_interpretation ?? {};

@@ -90,7 +90,7 @@ export function projectLimitedReasonFamily(input: {
     return 'withdrawal_rupture';
   }
   if (input.rule_id === 'dismissive_reply_signal') return 'withdrawal_dismissive';
-  if (input.rule_id === 'proactive_or_soft_approach') {
+  if (input.rule_id === 'proactive_low_pressure_checkin' || input.rule_id === 'soft_approach_low_pressure') {
     if (input.decision_basis.settled_soft_contact_buffer) return 'soft_contact_settled';
     if (input.decision_basis.warm_low_pressure_buffer) return 'soft_contact_warm';
     if (input.decision_basis.reciprocity_missing_guard) return 'soft_contact_reciprocity_wait';
@@ -198,7 +198,7 @@ export function projectLimitedDecisionSummary(input: {
   if (input.rule_id === 'gentle_closure_signal') {
     return 'The turn reads as calm settling rather than continued contact, so the kernel prefers a restrained closure over reopening the loop.';
   }
-  if (input.rule_id === 'proactive_or_soft_approach') {
+  if (input.rule_id === 'proactive_low_pressure_checkin' || input.rule_id === 'soft_approach_low_pressure') {
     if (input.decision_basis.settled_soft_contact_buffer) {
       if (input.decision_basis.user_initiated_return_window) {
         return "No sharper relationship signal is active, and durable trust, attachment, initiative habit, the user's own return, and strong still-live momentum let low-pressure contact land as a more settled warm contact.";

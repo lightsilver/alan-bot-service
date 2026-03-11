@@ -3,10 +3,11 @@ import type { PublicLifeStore } from '../public-life/store.js';
 import { mergeUserTurnBatch } from '../behavior/intake/turn-assembler.js';
 import { ingestMergedUserTurn } from '../behavior/intake/state-ingestion.js';
 import { processIncomingEvent, type EventInterpretationOutput } from '../behavior/event-processor/index.js';
-import { planReplyBehavior, resolveActRule, type ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import { isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, type ReplyBehaviorPlan } from '../behavior/planner/index.js';
 import type { DomainProfile, RuntimeState } from '../behavior/state/types.js';
 import type { BehaviorKernelLimitedDecisionBasis } from '../behavior/entry-guard.js';
 import type { System1Output } from '../types/index.js';
+import { runTimeSync } from '../behavior/time-sync/index.js';
 import { buildLimitedDecisionBasis } from './behavior-kernel-limited-decision-basis.js';
 import {
   applyLimitedEntryPlanOverrides,
@@ -18,6 +19,7 @@ import {
   loadLimitedPendingRetellingHook,
   recordLimitedRetellingHookConsumption,
 } from './behavior-kernel-limited-retelling-hook-flow.js';
+import type { RetellingHook } from '../public-life/retelling-hook.js';
 
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
@@ -117,5 +119,118 @@ export async function runBehaviorKernelLimitedEntry(input: {
     rule_id: rule.id,
     rule_summary: rule.summary,
     decision_basis: decisionBasis,
+  };
+}
+
+export async function runBehaviorKernelLimitedProactiveEntry(input: {
+  runtimeStore: RuntimeStateStore;
+  publicLifeStore: PublicLifeStore;
+  tenant_id: string;
+  character_id: string;
+  user_id: string;
+  session_id: string;
+  domain_profile: DomainProfile;
+  event: {
+    type: 'proactive_authorized';
+    timestamp: string;
+  };
+  interpretation: EventInterpretationOutput;
+  test_override?: {
+    preResolvedActType?: ReplyBehaviorPlan['speech_act_blueprint']['act_type'];
+  };
+}): Promise<
+  | {
+    status: 'ready';
+    plan: ReplyBehaviorPlan;
+    base_state: RuntimeState;
+    behavior_stance: EventInterpretationOutput['behavior_hint']['stance'];
+    rule_id: string;
+    rule_summary: string;
+    decision_basis: BehaviorKernelLimitedDecisionBasis;
+    pending_retelling_hook: RetellingHook | null;
+    retelling_hook_consumption_pending: boolean;
+  }
+  | {
+    status: 'drop';
+    base_state: RuntimeState;
+    behavior_stance: EventInterpretationOutput['behavior_hint']['stance'];
+    rule_id: string;
+    rule_summary: string;
+    decision_basis: BehaviorKernelLimitedDecisionBasis;
+    drop_reason: 'UNSUPPORTED_PROACTIVE_ACT';
+    pending_retelling_hook: RetellingHook | null;
+    attempted_act_type: ReplyBehaviorPlan['speech_act_blueprint']['act_type'];
+    retelling_hook_consumption_pending: false;
+  }
+> {
+  const state = await input.runtimeStore.getOrCreateState({
+    tenant_id: input.tenant_id,
+    character_id: input.character_id,
+    user_id: input.user_id,
+    session_id: input.session_id,
+    domain_profile: input.domain_profile,
+  });
+
+  const synced = runTimeSync(state, { now: input.event.timestamp });
+  await input.runtimeStore.saveState(synced.next_state);
+
+  const pendingRetellingHook = await loadLimitedPendingRetellingHook({
+    store: input.publicLifeStore,
+    character_id: synced.next_state.identity.character_id,
+    user_id: synced.next_state.identity.user_id,
+  });
+
+  const resolvedRule = resolveActRule({
+    state: synced.next_state,
+    trigger: input.event.type,
+    interpretation: input.interpretation,
+    retelling_hook: pendingRetellingHook,
+  });
+  const actType = input.test_override?.preResolvedActType ?? resolvedRule.act_type;
+  const rule = {
+    ...resolvedRule,
+    act_type: actType,
+  };
+
+  const plan = planReplyBehavior({
+    state: synced.next_state,
+    trigger: input.event.type,
+    interpretation: input.interpretation,
+    retelling_hook: pendingRetellingHook,
+    preResolvedActType: rule.act_type,
+  });
+  const decisionBasis = buildLimitedDecisionBasis({
+    pre_state: state,
+    next_state: synced.next_state,
+    trigger: input.event.type,
+    interpretation: input.interpretation,
+    rule_act_type: rule.act_type,
+    retelling_hook: pendingRetellingHook,
+  });
+  if (!isProactiveActTypeAllowed(rule.act_type)) {
+    return {
+      status: 'drop',
+      base_state: synced.next_state,
+      behavior_stance: input.interpretation.behavior_hint.stance,
+      rule_id: rule.id,
+      rule_summary: rule.summary,
+      decision_basis: decisionBasis,
+      drop_reason: 'UNSUPPORTED_PROACTIVE_ACT',
+      pending_retelling_hook: pendingRetellingHook,
+      attempted_act_type: rule.act_type,
+      retelling_hook_consumption_pending: false,
+    };
+  }
+
+  return {
+    status: 'ready',
+    plan,
+    base_state: synced.next_state,
+    behavior_stance: input.interpretation.behavior_hint.stance,
+    rule_id: rule.id,
+    rule_summary: rule.summary,
+    decision_basis: decisionBasis,
+    pending_retelling_hook: pendingRetellingHook,
+    retelling_hook_consumption_pending: plan.retelling_hook_consumed,
   };
 }

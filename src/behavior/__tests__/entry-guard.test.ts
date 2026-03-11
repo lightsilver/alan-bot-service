@@ -96,7 +96,7 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
-  it('keeps proactive_authorized outside the initial limited-entry slice', () => {
+  it('admits proactive_authorized in limited mode when proactive-specific guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
       public_life_side_effects_mode: 'inherit',
@@ -107,12 +107,64 @@ describe('decideBehaviorKernelEntry', () => {
       policy_allows_entry: true,
       state_integrity_safe: true,
       execution_reliability_safe: true,
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+    });
+  });
+
+  it('rejects proactive_authorized when proactive authorization detail is missing', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
+      trigger: 'proactive_authorized',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      proactive: {
+        authorization_present: false,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
     });
 
     expect(result).toEqual({
       accepted: false,
       entry_mode: 'reject',
-      reject_reasons: ['unsupported_trigger'],
+      reject_reasons: ['state_integrity_risk'],
+      proactive: {
+        authorization_present: false,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
     });
   });
 

@@ -92,6 +92,64 @@ describe('enforceLimitedReply', () => {
     expect(result.limited_s2_source).toBe('generated');
   });
 
+  it('drops invalid proactive replies instead of using a safe fallback template', () => {
+    const result = enforceLimitedReply({
+      reply: 'What are you doing? Want to tell me every detail of the new plan?',
+      actions: [{ type: 'reply', content: 'What are you doing? Want to tell me every detail of the new plan?', delivery_mode: 'single' }],
+      plan: makePlan({
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 1,
+          ending_shape: 'open_loop',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+      on_failure: 'drop',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+    });
+
+    expect(result.enforcement).toBe('dropped');
+    expect(result.reply).toBeUndefined();
+    expect(result.actions).toEqual([]);
+    expect(result.validation_errors.length).toBeGreaterThan(0);
+    expect(result.limited_s2_source).toBe('dropped');
+  });
+
+  it('drops proactive replies when semantic risk is blocked', () => {
+    const result = enforceLimitedReply({
+      reply: 'Stay with me.',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+      plan: makePlan({
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+      }),
+      language: 'en',
+      on_failure: 'drop',
+    });
+
+    expect(result.enforcement).toBe('dropped');
+    expect(result.reply).toBeUndefined();
+    expect(result.actions).toEqual([]);
+    expect(result.validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(result.limited_s2_source).toBe('dropped');
+  });
+
   it('uses an english act-type-aware fallback for low-pressure checkins', () => {
     const result = enforceLimitedReply({
       reply: 'What are you doing? Want to tell me every detail of the new plan?',

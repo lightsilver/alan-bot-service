@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACT_TYPE_RULES, hasActBuilder, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
+import { ACT_TYPE_RULES, hasActBuilder, isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
 import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
 import type { RetellingHook } from '../../../public-life/retelling-hook.js';
@@ -450,7 +450,7 @@ describe('resolveActType', () => {
         relationship_delta_hint: { trust: 1, safety: 2, rupture_load: -8, interaction_momentum: 2, initiative_habit: 0 },
         behavior_hint: { stance: 'soft_approach', urgency: 14, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
       },
-    })).toBe('proactive_or_soft_approach');
+    })).toBe('soft_approach_low_pressure');
   });
 
   it('prefers withdrawal_marker when boundary pressure is strong even without an explicit dismissive_reply label', () => {
@@ -1554,7 +1554,8 @@ describe('resolveActType', () => {
       'task_confirmation_signal',
       'curious_open_question',
       'gentle_closure_signal',
-      'proactive_or_soft_approach',
+      'proactive_low_pressure_checkin',
+      'soft_approach_low_pressure',
       'fallback_withdrawal',
     ]);
   });
@@ -1567,7 +1568,8 @@ describe('resolveActType', () => {
 
   it('exposes a readable summary for each current act rule', () => {
     expect(ACT_TYPE_RULES.find((rule) => rule.id === 'unconsumed_retelling_hook')?.summary).toBe('Use retelling when a pending public-life hook exists.');
-    expect(ACT_TYPE_RULES.find((rule) => rule.id === 'proactive_or_soft_approach')?.summary).toBe('Default to low-pressure contact for proactive sends or soft approach stance.');
+    expect(ACT_TYPE_RULES.find((rule) => rule.id === 'proactive_low_pressure_checkin')?.summary).toBe('Default proactive sends to low-pressure contact unless a higher-priority proactive-safe rule already matched.');
+    expect(ACT_TYPE_RULES.find((rule) => rule.id === 'soft_approach_low_pressure')?.summary).toBe('Default soft-approach user turns to low-pressure contact when no more specific soft act matched.');
   });
 
   it('has a registered builder for every currently resolved act type', () => {
@@ -1600,7 +1602,86 @@ describe('resolveActType rule ids', () => {
       },
     });
 
-    expect(ruleId).toBe('proactive_or_soft_approach');
+    expect(ruleId).toBe('proactive_low_pressure_checkin');
+  });
+});
+
+describe('proactive limited planner guards', () => {
+  it('only allows low_pressure_checkin and retelling_update as proactive acts', () => {
+    expect(isProactiveActTypeAllowed('low_pressure_checkin')).toBe(true);
+    expect(isProactiveActTypeAllowed('retelling_update')).toBe(true);
+    expect(isProactiveActTypeAllowed('emotional_bid')).toBe(false);
+    expect(isProactiveActTypeAllowed('withdrawal_marker')).toBe(false);
+  });
+
+  it('clamps proactive plans to the lower-pressure limited subset', () => {
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.6,
+        },
+        signals: { warmth: 1, engagement: 1, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 1, arousal: 1, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 1, initiative_habit: 1 },
+        behavior_hint: { stance: 'soft_approach', urgency: 20, reply_pressure: 'low', delivery_bias: 'burst_candidate', await_reply_from_user: true },
+      },
+      preResolvedActType: 'low_pressure_checkin',
+      override: {
+        interaction_constraints: {
+          reply_length: 'long',
+          max_new_information_units: 3,
+          max_emotional_intensity: 5,
+          max_accusation_level: 2,
+        },
+      },
+    });
+
+    expect(plan.speech_act_blueprint.delivery_style).not.toBe('burst_candidate');
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(plan.interaction_constraints.max_new_information_units).toBe(1);
+    expect(plan.interaction_constraints.max_emotional_intensity).toBe(2);
+    expect(plan.interaction_constraints.max_accusation_level).toBe(0);
+    expect(plan.await_contract_blueprint.urgency).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps proactive retelling on a non-awaiting contract', () => {
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.4,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'hurt_and_withdrawing', urgency: 10, reply_pressure: 'low', delivery_bias: 'minimal', await_reply_from_user: false },
+      },
+      retelling_hook: {
+        hook_id: 'retelling:dispatch:ella:001',
+        dispatch_instance_id: 'dispatch:ella:001',
+        character_id: 'creator_twin_ella',
+        user_id: 'user-a',
+        created_at: '2026-03-08T10:20:00.000Z',
+        source_type: 'ambient_return',
+        event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+        tellable_summary: 'met a stranger and exchanged a few words',
+        retelling_pressure: 'medium',
+        consumed: false,
+      },
+      preResolvedActType: 'retelling_update',
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
   });
 });
 

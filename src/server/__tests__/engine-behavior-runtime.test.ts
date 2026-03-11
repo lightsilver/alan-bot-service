@@ -2507,7 +2507,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     });
 
     expect(result.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
-    expect(result.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(result.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
 
     engine.destroy();
   });
@@ -3306,7 +3306,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(result.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(result.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
     expect(result.kernel_entry?.limited_decision_basis?.warm_low_pressure_buffer).toBe(true);
     expect(result.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe(true);
     expect(result.kernel_entry?.limited_decision_basis?.reciprocity_missing_guard).toBe(false);
@@ -3382,7 +3382,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(result.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(result.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
     expect(result.kernel_entry?.limited_decision_basis?.user_initiated_return_window).toBe(true);
     expect(result.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe(false);
     expect(result.kernel_entry?.limited_decision_basis?.reciprocity_missing_guard).toBe(false);
@@ -3456,7 +3456,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(result.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(result.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
     expect(result.kernel_entry?.limited_decision_basis?.warm_low_pressure_buffer).toBe(false);
     expect(result.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe(false);
     expect(result.kernel_entry?.limited_decision_basis?.reciprocity_missing_guard).toBe(true);
@@ -3527,7 +3527,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(result.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(result.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
     expect(result.kernel_entry?.limited_decision_basis?.warm_low_pressure_buffer).toBe(false);
     expect(result.kernel_entry?.limited_decision_basis?.cooling_momentum_guard).toBe(true);
     expect(result.kernel_entry?.limited_decision_basis?.cooling_guard_kind).toBe('low_pressure');
@@ -3626,7 +3626,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(second.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
+    expect(second.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
     expect(second.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
 
     engine.destroy();
@@ -4261,8 +4261,8 @@ describe('AlanEngine behavior runtime wiring', () => {
     const trace = engine.traceWriter.getById('trace-limited-semantic-risk');
     expect(trace?.kernel_entry?.limited_behavior_stance).toBe('soft_approach');
     expect(trace?.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
-    expect(trace?.kernel_entry?.limited_rule_id).toBe('proactive_or_soft_approach');
-    expect(trace?.kernel_entry?.limited_rule_summary).toBe('Default to low-pressure contact for proactive sends or soft approach stance.');
+    expect(trace?.kernel_entry?.limited_rule_id).toBe('soft_approach_low_pressure');
+    expect(trace?.kernel_entry?.limited_rule_summary).toBe('Default soft-approach user turns to low-pressure contact when no more specific soft act matched.');
     expect(trace?.kernel_entry?.limited_decision_summary).toBe('No sharper relationship signal is active, so the kernel stays with low-pressure contact.');
     expect(trace?.kernel_entry?.limited_content_frame).toEqual(expect.objectContaining({
       core_message: 'gently_reach_out_without_pressure',
