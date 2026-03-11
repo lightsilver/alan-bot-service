@@ -384,6 +384,13 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_decision_basis?.bright_retelling_buffer).toBe(false);
     expect(result.kernel_entry?.limited_decision_basis?.quiet_retelling_buffer).toBe(false);
     expect(result.kernel_entry?.limited_content_frame?.core_message).toBe('lightly_share_a_recent_public_life_result');
+    expect(result.kernel_entry?.retelling_audit).toEqual({
+      anchor_kind: 'social_echo_return',
+      anchor_summary: '想去广场转转，回来讲给你听',
+      retelling_pressure: 'medium',
+      relationship_rendering: 'warm_reflective',
+      fact_stability_rule: 'Preserve hard public event anchors. Do not contradict already published facts.',
+    });
 
     const pendingAfter = await engine.publicLifeStore.loadPendingRetellingHooks('creator_twin_ella', 'user-a');
     expect(pendingAfter).toHaveLength(0);
@@ -1499,6 +1506,12 @@ describe('AlanEngine behavior runtime wiring', () => {
       artifact_intent: null,
       caption_required: false,
       execution_status: 'disabled',
+    });
+    expect(result.kernel_entry?.cognitive_modifier_audit).toEqual({
+      proposed_count: 0,
+      accepted_count: 0,
+      accepted_tags: [],
+      rejected: [],
     });
     expect(result.kernel_entry?.delivery_audit).toEqual({
       attempted: true,

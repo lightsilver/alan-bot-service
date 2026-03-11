@@ -2,6 +2,8 @@ import type { EventInterpretationOutput } from '../behavior/event-processor/inde
 import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
 import type { FailureNode, FailurePolicyDecision } from '../behavior/failure-policy/index.js';
 import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
+import type { NormalizedCognitiveModifierProposal } from '../behavior/state/cognitive-modifier-proposals.js';
 
 export type KernelOwnershipStage = NonNullable<BehaviorKernelEntryAudit['ownership_audit']>['stages'][number];
 export type KernelDeliveryOutcome = NonNullable<BehaviorKernelEntryAudit['delivery_audit']>['outcome'];
@@ -98,4 +100,30 @@ export function buildKernelMediaBlueprintAudit(
     caption_required: blueprint.caption_required,
     execution_status: artifactBundleStaged ? 'artifact_bundle_staged' : 'planned_only',
   };
+}
+
+export function buildKernelCognitiveModifierAudit(input: {
+  accepted: NormalizedCognitiveModifierProposal[];
+  rejected: NormalizedCognitiveModifierProposal[];
+}): {
+  proposed_count: number;
+  accepted_count: number;
+  accepted_tags: string[];
+  rejected: Array<{ tag: string; rejection_reason: string | undefined }>;
+} {
+  return {
+    proposed_count: input.accepted.length + input.rejected.length,
+    accepted_count: input.accepted.length,
+    accepted_tags: input.accepted.map((item) => item.tag),
+    rejected: input.rejected.map((item) => ({
+      tag: item.tag,
+      rejection_reason: item.rejection_reason,
+    })),
+  };
+}
+
+export function buildKernelRetellingAudit(
+  summary: RetellingContextSummary,
+): RetellingContextSummary {
+  return summary;
 }

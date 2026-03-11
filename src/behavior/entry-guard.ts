@@ -148,6 +148,19 @@ export interface BehaviorKernelEntryAudit {
     caption_required: boolean;
     execution_status: 'disabled' | 'planned_only' | 'artifact_bundle_staged';
   };
+  cognitive_modifier_audit?: {
+    proposed_count: number;
+    accepted_count: number;
+    accepted_tags: string[];
+    rejected: Array<{ tag: string; rejection_reason?: string }>;
+  };
+  retelling_audit?: {
+    anchor_kind: 'ambient_return' | 'social_echo_return' | 'primary_encounter_return';
+    anchor_summary: string;
+    retelling_pressure: 'low' | 'medium' | 'high';
+    relationship_rendering: 'quiet' | 'warm_return' | 'soft_personal_return' | 'bright_return' | 'measured_after_cooling' | 'warm_reflective';
+    fact_stability_rule: string;
+  };
   proactive?: BehaviorKernelProactiveAudit;
   domain_policy?: DomainPolicyAudit;
   capabilities?: {

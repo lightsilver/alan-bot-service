@@ -68,13 +68,17 @@ import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntime
 import { resolveFailurePolicy } from '../behavior/failure-policy/index.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
 import {
+  buildKernelCognitiveModifierAudit,
   buildKernelDeliveryAudit,
   buildKernelFailurePolicyAudit,
   buildKernelMediaBlueprintAudit,
   buildKernelOwnershipAudit,
+  buildKernelRetellingAudit,
   buildKernelS1Audit,
   buildKernelToolBlueprintAudit,
 } from './behavior-kernel-audit-helpers.js';
+import { materializeCognitiveModifierProposals } from '../behavior/state/cognitive-modifier-proposals.js';
+import { buildRetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
 
 function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' | 'burst_candidate' | 'minimal'): DeliveryMode {
@@ -858,12 +862,30 @@ export class AlanEngine {
       const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
         limitedPlan.plan.speech_act_blueprint.delivery_style,
       );
+      const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
+        limitedPlan.plan.cognitive_modifier_proposals,
+      );
+      const normalizedPlan = {
+        ...limitedPlan.plan,
+        cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map((item) => ({
+          tag: item.tag,
+          intensity: item.intensity,
+          ttl_hours: item.ttl_hours,
+          rationale: item.rationale,
+        })),
+      };
+      const retellingContext = buildRetellingContextSummary({
+        plan: normalizedPlan,
+        decision_basis: limitedPlan.decision_basis,
+        hook: limitedPlan.pending_retelling_hook,
+      });
       const limitedS2 = await runLimitedS2Execution({
         state: limitedPlan.base_state,
-        plan: limitedPlan.plan,
+        plan: normalizedPlan,
         situation_summary: `Latest user message: ${enrichedEvent.content}`,
         interpretation: reactiveInterpretation,
         domain_policy: domainPolicy,
+        retelling_context: retellingContext,
         system2Config: buildLimitedS2System2Config(this.config),
       });
       const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
@@ -885,7 +907,7 @@ export class AlanEngine {
       const enforced = enforceLimitedReply({
         reply: candidateReply,
         actions: candidateActions,
-        plan: limitedPlan.plan,
+        plan: normalizedPlan,
         language: this.config.character_language,
         limited_s2_attempted: limitedS2.attempted,
         limited_s2_act_eligible: limitedS2.eligible,
@@ -926,7 +948,7 @@ export class AlanEngine {
           rule_id: limitedPlan.rule_id,
           decision_basis: limitedPlan.decision_basis,
         }),
-        limited_content_frame: projectLimitedContentFrame(limitedPlan.plan),
+        limited_content_frame: projectLimitedContentFrame(normalizedPlan),
         limited_decision_basis: limitedPlan.decision_basis,
         s1_audit: buildKernelS1Audit(reactiveInterpretation, result.metrics?.degraded === true),
         failure_policy: reactiveEnforcementPolicy
@@ -938,8 +960,10 @@ export class AlanEngine {
           : null,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
-        tool_blueprint_audit: buildKernelToolBlueprintAudit(limitedPlan.plan),
-        media_blueprint_audit: buildKernelMediaBlueprintAudit(limitedPlan.plan, false),
+        tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
+        media_blueprint_audit: buildKernelMediaBlueprintAudit(normalizedPlan, false),
+        cognitive_modifier_audit: buildKernelCognitiveModifierAudit(normalizedCognitiveModifiers),
+        retelling_audit: retellingContext ? buildKernelRetellingAudit(retellingContext) : undefined,
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
         limited_s2_attempted: enforced.limited_s2_attempted,
@@ -956,7 +980,7 @@ export class AlanEngine {
       if (finalReplyText.trim().length > 0) {
         limitedDeliveryAttempt = beginDeliveryAttempt({
           state: limitedPlan.base_state,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           created_at: enrichedEvent.timestamp,
           message_text: finalReplyText,
         });
@@ -1058,12 +1082,30 @@ export class AlanEngine {
         const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
           limitedPlan.plan.speech_act_blueprint.delivery_style,
         );
+        const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
+          limitedPlan.plan.cognitive_modifier_proposals,
+        );
+        const normalizedPlan = {
+          ...limitedPlan.plan,
+          cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map((item) => ({
+            tag: item.tag,
+            intensity: item.intensity,
+            ttl_hours: item.ttl_hours,
+            rationale: item.rationale,
+          })),
+        };
+        const retellingContext = buildRetellingContextSummary({
+          plan: normalizedPlan,
+          decision_basis: limitedPlan.decision_basis,
+          hook: limitedPlan.pending_retelling_hook,
+        });
         const limitedS2 = await runLimitedS2Execution({
           state: limitedPlan.base_state,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           situation_summary: `Authorized proactive send: ${String(enrichedEvent.metadata?.proactive_trigger ?? 'unknown')}; reason: ${String(enrichedEvent.metadata?.proactive_reason ?? enrichedEvent.content)}`,
           interpretation: proactiveInterpretation,
           domain_policy: domainPolicy,
+          retelling_context: retellingContext,
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.reply;
@@ -1086,7 +1128,7 @@ export class AlanEngine {
         const enforced = enforceLimitedReply({
           reply: candidateReply,
           actions: candidateActions,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           language: this.config.character_language,
           limited_s2_attempted: limitedS2.attempted,
           limited_s2_act_eligible: limitedS2.eligible,
@@ -1127,7 +1169,7 @@ export class AlanEngine {
             rule_id: limitedPlan.rule_id,
             decision_basis: limitedPlan.decision_basis,
           }),
-          limited_content_frame: projectLimitedContentFrame(limitedPlan.plan),
+          limited_content_frame: projectLimitedContentFrame(normalizedPlan),
           limited_decision_basis: limitedPlan.decision_basis,
           s1_audit: buildKernelS1Audit(proactiveInterpretation, result.metrics?.degraded === true),
           failure_policy: proactiveEnforcementPolicy
@@ -1141,8 +1183,10 @@ export class AlanEngine {
             enforced.enforcement === 'dropped' ? 'dropped_before_delivery' : 'not_attempted',
           ),
           ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
-          tool_blueprint_audit: buildKernelToolBlueprintAudit(limitedPlan.plan),
-          media_blueprint_audit: buildKernelMediaBlueprintAudit(limitedPlan.plan, false),
+          tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
+          media_blueprint_audit: buildKernelMediaBlueprintAudit(normalizedPlan, false),
+          cognitive_modifier_audit: buildKernelCognitiveModifierAudit(normalizedCognitiveModifiers),
+          retelling_audit: retellingContext ? buildKernelRetellingAudit(retellingContext) : undefined,
           limited_reply_enforcement: enforced.enforcement,
           limited_reply_validation_errors: mergeFailureAudit(
             enforced.validation_errors,
@@ -1162,7 +1206,7 @@ export class AlanEngine {
         if (finalReplyText.trim().length > 0) {
           limitedDeliveryAttempt = beginDeliveryAttempt({
             state: limitedPlan.base_state,
-            plan: limitedPlan.plan,
+            plan: normalizedPlan,
             created_at: enrichedEvent.timestamp,
             message_text: finalReplyText,
           });

@@ -113,13 +113,17 @@ import {
 import type { ProactiveMessage, ProactiveStatus } from '../../server/routes/proactive.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from '../../server/behavior-kernel-limited-s1-adapter.js';
 import {
+  buildKernelCognitiveModifierAudit,
   buildKernelDeliveryAudit,
   buildKernelFailurePolicyAudit,
   buildKernelMediaBlueprintAudit,
   buildKernelOwnershipAudit,
+  buildKernelRetellingAudit,
   buildKernelS1Audit,
   buildKernelToolBlueprintAudit,
 } from '../../server/behavior-kernel-audit-helpers.js';
+import { materializeCognitiveModifierProposals } from '../../behavior/state/cognitive-modifier-proposals.js';
+import { buildRetellingContextSummary } from '../../server/behavior-kernel-retelling-context.js';
 import { recordLimitedRetellingHookConsumption } from '../../server/behavior-kernel-limited-retelling-hook-flow.js';
 import {
   enqueueClawtiProactiveMessage,
@@ -1305,12 +1309,30 @@ export class AlanBotEngine {
         system1: result.system1,
         domain_policy: domainPolicy,
       });
+      const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
+        limitedPlan.plan.cognitive_modifier_proposals,
+      );
+      const normalizedPlan = {
+        ...limitedPlan.plan,
+        cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map((item) => ({
+          tag: item.tag,
+          intensity: item.intensity,
+          ttl_hours: item.ttl_hours,
+          rationale: item.rationale,
+        })),
+      };
+      const retellingContext = buildRetellingContextSummary({
+        plan: normalizedPlan,
+        decision_basis: limitedPlan.decision_basis,
+        hook: limitedPlan.pending_retelling_hook,
+      });
       const limitedS2 = await runLimitedS2Execution({
         state: limitedPlan.base_state,
-        plan: limitedPlan.plan,
+        plan: normalizedPlan,
         situation_summary: `Latest user message: ${enrichedEvent.content}`,
         interpretation: reactiveInterpretation,
         domain_policy: domainPolicy,
+        retelling_context: retellingContext,
         system2Config: buildLimitedS2System2Config(config),
       });
       const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
@@ -1332,7 +1354,7 @@ export class AlanBotEngine {
       const enforced = enforceLimitedReply({
         reply: candidateReply,
         actions: candidateActions,
-        plan: limitedPlan.plan,
+        plan: normalizedPlan,
         language: config.character_language,
         limited_s2_attempted: limitedS2.attempted,
         limited_s2_act_eligible: limitedS2.eligible,
@@ -1363,8 +1385,10 @@ export class AlanBotEngine {
           : null,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
-        tool_blueprint_audit: buildKernelToolBlueprintAudit(limitedPlan.plan),
-        media_blueprint_audit: buildKernelMediaBlueprintAudit(limitedPlan.plan, false),
+        tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
+        media_blueprint_audit: buildKernelMediaBlueprintAudit(normalizedPlan, false),
+        cognitive_modifier_audit: buildKernelCognitiveModifierAudit(normalizedCognitiveModifiers),
+        retelling_audit: retellingContext ? buildKernelRetellingAudit(retellingContext) : undefined,
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
         limited_s2_attempted: enforced.limited_s2_attempted,
@@ -1381,7 +1405,7 @@ export class AlanBotEngine {
       if (finalReplyText.trim().length > 0) {
         limitedDeliveryAttempt = beginDeliveryAttempt({
           state: limitedPlan.base_state,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           created_at: enrichedEvent.timestamp,
           message_text: finalReplyText,
         });
@@ -1478,12 +1502,30 @@ export class AlanBotEngine {
           hook: proactiveResult.pending_retelling_hook,
           retelling_hook_consumed: proactiveResult.retelling_hook_consumption_pending,
         };
+        const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
+          limitedPlan.plan.cognitive_modifier_proposals,
+        );
+        const normalizedPlan = {
+          ...limitedPlan.plan,
+          cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map((item) => ({
+            tag: item.tag,
+            intensity: item.intensity,
+            ttl_hours: item.ttl_hours,
+            rationale: item.rationale,
+          })),
+        };
+        const retellingContext = buildRetellingContextSummary({
+          plan: normalizedPlan,
+          decision_basis: limitedPlan.decision_basis,
+          hook: limitedPlan.pending_retelling_hook,
+        });
         const limitedS2 = await runLimitedS2Execution({
           state: limitedPlan.base_state,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           situation_summary: `Authorized proactive send: ${String(enrichedEvent.metadata?.proactive_trigger ?? 'unknown')}; reason: ${String(enrichedEvent.metadata?.proactive_reason ?? enrichedEvent.content)}`,
           interpretation: proactiveInterpretation,
           domain_policy: domainPolicy,
+          retelling_context: retellingContext,
           system2Config: buildLimitedS2System2Config(config),
         });
         const candidateReply = limitedS2.reply;
@@ -1506,7 +1548,7 @@ export class AlanBotEngine {
         const enforced = enforceLimitedReply({
           reply: candidateReply,
           actions: candidateActions,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           language: config.character_language,
           limited_s2_attempted: limitedS2.attempted,
           limited_s2_act_eligible: limitedS2.eligible,
@@ -1535,8 +1577,10 @@ export class AlanBotEngine {
             enforced.enforcement === 'dropped' ? 'dropped_before_delivery' : 'not_attempted',
           ),
           ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
-          tool_blueprint_audit: buildKernelToolBlueprintAudit(limitedPlan.plan),
-          media_blueprint_audit: buildKernelMediaBlueprintAudit(limitedPlan.plan, false),
+          tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
+          media_blueprint_audit: buildKernelMediaBlueprintAudit(normalizedPlan, false),
+          cognitive_modifier_audit: buildKernelCognitiveModifierAudit(normalizedCognitiveModifiers),
+          retelling_audit: retellingContext ? buildKernelRetellingAudit(retellingContext) : undefined,
           limited_reply_enforcement: enforced.enforcement,
           limited_reply_validation_errors: mergeFailureAudit(
             enforced.validation_errors,
@@ -1556,7 +1600,7 @@ export class AlanBotEngine {
         if (finalReplyText.trim().length > 0) {
           limitedDeliveryAttempt = beginDeliveryAttempt({
             state: limitedPlan.base_state,
-            plan: limitedPlan.plan,
+            plan: normalizedPlan,
             created_at: enrichedEvent.timestamp,
             message_text: finalReplyText,
           });

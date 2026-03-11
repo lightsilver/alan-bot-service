@@ -8,6 +8,7 @@ import type { AlanConfig } from '../types/actions.js';
 import type { EventInterpretationOutput } from '../behavior/event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
 import type { StructuredToolResultContext } from '../behavior/s2-execution/tool-result-context.js';
+import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
 const LIMITED_LIVE_S2_QUEUE = new S2Queue();
 const LIMITED_LIVE_S2_ACT_ALLOWLIST = new Set<ReplyBehaviorPlan['speech_act_blueprint']['act_type']>([
@@ -51,6 +52,7 @@ export interface RunLimitedS2ExecutionInput {
   plan: ReplyBehaviorPlan;
   situation_summary: string;
   tool_result_context?: StructuredToolResultContext;
+  retelling_context?: RetellingContextSummary | null;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
   system2Config: System2Config;
@@ -105,6 +107,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       plan: input.plan,
       situation_summary: input.situation_summary,
       tool_result_context: input.tool_result_context,
+      retelling_context: input.retelling_context,
       interpretation: input.interpretation,
       domain_policy: input.domain_policy,
     }),

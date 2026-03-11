@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildKernelCognitiveModifierAudit,
   buildKernelDeliveryAudit,
   buildKernelFailurePolicyAudit,
   buildKernelMediaBlueprintAudit,
   buildKernelOwnershipAudit,
+  buildKernelRetellingAudit,
   buildKernelS1Audit,
   buildKernelToolBlueprintAudit,
 } from '../behavior-kernel-audit-helpers.js';
 import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
+import type { RetellingContextSummary } from '../behavior-kernel-retelling-context.js';
 
 function makeInterpretation(): EventInterpretationOutput {
   return {
@@ -140,5 +143,44 @@ describe('behavior kernel audit helpers', () => {
       caption_required: true,
       execution_status: 'planned_only',
     });
+  });
+
+  it('builds cognitive modifier and retelling audit summaries', () => {
+    expect(buildKernelCognitiveModifierAudit({
+      accepted: [
+        {
+          tag: 'feeling_ignored',
+          intensity: 62,
+          ttl_hours: 25.2,
+          rationale: 'Recent silence is still carrying weight.',
+          accepted: true,
+        },
+      ],
+      rejected: [
+        {
+          tag: 'bad_tag',
+          intensity: 20,
+          ttl_hours: 10,
+          rationale: 'bad',
+          accepted: false,
+          rejection_reason: 'invalid_tag',
+        },
+      ],
+    })).toEqual({
+      proposed_count: 2,
+      accepted_count: 1,
+      accepted_tags: ['feeling_ignored'],
+      rejected: [{ tag: 'bad_tag', rejection_reason: 'invalid_tag' }],
+    });
+
+    const retellingContext: RetellingContextSummary = {
+      anchor_kind: 'social_echo_return',
+      anchor_summary: 'A small public moment to bring back.',
+      retelling_pressure: 'medium',
+      relationship_rendering: 'soft_personal_return',
+      fact_stability_rule: 'Preserve hard public event anchors. Do not contradict already published facts.',
+    };
+
+    expect(buildKernelRetellingAudit(retellingContext)).toEqual(retellingContext);
   });
 });

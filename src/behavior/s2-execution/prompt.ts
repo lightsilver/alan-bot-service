@@ -2,6 +2,7 @@ import type { ReplyBehaviorPlan } from '../planner/index.js';
 import type { RuntimeState } from '../state/types.js';
 import type { EventInterpretationOutput } from '../event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../domain-policy/index.js';
+import type { RetellingContextSummary } from '../../server/behavior-kernel-retelling-context.js';
 import { compactStructuredToolResultContext, type StructuredToolResultContext } from './tool-result-context.js';
 
 function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): string {
@@ -115,6 +116,7 @@ export function buildS2SystemPrompt(input: {
   plan: ReplyBehaviorPlan;
   situation_summary: string;
   tool_result_context?: StructuredToolResultContext;
+  retelling_context?: RetellingContextSummary | null;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
 }): string {
@@ -181,6 +183,8 @@ export function buildS2SystemPrompt(input: {
     compactJson(input.plan.media_payload_blueprint),
     'Outing Offer Blueprint:',
     compactJson(input.plan.outing_offer_blueprint),
+    input.plan.cognitive_modifier_proposals.length > 0 ? 'Cognitive Modifier Proposals:' : '',
+    input.plan.cognitive_modifier_proposals.length > 0 ? compactJson(input.plan.cognitive_modifier_proposals) : '',
     '',
     'Target Content Frame:',
     compactJson({
@@ -195,6 +199,8 @@ export function buildS2SystemPrompt(input: {
     '',
     input.tool_result_context ? 'Structured Tool Result Context:' : '',
     input.tool_result_context ? compactStructuredToolResultContext(input.tool_result_context) : '',
+    input.retelling_context ? 'Retelling Context:' : '',
+    input.retelling_context ? compactJson(input.retelling_context) : '',
     '',
     'Hard Constraints:',
     questionRule(input.plan),

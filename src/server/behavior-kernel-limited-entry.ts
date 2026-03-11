@@ -42,7 +42,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   };
   system1: System1Output;
   domain_policy?: ResolvedDomainPolicy;
-}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: BehaviorKernelLimitedDecisionBasis; ownership_stages: KernelOwnershipStage[] }> {
+}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: BehaviorKernelLimitedDecisionBasis; ownership_stages: KernelOwnershipStage[]; pending_retelling_hook: RetellingHook | null }> {
   const state = await input.runtimeStore.getOrCreateState({
     tenant_id: input.tenant_id,
     character_id: input.character_id,
@@ -158,6 +158,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     rule_summary: rule.summary,
     decision_basis: decisionBasis,
     ownership_stages: ownershipStages,
+    pending_retelling_hook: pendingRetellingHook,
   };
 }
 

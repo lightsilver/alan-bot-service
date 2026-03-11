@@ -5,6 +5,7 @@ import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../../domain-policy/index.js';
 import type { StructuredToolResultContext } from '../tool-result-context.js';
+import type { RetellingContextSummary } from '../../../server/behavior-kernel-retelling-context.js';
 
 function makeState(): RuntimeState {
   return {
@@ -221,6 +222,16 @@ function makeStructuredToolResultContext(): StructuredToolResultContext {
   };
 }
 
+function makeRetellingContext(): RetellingContextSummary {
+  return {
+    anchor_kind: 'social_echo_return',
+    anchor_summary: 'A small public moment to bring back.',
+    retelling_pressure: 'medium',
+    relationship_rendering: 'soft_personal_return',
+    fact_stability_rule: 'Preserve hard public event anchors. Do not contradict already published facts.',
+  };
+}
+
 describe('buildS2SystemPrompt', () => {
   it('renders hard MUST/MUST NOT constraint translations for planner limits', () => {
     const prompt = buildS2SystemPrompt({
@@ -282,6 +293,33 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('"tool_family":"calendar"');
     expect(prompt).toContain('"status":"success"');
     expect(prompt).toContain('"result_summary":"Found one suitable evening slot next week."');
+  });
+
+  it('renders retelling context and staged cognitive modifier proposals when present', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        cognitive_modifier_proposals: [
+          {
+            tag: 'feeling_ignored',
+            intensity: 62,
+            ttl_hours: 24,
+            rationale: 'Recent silence is still carrying weight.',
+          },
+        ],
+      }),
+      situation_summary: 'A soft retelling is appropriate here.',
+      retelling_context: makeRetellingContext(),
+    });
+
+    expect(prompt).toContain('Retelling Context:');
+    expect(prompt).toContain('"relationship_rendering":"soft_personal_return"');
+    expect(prompt).toContain('Cognitive Modifier Proposals:');
+    expect(prompt).toContain('"tag":"feeling_ignored"');
   });
 
   it('renders await-reply and single-question rules as hard constraints', () => {

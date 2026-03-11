@@ -118,6 +118,7 @@ function makePlan(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']
       response_weight: actType === 'task_confirmation' ? 0 : 0.25,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
