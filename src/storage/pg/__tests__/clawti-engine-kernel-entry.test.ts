@@ -228,10 +228,6 @@ async function handleBehaviorQuery(
     return [];
   }
 
-  if (sql.includes('from clawti.public_life_retelling_hooks')) {
-    return [];
-  }
-
   throw new Error(`Unhandled behavior-state query: ${text}`);
 }
 

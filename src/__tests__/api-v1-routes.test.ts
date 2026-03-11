@@ -1410,7 +1410,6 @@ describe('api-v1 routes', () => {
     expect(listPayload.data.total).toBe(1);
     expect(clawtiListProactiveMessages).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       unread_only: true,
       limit: 5,
     });
@@ -1421,7 +1420,6 @@ describe('api-v1 routes', () => {
     expect(statusPayload.data.unreadCount).toBe(1);
     expect(clawtiGetProactiveStatus).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
     });
 
     expect(createRes.status).toBe(201);
@@ -1430,7 +1428,6 @@ describe('api-v1 routes', () => {
     expect(createPayload.data.goalContext?.userId).toBe('user-a');
     expect(clawtiEnqueueProactiveMessage).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       message: expect.objectContaining({
         characterId: 'char-a',
         content: 'PG queued proactive',
@@ -1441,7 +1438,6 @@ describe('api-v1 routes', () => {
     expect(readPayload.ok).toBe(true);
     expect(clawtiMarkProactiveMessageRead).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       id: 'pg-msg-1',
     });
 
@@ -1449,67 +1445,7 @@ describe('api-v1 routes', () => {
     expect(mutePayload.ok).toBe(true);
     expect(clawtiMuteProactiveMessage).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       id: 'pg-msg-1',
-    });
-  });
-
-  it('routes proactive check generation to the clawti PG engine when PG scope is provided', async () => {
-    const clawtiRunProactiveCheck = vi.fn().mockResolvedValue({
-      status: 'generated',
-      evaluation: {
-        status: 'ok',
-        winner: {
-          type: 'idle',
-          fired: true,
-          confidence: 0.88,
-          reason: 'idle gap=8h',
-          suggestedAction: 'message',
-        },
-      },
-      message: {
-        id: 'pg-msg-3',
-        characterId: 'char-a',
-        content: 'Just thought of you.',
-        createdAt: '2026-03-11T08:00:00.000Z',
-        isRead: false,
-        isMuted: false,
-      },
-    });
-    const app = createApiV1TestApp(engine, undefined, {
-      clawti: {
-        runProactiveCheck: clawtiRunProactiveCheck,
-      } as any,
-    });
-
-    const res = await app.request('http://local/api/v1/proactive/check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        workspace_key: 'ws-1',
-        character_id: 'char-a',
-        user_id: 'user-a',
-        product: 'soulvai2',
-      }),
-    });
-    const payload = await res.json() as Envelope<{
-      status: string;
-      message?: { id: string; content: string };
-      evaluation?: {
-        winner?: { type?: string; fired?: boolean };
-      };
-    }>;
-
-    expect(res.status).toBe(200);
-    expect(payload.ok).toBe(true);
-    expect(payload.data.status).toBe('generated');
-    expect(payload.data.message?.id).toBe('pg-msg-3');
-    expect(payload.data.evaluation?.winner?.type).toBe('idle');
-    expect(clawtiRunProactiveCheck).toHaveBeenCalledWith({
-      workspace_key: 'ws-1',
-      user_id: 'user-a',
-      character_id: 'char-a',
-      request: expect.objectContaining({}),
     });
   });
 

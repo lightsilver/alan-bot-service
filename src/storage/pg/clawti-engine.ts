@@ -36,7 +36,6 @@ import { ClawtiWIStorePgSync } from './clawti-wi-pg.js';
 import { ClawtiStructuredMemoryPgStore } from './clawti-memory-pg.js';
 import {
   prepareClawtiCardData,
-  loadClawtiWorkspaceProfile,
   type PreparedClawtiWorkspaceProfile,
 } from './clawti-card-data-pg.js';
 import { clawtiQuery, getClawtiPool } from './clawti-pool.js';
@@ -119,7 +118,6 @@ import {
   markClawtiProactiveRead,
   muteClawtiProactiveMessage,
   resetClawtiProactivePolicy,
-  setClawtiProactiveLastTriggerAt,
   setClawtiProactiveTyping,
   updateClawtiProactivePolicy,
   applyClawtiProactivePolicyTemplate,
@@ -219,30 +217,6 @@ function resolveResponseLanguage(
 const STATIC_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_STATIC_CACHE_TTL_MS', 15 * 60 * 1000);
 /** TTL for hot runtime data: emotion, chat history, structured memory */
 const RUNTIME_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_RUNTIME_CACHE_TTL_MS', 3 * 60 * 1000);
-const MIN_PROACTIVE_EXPRESSIVENESS = readCacheTtlMs(
-  'CLAWTI_MIN_PROACTIVE_EXPRESSIVENESS',
-  50,
-);
-
-function asJsonObject(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return null;
-  }
-  return value as Record<string, unknown>;
-}
-
-function asBoolean(value: unknown): boolean | undefined {
-  return typeof value === 'boolean' ? value : undefined;
-}
-
-function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-}
-
-function clampPercentage(value: number | undefined, fallback: number): number {
-  const normalized = value ?? fallback;
-  return Math.max(0, Math.min(100, normalized));
-}
 
 function attachPgClientErrorGuard(
   client: Partial<{
@@ -1826,208 +1800,6 @@ export class AlanBotEngine {
     typing: boolean;
   }): Promise<void> {
     await setClawtiProactiveTyping(input);
-  }
-
-  private async getProactiveCharacterSettings(input: {
-    workspace_key: string;
-  }): Promise<{
-    enabled: boolean;
-    expressiveness: number;
-  }> {
-    let profile = this.getPreparedWorkspaceProfile(input.workspace_key);
-    if (!profile) {
-      profile = await loadClawtiWorkspaceProfile(input.workspace_key);
-      if (profile) {
-        this.cardDataCache.set(input.workspace_key, {
-          data: profile,
-          expiresAt: Date.now() + STATIC_CACHE_TTL_MS,
-        });
-      }
-    }
-
-    const cardData = asJsonObject(profile?.cardData);
-    const agentMetadata = asJsonObject(profile?.agentMetadata);
-    const metadataProactive = asJsonObject(agentMetadata?.proactive);
-    const metadataEmotion = asJsonObject(agentMetadata?.emotion);
-    const emotionDials = asJsonObject(cardData?.emotion_dials);
-
-    const enabled =
-      asBoolean(cardData?.proactive_enabled)
-      ?? asBoolean(metadataProactive?.enabled)
-      ?? false;
-    const expressiveness = clampPercentage(
-      asNumber(emotionDials?.expressiveness)
-        ?? asNumber(metadataEmotion?.expressiveness),
-      50,
-    );
-
-    return {
-      enabled,
-      expressiveness,
-    };
-  }
-
-  async runProactiveCheck(input: {
-    workspace_key: string;
-    user_id: string;
-    character_id: string;
-    request?: ProactiveEvaluateInput;
-  }): Promise<{
-    status: 'disabled' | 'skipped' | 'generated';
-    reason?: string;
-    settings: {
-      enabled: boolean;
-      expressiveness: number;
-      minExpressiveness: number;
-    };
-    evaluation?: ProactiveEvaluateResult;
-    message?: ProactiveMessage;
-  }> {
-    const settings = await this.getProactiveCharacterSettings({
-      workspace_key: input.workspace_key,
-    });
-    const resultSettings = {
-      enabled: settings.enabled,
-      expressiveness: settings.expressiveness,
-      minExpressiveness: MIN_PROACTIVE_EXPRESSIVENESS,
-    };
-
-    if (!settings.enabled) {
-      return {
-        status: 'disabled',
-        reason: 'proactive_disabled',
-        settings: resultSettings,
-      };
-    }
-
-    if (settings.expressiveness < MIN_PROACTIVE_EXPRESSIVENESS) {
-      return {
-        status: 'disabled',
-        reason: 'expressiveness_below_threshold',
-        settings: resultSettings,
-      };
-    }
-
-    const evaluation = await this.evaluateProactiveNow({
-      workspace_key: input.workspace_key,
-      user_id: input.user_id,
-      request: input.request,
-    });
-
-    if (!evaluation.winner.fired || evaluation.winner.suggestedAction !== 'message') {
-      return {
-        status: 'skipped',
-        reason: evaluation.winner.reason,
-        settings: resultSettings,
-        evaluation,
-      };
-    }
-
-    await setClawtiProactiveTyping({
-      workspace_key: input.workspace_key,
-      user_id: input.user_id,
-      typing: true,
-    });
-
-    try {
-      const engineResult = await this.run(
-        input.workspace_key,
-        {
-          trigger: 'heartbeat',
-          content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}`,
-          timestamp: evaluation.now_iso,
-          metadata: {
-            client_id: evaluation.goal_context.user_id,
-            proactive_trigger: evaluation.winner.type,
-            proactive_reason: evaluation.winner.reason,
-            proactive_confidence: evaluation.winner.confidence,
-            proactive_trigger_rank:
-              typeof evaluation.winner.metadata?.trigger_rank === 'number'
-                ? evaluation.winner.metadata.trigger_rank
-                : undefined,
-            proactive_suggested_action: evaluation.winner.suggestedAction,
-            proactive_metadata: evaluation.winner.metadata,
-            goal_user_id: evaluation.goal_context.user_id,
-            goal_primary: evaluation.goal_context.primary_goal_id,
-            goal_secondary: evaluation.goal_context.secondary_goal_id,
-            goal_source: evaluation.goal_context.source,
-            goal_primary_hint: evaluation.goal_context.primary_prompt_hint,
-            goal_secondary_hint: evaluation.goal_context.secondary_prompt_hint,
-          },
-        },
-        {
-          userId: input.user_id,
-          characterId: input.character_id,
-        },
-      );
-
-      const reply = engineResult.reply?.trim();
-      if (!reply) {
-        return {
-          status: 'skipped',
-          reason: 'empty_reply',
-          settings: resultSettings,
-          evaluation,
-        };
-      }
-
-      const message = await enqueueClawtiProactiveMessage({
-        workspace_key: input.workspace_key,
-        user_id: input.user_id,
-        message: {
-          characterId: input.character_id,
-          content: reply,
-          triggerReason: evaluation.winner.reason,
-          triggerType: evaluation.winner.type,
-          triggerConfidence: evaluation.winner.confidence,
-          triggerRank:
-            typeof evaluation.winner.metadata?.trigger_rank === 'number'
-              ? evaluation.winner.metadata.trigger_rank
-              : undefined,
-          triggerMetadata: evaluation.winner.metadata,
-          goalContext: {
-            userId: evaluation.goal_context.user_id,
-            source: evaluation.goal_context.source,
-            primaryGoalId: evaluation.goal_context.primary_goal_id,
-            secondaryGoalId: evaluation.goal_context.secondary_goal_id,
-            primaryPromptHint: evaluation.goal_context.primary_prompt_hint,
-            secondaryPromptHint: evaluation.goal_context.secondary_prompt_hint,
-          },
-        },
-      });
-
-      const commitmentId = evaluation.winner.metadata?.commitment_id;
-      if (typeof commitmentId === 'number') {
-        await this.withStructuredMemoryStore(
-          this.resolvePrivateStateScopeKey(input.workspace_key, input.user_id),
-          (store) => {
-            store.markCommitmentReminded(commitmentId, evaluation.now_iso);
-          },
-        );
-      }
-
-      if (evaluation.winner.type !== 'none') {
-        await setClawtiProactiveLastTriggerAt({
-          workspace_key: input.workspace_key,
-          user_id: input.user_id,
-          trigger_type: evaluation.winner.type,
-          timestamp: evaluation.now_iso,
-        });
-      }
-
-      return {
-        status: 'generated',
-        settings: resultSettings,
-        evaluation,
-        message,
-      };
-    } finally {
-      await setClawtiProactiveTyping({
-        workspace_key: input.workspace_key,
-        user_id: input.user_id,
-        typing: false,
-      });
-    }
   }
 
   async getProactivePolicyInfo(input: {
