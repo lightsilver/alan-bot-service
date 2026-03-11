@@ -12,6 +12,7 @@ const behaviorStates = new Map<string, RuntimeState>();
 const goalConfigs = new Map<string, Record<string, unknown>>();
 const goalStates = new Map<string, { users: Record<string, unknown> }>();
 const goalUserStates = new Map<string, Record<string, unknown>>();
+const hooks = new Map<string, Record<string, unknown>>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
@@ -60,6 +61,10 @@ const collectiveEvents: Array<Record<string, unknown>> = [];
 
 function stateKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
+}
+
+function sortByCreatedAt<T extends { created_at: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 function makeState(overrides?: Partial<RuntimeState>): RuntimeState {
@@ -226,6 +231,47 @@ async function handleBehaviorQuery(
     const state = JSON.parse(String(params[2] ?? '{}')) as Record<string, unknown>;
     goalUserStates.set(`${workspaceKey}:${userId}`, structuredClone(state));
     return [];
+  }
+
+  if (sql.startsWith('insert into clawti.public_life_retelling_hooks')) {
+    hooks.set(String(params[0] ?? ''), {
+      hook_id: String(params[0] ?? ''),
+      dispatch_instance_id: String(params[1] ?? ''),
+      workspace_key: String(params[2] ?? ''),
+      character_id: String(params[3] ?? ''),
+      user_id: String(params[4] ?? ''),
+      created_at: String(params[5] ?? ''),
+      source_type: params[6],
+      event_anchor_summary: String(params[7] ?? ''),
+      tellable_summary: String(params[8] ?? ''),
+      retelling_pressure: params[9],
+      consumed: Boolean(params[10]),
+    });
+    return [];
+  }
+
+  if (sql.startsWith('update clawti.public_life_retelling_hooks')) {
+    const hookId = String(params[0] ?? '');
+    const existing = hooks.get(hookId);
+    if (existing) {
+      hooks.set(hookId, { ...existing, consumed: true });
+    }
+    return [];
+  }
+
+  if (sql.includes('from clawti.public_life_retelling_hooks')) {
+    const workspaceKey = String(params[0] ?? '');
+    const characterId = String(params[1] ?? '');
+    const userId = String(params[2] ?? '');
+    const pendingOnly = sql.includes('consumed = false');
+    return sortByCreatedAt(
+      [...hooks.values()].filter(
+        (row) => row.workspace_key === workspaceKey
+          && row.character_id === characterId
+          && row.user_id === userId
+          && (!pendingOnly || row.consumed === false),
+      ) as Array<Record<string, unknown> & { created_at: string }>,
+    );
   }
 
   throw new Error(`Unhandled behavior-state query: ${text}`);
@@ -510,6 +556,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     goalConfigs.clear();
     goalStates.clear();
     goalUserStates.clear();
+    hooks.clear();
     behaviorStates.set(stateKey(TEST_WORKSPACE_KEY, 'user-a'), makeState());
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();
