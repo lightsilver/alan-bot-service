@@ -638,6 +638,66 @@ describe('resolveActType', () => {
     expect(actType).toBe('reassurance_request');
   });
 
+  it('keeps mild reassurance-seeking with trust on reassurance_request when no real repair signature is present', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 88,
+          safety_score: 84,
+          attachment_score: 80,
+          rupture_load: 6,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'quietly asking for a little steadiness without visible repair work',
+          significance: 0.72,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 10, tags: { anxiety: 16, trust: 18 } },
+        relationship_delta_hint: { trust: 1, safety: 1, rupture_load: -1, interaction_momentum: 1, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 20, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('reassurance_request');
+  });
+
+  it('still keeps explicit hurt-marked repair on repair_acknowledgement even when reassurance-seeking anxiety is also visible', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 88,
+          safety_score: 84,
+          attachment_score: 82,
+          rupture_load: 14,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'repair attempt after visible hurt',
+          significance: 0.72,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 2, boundary: 0 },
+        affect_delta_hint: { valence: 2, arousal: 12, tags: { anxiety: 16, hurt: 14 } },
+        relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -3, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 24, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+  });
+
   it('returns closure for soft_approach user messages that are better handled as calm settling than continued contact', () => {
     const actType = resolveActType({
       state: {
