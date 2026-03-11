@@ -1690,6 +1690,7 @@ export class AlanBotEngine {
 
   async listProactiveMessages(input: {
     workspace_key: string;
+    user_id?: string;
     unread_only?: boolean;
     limit?: number;
   }): Promise<ProactiveMessage[]> {
@@ -1698,12 +1699,14 @@ export class AlanBotEngine {
 
   async getProactiveStatus(input: {
     workspace_key: string;
+    user_id?: string;
   }): Promise<ProactiveStatus> {
     return getClawtiProactiveStatus(input);
   }
 
   async enqueueProactiveMessage(input: {
     workspace_key: string;
+    user_id?: string;
     message: Omit<ProactiveMessage, 'id' | 'createdAt' | 'isRead' | 'isMuted'>;
   }): Promise<ProactiveMessage> {
     return enqueueClawtiProactiveMessage(input);
@@ -1711,6 +1714,7 @@ export class AlanBotEngine {
 
   async markProactiveMessageRead(input: {
     workspace_key: string;
+    user_id?: string;
     id: string;
   }): Promise<boolean> {
     return markClawtiProactiveRead(input);
@@ -1718,6 +1722,7 @@ export class AlanBotEngine {
 
   async muteProactiveMessage(input: {
     workspace_key: string;
+    user_id?: string;
     id: string;
   }): Promise<boolean> {
     return muteClawtiProactiveMessage(input);
@@ -1725,6 +1730,7 @@ export class AlanBotEngine {
 
   async setProactiveTyping(input: {
     workspace_key: string;
+    user_id?: string;
     typing: boolean;
   }): Promise<void> {
     await setClawtiProactiveTyping(input);
@@ -1805,7 +1811,10 @@ export class AlanBotEngine {
     const nowIso = Number.isNaN(now.getTime())
       ? new Date().toISOString()
       : now.toISOString();
-    const runtimeState = await getClawtiProactiveRuntimeState(input.workspace_key);
+    const runtimeState = await getClawtiProactiveRuntimeState(
+      input.workspace_key,
+      input.user_id,
+    );
     const policy = await getClawtiProactivePolicy({
       workspace_key: input.workspace_key,
       config: this.baseConfig,
@@ -1816,8 +1825,12 @@ export class AlanBotEngine {
       language: this.baseConfig.character_language ?? 'en',
     });
     const emotionStore = new ClawtiEmotionStatePgStoreAsync();
-    await emotionStore.preload(input.workspace_key);
-    const emotion = emotionStore.read(input.workspace_key) ?? {
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
+      input.workspace_key,
+      input.user_id,
+    );
+    await emotionStore.preload(stateScopeKey);
+    const emotion = emotionStore.read(stateScopeKey) ?? {
       current: makeEmotionState(0.5),
       baseline: makeEmotionState(0.5),
       suppression: {
@@ -1832,7 +1845,7 @@ export class AlanBotEngine {
       session_start: nowIso,
     };
     const dueCommitments = await this.withStructuredMemoryStore(
-      input.workspace_key,
+      stateScopeKey,
       (store) => store.getDueCommitmentsForReminder(nowIso, 5, 6).map((item) => ({
         id: item.id,
         content: item.content,
