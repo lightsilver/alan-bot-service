@@ -210,6 +210,7 @@ describe('AlanEngine proactive limited wiring', () => {
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('dropped');
     expect(Array.isArray(result.kernel_entry?.limited_reply_validation_errors)).toBe(true);
     expect((result.kernel_entry?.limited_reply_validation_errors?.length ?? 0)).toBeGreaterThan(0);
+    expect(result.kernel_entry?.limited_reply_validation_errors).toContain('proactive_authorized:S2_CONSTRAINT_VIOLATION');
     expect(result.kernel_entry?.limited_s2_source).toBe('dropped');
 
     const after = await engine.getBehaviorRuntimeState({
@@ -303,6 +304,7 @@ describe('AlanEngine proactive limited wiring', () => {
 
     expect(result.kernel_entry?.limited_act_type).toBe('retelling_update');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('dropped');
+    expect(result.kernel_entry?.limited_reply_validation_errors).toContain('proactive_authorized:S2_CONSTRAINT_VIOLATION');
     const pendingAfter = await engine.publicLifeStore.loadPendingRetellingHooks(path.basename(workspacePath), 'user-a');
     expect(pendingAfter).toHaveLength(1);
 

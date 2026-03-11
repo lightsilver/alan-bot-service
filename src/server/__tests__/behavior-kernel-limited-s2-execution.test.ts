@@ -312,7 +312,7 @@ describe('runLimitedS2Execution', () => {
     expect(result.eligible).toBe(true);
     expect(result.attempted).toBe(true);
     expect(result.reply).toBeUndefined();
-    expect(result.failure_reason).toBe('S2_EXECUTION_FAILED');
+    expect(result.failure_reason).toBe('S2_TRANSPORT_FAILED');
   });
 
   it('treats degraded placeholder output as an execution failure', async () => {
@@ -333,6 +333,6 @@ describe('runLimitedS2Execution', () => {
     expect(result.eligible).toBe(true);
     expect(result.attempted).toBe(true);
     expect(result.reply).toBeUndefined();
-    expect(result.failure_reason).toBe('S2_EXECUTION_FAILED');
+    expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
   });
 });

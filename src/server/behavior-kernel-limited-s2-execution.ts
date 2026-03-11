@@ -40,7 +40,7 @@ export interface LimitedS2ExecutionResult {
   eligible: boolean;
   attempted: boolean;
   reply?: string;
-  failure_reason?: 'S2_EXECUTION_FAILED';
+  failure_reason?: 'S2_TRANSPORT_FAILED' | 'S2_CONSTRAINT_VIOLATION';
 }
 
 export interface RunLimitedS2ExecutionInput {
@@ -115,7 +115,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       return {
         eligible: true,
         attempted: true,
-        failure_reason: 'S2_EXECUTION_FAILED',
+        failure_reason: 'S2_CONSTRAINT_VIOLATION',
       };
     }
     return {
@@ -127,7 +127,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
     return {
       eligible: true,
       attempted: true,
-      failure_reason: 'S2_EXECUTION_FAILED',
+      failure_reason: 'S2_TRANSPORT_FAILED',
     };
   }
 }

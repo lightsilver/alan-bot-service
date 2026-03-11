@@ -83,6 +83,7 @@ import {
   type ReplyTestMode,
 } from '../../server/routes/shared/fault-injection.js';
 import { decideBehaviorKernelEntry } from '../../behavior/entry-guard.js';
+import { resolveFailurePolicy } from '../../behavior/failure-policy/index.js';
 import { runBehaviorKernelLimitedEntry, runBehaviorKernelLimitedProactiveEntry } from '../../server/behavior-kernel-limited-entry.js';
 import { enforceLimitedReply } from '../../server/behavior-kernel-limited-reply.js';
 import {
@@ -169,6 +170,11 @@ function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | u
       : undefined,
     persona_fidelity_lock: consent.persona_fidelity_lock === true,
   };
+}
+
+function mergeFailureAudit(validationErrors: string[], auditReason: string | null): string[] {
+  if (!auditReason) return validationErrors;
+  return [...new Set([...validationErrors, auditReason])];
 }
 
 export function maybeCloseCommitmentFromEvent(
@@ -1178,6 +1184,14 @@ export class AlanBotEngine {
               : action,
           )
         : result.actions;
+      const reactiveFailurePolicy = limitedS2.failure_reason
+        ? resolveFailurePolicy({
+            trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+            failure_node: limitedS2.failure_reason,
+            safe_template_fallback_enabled: true,
+            safe_to_retry: false,
+          })
+        : null;
       const enforced = enforceLimitedReply({
         reply: candidateReply,
         actions: candidateActions,
@@ -1186,6 +1200,7 @@ export class AlanBotEngine {
         limited_s2_attempted: limitedS2.attempted,
         limited_s2_act_eligible: limitedS2.eligible,
         enforce_planner_delivery_style: limitedS2.eligible,
+        on_failure: reactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : undefined,
       });
       result.reply = enforced.reply;
       result.actions = enforced.actions;
@@ -1243,12 +1258,19 @@ export class AlanBotEngine {
         domain_policy: domainPolicy,
       });
       if (proactiveResult.status === 'drop') {
+        const plannerFailurePolicy = resolveFailurePolicy({
+          trigger: 'proactive_authorized',
+          failure_node: 'PLANNER_FAILED',
+        });
         result.reply = undefined;
         result.actions = [];
         result.kernel_entry = {
           ...result.kernel_entry,
           limited_reply_enforcement: 'dropped',
-          limited_reply_validation_errors: [proactiveResult.drop_reason],
+          limited_reply_validation_errors: mergeFailureAudit(
+            [proactiveResult.drop_reason],
+            plannerFailurePolicy.audit_reason,
+          ),
           limited_s2_attempted: false,
           limited_s2_act_eligible: false,
           limited_s2_source: 'dropped',
@@ -1273,6 +1295,14 @@ export class AlanBotEngine {
                 : action,
             )
           : result.actions;
+        const proactiveFailurePolicy = limitedS2.failure_reason
+          ? resolveFailurePolicy({
+              trigger: 'proactive_authorized',
+              failure_node: limitedS2.failure_reason,
+              safe_template_fallback_enabled: true,
+              safe_to_retry: false,
+            })
+          : null;
         const enforced = enforceLimitedReply({
           reply: candidateReply,
           actions: candidateActions,
@@ -1281,14 +1311,27 @@ export class AlanBotEngine {
           limited_s2_attempted: limitedS2.attempted,
           limited_s2_act_eligible: limitedS2.eligible,
           enforce_planner_delivery_style: limitedS2.eligible,
-          on_failure: 'drop',
+          on_failure: proactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : 'drop',
         });
+        const proactiveEnforcementPolicy = proactiveFailurePolicy ?? (
+          enforced.enforcement === 'dropped' && enforced.validation_errors.length > 0
+            ? resolveFailurePolicy({
+                trigger: 'proactive_authorized',
+                failure_node: 'S2_CONSTRAINT_VIOLATION',
+                safe_template_fallback_enabled: true,
+                safe_to_retry: false,
+              })
+            : null
+        );
         result.reply = enforced.reply;
         result.actions = enforced.actions;
         result.kernel_entry = {
           ...result.kernel_entry,
           limited_reply_enforcement: enforced.enforcement,
-          limited_reply_validation_errors: enforced.validation_errors,
+          limited_reply_validation_errors: mergeFailureAudit(
+            enforced.validation_errors,
+            proactiveEnforcementPolicy?.audit_reason ?? null,
+          ),
           limited_s2_attempted: enforced.limited_s2_attempted,
           limited_s2_act_eligible: enforced.limited_s2_act_eligible,
           limited_s2_source: enforced.limited_s2_source,

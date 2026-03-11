@@ -935,6 +935,8 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.status).toBe('drop');
     if (result.status === 'drop') {
       expect(result.drop_reason).toBe('UNSUPPORTED_PROACTIVE_ACT');
+      expect(result.base_state.await_contract.status).toBe('none');
+      expect(result.base_state.temporal_context.last_character_message_at).toBeNull();
     }
   });
 
