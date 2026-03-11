@@ -1,43 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
+import {
+  parseSyntheticPrivateScope,
+  planSyntheticScopeRows,
+} from '../src/storage/pg/private-state-cutover';
 
-export function parseSyntheticPrivateScope(rawWorkspaceKey: string): {
-  workspace_key: string;
-  user_id: string;
-} | null {
-  const marker = '::user:';
-  const index = rawWorkspaceKey.indexOf(marker);
-  if (index === -1) return null;
-  const workspace_key = rawWorkspaceKey.slice(0, index);
-  const encodedUserId = rawWorkspaceKey.slice(index + marker.length);
-  if (!workspace_key || !encodedUserId) return null;
-  return {
-    workspace_key,
-    user_id: decodeURIComponent(encodedUserId),
-  };
-}
-
-export function planSyntheticScopeRows<T extends { workspace_key: string }>(rows: T[]): {
-  parsed: Array<Omit<T, 'workspace_key'> & { workspace_key: string; user_id: string }>;
-  skipped: T[];
-} {
-  const parsed: Array<Omit<T, 'workspace_key'> & { workspace_key: string; user_id: string }> = [];
-  const skipped: T[] = [];
-
-  for (const row of rows) {
-    const scope = parseSyntheticPrivateScope(row.workspace_key);
-    if (!scope) {
-      skipped.push(row);
-      continue;
-    }
-    parsed.push({
-      ...row,
-      ...scope,
-    });
-  }
-
-  return { parsed, skipped };
-}
+export {
+  parseSyntheticPrivateScope,
+  planSyntheticScopeRows,
+};
 
 function requirePgUrl(): string {
   const url = process.env.CLAWTI_PG_URL?.trim()
@@ -68,10 +39,11 @@ async function backfillStructuredTable(client: Client, input: {
   for (const row of plan.parsed) {
     const columns = ['workspace_key', 'user_id', ...input.valueColumns];
     const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ');
+    const rowRecord = row as Record<string, unknown>;
     const values = [
       row.workspace_key,
       row.user_id,
-      ...input.valueColumns.map((column) => row[column]),
+      ...input.valueColumns.map((column) => rowRecord[column]),
     ];
     await client.query(
       `INSERT INTO clawti.${input.targetTable} (${columns.join(', ')})

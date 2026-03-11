@@ -81,6 +81,60 @@ async function materializeWorkspace(workspaceKey: string) {
   }
 }
 
+async function queryPrivateStateHealth(client: Client, workspaceKey: string) {
+  const count = async (table: string) => {
+    const result = await client.query<{ count: string }>(
+      `select count(*)::text as count from clawti.${table} where workspace_key = $1`,
+      [workspaceKey],
+    );
+    return Number(result.rows[0]?.count ?? 0) || 0;
+  };
+
+  const user_scoped_counts = {
+    alan_private_memory_facts: await count('alan_private_memory_facts'),
+    alan_private_memory_episodes: await count('alan_private_memory_episodes'),
+    alan_private_memory_affective_traces: await count('alan_private_memory_affective_traces'),
+    alan_private_memory_commitments: await count('alan_private_memory_commitments'),
+    alan_private_fault_state: await count('alan_private_fault_state'),
+    alan_goal_user_state: await count('alan_goal_user_state'),
+    alan_proactive_user_runtime: await count('alan_proactive_user_runtime'),
+    alan_proactive_user_messages: await count('alan_proactive_user_messages'),
+  };
+
+  const shared_scope_leak_count = (
+    await Promise.all([
+      count('alan_memory_facts'),
+      count('alan_memory_episodes'),
+      count('alan_memory_affective_traces'),
+      count('alan_memory_commitments'),
+      count('alan_fault_injection_state'),
+    ])
+  ).reduce((sum, value) => sum + value, 0);
+
+  return {
+    user_scoped_counts,
+    shared_scope_leak_count,
+  };
+}
+
+async function queryCollectiveStateHealth(client: Client, workspaceKey: string) {
+  const result = await client.query<{ snapshot: unknown }>(
+    `select snapshot
+     from clawti.alan_collective_snapshot
+     where workspace_key = $1`,
+    [workspaceKey],
+  );
+  const snapshot = result.rows[0]?.snapshot;
+  const serialized = JSON.stringify(snapshot ?? {});
+  return {
+    snapshot_exists: result.rows.length > 0,
+    leaks_raw_chat_payload:
+      serialized.includes('"content"')
+      || serialized.includes('"raw_content"')
+      || serialized.includes('"private_text"'),
+  };
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const args = parseProfileInjectionDrillArgs(argv);
@@ -109,6 +163,8 @@ async function main() {
         identity_len: Number(row.identity_len),
         soul_len: Number(row.soul_len),
         materialized: await materializeWorkspace(row.workspace_key),
+        private_state: await queryPrivateStateHealth(client, row.workspace_key),
+        collective_state: await queryCollectiveStateHealth(client, row.workspace_key),
       });
     }
 

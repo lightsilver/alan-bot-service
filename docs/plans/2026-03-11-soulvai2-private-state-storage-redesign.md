@@ -22,6 +22,16 @@
 2. 不在这一步做 destructive drop
 3. 后续任务再逐项切 fault / memory / goals / proactive / collective 读写
 
+### 2026-03-11 Final Cutover
+
+当前 `soulvai2` 主链已完成:
+
+1. `fault state`、structured memory、goals、proactive runtime/messages 全部切到显式 `(workspace_key, user_id)` 表
+2. collective state 已独立成 `alan_collective_event_log` / `alan_collective_snapshot`，并要求不落私聊 raw payload
+3. 执行隔离粒度已从 `workspace` 下沉到 `(workspace, user)`，runtime workspace path 细化到 `(workspace/user/request)`
+4. 已补齐 `backfill:soulvai2:private-state` 与 `verify:soulvai2:private-state`
+5. `verify:soulvai2:release-gate` 现在同时校验 reviewed 卡的 runtime materialization、private-state cutover 和 collective snapshot hygiene
+
 ## 1. 背景
 
 `soulvai2` 主链已经跑通:

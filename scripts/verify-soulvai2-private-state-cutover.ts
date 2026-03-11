@@ -1,16 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
+import { buildPrivateStateVerificationReport } from '../src/storage/pg/private-state-cutover';
 
-export function buildPrivateStateVerificationReport(input: {
-  tableCounts: Record<string, number>;
-  collectiveSnapshotCount: number;
-}) {
-  return {
-    tableCounts: input.tableCounts,
-    collectiveSnapshotCount: input.collectiveSnapshotCount,
-    collectiveSnapshotAvailable: input.collectiveSnapshotCount > 0,
-  };
-}
+export { buildPrivateStateVerificationReport };
 
 function requirePgUrl(): string {
   const url = process.env.CLAWTI_PG_URL?.trim()

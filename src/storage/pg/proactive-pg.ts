@@ -503,29 +503,6 @@ export async function enqueueClawtiProactiveMessage(input: {
     isMuted: false,
     ...input.message,
   };
-  await clawtiQuery(
-    `INSERT INTO clawti.alan_proactive_messages (
-       id, workspace_key, character_id, content, created_at, is_read, is_muted,
-       trigger_reason, trigger_type, trigger_confidence, trigger_rank,
-       trigger_metadata, goal_context, updated_at
-     ) VALUES (
-      $1, $2, $3, $4, $5, FALSE, FALSE,
-       $6, $7, $8, $9, $10::jsonb, $11::jsonb, NOW()
-     )`,
-    [
-      entry.id,
-      input.workspace_key,
-      entry.characterId,
-      entry.content,
-      entry.createdAt,
-      entry.triggerReason ?? null,
-      entry.triggerType ?? null,
-      entry.triggerConfidence ?? null,
-      entry.triggerRank ?? null,
-      JSON.stringify(entry.triggerMetadata ?? null),
-      JSON.stringify(entry.goalContext ?? null),
-    ],
-  );
   if (userId) {
     await clawtiQuery(
       `INSERT INTO clawti.alan_proactive_user_messages (
@@ -540,6 +517,30 @@ export async function enqueueClawtiProactiveMessage(input: {
         entry.id,
         input.workspace_key,
         userId,
+        entry.characterId,
+        entry.content,
+        entry.createdAt,
+        entry.triggerReason ?? null,
+        entry.triggerType ?? null,
+        entry.triggerConfidence ?? null,
+        entry.triggerRank ?? null,
+        JSON.stringify(entry.triggerMetadata ?? null),
+        JSON.stringify(entry.goalContext ?? null),
+      ],
+    );
+  } else {
+    await clawtiQuery(
+      `INSERT INTO clawti.alan_proactive_messages (
+         id, workspace_key, character_id, content, created_at, is_read, is_muted,
+         trigger_reason, trigger_type, trigger_confidence, trigger_rank,
+         trigger_metadata, goal_context, updated_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, FALSE, FALSE,
+         $6, $7, $8, $9, $10::jsonb, $11::jsonb, NOW()
+       )`,
+      [
+        entry.id,
+        input.workspace_key,
         entry.characterId,
         entry.content,
         entry.createdAt,

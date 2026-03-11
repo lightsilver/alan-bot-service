@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   parseSyntheticPrivateScope,
   planSyntheticScopeRows,
-} from '../../../../scripts/backfill-soulvai2-private-state.ts';
-import {
   buildPrivateStateVerificationReport,
-} from '../../../../scripts/verify-soulvai2-private-state-cutover.ts';
+} from '../private-state-cutover';
 
 describe('soulvai2 private state backfill tooling', () => {
   it('parses synthetic scope keys into workspace_key and user_id', () => {

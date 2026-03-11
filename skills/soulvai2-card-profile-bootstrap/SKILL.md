@@ -60,11 +60,26 @@ npm run repair:soulvai2:domain-profiles
 npm run drill:soulvai2:profile-injection
 ```
 
+private-state cutover 验证:
+
+```bash
+npm run verify:soulvai2:private-state
+```
+
 发布前 gate:
 
 ```bash
 npm run verify:soulvai2:release-gate
 ```
+
+## Release Gate Expectations
+
+当前 release gate 除了检查 `IDENTITY.md` / `SOUL.md` / `card-data.json` / `preset.json` 物化外，还要求:
+
+1. private state 已切到显式 user-scoped rows
+2. 同一个 `workspace` 不再残留 shared private-state rows
+3. collective snapshot 已存在
+4. collective snapshot 不包含 raw chat payload
 
 ## Current Reviewed Batch
 

@@ -17,6 +17,14 @@ export interface Soulvai2ProfileInjectionGateResultRow {
     cardDataKeys: string[];
     characterName: string | null;
   };
+  private_state: {
+    user_scoped_counts: Record<string, number>;
+    shared_scope_leak_count: number;
+  };
+  collective_state: {
+    snapshot_exists: boolean;
+    leaks_raw_chat_payload: boolean;
+  };
 }
 
 export interface Soulvai2ProfileInjectionGatePayload {
@@ -68,6 +76,15 @@ export function evaluateProfileInjectionGate(
     if (!materialized.characterName) failures.push(`${prefix}: character_name missing`);
     if (!Array.isArray(materialized.cardDataKeys) || materialized.cardDataKeys.length === 0) {
       failures.push(`${prefix}: card-data.json keys missing`);
+    }
+    if ((row.private_state?.shared_scope_leak_count ?? 0) > 0) {
+      failures.push(`${prefix}: shared private-state rows still exist`);
+    }
+    if (!row.collective_state?.snapshot_exists) {
+      failures.push(`${prefix}: collective snapshot missing`);
+    }
+    if (row.collective_state?.leaks_raw_chat_payload) {
+      failures.push(`${prefix}: collective snapshot leaks raw chat payload`);
     }
   }
 
