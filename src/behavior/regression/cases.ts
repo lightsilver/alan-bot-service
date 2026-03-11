@@ -10,7 +10,7 @@ import { runTimeSync } from '../time-sync/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput, type DomainPolicyAudit, type ResolvedDomainPolicy } from '../domain-policy/index.js';
 
-export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010'] as const;
+export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010', 'BR-013'] as const;
 export type GoldenCaseId = (typeof GOLDEN_CASE_IDS)[number];
 
 export interface GoldenCaseDefinition {
@@ -149,6 +149,14 @@ const DEFINITIONS: Record<GoldenCaseId, GoldenCaseDefinition> = {
     state_fixture: path.join(ROOT, 'states', 'br-010-await-hard-limit-collapse.state.json'),
     event_fixture: path.join(ROOT, 'events', 'br-010-await-hard-limit-collapse.event.json'),
     expected_fixture: path.join(ROOT, 'expected', 'br-010-await-hard-limit-collapse.expected.json'),
+  },
+  'BR-013': {
+    id: 'BR-013',
+    slug: 'br-013-prolonged-rupture-repair',
+    title: 'Repair After Prolonged Rupture With Low Trust And Low Safety',
+    state_fixture: path.join(ROOT, 'states', 'br-013-prolonged-rupture-repair.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-013-prolonged-rupture-repair.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-013-prolonged-rupture-repair.expected.json'),
   },
 };
 
@@ -360,6 +368,51 @@ export function validateStructuralOutputExpectations(input: {
   }
   if (input.validation && !input.validation.ok && input.expected.expected_drop !== true) {
     errors.push(...input.validation.errors.map((error) => `validator:${error}`));
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateTimeSyncExpectations(input: {
+  before: RuntimeState;
+  after_time_sync: RuntimeState;
+  event: { now: string };
+}): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (input.after_time_sync.temporal_context.last_state_settled_at !== input.event.now) {
+    errors.push('time_sync:last_state_settled_at mismatch');
+  }
+  if (Date.parse(input.event.now) < Date.parse(input.before.temporal_context.last_state_settled_at ?? input.event.now)) {
+    errors.push('time_sync:now moved backwards');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateS1PlannerExpectations(input: {
+  event: GoldenEventFixture;
+  plan: ReplyBehaviorPlan | null;
+  rule_id?: string;
+  expected: GoldenCaseExpected;
+}): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const s1 = input.event.s1_output;
+  if (!s1.event_interpretation.timing_read) errors.push('s1:timing_read missing');
+  if (!s1.event_interpretation.interaction_read) errors.push('s1:interaction_read missing');
+  if (!(s1.event_interpretation.significance >= 0 && s1.event_interpretation.significance <= 1)) {
+    errors.push('s1:significance out of range');
+  }
+  if (!input.plan) {
+    if (input.expected.expected_drop !== true) errors.push('planner:plan missing unexpectedly');
+    return { ok: errors.length === 0, errors };
+  }
+  if (!input.rule_id) errors.push('planner:rule_id missing');
+  if (input.expected.expected_rule_id && input.rule_id !== input.expected.expected_rule_id) {
+    errors.push('planner:rule_id mismatch');
+  }
+  if (
+    Array.isArray(input.expected.structural_output?.allowed_act_types)
+    && !input.expected.structural_output.allowed_act_types.includes(input.plan.speech_act_blueprint.act_type)
+  ) {
+    errors.push('planner:act_type mismatch');
   }
   return { ok: errors.length === 0, errors };
 }

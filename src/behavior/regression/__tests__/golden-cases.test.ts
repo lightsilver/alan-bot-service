@@ -5,11 +5,13 @@ import {
   getGoldenCaseDefinition,
   loadGoldenCaseFixtures,
   validateExpectedDirections,
+  validateS1PlannerExpectations,
   validateStructuralOutputExpectations,
+  validateTimeSyncExpectations,
 } from '../cases.js';
 
 describe('golden regression harness', () => {
-  it('registers the 4 golden cases', () => {
+  it('registers the current golden cases', () => {
     expect(GOLDEN_CASE_IDS).toEqual([
       'BR-001',
       'BR-002',
@@ -21,6 +23,7 @@ describe('golden regression harness', () => {
       'BR-008',
       'BR-009',
       'BR-010',
+      'BR-013',
     ]);
   });
 
@@ -40,6 +43,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-001');
     const run = executeGoldenCase('BR-001');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -53,6 +67,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -61,6 +77,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-002');
     const run = executeGoldenCase('BR-002');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -74,6 +101,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -82,6 +111,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-003');
     const run = executeGoldenCase('BR-003');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.before_state, run.after_time_sync, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -94,6 +134,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(structural.ok).toBe(true);
     expect(directions.ok).toBe(true);
   });
@@ -102,6 +144,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-004');
     const run = executeGoldenCase('BR-004');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -116,6 +169,8 @@ describe('golden regression harness', () => {
 
     expect(run.merged_turn?.fragments).toHaveLength(3);
     expect(run.merged_turn?.first_arrival_at).toBe('2026-03-07T15:00:00.000Z');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -124,6 +179,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-005');
     const run = executeGoldenCase('BR-005');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.before_state, run.after_time_sync, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -136,6 +202,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -144,6 +212,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-006');
     const run = executeGoldenCase('BR-006');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.before_state, run.after_time_sync, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -156,6 +235,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -164,6 +245,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-007');
     const run = executeGoldenCase('BR-007');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
       plan: run.plan,
@@ -175,6 +267,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(run.dropped).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -183,6 +277,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-008');
     const run = executeGoldenCase('BR-008');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
       plan: run.plan,
@@ -194,6 +299,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan).toBeNull();
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(run.dropped).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -202,6 +309,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-009');
     const run = executeGoldenCase('BR-009');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -214,6 +332,8 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('closure');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -222,6 +342,17 @@ describe('golden regression harness', () => {
     const loaded = loadGoldenCaseFixtures('BR-010');
     const run = executeGoldenCase('BR-010');
 
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
     const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
     const structural = validateStructuralOutputExpectations({
       expected: loaded.expected,
@@ -234,6 +365,42 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
+    expect(directions.ok).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('executes prolonged rupture repair recovery through the deterministic core chain', () => {
+    const loaded = loadGoldenCaseFixtures('BR-013');
+    const run = executeGoldenCase('BR-013');
+
+    const timeSync = validateTimeSyncExpectations({
+      before: run.before_state,
+      after_time_sync: run.after_time_sync,
+      event: loaded.event,
+    });
+    const s1Planner = validateS1PlannerExpectations({
+      event: loaded.event,
+      plan: run.plan,
+      rule_id: run.rule_id,
+      expected: loaded.expected,
+    });
+    const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      merged_turn: run.merged_turn,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(timeSync.ok).toBe(true);
+    expect(s1Planner.ok).toBe(true);
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });

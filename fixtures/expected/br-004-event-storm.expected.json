@@ -8,5 +8,16 @@
     "requires_merged_turn": true,
     "preserve_first_arrival": true,
     "allowed_act_types": ["repair_acknowledgement"]
+  },
+  "expected_rule_id": "repair_signal_or_marked_hurt",
+  "expected_await_contract": {
+    "expects_reply": false,
+    "kind": "closure",
+    "urgency": 0
+  },
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "companion_safe",
+    "boundary_blocked": false
   }
 }
