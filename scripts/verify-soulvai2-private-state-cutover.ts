@@ -1,22 +1,14 @@
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { buildPrivateStateVerificationReport } from '../src/storage/pg/private-state-cutover';
+import { qualifySoulvai2DirectTable } from '../src/storage/pg/soulvai2-direct-schema.js';
+import { resolveSoulvai2PgUrl } from '../src/testing/local-regression-context.js';
 
 export { buildPrivateStateVerificationReport };
 
-function requirePgUrl(): string {
-  const url = process.env.CLAWTI_PG_URL?.trim()
-    || process.env.ALAN_PG_URL?.trim()
-    || process.env.SOULVAI_PG_URL?.trim();
-  if (!url) {
-    throw new Error('Missing CLAWTI_PG_URL/ALAN_PG_URL/SOULVAI_PG_URL');
-  }
-  return url;
-}
-
 async function countRows(client: Client, table: string): Promise<number> {
   const result = await client.query<{ count: string }>(
-    `SELECT COUNT(*)::text AS count FROM clawti.${table}`,
+    `SELECT COUNT(*)::text AS count FROM ${qualifySoulvai2DirectTable(table)}`,
   );
   return Number(result.rows[0]?.count ?? 0) || 0;
 }
@@ -40,7 +32,7 @@ export async function verifySoulvai2PrivateStateCutover(client: Client) {
 }
 
 async function main() {
-  const client = new Client({ connectionString: requirePgUrl() });
+  const client = new Client({ connectionString: resolveSoulvai2PgUrl() });
   await client.connect();
   try {
     const report = await verifySoulvai2PrivateStateCutover(client);

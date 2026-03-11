@@ -3,6 +3,8 @@ import {
   parseSyntheticPrivateScope,
   planSyntheticScopeRows,
   buildPrivateStateVerificationReport,
+  normalizeJsonbBackfillValue,
+  selectCollectiveSnapshotSeedWorkspaces,
 } from '../private-state-cutover';
 
 describe('soulvai2 private state backfill tooling', () => {
@@ -78,5 +80,23 @@ describe('soulvai2 private state backfill tooling', () => {
       collectiveSnapshotCount: 2,
       collectiveSnapshotAvailable: true,
     });
+  });
+
+  it('dedupes and filters workspace keys for collective snapshot seeding', () => {
+    expect(selectCollectiveSnapshotSeedWorkspaces([
+      { workspace_key: 'ws-1' },
+      { workspace_key: ' ws-2 ' },
+      { workspace_key: 'ws-1' },
+      { workspace_key: '' },
+      { workspace_key: null },
+      { workspace_key: undefined },
+    ])).toEqual(['ws-1', 'ws-2']);
+  });
+
+  it('stringifies object-like values before writing back into jsonb columns', () => {
+    expect(normalizeJsonbBackfillValue(['conversation'])).toBe('["conversation"]');
+    expect(normalizeJsonbBackfillValue({ mood: 'calm' })).toBe('{"mood":"calm"}');
+    expect(normalizeJsonbBackfillValue('plain-text')).toBe('plain-text');
+    expect(normalizeJsonbBackfillValue(null)).toBeNull();
   });
 });
