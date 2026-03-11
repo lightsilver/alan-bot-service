@@ -1073,6 +1073,9 @@ export class AlanBotEngine {
       const domainProfileForKernel = effectiveDomainProfile;
       const limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore,
+        publicLifeStore: createPgPublicLifeStore({
+          workspaceKey,
+        }),
         tenant_id: workspaceKey,
         character_id: runContext.characterId,
         user_id: runContext.userId,
