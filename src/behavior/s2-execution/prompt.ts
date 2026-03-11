@@ -92,6 +92,61 @@ function compactJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
+function relationshipDepth(state: RuntimeState): 'deep' | 'mid' | 'early' {
+  const average = (
+    state.relationship_profile.trust_score
+    + state.relationship_profile.familiarity_score
+    + state.relationship_profile.safety_score
+    + state.relationship_profile.attachment_score
+  ) / 4;
+  if (average >= 75) return 'deep';
+  if (average >= 55) return 'mid';
+  return 'early';
+}
+
+function relationshipTrajectory(state: RuntimeState): 'warming' | 'cooling' | 'stable' {
+  if (state.temporal_context.interaction_momentum >= 60) return 'warming';
+  if (state.temporal_context.interaction_momentum <= 20) return 'cooling';
+  return 'stable';
+}
+
+function parseIsoOrNull(value: string | null): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+function recentInteractionPatternSummary(state: RuntimeState): {
+  frequency: 'frequent' | 'moderate' | 'sporadic';
+  cadence_baseline_hours: number;
+  last_gap_hours: number | null;
+  cadence_deviation_hours: number | null;
+} {
+  const baseline = state.temporal_context.cadence_baseline_hours;
+  const lastUserAt = parseIsoOrNull(state.temporal_context.last_user_message_at);
+  const lastCharacterAt = parseIsoOrNull(state.temporal_context.last_character_message_at);
+  const lastGapHours = lastUserAt && lastCharacterAt
+    ? Math.abs(lastUserAt.getTime() - lastCharacterAt.getTime()) / 3_600_000
+    : null;
+
+  return {
+    frequency: baseline <= 6 ? 'frequent' : baseline <= 24 ? 'moderate' : 'sporadic',
+    cadence_baseline_hours: baseline,
+    last_gap_hours: lastGapHours,
+    cadence_deviation_hours: lastGapHours === null ? null : Number((lastGapHours - baseline).toFixed(3)),
+  };
+}
+
+function thresholdOverrideSummary(state: RuntimeState): {
+  has_active_overrides: boolean;
+  overrides: Record<string, number>;
+} {
+  return {
+    has_active_overrides: Object.keys(state.threshold_overrides).length > 0,
+    overrides: state.threshold_overrides,
+  };
+}
+
 function contentFrameLabel(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']): string {
   switch (actType) {
     case 'repair_acknowledgement':
@@ -153,6 +208,13 @@ export function buildS2SystemPrompt(input: {
         signals: input.interpretation.signals,
       })
     : null;
+  const trajectoryContext = compactJson({
+    trajectory: relationshipTrajectory(input.state),
+    relationship_depth: relationshipDepth(input.state),
+    interaction_momentum: input.state.temporal_context.interaction_momentum,
+  });
+  const interactionPatternContext = compactJson(recentInteractionPatternSummary(input.state));
+  const overrideContext = compactJson(thresholdOverrideSummary(input.state));
   const domainConstraintSummary = input.domain_policy
     ? compactJson({
         domain_profile: input.domain_policy.domain_profile,
@@ -191,6 +253,15 @@ export function buildS2SystemPrompt(input: {
     '',
     'Current emotional snapshot:',
     compactJson(input.state.current_emotion_state),
+    '',
+    'Relationship Trajectory Context:',
+    trajectoryContext,
+    '',
+    'Recent Interaction Pattern Summary:',
+    interactionPatternContext,
+    '',
+    'Threshold Override Summary:',
+    overrideContext,
     '',
     interpretationContext ? 'Interpretation Context:' : '',
     interpretationContext ?? '',

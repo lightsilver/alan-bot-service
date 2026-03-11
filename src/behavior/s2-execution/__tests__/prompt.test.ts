@@ -514,6 +514,74 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('"semantic_frame":"creator_bounded"');
   });
 
+  it('renders relationship trajectory and recent interaction pattern summaries', () => {
+    const prompt = buildS2SystemPrompt({
+      state: {
+        ...makeState(),
+        temporal_context: {
+          ...makeState().temporal_context,
+          last_user_message_at: '2026-03-12T08:00:00.000Z',
+          last_character_message_at: '2026-03-12T07:30:00.000Z',
+          cadence_baseline_hours: 6,
+          interaction_momentum: 72,
+        },
+        relationship_profile: {
+          ...makeState().relationship_profile,
+          trust_score: 86,
+          familiarity_score: 83,
+          safety_score: 82,
+          attachment_score: 80,
+        },
+      },
+      plan: makePlan(),
+      situation_summary: 'The user came back faster than usual.',
+    });
+
+    expect(prompt).toContain('Relationship Trajectory Context:');
+    expect(prompt).toContain('"trajectory":"warming"');
+    expect(prompt).toContain('"relationship_depth":"deep"');
+    expect(prompt).toContain('Recent Interaction Pattern Summary:');
+    expect(prompt).toContain('"cadence_baseline_hours":6');
+    expect(prompt).toContain('"last_gap_hours":0.5');
+    expect(prompt).toContain('"cadence_deviation_hours":-5.5');
+  });
+
+  it('renders cooling trajectory and active threshold overrides when present', () => {
+    const prompt = buildS2SystemPrompt({
+      state: {
+        ...makeState(),
+        temporal_context: {
+          ...makeState().temporal_context,
+          last_user_message_at: '2026-03-11T00:00:00.000Z',
+          last_character_message_at: '2026-03-10T18:00:00.000Z',
+          cadence_baseline_hours: 4,
+          interaction_momentum: 12,
+        },
+        relationship_profile: {
+          ...makeState().relationship_profile,
+          trust_score: 62,
+          familiarity_score: 58,
+          safety_score: 60,
+          attachment_score: 55,
+        },
+        threshold_overrides: {
+          trigger_initiative: 10,
+          trigger_protest: -4,
+        },
+      },
+      plan: makePlan(),
+      situation_summary: 'The rhythm has cooled and initiative thresholds are being adjusted.',
+    });
+
+    expect(prompt).toContain('Relationship Trajectory Context:');
+    expect(prompt).toContain('"trajectory":"cooling"');
+    expect(prompt).toContain('"relationship_depth":"mid"');
+    expect(prompt).toContain('Threshold Override Summary:');
+    expect(prompt).toContain('"trigger_initiative":10');
+    expect(prompt).toContain('"trigger_protest":-4');
+    expect(prompt).toContain('"has_active_overrides":true');
+  });
+
   it('renders highlighted planner sub-blocks and explicit content-frame declaration', () => {
     const prompt = buildS2SystemPrompt({
       state: makeState(),
