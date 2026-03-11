@@ -1,6 +1,6 @@
 # Alan Engine Capability Status
 
-_Last updated: 2026-03-11_  
+_Last updated: 2026-03-12_  
 _Update cadence: checkpoint-based, not every commit_
 
 ## Purpose
@@ -47,6 +47,12 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Runtime/public-profile/control-plane debug routes exist.
 - **Entry Guard Foundations**
   - Behavior kernel admission is explicit and auditable.
+- **Limited Domain Policy Authority**
+  - A limited-path domain-policy resolver now exists.
+  - Entry guard admission, planner normalization, and proactive consent/boundary checks now consume resolved domain policy rather than only raw `domain_profile` plumbing.
+- **Deterministic Regression Harness**
+  - Golden regression coverage now includes `BR-001` through `BR-010`.
+  - A content-frame matrix now covers pass/fail validation behavior across all 11 current V1 acts.
 - **Limited S2 Execution Integration**
   - Limited-mode live S2 execution is active for all 11 V1 acts.
   - The phased allowlist rollout is complete on the limited `user_message` path.
@@ -61,6 +67,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
 ### In Progress
 - **Limited Private-Chat Path**
   - `user_message` can enter the new behavior kernel in limited mode.
+  - `direct_message` can now also enter the new behavior kernel in limited mode.
   - `proactive_authorized` can now also enter the new behavior kernel in limited mode.
   - Behavior state, planner act resolution, planner-first limited S2 execution, semantic risk gate, and fallback enforcement are active.
 - **Planner Decision Layer**
@@ -103,6 +110,7 @@ The following are already on the engine mainline and should **not** be reimpleme
 ### Behavior Kernel Safety / Control
 - Explicit `Behavior Kernel Entry Guard`
 - Limited entry contract for `user_message`
+- Limited entry contract for `direct_message`
 - Limited entry contract for `proactive_authorized`
 - Planner-first limited S2 execution for all V1 limited acts
 - Semantic risk gate for passthrough replies
@@ -151,6 +159,7 @@ Current limited path can already distinguish and audit:
   - calm closure vs ordinary low-pressure contact
 - all V1 spec-listed limited-path acts are now covered on the engine mainline
 - all V1 spec-listed limited-path acts now also have live limited-mode S2 generation, with template fallback retained as the safety net when S2 fails or drifts
+- `direct_message` now shares the same limited-path act resolution and reactive failure posture as `user_message`
 - limited `proactive_authorized` is now implemented as a stricter limited-only path:
   - valid proactive acts are currently `low_pressure_checkin` and `retelling_update`
   - proactive runs through planner-first limited S2 execution
@@ -171,6 +180,7 @@ These items are actively being developed on the mainline. Other branches should 
 **Current stage:** canary-grade, constrained, auditable  
 **Already done:**
 - limited entry
+- limited direct-message entry
 - limited proactive-authorized entry
 - rule-driven act selection
 - limited live S2 execution for all 11 V1 acts
@@ -233,6 +243,14 @@ These items are actively being developed on the mainline. Other branches should 
   - `retelling_update`
 - template fallback is intentionally retained after rollout completion as the user-visible safety net for transport failure, degraded provider output, structural violations, semantic risk blocks, and content-frame mismatch
 - proactive-authorized intentionally does **not** use user-visible safe-template fallback; it drops and audits on send-stage failure
+- deterministic regression coverage has been materially expanded:
+  - `BR-005` proactive initiative collapse after repeated non-response
+  - `BR-006` high-conflict personality under proactive authorization
+  - `BR-007` proactive retelling drop without hook consumption
+  - `BR-008` creator-adult proactive blocked without consent
+  - `BR-009` therapeutic-domain protest normalization
+  - `BR-010` await hard-limit collapse
+  - content-frame matrix pass/fail coverage for all 11 current V1 acts
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
@@ -267,8 +285,6 @@ These items are actively being developed on the mainline. Other branches should 
 - full private-chat kernel takeover
 - broader implemented act coverage in planner
 - further signal-driven act resolution refinement
-- domain-policy hardening for the limited path
-- test/regression case matrix build-out from spec Section 10
 - tool orchestration basic routing on the new kernel path
 - continued extraction of limited orchestration from `engine.ts`
 - language parity improvements for non-English candidate variants where needed
