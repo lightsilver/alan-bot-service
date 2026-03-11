@@ -4,26 +4,76 @@ import type { RuntimeState } from '../state/types.js';
 function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): string {
   switch (replyLength) {
     case 'micro':
-      return 'Length & Budget Rule: MICRO\nYou are strictly limited to MAXIMUM 1 sentence or sentence fragment. You have exactly 1 Information Unit.';
+      return 'Length & Budget Rule: MICRO\nYou MUST stay within MAXIMUM 1 sentence or sentence fragment.\nYou MUST stay within exactly 1 Information Unit.\nYou MUST NOT add causal explanations, parallel expansions, or new topics.';
     case 'short':
-      return 'Length & Budget Rule: SHORT\nYou are strictly limited to MAXIMUM 2 short sentences or clauses. You have a budget of 2 Information Units maximum.';
+      return 'Length & Budget Rule: SHORT\nYou MUST stay within MAXIMUM 2 short sentences or clauses.\nYou MUST stay within 2 Information Units maximum.\nYou MUST NOT add deep explanations, consecutive storytelling, or extra side threads.';
     case 'medium':
-      return 'Length & Budget Rule: MEDIUM\nYou may use up to 3 sentences (maximum 4 clauses). You have a budget of 3 Information Units.';
+      return 'Length & Budget Rule: MEDIUM\nYou MUST stay within up to 3 sentences (maximum 4 clauses).\nYou MUST stay within 3 Information Units.\nYou MUST NOT turn the reply into a monologue or multi-topic expansion.';
     case 'long':
-      return 'Length & Budget Rule: LONG\nYou may write a short paragraph of 3 to 5 sentences. You have a budget of up to 5 Information Units.';
+      return 'Length & Budget Rule: LONG\nYou MUST stay within a short paragraph of 3 to 5 sentences.\nYou MUST stay within up to 5 Information Units.\nYou MUST NOT write an essay or open multiple parallel topics.';
   }
 }
 
 function styleRule(deliveryStyle: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style']): string {
   switch (deliveryStyle) {
     case 'single':
-      return 'Delivery & Formatting Rule: SINGLE\nOutput exactly one contiguous text block.';
+      return 'Delivery & Formatting Rule: SINGLE\nYou MUST output exactly one contiguous text block.\nYou MUST NOT split the message.';
     case 'short_split':
-      return 'Delivery & Formatting Rule: SHORT_SPLIT\nSplit your allowed Information Budget into 2 or 3 short fragments using the exact string [SPLIT].';
+      return 'Delivery & Formatting Rule: SHORT_SPLIT\nYou MUST split the allowed Information Budget into 2 or 3 short fragments using the exact string [SPLIT].\nYou MUST NOT invent new information just to create more splits.';
     case 'burst_candidate':
-      return 'Delivery & Formatting Rule: BURST_CANDIDATE\nSimulate emotional urgency by fragmenting your Information Budget into 3 or 4 uneven parts using [SPLIT].';
+      return 'Delivery & Formatting Rule: BURST_CANDIDATE\nYou MUST fragment the allowed Information Budget into 3 or 4 uneven parts using [SPLIT].\nYou MUST NOT increase semantic budget while fragmenting.';
     case 'minimal':
-      return 'Delivery & Formatting Rule: MINIMAL\nStrip away all conversational fillers and output bare text.';
+      return 'Delivery & Formatting Rule: MINIMAL\nYou MUST strip away all conversational fillers and output bare text.\nYou MUST NOT soften the edges with decorative phrasing.';
+  }
+}
+
+function questionRule(plan: ReplyBehaviorPlan): string {
+  if (!plan.interaction_constraints.may_ask_question || plan.interaction_constraints.question_count_max === 0) {
+    return 'Question Rule:\nYou MUST ask zero questions.\nYou MUST NOT disguise a question as a rhetorical question.';
+  }
+  if (plan.interaction_constraints.question_count_max === 1) {
+    return 'Question Rule:\nYou MUST ask at most one question. You MUST NEVER exceed one.';
+  }
+  return `Question Rule:\nYou MUST NOT exceed ${plan.interaction_constraints.question_count_max} total questions.`;
+}
+
+function topicRule(plan: ReplyBehaviorPlan): string {
+  if (!plan.interaction_constraints.may_open_new_topic) {
+    return 'Topic Rule:\nYou MUST NOT open a new topic.\nYou MUST NOT add background information, future plans, or side threads beyond the approved message goal.';
+  }
+  return `Topic Rule:\nYou MUST stay within ${plan.interaction_constraints.max_new_information_units} new information unit(s) maximum.`;
+}
+
+function submissionRule(plan: ReplyBehaviorPlan): string {
+  if (plan.interaction_constraints.max_submission_level <= 0) {
+    return 'Submission Rule:\nYou MUST NOT beg. You MUST NOT plead. You MUST NOT become clingy. You MUST NOT lower your dignity.';
+  }
+  if (plan.interaction_constraints.max_submission_level === 1) {
+    return 'Submission Rule:\nYou MAY show softness, but you MUST NOT become self-erasing, pleading, or overly apologetic.';
+  }
+  return `Submission Rule:\nYou MUST stay at or below submission level ${plan.interaction_constraints.max_submission_level}.`;
+}
+
+function accusationRule(plan: ReplyBehaviorPlan): string {
+  if (plan.interaction_constraints.max_accusation_level <= 0) {
+    return 'Accusation Rule:\nYou MUST NOT accuse. You MUST NOT assign blame. You MUST NOT imply moral failure.';
+  }
+  if (plan.interaction_constraints.max_accusation_level <= 2) {
+    return 'Accusation Rule:\nYou MAY show hurt or dissatisfaction, but you MUST NOT escalate into direct attack, repeated blame, or moral condemnation.';
+  }
+  return `Accusation Rule:\nYou MUST stay at or below accusation level ${plan.interaction_constraints.max_accusation_level}.`;
+}
+
+function endingRule(endingShape: ReplyBehaviorPlan['interaction_constraints']['ending_shape']): string {
+  switch (endingShape) {
+    case 'soft_close':
+      return 'Ending Rule:\nYou MUST end softly.\nYou MUST NOT force a reply.\nYou MUST NOT throw out a strong question.';
+    case 'hard_close':
+      return 'Ending Rule:\nYou MUST end firmly.\nYou MUST NOT reopen the conversation.\nYou MUST NOT ask a follow-up question or leave an inviting hook.';
+    case 'open_loop':
+      return 'Ending Rule:\nYou MUST leave a controlled emotional opening.\nYou MUST NOT ask directly.\nYou MUST leave unfinished space without turning it into pressure.';
+    case 'await_reply':
+      return 'Ending Rule:\nYou MUST end in a way that clearly expects a response.\nYou MUST NOT violate the question limit or the emotional-intensity cap.';
   }
 }
 
@@ -55,17 +105,18 @@ export function buildS2SystemPrompt(input: {
     input.tool_result_context ? `Tool result context:\n${input.tool_result_context}` : '',
     '',
     'Hard Constraints:',
-    `Question count max: ${input.plan.interaction_constraints.question_count_max}`,
-    `May open new topic: ${input.plan.interaction_constraints.may_open_new_topic}`,
-    `Ending shape: ${input.plan.interaction_constraints.ending_shape}`,
-    `Max submission level: ${input.plan.interaction_constraints.max_submission_level}`,
-    `Max accusation level: ${input.plan.interaction_constraints.max_accusation_level}`,
+    questionRule(input.plan),
+    topicRule(input.plan),
+    submissionRule(input.plan),
+    accusationRule(input.plan),
+    endingRule(input.plan.interaction_constraints.ending_shape),
+    'Execution Rule:\nYou MUST NOT emit media markup, tool narration, planner recap, JSON, markdown, or hidden tags.',
     '',
     'Delivery Execution Rule:',
     lengthRule(input.plan.interaction_constraints.reply_length),
     styleRule(input.plan.speech_act_blueprint.delivery_style),
     '',
     'Final Output Contract:',
-    'Return only the final user-visible text. No JSON. No markdown. No explanations.',
+    'You MUST return only the final user-visible text. You MUST NOT return JSON, markdown, explanations, or policy commentary.',
   ].filter(Boolean).join('\n');
 }

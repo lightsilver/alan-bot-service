@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const queryMock = vi.fn();
 const endMock = vi.fn(async () => undefined);
+const onMock = vi.fn();
 const poolCtorMock = vi.fn();
 
 vi.mock('pg', () => ({
@@ -13,6 +14,7 @@ vi.mock('pg', () => ({
 
       query = queryMock;
       end = endMock;
+      on = onMock;
     },
   },
 }));
@@ -23,6 +25,7 @@ describe('clawti-pool retry', () => {
     poolCtorMock.mockReset();
     queryMock.mockReset();
     endMock.mockClear();
+    onMock.mockClear();
     process.env.CLAWTI_PG_URL = 'postgresql://retry.example/postgres';
   });
 

@@ -107,6 +107,9 @@ export interface BehaviorKernelEntryAudit {
   limited_decision_basis?: BehaviorKernelLimitedDecisionBasis;
   limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
   limited_reply_validation_errors?: string[];
+  limited_s2_attempted?: boolean;
+  limited_s2_act_eligible?: boolean;
+  limited_s2_source?: 'generated' | 'fallback_template';
 }
 
 // Keep decision distinct from the shared audit shape so future entry-only fields can diverge

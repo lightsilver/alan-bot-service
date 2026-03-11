@@ -80,11 +80,16 @@ describe('enforceLimitedReply', () => {
       actions: [{ type: 'reply', content: 'I was thinking of you.', delivery_mode: 'single' }],
       plan: makePlan(),
       language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
     });
 
     expect(result.enforcement).toBe('validated_passthrough');
     expect(result.reply).toBe('I was thinking of you.');
     expect(result.validation_errors).toEqual([]);
+    expect(result.limited_s2_attempted).toBe(true);
+    expect(result.limited_s2_act_eligible).toBe(true);
+    expect(result.limited_s2_source).toBe('generated');
   });
 
   it('uses an english act-type-aware fallback for low-pressure checkins', () => {
@@ -1212,6 +1217,73 @@ describe('enforceLimitedReply', () => {
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('I hear you. It still hurt a little.');
     expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+  });
+
+  it('records fallback observability when generated limited S2 text is invalid', () => {
+    const result = enforceLimitedReply({
+      reply: 'What else should we do after that?',
+      actions: [{ type: 'reply', content: 'What else should we do after that?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'task_confirmation',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'briefly_confirm_the_concrete_next_step',
+          emotional_tone: 'grounded_practical',
+          must_include: ['brief confirmation of the concrete next step'],
+          must_avoid: ['opening a new topic'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'task_confirmation',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('Okay, we can do that.');
+    expect(result.limited_s2_source).toBe('fallback_template');
+    expect(result.limited_s2_attempted).toBe(true);
+    expect(result.limited_s2_act_eligible).toBe(true);
+    expect(result.validation_errors).toContain('QUESTION_BUDGET_EXCEEDED');
+  });
+
+  it('records fallback observability when the act is not eligible for live limited S2', () => {
+    const result = enforceLimitedReply({
+      reply: undefined,
+      actions: [{ type: 'reply', content: 'ignored', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_bid',
+          delivery_style: 'short_split',
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: false,
+      limited_s2_act_eligible: false,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.limited_s2_source).toBe('fallback_template');
+    expect(result.limited_s2_attempted).toBe(false);
+    expect(result.limited_s2_act_eligible).toBe(false);
   });
 
 });

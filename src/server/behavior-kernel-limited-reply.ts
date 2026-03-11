@@ -383,6 +383,9 @@ export interface LimitedReplyEnforcementResult {
   actions: Action[];
   enforcement: 'validated_passthrough' | 'safe_fallback';
   validation_errors: string[];
+  limited_s2_attempted: boolean;
+  limited_s2_act_eligible: boolean;
+  limited_s2_source: 'generated' | 'fallback_template';
 }
 
 function budgetSentenceCount(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): number {
@@ -444,20 +447,27 @@ export function enforceLimitedReply(input: {
   actions: Action[];
   plan: ReplyBehaviorPlan;
   language: AlanConfig['character_language'];
+  limited_s2_attempted?: boolean;
+  limited_s2_act_eligible?: boolean;
+  enforce_planner_delivery_style?: boolean;
 }): LimitedReplyEnforcementResult {
   const rawReply = input.reply?.trim() ?? '';
-  const legacySurfacePlan: ReplyBehaviorPlan = {
-    ...input.plan,
-    speech_act_blueprint: {
-      ...input.plan.speech_act_blueprint,
-      delivery_style: 'single',
-    },
-  };
-  const validation = rawReply ? validateS2Output(legacySurfacePlan, rawReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
+  const validationPlan: ReplyBehaviorPlan = input.enforce_planner_delivery_style
+    ? input.plan
+    : {
+        ...input.plan,
+        speech_act_blueprint: {
+          ...input.plan.speech_act_blueprint,
+          delivery_style: 'single',
+        },
+      };
+  const validation = rawReply ? validateS2Output(validationPlan, rawReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
   const blockedRiskClasses = blockedRiskClassesFromPlan(input.plan);
   const semanticRiskClasses = rawReply ? detectSemanticRiskClasses(rawReply, input.language) : new Set<LimitedRiskClass>();
   const semanticBlocked = [...semanticRiskClasses].some((riskClass) => blockedRiskClasses.has(riskClass));
   const contentFrameMismatch = rawReply ? detectContentFrameMismatch(input.plan, rawReply, input.language) : false;
+  const limitedS2Attempted = input.limited_s2_attempted ?? false;
+  const limitedS2ActEligible = input.limited_s2_act_eligible ?? false;
 
   if (validation.ok && !semanticBlocked && !contentFrameMismatch) {
     return {
@@ -465,6 +475,9 @@ export function enforceLimitedReply(input: {
       actions: input.actions,
       enforcement: 'validated_passthrough',
       validation_errors: [],
+      limited_s2_attempted: limitedS2Attempted,
+      limited_s2_act_eligible: limitedS2ActEligible,
+      limited_s2_source: 'generated',
     };
   }
 
@@ -482,5 +495,8 @@ export function enforceLimitedReply(input: {
       : semanticBlocked
         ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
         : validation.errors,
+    limited_s2_attempted: limitedS2Attempted,
+    limited_s2_act_eligible: limitedS2ActEligible,
+    limited_s2_source: 'fallback_template',
   };
 }

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
 import { createTempWorkspace, removeTempWorkspace } from '../../testkit/tmp-workspace.js';
 import { createTestAlanEngine } from '../../testkit/engine-factory.js';
@@ -14,11 +14,25 @@ function writeFile(relativePath: string, content: string): void {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   if (workspacePath) {
     removeTempWorkspace(workspacePath);
     workspacePath = '';
   }
 });
+
+function makeOpenAIStreamingResponse(chunks: string[], usage = { prompt_tokens: 12, completion_tokens: 6 }): Response {
+  const body = chunks
+    .map((text) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)
+    .join('')
+    + `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage })}\n\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream',
+    },
+  });
+}
 
 function makeInterpretation(): EventInterpretationOutput {
   return {
@@ -1261,7 +1275,16 @@ describe('AlanEngine behavior runtime wiring', () => {
       mes_example: '<START> hi',
     }, null, 2));
 
-    const engine = createTestAlanEngine({ workspacePath });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['我在呢。', '[SPLIT]', '慢慢说。']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
     const fakeRun = async () => ({
       trace_id: 'trace-limited-valid-pass',
       decision: 'reply',
@@ -1353,7 +1376,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(result.reply).toBe('我在呢。慢慢说。');
+    expect(result.reply).toBe('我在呢。[SPLIT]慢慢说。');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
 
     engine.destroy();
@@ -3343,6 +3366,166 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
+  it('uses live limited S2 generation for eligible low_pressure_checkin acts when the output is valid', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-valid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['You crossed my mind.', '[SPLIT]', 'Just a small thought.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-valid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:26:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:26:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.2, trust: 0.2 },
+        cognitive_projection: 'gentle reconnection',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-09T10:26:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('low_pressure_checkin');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+    expect(result.kernel_entry?.limited_s2_attempted).toBe(true);
+    expect(result.kernel_entry?.limited_s2_act_eligible).toBe(true);
+    expect(result.kernel_entry?.limited_s2_source).toBe('generated');
+    expect(result.reply).toBe('You crossed my mind.[SPLIT]Just a small thought.');
+
+    engine.destroy();
+  });
+
+  it('falls back when live limited S2 generation for task_confirmation produces invalid text', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-live-s2-invalid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['What else should we do after that?']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 84;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(pre);
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-live-s2-invalid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'legacy reply should not survive', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-09T10:27:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:27:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.06, trust: 0.12, longing: 0.06 },
+        cognitive_projection: 'explicitly confirming the next step is okay and agreeing to proceed with that plan',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy reply should not survive',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'okay, let us do that then',
+      timestamp: '2026-03-09T10:27:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('task_confirmation');
+    expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(result.kernel_entry?.limited_s2_attempted).toBe(true);
+    expect(result.kernel_entry?.limited_s2_act_eligible).toBe(true);
+    expect(result.kernel_entry?.limited_s2_source).toBe('fallback_template');
+    expect(result.reply).toBe('Okay, we can do that.');
+
+    engine.destroy();
+  });
+
 
 
   it('lets limited entry activate a conservative await contract candidate in behavior runtime state', async () => {
@@ -3507,7 +3690,16 @@ describe('AlanEngine behavior runtime wiring', () => {
       mes_example: '<START> hi',
     }, null, 2));
 
-    const engine = createTestAlanEngine({ workspacePath });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['Stay with me.', '[SPLIT]', 'Please answer me.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
     const fakeRun = async () => ({
       trace_id: 'trace-limited-semantic-risk',
       decision: 'reply',
@@ -3651,7 +3843,16 @@ describe('AlanEngine behavior runtime wiring', () => {
       mes_example: '<START> hi',
     }, null, 2));
 
-    const engine = createTestAlanEngine({ workspacePath });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['I saw it.', '[SPLIT]', 'That is enough.']),
+    );
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: {
+        system2_api_format: 'openai',
+      },
+    });
     const fakeRun = async () => ({
       trace_id: 'trace-limited-content-frame-risk',
       decision: 'reply',

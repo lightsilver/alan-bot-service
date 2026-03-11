@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const clawtiQueryOneMock = vi.fn();
+const clawtiQueryMock = vi.fn();
 vi.mock('../../../storage/pg/clawti-pool.js', () => ({
+  clawtiQuery: (...args: unknown[]) => clawtiQueryMock(...args),
   clawtiQueryOne: (...args: unknown[]) => clawtiQueryOneMock(...args),
 }));
 
@@ -16,7 +18,9 @@ function createApp(runImpl: (...args: unknown[]) => Promise<unknown>) {
 
 beforeEach(() => {
   process.env.CLAWTI_SERVICE_KEY = 'test-clawti-key';
+  clawtiQueryMock.mockReset();
   clawtiQueryOneMock.mockReset();
+  clawtiQueryMock.mockResolvedValue([]);
   clawtiQueryOneMock.mockResolvedValue({ workspace_key: 'ws-1' });
 });
 

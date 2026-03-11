@@ -42,37 +42,37 @@ describe('decideBehavior', () => {
     });
   });
 
-  describe('user_message trigger (3-stage)', () => {
+  describe('user_message trigger (always reply)', () => {
     it('replies when impulse >= threshold', () => {
       expect(decideBehavior(makeImpulse(0.7), 'user_message', makeSuppression())).toBe('reply');
     });
 
-    it('hesitates in middle band', () => {
-      expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression())).toBe('hesitate');
+    it('still replies in the former hesitate band', () => {
+      expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression())).toBe('reply');
     });
 
-    it('suppresses when impulse is below lower threshold', () => {
-      expect(decideBehavior(makeImpulse(0.2), 'user_message', makeSuppression())).toBe('suppress');
-      expect(decideBehavior(makeImpulse(0.39), 'user_message', makeSuppression())).toBe('suppress');
+    it('still replies below the former lower threshold', () => {
+      expect(decideBehavior(makeImpulse(0.2), 'user_message', makeSuppression())).toBe('reply');
+      expect(decideBehavior(makeImpulse(0.39), 'user_message', makeSuppression())).toBe('reply');
     });
 
-    it('does not keep hesitating forever', () => {
+    it('ignores consecutive hesitate history for interactive replies', () => {
       expect(decideBehavior(makeImpulse(0.5), 'user_message', makeSuppression(2))).toBe('reply');
-      expect(decideBehavior(makeImpulse(0.42), 'user_message', makeSuppression(3))).toBe('suppress');
+      expect(decideBehavior(makeImpulse(0.42), 'user_message', makeSuppression(3))).toBe('reply');
     });
   });
 
-  describe('direct_message trigger (3-stage with reply bias)', () => {
+  describe('direct_message trigger (always reply)', () => {
     it('replies with a small positive bias', () => {
       expect(decideBehavior(makeImpulse(0.56), 'direct_message', makeSuppression())).toBe('reply');
     });
 
-    it('still hesitates/suppresses on lower impulse', () => {
-      expect(decideBehavior(makeImpulse(0.38), 'direct_message', makeSuppression())).toBe('hesitate');
-      expect(decideBehavior(makeImpulse(0.2), 'direct_message', makeSuppression())).toBe('suppress');
+    it('still replies on lower impulse', () => {
+      expect(decideBehavior(makeImpulse(0.38), 'direct_message', makeSuppression())).toBe('reply');
+      expect(decideBehavior(makeImpulse(0.2), 'direct_message', makeSuppression())).toBe('reply');
     });
 
-    it('obeys consecutive hesitate cap', () => {
+    it('still replies with consecutive hesitate history', () => {
       expect(decideBehavior(makeImpulse(0.45), 'direct_message', makeSuppression(2))).toBe('reply');
     });
   });

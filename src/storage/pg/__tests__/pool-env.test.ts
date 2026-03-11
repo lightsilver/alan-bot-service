@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const poolCtorMock = vi.fn();
+const onMock = vi.fn();
 
 vi.mock('pg', () => ({
   default: {
@@ -11,6 +12,7 @@ vi.mock('pg', () => ({
 
       query = vi.fn(async () => ({ rows: [] }));
       end = vi.fn(async () => undefined);
+      on = onMock;
     },
   },
 }));
@@ -18,6 +20,7 @@ vi.mock('pg', () => ({
 describe('pg pool env fallback', () => {
   beforeEach(() => {
     poolCtorMock.mockReset();
+    onMock.mockClear();
     delete process.env.ALAN_PG_URL;
     delete process.env.CLAWTI_PG_URL;
     delete process.env.SOULVAI_PG_URL;

@@ -58,6 +58,19 @@ const faultScopeKeys: string[] = [];
 const collectiveSnapshotKeys: string[] = [];
 const collectiveEvents: Array<Record<string, unknown>> = [];
 
+function makeOpenAIStreamingResponse(chunks: string[], usage = { prompt_tokens: 12, completion_tokens: 6 }): Response {
+  const body = chunks
+    .map((text) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)
+    .join('')
+    + `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage })}\n\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream',
+    },
+  });
+}
+
 function stateKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
 }
@@ -510,6 +523,7 @@ function makePrimaryConfig(): AlanConfig {
 
 describe('ClawtiEngine kernel-entry convergence', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     behaviorStates.clear();
     goalConfigs.clear();
     goalStates.clear();
@@ -681,7 +695,14 @@ describe('ClawtiEngine kernel-entry convergence', () => {
   });
 
   it('runs limited kernel entry and persists the final guarded reply into observability', async () => {
-    const engine = new ClawtiEngine(makeConfig());
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['Stay with me.', '[SPLIT]', 'Please answer me.']),
+    );
+
+    const engine = new ClawtiEngine({
+      ...makeConfig(),
+      system2_api_format: 'openai',
+    });
 
     const result = await engine.run(
       TEST_WORKSPACE_KEY,
@@ -721,6 +742,9 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           entry_mode: string;
           limited_reply_enforcement?: string;
           limited_reply_validation_errors?: string[];
+          limited_s2_attempted?: boolean;
+          limited_s2_act_eligible?: boolean;
+          limited_s2_source?: string;
         };
       } | null;
     };
@@ -728,6 +752,9 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('limited');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_attempted).toBe('boolean');
+    expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_act_eligible).toBe('boolean');
+    expect(persisted.traceRecord?.kernel_entry?.limited_s2_source).toBe('fallback_template');
 
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');

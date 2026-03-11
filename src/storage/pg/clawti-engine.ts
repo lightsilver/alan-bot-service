@@ -87,6 +87,10 @@ import { decideBehaviorKernelEntry } from '../../behavior/entry-guard.js';
 import { runBehaviorKernelLimitedEntry } from '../../server/behavior-kernel-limited-entry.js';
 import { enforceLimitedReply } from '../../server/behavior-kernel-limited-reply.js';
 import {
+  buildLimitedS2System2Config,
+  runLimitedS2Execution,
+} from '../../server/behavior-kernel-limited-s2-execution.js';
+import {
   beginDeliveryAttempt,
   commitDeliveryAttempt,
 } from '../../behavior/delivery/commit.js';
@@ -1114,11 +1118,28 @@ export class AlanBotEngine {
         },
         system1: result.system1,
       });
+      const limitedS2 = await runLimitedS2Execution({
+        state: limitedPlan.base_state,
+        plan: limitedPlan.plan,
+        situation_summary: `Latest user message: ${enrichedEvent.content}`,
+        system2Config: buildLimitedS2System2Config(config),
+      });
+      const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
+      const candidateActions = candidateReply
+        ? result.actions.map((action) =>
+            action.type === 'reply'
+              ? { ...action, content: candidateReply }
+              : action,
+          )
+        : result.actions;
       const enforced = enforceLimitedReply({
-        reply: result.reply,
-        actions: result.actions,
+        reply: candidateReply,
+        actions: candidateActions,
         plan: limitedPlan.plan,
         language: config.character_language,
+        limited_s2_attempted: limitedS2.attempted,
+        limited_s2_act_eligible: limitedS2.eligible,
+        enforce_planner_delivery_style: limitedS2.eligible,
       });
       result.reply = enforced.reply;
       result.actions = enforced.actions;
@@ -1126,6 +1147,9 @@ export class AlanBotEngine {
         ...result.kernel_entry,
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
+        limited_s2_attempted: enforced.limited_s2_attempted,
+        limited_s2_act_eligible: enforced.limited_s2_act_eligible,
+        limited_s2_source: enforced.limited_s2_source,
       };
 
       const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
