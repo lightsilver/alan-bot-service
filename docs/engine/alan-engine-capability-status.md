@@ -30,6 +30,7 @@ This document exists to help other Alan-based implementation partners answer fou
 - `docs/plans/2026-03-11-task-confirmation-design.md`
 - `docs/plans/2026-03-11-repair-bid-design.md`
 - `docs/plans/2026-03-11-protest-bid-design.md`
+- `docs/plans/2026-03-11-proactive-authorized-path-design.md`
 
 ### Conflict rule
 If old product code, older frontend assumptions, or legacy Alan behavior conflicts with the new engine spec, the **new engine spec wins**.
@@ -60,6 +61,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
 ### In Progress
 - **Limited Private-Chat Path**
   - `user_message` can enter the new behavior kernel in limited mode.
+  - `proactive_authorized` can now also enter the new behavior kernel in limited mode.
   - Behavior state, planner act resolution, planner-first limited S2 execution, semantic risk gate, and fallback enforcement are active.
 - **Planner Decision Layer**
   - `ACT_TYPE_RULES`
@@ -91,8 +93,6 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - More limited-path orchestration should continue moving out of `engine.ts` as interfaces stabilize.
 
 ### Deferred
-- **Proactive Authorized On New Kernel Mainline Path**
-  - This remains later than `user_message` because proactive mistakes are more visible to users.
 - **Legacy Frontend Compatibility As A Priority Driver**
   - Old frontend assumptions should not drive engine architecture changes.
 
@@ -103,6 +103,7 @@ The following are already on the engine mainline and should **not** be reimpleme
 ### Behavior Kernel Safety / Control
 - Explicit `Behavior Kernel Entry Guard`
 - Limited entry contract for `user_message`
+- Limited entry contract for `proactive_authorized`
 - Planner-first limited S2 execution for all V1 limited acts
 - Semantic risk gate for passthrough replies
 - Fail-closed fallback behavior
@@ -150,6 +151,11 @@ Current limited path can already distinguish and audit:
   - calm closure vs ordinary low-pressure contact
 - all V1 spec-listed limited-path acts are now covered on the engine mainline
 - all V1 spec-listed limited-path acts now also have live limited-mode S2 generation, with template fallback retained as the safety net when S2 fails or drifts
+- limited `proactive_authorized` is now implemented as a stricter limited-only path:
+  - valid proactive acts are currently `low_pressure_checkin` and `retelling_update`
+  - proactive runs through planner-first limited S2 execution
+  - proactive failures drop and audit instead of using user-visible safe-template fallback
+  - proactive send-side state is only committed after successful delivery
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -165,6 +171,7 @@ These items are actively being developed on the mainline. Other branches should 
 **Current stage:** canary-grade, constrained, auditable  
 **Already done:**
 - limited entry
+- limited proactive-authorized entry
 - rule-driven act selection
 - limited live S2 execution for all 11 V1 acts
 - semantic risk gate
@@ -225,6 +232,7 @@ These items are actively being developed on the mainline. Other branches should 
   - `withdrawal_marker`
   - `retelling_update`
 - template fallback is intentionally retained after rollout completion as the user-visible safety net for transport failure, degraded provider output, structural violations, semantic risk blocks, and content-frame mismatch
+- proactive-authorized intentionally does **not** use user-visible safe-template fallback; it drops and audits on send-stage failure
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
@@ -259,7 +267,7 @@ These items are actively being developed on the mainline. Other branches should 
 - full private-chat kernel takeover
 - broader implemented act coverage in planner
 - further signal-driven act resolution refinement
-- proactive-authorized path on the new kernel after private-chat path stabilizes
+- domain-policy hardening for the limited path
 - test/regression case matrix build-out from spec Section 10
 - tool orchestration basic routing on the new kernel path
 - continued extraction of limited orchestration from `engine.ts`

@@ -1101,11 +1101,15 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
     );
 
-    expect(result.kernel_entry).toEqual({
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['runtime_state_unavailable'],
-    });
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
     expect(result.reply).toBe('Stay with me.');
     expect(persistChatTurnMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
       assistantMessage: 'Stay with me.',

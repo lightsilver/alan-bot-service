@@ -63,6 +63,7 @@ import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDe
 import type { EmotionSnapshot } from '../types/index.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
 import { recordLimitedRetellingHookConsumption } from './behavior-kernel-limited-retelling-hook-flow.js';
+import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../behavior/domain-policy/index.js';
 
 
 function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' | 'burst_candidate' | 'minimal'): DeliveryMode {
@@ -70,6 +71,26 @@ function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' |
   if (style === 'minimal') return 'minimal';
   if (style === 'burst_candidate') return 'burst';
   return 'fragmented';
+}
+
+function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
+  const raw = metadata?.creator_consent;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const consent = raw as Record<string, unknown>;
+  if (typeof consent.proactive_intimacy_allowed !== 'boolean' || typeof consent.explicit_content_allowed !== 'boolean') {
+    return null;
+  }
+  return {
+    proactive_intimacy_allowed: consent.proactive_intimacy_allowed,
+    explicit_content_allowed: consent.explicit_content_allowed,
+    allowed_intimacy_modes: Array.isArray(consent.allowed_intimacy_modes)
+      ? consent.allowed_intimacy_modes.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    forbidden_tones: Array.isArray(consent.forbidden_tones)
+      ? consent.forbidden_tones.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    persona_fidelity_lock: consent.persona_fidelity_lock === true,
+  };
 }
 
 export interface ProactiveMessageSink {
@@ -584,6 +605,15 @@ export class AlanEngine {
       && event.metadata.domain_profile.trim().length > 0
       ? event.metadata.domain_profile.trim() as DomainProfile
       : 'companion_safe';
+    const creatorConsentRuntime = resolveCreatorConsentRuntimeInput(event.metadata);
+    const domainPolicy = resolveDomainPolicy({
+      domain_profile: domainProfileForKernel,
+      creator_consent: creatorConsentRuntime,
+    });
+    const domainPolicyAudit = buildDomainPolicyAudit({
+      policy: domainPolicy,
+      trigger: event.trigger,
+    });
     const proactiveRuntimeState = event.trigger === 'proactive_authorized'
       ? await this.behaviorRuntimeStore.getOrCreateState({
         tenant_id: this.config.agent_id,
@@ -613,14 +643,15 @@ export class AlanEngine {
             typeof event.metadata?.proactive_trigger === 'string'
             && typeof event.metadata?.proactive_reason === 'string'
             && typeof event.metadata?.proactive_confidence === 'number',
-          runtime_policy_authorized: event.metadata?.proactive_runtime_policy_authorized !== false,
-          consent_allowed: event.metadata?.proactive_consent_allowed !== false,
+          runtime_policy_authorized: !domainPolicyAudit.boundary_blocked,
+          consent_allowed: !domainPolicy.boundary_policy.require_creator_consent || creatorConsentRuntime !== null,
           await_stack_clear: !(
             proactiveRuntimeState?.await_contract.status === 'active'
             && proactiveRuntimeState.await_contract.target === 'user'
           ),
         }
         : undefined,
+      domain_policy: domainPolicyAudit,
     });
 
     const enrichedEvent: CoordinatorEvent = {
@@ -671,6 +702,14 @@ export class AlanEngine {
     // Run coordinator pipeline
     const result = await this.pipeline.run(enrichedEvent);
     result.kernel_entry = kernelEntry;
+    if (
+      enrichedEvent.trigger === 'proactive_authorized'
+      && result.kernel_entry?.accepted === false
+      && result.kernel_entry.reject_reasons.includes('policy_blocked')
+    ) {
+      result.reply = undefined;
+      result.actions = [];
+    }
 
     let limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null = null;
     let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
@@ -698,6 +737,7 @@ export class AlanEngine {
           timestamp: enrichedEvent.timestamp,
         },
         system1: result.system1,
+        domain_policy: domainPolicy,
       });
 
       const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
@@ -796,6 +836,7 @@ export class AlanEngine {
           timestamp: enrichedEvent.timestamp,
         },
         interpretation: proactiveInterpretation,
+        domain_policy: domainPolicy,
       });
       if (proactiveResult.status === 'drop') {
         result.reply = undefined;

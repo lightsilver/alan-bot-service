@@ -1,6 +1,8 @@
 import type { EventInterpretationOutput } from '../event-processor/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import type { RuntimeState } from '../state/types.js';
+import type { ResolvedDomainPolicy } from '../domain-policy/index.js';
+import { isPlannerActAllowedForDomain } from '../domain-policy/index.js';
 
 
 
@@ -109,7 +111,13 @@ function buildDisabledOutingOfferBlueprint(): ReplyBehaviorPlan['outing_offer_bl
   };
 }
 
-function maybeBuildOutingOfferBlueprint(state: RuntimeState): ReplyBehaviorPlan['outing_offer_blueprint'] {
+function maybeBuildOutingOfferBlueprint(
+  state: RuntimeState,
+  domainPolicy?: ResolvedDomainPolicy,
+): ReplyBehaviorPlan['outing_offer_blueprint'] {
+  if (domainPolicy && !domainPolicy.capability_profile.allow_outing_offer) {
+    return buildDisabledOutingOfferBlueprint();
+  }
   if (state.identity.domain_profile !== 'creator_adult') return buildDisabledOutingOfferBlueprint();
   if (!state.goal_stack.turn_goals.includes('propose_public_dispatch')) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.safety_score < 70) return buildDisabledOutingOfferBlueprint();
@@ -285,6 +293,17 @@ function normalizeDelivery(
     return { reply_length: 'medium', delivery_style: 'short_split' };
   }
   return { reply_length: replyLength, delivery_style: deliveryStyle };
+}
+
+function normalizeActTypeForDomain(
+  actType: ImplementedActType,
+  domainPolicy?: ResolvedDomainPolicy,
+): ImplementedActType {
+  if (!domainPolicy) return actType;
+  if (isPlannerActAllowedForDomain(domainPolicy, actType)) return actType;
+  if (isPlannerActAllowedForDomain(domainPolicy, 'closure')) return 'closure';
+  const fallback = domainPolicy.capability_profile.planner_allowed_act_types[0];
+  return (fallback as ImplementedActType | undefined) ?? actType;
 }
 
 
@@ -1122,15 +1141,17 @@ export function planReplyBehavior(input: {
   override?: {
     interaction_constraints?: Partial<ReplyBehaviorPlan['interaction_constraints']>;
   };
+  domain_policy?: ResolvedDomainPolicy;
 }): ReplyBehaviorPlan {
   const { interpretation, trigger, override } = input;
 
-  const actType = input.preResolvedActType ?? resolveActType({
+  const resolvedActType = input.preResolvedActType ?? resolveActType({
     state: input.state,
     trigger,
     interpretation,
     retelling_hook: input.retelling_hook,
   });
+  const actType = normalizeActTypeForDomain(resolvedActType, input.domain_policy);
 
   const buildPlan = ACT_PLAN_BUILDERS[actType];
   let plan = buildPlan(interpretation);
@@ -1189,12 +1210,32 @@ export function planReplyBehavior(input: {
     };
   }
 
+  if (input.domain_policy) {
+    const allowedKinds = input.domain_policy.await_contract_policy.allowed_kinds;
+    const kindAllowed = allowedKinds.includes(plan.await_contract_blueprint.kind);
+    const maxUrgency = input.domain_policy.await_contract_policy.max_urgency;
+    plan = {
+      ...plan,
+      await_contract_blueprint: kindAllowed
+        ? {
+            ...plan.await_contract_blueprint,
+            urgency: Math.min(plan.await_contract_blueprint.urgency, maxUrgency),
+          }
+        : {
+            expects_reply: false,
+            kind: 'closure',
+            urgency: 0,
+            response_weight: 0,
+          },
+    };
+  }
+
   plan = applyRepairToneAdjustments(plan, input.state, input.interpretation);
   plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
   plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
 
   return {
     ...plan,
-    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state),
+    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.domain_policy),
   };
 }

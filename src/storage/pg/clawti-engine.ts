@@ -142,6 +142,7 @@ import type {
   CharacterPackageClass,
   ExternalAgentIdentity,
 } from '../../character-compilation/types.js';
+import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../../behavior/domain-policy/index.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -149,6 +150,26 @@ type CommitmentAutoCloseStore = Pick<
 >;
 
 type UpdateMemoryStore = Pick<ClawtiStructuredMemoryPgStore, 'ingest'>;
+
+function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
+  const raw = metadata?.creator_consent;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const consent = raw as Record<string, unknown>;
+  if (typeof consent.proactive_intimacy_allowed !== 'boolean' || typeof consent.explicit_content_allowed !== 'boolean') {
+    return null;
+  }
+  return {
+    proactive_intimacy_allowed: consent.proactive_intimacy_allowed,
+    explicit_content_allowed: consent.explicit_content_allowed,
+    allowed_intimacy_modes: Array.isArray(consent.allowed_intimacy_modes)
+      ? consent.allowed_intimacy_modes.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    forbidden_tones: Array.isArray(consent.forbidden_tones)
+      ? consent.forbidden_tones.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    persona_fidelity_lock: consent.persona_fidelity_lock === true,
+  };
+}
 
 export function maybeCloseCommitmentFromEvent(
   memoryStore: CommitmentAutoCloseStore,
@@ -1011,6 +1032,15 @@ export class AlanBotEngine {
         domain_profile: effectiveDomainProfile,
       })
       : null;
+    const creatorConsentRuntime = resolveCreatorConsentRuntimeInput(event.metadata);
+    const domainPolicy = resolveDomainPolicy({
+      domain_profile: effectiveDomainProfile,
+      creator_consent: creatorConsentRuntime,
+    });
+    const domainPolicyAudit = buildDomainPolicyAudit({
+      policy: domainPolicy,
+      trigger: event.trigger,
+    });
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
       public_life_side_effects_mode:
@@ -1039,14 +1069,15 @@ export class AlanBotEngine {
             typeof event.metadata?.proactive_trigger === 'string'
             && typeof event.metadata?.proactive_reason === 'string'
             && typeof event.metadata?.proactive_confidence === 'number',
-          runtime_policy_authorized: event.metadata?.proactive_runtime_policy_authorized !== false,
-          consent_allowed: event.metadata?.proactive_consent_allowed !== false,
+          runtime_policy_authorized: !domainPolicyAudit.boundary_blocked,
+          consent_allowed: !domainPolicy.boundary_policy.require_creator_consent || creatorConsentRuntime !== null,
           await_stack_clear: !(
             proactiveRuntimeState?.await_contract.status === 'active'
             && proactiveRuntimeState.await_contract.target === 'user'
           ),
         }
         : undefined,
+      domain_policy: domainPolicyAudit,
     });
     const enrichedEvent: CoordinatorEvent = {
       ...event,
@@ -1087,6 +1118,14 @@ export class AlanBotEngine {
     const result = await pipeline.run(enrichedEvent, hooks);
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
     result.kernel_entry = kernelEntry;
+    if (
+      enrichedEvent.trigger === 'proactive_authorized'
+      && result.kernel_entry?.accepted === false
+      && result.kernel_entry.reject_reasons.includes('policy_blocked')
+    ) {
+      result.reply = undefined;
+      result.actions = [];
+    }
 
     const runtimeStore = runContext.characterId
       ? this.createBehaviorRuntimeStore({
@@ -1123,6 +1162,7 @@ export class AlanBotEngine {
           timestamp: enrichedEvent.timestamp,
         },
         system1: result.system1,
+        domain_policy: domainPolicy,
       });
       const limitedS2 = await runLimitedS2Execution({
         state: limitedPlan.base_state,
@@ -1200,6 +1240,7 @@ export class AlanBotEngine {
           trigger: 'proactive_authorized',
           system1: result.system1,
         }),
+        domain_policy: domainPolicy,
       });
       if (proactiveResult.status === 'drop') {
         result.reply = undefined;

@@ -1,5 +1,6 @@
 import type { TriggerType } from '../types/actions.js';
 import type { ImplementedActType, ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import type { DomainPolicyAudit } from './domain-policy/index.js';
 import {
   projectLimitedContentFrame,
   projectLimitedDecisionSummary,
@@ -96,6 +97,7 @@ export interface BehaviorKernelEntryAudit {
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
   proactive?: BehaviorKernelProactiveAudit;
+  domain_policy?: DomainPolicyAudit;
   capabilities?: {
     state_update_allowed: boolean;
     planner_allowed: boolean;
@@ -134,6 +136,7 @@ export function decideBehaviorKernelEntry(input: {
   state_integrity_safe: boolean;
   execution_reliability_safe: boolean;
   proactive?: Partial<BehaviorKernelProactiveAudit>;
+  domain_policy?: DomainPolicyAudit;
 }): BehaviorKernelEntryDecision {
   const publicLifeMode = input.public_life_side_effects_mode ?? 'inherit';
   const proactiveAudit = input.trigger === 'proactive_authorized'
@@ -149,6 +152,7 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['mode_disabled'],
+      domain_policy: input.domain_policy,
     };
   }
 
@@ -157,6 +161,7 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
+      domain_policy: input.domain_policy,
     };
   }
 
@@ -166,6 +171,17 @@ export function decideBehaviorKernelEntry(input: {
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
       proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
+    };
+  }
+
+  if (input.domain_policy?.boundary_blocked === true) {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['policy_blocked'],
+      proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
     };
   }
 
@@ -191,6 +207,7 @@ export function decideBehaviorKernelEntry(input: {
       entry_mode: 'reject',
       reject_reasons: [...new Set(reasons)],
       proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
     };
   }
 
@@ -201,6 +218,7 @@ export function decideBehaviorKernelEntry(input: {
       entry_mode: 'limited',
       reject_reasons: [],
       proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
       capabilities: {
         state_update_allowed: true,
         planner_allowed: true,
@@ -218,6 +236,7 @@ export function decideBehaviorKernelEntry(input: {
     entry_mode: 'full',
     reject_reasons: [],
     proactive: proactiveAudit,
+    domain_policy: input.domain_policy,
     capabilities: {
       state_update_allowed: true,
       planner_allowed: true,

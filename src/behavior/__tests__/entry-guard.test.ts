@@ -188,6 +188,64 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('lets domain boundary blocks outrank planner and s2 readiness checks', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
+      trigger: 'proactive_authorized',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+      domain_policy: {
+        domain_profile: 'creator_adult',
+        interpretation_profile: 'creator_adult',
+        planner_allowed_act_types: ['low_pressure_checkin'],
+        proactive_allowed_act_types: ['low_pressure_checkin'],
+        await_contract_max_urgency: 1,
+        allow_outing_offer: true,
+        boundary_blocked: true,
+        boundary_reason: 'proactive_intimacy_blocked',
+        creator_consent_present: true,
+        proactive_intimacy_allowed: false,
+        explicit_content_allowed: false,
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['policy_blocked'],
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+      domain_policy: {
+        domain_profile: 'creator_adult',
+        interpretation_profile: 'creator_adult',
+        planner_allowed_act_types: ['low_pressure_checkin'],
+        proactive_allowed_act_types: ['low_pressure_checkin'],
+        await_contract_max_urgency: 1,
+        allow_outing_offer: true,
+        boundary_blocked: true,
+        boundary_reason: 'proactive_intimacy_blocked',
+        creator_consent_present: true,
+        proactive_intimacy_allowed: false,
+        explicit_content_allowed: false,
+      },
+    });
+  });
+
   it('allows canary entry to opt into public-life side effects explicitly', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',

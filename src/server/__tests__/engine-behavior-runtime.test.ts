@@ -1120,11 +1120,15 @@ describe('AlanEngine behavior runtime wiring', () => {
       timestamp: '2026-03-09T10:00:00.000Z',
     });
 
-    expect(result.kernel_entry).toEqual({
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
-    });
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
 
     engine.destroy();
   });
@@ -1153,11 +1157,15 @@ describe('AlanEngine behavior runtime wiring', () => {
       timestamp: '2026-03-09T10:01:00.000Z',
     });
 
-    expect(result.kernel_entry).toEqual({
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['mode_disabled'],
-    });
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
 
     engine.destroy();
   });

@@ -4,6 +4,7 @@ import { mergeUserTurnBatch } from '../behavior/intake/turn-assembler.js';
 import { ingestMergedUserTurn } from '../behavior/intake/state-ingestion.js';
 import { processIncomingEvent, type EventInterpretationOutput } from '../behavior/event-processor/index.js';
 import { isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, type ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
 import type { DomainProfile, RuntimeState } from '../behavior/state/types.js';
 import type { BehaviorKernelLimitedDecisionBasis } from '../behavior/entry-guard.js';
 import type { System1Output } from '../types/index.js';
@@ -35,6 +36,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     timestamp: string;
   };
   system1: System1Output;
+  domain_policy?: ResolvedDomainPolicy;
 }): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: BehaviorKernelLimitedDecisionBasis }> {
   const state = await input.runtimeStore.getOrCreateState({
     tenant_id: input.tenant_id,
@@ -85,6 +87,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     interpretation,
     retelling_hook: pendingRetellingHook,
     preResolvedActType: rule.act_type,
+    domain_policy: input.domain_policy,
   });
   const decisionBasis = buildLimitedDecisionBasis({
     pre_state: state,
@@ -138,6 +141,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
   test_override?: {
     preResolvedActType?: ReplyBehaviorPlan['speech_act_blueprint']['act_type'];
   };
+  domain_policy?: ResolvedDomainPolicy;
 }): Promise<
   | {
     status: 'ready';
@@ -198,6 +202,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     interpretation: input.interpretation,
     retelling_hook: pendingRetellingHook,
     preResolvedActType: rule.act_type,
+    domain_policy: input.domain_policy,
   });
   const decisionBasis = buildLimitedDecisionBasis({
     pre_state: state,
@@ -207,7 +212,7 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     rule_act_type: rule.act_type,
     retelling_hook: pendingRetellingHook,
   });
-  if (!isProactiveActTypeAllowed(rule.act_type)) {
+  if (!isProactiveActTypeAllowed(rule.act_type) || (input.domain_policy && !input.domain_policy.capability_profile.proactive_allowed_act_types.includes(rule.act_type))) {
     return {
       status: 'drop',
       base_state: synced.next_state,

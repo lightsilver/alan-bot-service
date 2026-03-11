@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACT_TYPE_RULES, hasActBuilder, isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
+import { resolveDomainPolicy } from '../../domain-policy/index.js';
 import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
 import type { RetellingHook } from '../../../public-life/retelling-hook.js';
@@ -1682,6 +1683,108 @@ describe('proactive limited planner guards', () => {
     });
 
     expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+  });
+
+  it('lets domain policy normalize a disallowed act after planner resolution', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'therapeutic_support',
+    });
+    const plan = planReplyBehavior({
+      state: {
+        ...makeBaseState(),
+        identity: { ...makeBaseState().identity, domain_profile: 'therapeutic_support' },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'bounded protest',
+          significance: 0.6,
+        },
+        signals: { warmth: 0, engagement: 2, repair: 0, boundary: 2 },
+        affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true, protest_bid_intent: true },
+      },
+      preResolvedActType: 'protest_bid',
+      domain_policy: policy,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('closure');
+  });
+
+  it('clamps await contracts against domain-policy hard limits', () => {
+    const policy = {
+      ...resolveDomainPolicy({ domain_profile: 'companion_safe' }),
+      await_contract_policy: {
+        allowed_kinds: ['closure'],
+        max_urgency: 0,
+        allow_repeated_high_urgency: false,
+      },
+    };
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'gentle reconnection',
+          significance: 0.58,
+        },
+        signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: 4, arousal: 2, tags: { anticipation: 6 } },
+        relationship_delta_hint: { trust: 0, safety: 2, rupture_load: 0, interaction_momentum: 5, initiative_habit: 1 },
+        behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+      preResolvedActType: 'low_pressure_checkin',
+      domain_policy: policy,
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.await_contract_blueprint.kind).toBe('closure');
+    expect(plan.await_contract_blueprint.urgency).toBe(0);
+    expect(plan.await_contract_blueprint.response_weight).toBe(0);
+  });
+
+  it('lets domain policy disable outing offers even for creator_adult', () => {
+    const policy = {
+      ...resolveDomainPolicy({ domain_profile: 'creator_adult' }),
+      capability_profile: {
+        ...resolveDomainPolicy({ domain_profile: 'creator_adult' }).capability_profile,
+        allow_outing_offer: false,
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      identity: { ...makeBaseState().identity, domain_profile: 'creator_adult' },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'on_time',
+        interaction_read: 'gentle_safe_reach_out',
+        primary_meaning: 'gentle_safe_reach_out',
+        significance: 0.58,
+      },
+      signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+      affect_delta_hint: { valence: 4, arousal: 2, tags: {} },
+      relationship_delta_hint: { trust: 0, safety: 2, rupture_load: 0, interaction_momentum: 5, initiative_habit: 1 },
+      behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+    };
+
+    const plan = planReplyBehavior({ state, trigger: 'proactive_authorized', interpretation, domain_policy: policy });
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
   });
 });
 
