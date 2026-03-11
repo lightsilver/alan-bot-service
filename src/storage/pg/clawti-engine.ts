@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import type { AlanConfig } from '../../types/actions.js';
 import type {
   CoordinatorEvent,
@@ -290,11 +291,27 @@ export class AlanBotEngine {
     fs.mkdirSync(this.workspaceRoot, { recursive: true });
   }
 
-  private resolveWorkspacePath(workspaceKey: string): string {
-    if (!/^[a-zA-Z0-9_-]+$/.test(workspaceKey)) {
-      throw new Error('Invalid workspace_key: contains unsafe characters');
+  private encodeWorkspaceSegment(value: string, label: string): string {
+    const normalized = value.trim();
+    if (!normalized) {
+      throw new Error(`Invalid ${label}: empty`);
     }
-    const workspacePath = path.join(this.workspaceRoot, workspaceKey);
+    return encodeURIComponent(normalized);
+  }
+
+  private resolveWorkspacePath(
+    workspaceKey: string,
+    userId?: string,
+    requestKey?: string,
+  ): string {
+    const segments = [this.encodeWorkspaceSegment(workspaceKey, 'workspace_key')];
+    if (userId?.trim()) {
+      segments.push(this.encodeWorkspaceSegment(userId, 'user_id'));
+    }
+    if (requestKey?.trim()) {
+      segments.push(this.encodeWorkspaceSegment(requestKey, 'request_key'));
+    }
+    const workspacePath = path.join(this.workspaceRoot, ...segments);
     const resolved = path.resolve(workspacePath);
     if (!resolved.startsWith(path.resolve(this.workspaceRoot))) {
       throw new Error('workspace_key escapes workspace root');
@@ -312,11 +329,29 @@ export class AlanBotEngine {
   }
 
   private async withWorkspaceLease<T>(
-    workspaceKey: string,
+    input: string | {
+      workspaceKey: string;
+      userId?: string;
+      requestKey?: string;
+    },
     handler: (workspacePath: string) => Promise<T>,
   ): Promise<T> {
-    return this.workspaceQueue.run(workspaceKey, async () => {
-      const workspacePath = this.resolveWorkspacePath(workspaceKey);
+    const workspaceKey = typeof input === 'string'
+      ? input
+      : input.workspaceKey;
+    const userId = typeof input === 'string'
+      ? undefined
+      : input.userId;
+    const requestKey = typeof input === 'string'
+      ? undefined
+      : input.requestKey;
+    const executionScopeKey = this.resolvePrivateStateScopeKey(workspaceKey, userId);
+    return this.workspaceQueue.run(executionScopeKey, async () => {
+      const workspacePath = this.resolveWorkspacePath(
+        workspaceKey,
+        userId,
+        requestKey,
+      );
       const pool = getClawtiPool();
       const lockClient = await pool.connect();
       const detachErrorGuard = attachPgClientErrorGuard(
@@ -324,7 +359,7 @@ export class AlanBotEngine {
           on: (event: 'error', listener: (err: Error) => void) => void;
           off: (event: 'error', listener: (err: Error) => void) => void;
         },
-        `workspace-lease:${workspaceKey}`,
+        `workspace-lease:${executionScopeKey}`,
       );
 
       let lockAcquired = false;
@@ -332,7 +367,7 @@ export class AlanBotEngine {
         try {
           const lockResult = await lockClient.query(
             'SELECT pg_try_advisory_lock(hashtext($1)) AS acquired',
-            [workspaceKey],
+            [executionScopeKey],
           );
           lockAcquired = !!lockResult.rows[0]?.acquired;
         } catch {
@@ -340,7 +375,7 @@ export class AlanBotEngine {
         }
         if (!lockAcquired) {
           console.warn(
-            `[clawti-engine] advisory lock not acquired for ${workspaceKey}, proceeding with in-process serialization only`,
+            `[clawti-engine] advisory lock not acquired for ${executionScopeKey}, proceeding with in-process serialization only`,
           );
         }
 
@@ -357,7 +392,7 @@ export class AlanBotEngine {
           try {
             await lockClient.query(
               'SELECT pg_advisory_unlock(hashtext($1))',
-              [workspaceKey],
+              [executionScopeKey],
             );
           } catch {
             // Lock is released when the session ends.
@@ -680,7 +715,11 @@ export class AlanBotEngine {
   ): Promise<ActionList> {
     const runContext = this.normalizeRunContext(userIdOrContext);
     return this.withWorkspaceLease(
-      workspaceKey,
+      {
+        workspaceKey,
+        userId: runContext.userId,
+        requestKey: randomUUID(),
+      },
       async (workspacePath) => this.runPipeline(
         workspaceKey,
         workspacePath,
