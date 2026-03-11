@@ -46,6 +46,10 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Runtime/public-profile/control-plane debug routes exist.
 - **Entry Guard Foundations**
   - Behavior kernel admission is explicit and auditable.
+- **Limited S2 Execution Integration**
+  - Limited-mode live S2 execution is active for all 11 V1 acts.
+  - The phased allowlist rollout is complete on the limited `user_message` path.
+  - Planner-first prompt constraints, structural validation, semantic content-frame validation, and template fallback remain in place together.
 - **Limited Enforcement Safety Net**
   - Semantic risk gate
   - Content-frame mismatch gate for obvious expression-type drift
@@ -56,7 +60,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
 ### In Progress
 - **Limited Private-Chat Path**
   - `user_message` can enter the new behavior kernel in limited mode.
-  - Behavior state, planner act resolution, semantic risk gate, and fallback enforcement are active.
+  - Behavior state, planner act resolution, planner-first limited S2 execution, semantic risk gate, and fallback enforcement are active.
 - **Planner Decision Layer**
   - `ACT_TYPE_RULES`
   - `resolveActRule()` / `resolveActType()` / `resolveActRuleId()` / `resolveActRuleSummary()`
@@ -99,6 +103,7 @@ The following are already on the engine mainline and should **not** be reimpleme
 ### Behavior Kernel Safety / Control
 - Explicit `Behavior Kernel Entry Guard`
 - Limited entry contract for `user_message`
+- Planner-first limited S2 execution for all V1 limited acts
 - Semantic risk gate for passthrough replies
 - Fail-closed fallback behavior
 - Limited-path audit fields in `kernel_entry`
@@ -144,6 +149,7 @@ Current limited path can already distinguish and audit:
   - reassurance-seeking vs visible repair
   - calm closure vs ordinary low-pressure contact
 - all V1 spec-listed limited-path acts are now covered on the engine mainline
+- all V1 spec-listed limited-path acts now also have live limited-mode S2 generation, with template fallback retained as the safety net when S2 fails or drifts
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -160,6 +166,7 @@ These items are actively being developed on the mainline. Other branches should 
 **Already done:**
 - limited entry
 - rule-driven act selection
+- limited live S2 execution for all 11 V1 acts
 - semantic risk gate
 - content-frame mismatch gate for obvious expression-type drift
 - fallback templates and candidate filtering
@@ -205,6 +212,19 @@ These items are actively being developed on the mainline. Other branches should 
   - visible reassurance-seeking anxiety can outrank generic emotional presence
   - calm settling no longer steals ambiguous low-pressure contact
   - mild reassurance-seeking with trust no longer over-escalates into repair by default
+- limited live S2 rollout is now complete for:
+  - `low_pressure_checkin`
+  - `emotional_bid`
+  - `protest_bid`
+  - `repair_bid`
+  - `task_confirmation`
+  - `open_question`
+  - `reassurance_request`
+  - `closure`
+  - `repair_acknowledgement`
+  - `withdrawal_marker`
+  - `retelling_update`
+- template fallback is intentionally retained after rollout completion as the user-visible safety net for transport failure, degraded provider output, structural violations, semantic risk blocks, and content-frame mismatch
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
@@ -240,6 +260,8 @@ These items are actively being developed on the mainline. Other branches should 
 - broader implemented act coverage in planner
 - further signal-driven act resolution refinement
 - proactive-authorized path on the new kernel after private-chat path stabilizes
+- test/regression case matrix build-out from spec Section 10
+- tool orchestration basic routing on the new kernel path
 - continued extraction of limited orchestration from `engine.ts`
 - language parity improvements for non-English candidate variants where needed
 - further decision enrichment of newer soft acts before adding more broad coverage where appropriate
@@ -259,6 +281,7 @@ These items are actively being developed on the mainline. Other branches should 
 - limited content-frame and decision-basis metadata for internal debugging and partner alignment
 - limited decision summaries for quick human-readable debugging
 - relationship recovery / rupture behavior status as described in this document
+- completed limited-mode S2 execution coverage for all 11 V1 acts, with template fallback still retained as the safety net
 - current limited act coverage and internal audit surfacing for:
   - `low_pressure_checkin`
   - `emotional_bid`
