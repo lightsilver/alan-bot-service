@@ -15,6 +15,7 @@ export type ImplementedActType =
   | 'retelling_update'
   | 'low_pressure_checkin'
   | 'emotional_bid'
+  | 'task_confirmation'
   | 'open_question'
   | 'reassurance_request'
   | 'closure'
@@ -554,6 +555,60 @@ function buildOpenQuestionPlan(): ReplyBehaviorPlan {
   };
 }
 
+function buildTaskConfirmationPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('micro', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 6,
+    },
+    speech_act_blueprint: {
+      act_type: 'task_confirmation',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'briefly_confirm_the_concrete_next_step',
+      emotional_tone: 'grounded_practical',
+      must_include: ['简短确认眼下这个具体下一步'],
+      must_avoid: ['引入新的流程安排', '重新打开话题', '把确认改写成追问'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 1,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'task_confirmation',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
 function buildReassuranceRequestPlan(): ReplyBehaviorPlan {
   const normalized = normalizeDelivery('short', 'single');
   return {
@@ -668,6 +723,7 @@ const ACT_PLAN_BUILDERS: Record<ImplementedActType, (interpretation: EventInterp
   retelling_update: (_interpretation) => buildRetellingPlan(),
   low_pressure_checkin: (_interpretation) => buildSafeProactivePlan(),
   emotional_bid: (_interpretation) => buildEmotionalBidPlan(),
+  task_confirmation: (_interpretation) => buildTaskConfirmationPlan(),
   open_question: (_interpretation) => buildOpenQuestionPlan(),
   reassurance_request: (_interpretation) => buildReassuranceRequestPlan(),
   closure: (_interpretation) => buildClosurePlan(),
@@ -687,6 +743,10 @@ function hasCuriousFollowUpIntent(interpretation: EventInterpretationOutput): bo
     || meaning.includes('ask')
     || (tags.curiosity ?? 0) >= 12
   );
+}
+
+function hasTaskConfirmationIntent(interpretation: EventInterpretationOutput): boolean {
+  return interpretation.behavior_hint.task_confirmation_intent === true;
 }
 
 export function hasActBuilder(actType: ImplementedActType): boolean {
@@ -785,6 +845,19 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.relationship_delta_hint.safety >= -1
       && input.interpretation.relationship_delta_hint.rupture_load <= 0
       && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) >= 12,
+  },
+  {
+    id: 'task_confirmation_signal',
+    act_type: 'task_confirmation' as const,
+    summary: 'Prefer task confirmation when the turn clearly accepts a concrete next step without reopening the conversation.',
+    when: (input: ActRuleInput) => input.trigger === 'user_message'
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.relationship_delta_hint.safety >= -1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && hasTaskConfirmationIntent(input.interpretation)
+      && !hasCuriousFollowUpIntent(input.interpretation),
   },
   {
     id: 'curious_open_question',

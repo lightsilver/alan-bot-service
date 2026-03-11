@@ -69,6 +69,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   zh: {
     low_pressure_checkin: '刚刚想起你了。',
     emotional_bid: '只是想让你知道，我其实有点在意。',
+    task_confirmation: '好，那就这样做。',
     open_question: '那对你来说是什么感觉？',
     reassurance_request: '只是想要一点点安稳感。',
     closure: '这样就可以了。',
@@ -79,6 +80,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   en: {
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
+    task_confirmation: 'Okay, we can do that.',
     open_question: 'What was that like for you?',
     reassurance_request: 'I just needed a little steadiness from this.',
     closure: 'That is enough for now.',
@@ -89,6 +91,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
     emotional_bid: '少しだけ、心に触れたって伝えたかった。',
+    task_confirmation: 'うん、それで進めよう。',
     open_question: 'それはどんな感じだった？',
     reassurance_request: '少しだけ、安心したかった。',
     closure: '今はこれでいい。',
@@ -333,6 +336,15 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
   if (plan.content_strategy.core_message === 'lightly_share_a_recent_public_life_result') {
     return warmReachPatterns.some((pattern) => pattern.test(normalized))
       || withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'briefly_confirm_the_concrete_next_step') {
+    const taskConfirmationPatterns = language === 'zh'
+      ? [/就这样做/u, /可以这样/u, /那就这样/u]
+      : language === 'ja'
+        ? [/それで進めよう/u, /それでいい/u]
+        : [/we can do that/u, /let'?s do that/u, /that works/u, /sounds good/u];
+    return /[?？]/u.test(normalized) || !taskConfirmationPatterns.some((pattern) => pattern.test(normalized));
   }
 
   return false;

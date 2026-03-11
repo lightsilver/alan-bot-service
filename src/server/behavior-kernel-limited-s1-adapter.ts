@@ -5,6 +5,32 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+function hasTaskConfirmationIntent(input: System1Output): boolean {
+  const meaning = `${input.cognitive_projection} ${input.event_classification.type}`.toLowerCase();
+  const confirmCue =
+    meaning.includes('confirm')
+    || meaning.includes('confirmation')
+    || meaning.includes('agree')
+    || meaning.includes('accept')
+    || meaning.includes('okay')
+    || meaning.includes('ok')
+    || meaning.includes('proceed');
+  const concreteNextStepCue =
+    meaning.includes('next step')
+    || meaning.includes('plan')
+    || meaning.includes('instruction')
+    || meaning.includes('do that')
+    || meaning.includes('go ahead');
+  const curiosityCue =
+    meaning.includes('question')
+    || meaning.includes('curious')
+    || meaning.includes('follow-up')
+    || meaning.includes('follow up')
+    || meaning.includes('wonder')
+    || meaning.includes('ask');
+  return confirmCue && concreteNextStepCue && !curiosityCue;
+}
+
 export function mapLegacySystem1ToBehaviorInterpretation(input: {
   trigger: 'user_message' | 'direct_message';
   system1: System1Output;
@@ -67,6 +93,7 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
       reply_pressure: replyPressure,
       delivery_bias: deliveryBias,
       await_reply_from_user: input.trigger === 'user_message',
+      task_confirmation_intent: hasTaskConfirmationIntent(input.system1),
     },
   };
 }

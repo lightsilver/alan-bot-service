@@ -31,6 +31,7 @@ export type BehaviorKernelLimitedReasonFamily =
   | 'retelling_user_return'
   | 'retelling'
   | 'emotional_bid'
+  | 'task_confirmation'
   | 'open_question'
   | 'reassurance_request'
   | 'closure'
@@ -75,6 +76,7 @@ export function projectLimitedReasonFamily(input: {
     return 'repair_default';
   }
   if (input.rule_id === 'emotional_presence_bid') return 'emotional_bid';
+  if (input.rule_id === 'task_confirmation_signal') return 'task_confirmation';
   if (input.rule_id === 'curious_open_question') return 'open_question';
   if (input.rule_id === 'reassurance_seeking_signal') return 'reassurance_request';
   if (input.rule_id === 'gentle_closure_signal') return 'closure';
@@ -173,6 +175,9 @@ export function projectLimitedDecisionSummary(input: {
   }
   if (input.rule_id === 'emotional_presence_bid') {
     return 'The turn carries clear emotional presence without repair or withdrawal pressure, so the kernel prefers a restrained emotional bid over ordinary low-pressure contact.';
+  }
+  if (input.rule_id === 'task_confirmation_signal') {
+    return 'The turn clearly accepts a concrete next step already on the table, so the kernel gives a brief confirmation without reopening the conversation.';
   }
   if (input.rule_id === 'curious_open_question') {
     return 'The turn carries a clear grounded follow-up curiosity, so the kernel asks one small open question instead of staying with generic low-pressure contact.';

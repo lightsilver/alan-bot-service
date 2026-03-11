@@ -47,6 +47,7 @@ describe('behavior-kernel limited s1 adapter', () => {
     });
 
     expect(result.behavior_hint.stance).toBe('soft_approach');
+    expect((result.behavior_hint as any).task_confirmation_intent).toBe(false);
   });
 
   it('maps trust+hurt mixes to accept_repair_but_mark_hurt', () => {
@@ -83,5 +84,29 @@ describe('behavior-kernel limited s1 adapter', () => {
     });
 
     expect(result.behavior_hint.stance).toBe('hurt_and_withdrawing');
+  });
+
+  it('surfaces task_confirmation_intent for explicit next-step acceptance language', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0.06,
+          trust: 0.12,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.06,
+        },
+        cognitive_projection: 'explicitly confirming the next step is okay and agreeing to proceed with that plan',
+      }),
+    });
+
+    expect(result.behavior_hint.stance).toBe('soft_approach');
+    expect((result.behavior_hint as any).task_confirmation_intent).toBe(true);
   });
 });

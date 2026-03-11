@@ -698,6 +698,50 @@ describe('resolveActType', () => {
     expect(actType).toBe('open_question');
   });
 
+  it('returns task_confirmation for soft_approach user messages that clearly confirm a concrete next step', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 84,
+        safety_score: 80,
+        attachment_score: 74,
+        rupture_load: 8,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'user_message',
+        primary_meaning: 'explicitly confirming the next step is okay to do',
+        significance: 0.55,
+      },
+      signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 4, arousal: 4, tags: {} },
+      relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 24,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+        task_confirmation_intent: true,
+      } as any,
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('task_confirmation');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('task_confirmation_signal');
+  });
+
   it('still keeps explicit hurt-marked repair on repair_acknowledgement even when reassurance-seeking anxiety is also visible', () => {
     const actType = resolveActType({
       state: {
@@ -786,6 +830,43 @@ describe('resolveActType', () => {
     });
 
     expect(actType).toBe('low_pressure_checkin');
+  });
+
+  it('does not let task_confirmation steal open_question when grounded curiosity is still the stronger signal', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 82,
+          safety_score: 80,
+          attachment_score: 74,
+          rupture_load: 8,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'user_message',
+          primary_meaning: 'gently asking a curious follow-up question about the plan',
+          significance: 1,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 3, tags: { curiosity: 16 } },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 20,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          task_confirmation_intent: true,
+        } as any,
+      },
+    });
+
+    expect(actType).toBe('open_question');
   });
 
 
@@ -1200,6 +1281,7 @@ describe('resolveActType', () => {
       'high_rupture_withdrawal',
       'emotional_presence_bid',
       'reassurance_seeking_signal',
+      'task_confirmation_signal',
       'curious_open_question',
       'gentle_closure_signal',
       'proactive_or_soft_approach',
@@ -1222,6 +1304,7 @@ describe('resolveActType', () => {
     expect(hasActBuilder('retelling_update')).toBe(true);
     expect(hasActBuilder('low_pressure_checkin')).toBe(true);
     expect(hasActBuilder('emotional_bid')).toBe(true);
+    expect(hasActBuilder('task_confirmation' as any)).toBe(true);
     expect(hasActBuilder('open_question' as any)).toBe(true);
     expect(hasActBuilder('reassurance_request' as any)).toBe(true);
     expect(hasActBuilder('closure' as any)).toBe(true);
@@ -1565,6 +1648,56 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.interaction_constraints.question_count_max).toBe(0);
     expect(plan.interaction_constraints.reply_length).toBe('micro');
     expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+  });
+
+  it('builds a task_confirmation plan with a closed micro contract', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'user_message',
+        primary_meaning: 'confirming the next step is okay to do',
+        significance: 0.55,
+      },
+      signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+      affect_delta_hint: {
+        valence: 3,
+        arousal: 3,
+        tags: {},
+      },
+      relationship_delta_hint: {
+        trust: 0,
+        safety: 0,
+        rupture_load: 0,
+        interaction_momentum: 0,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 18,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+        task_confirmation_intent: true,
+      } as any,
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'task_confirmation' as any,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('task_confirmation');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('single');
+    expect(plan.interaction_constraints.reply_length).toMatch(/^(micro|short)$/);
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.await_contract_blueprint.kind).toBe('task_confirmation');
+    expect(plan.await_contract_blueprint.response_weight).toBe(0);
   });
 
   it('can emit a low-pressure public dispatch proposal when turn goals and safety allow it', () => {

@@ -27,6 +27,7 @@ This document exists to help other Alan-based implementation partners answer fou
 - `docs/plans/2026-03-11-reassurance-request-design.md`
 - `docs/plans/2026-03-11-open-question.md`
 - `docs/plans/2026-03-11-closure-design.md`
+- `docs/plans/2026-03-11-task-confirmation-design.md`
 
 ### Conflict rule
 If old product code, older frontend assumptions, or legacy Alan behavior conflicts with the new engine spec, the **new engine spec wins**.
@@ -110,6 +111,7 @@ The following are already on the engine mainline and should **not** be reimpleme
 Current limited path can already distinguish and audit:
 - `low_pressure_checkin`
 - `emotional_bid`
+- `task_confirmation`
 - `reassurance_request`
 - `closure`
 - `repair_acknowledgement`
@@ -123,10 +125,12 @@ Current limited path can already distinguish and audit:
 - relationship-presence differentiation that now distinguishes:
   - ordinary low-pressure contact
   - restrained emotional presence (`emotional_bid`)
+  - concrete next-step acceptance (`task_confirmation`)
   - grounded follow-up curiosity (`open_question`)
   - light reassurance-seeking (`reassurance_request`)
   - calm settling / non-reopening closure (`closure`)
 - narrower soft-act boundaries so the limited path can now distinguish:
+  - concrete next-step acceptance vs grounded follow-up curiosity
   - ordinary soft contact vs grounded follow-up curiosity
   - emotional presence vs reassurance-seeking
   - reassurance-seeking vs visible repair
@@ -155,6 +159,7 @@ These items are actively being developed on the mainline. Other branches should 
 - limited decision-basis audit
 - broader limited act coverage now including:
   - `emotional_bid`
+  - `task_confirmation`
   - `open_question`
   - `reassurance_request`
   - `closure`
@@ -179,6 +184,7 @@ These items are actively being developed on the mainline. Other branches should 
 - these explainability layers are now coherent across `limited_reason_family`, `limited_stability_band`, `warmth_buffer_kind`, `buffer_origin`, and `cooling_guard_kind`, so internal partners can reason about both *what* the kernel chose and *how stable / warm / tentative* that choice currently is
 - newer soft-act explainability now also distinguishes:
   - `emotional_bid`
+  - `task_confirmation`
   - `open_question`
   - `reassurance_request`
   - `closure`
@@ -191,7 +197,7 @@ These items are actively being developed on the mainline. Other branches should 
 - gradually let more real decision and recovery signals shape planner act selection
 - continue moving from pure safety net behavior toward more genuine private-chat control
 - expand content-frame use from audit-only into tighter but still deterministic expression control
-- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling / emotional presence / grounded curiosity / reassurance / closure
+- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling / emotional presence / task confirmation / grounded curiosity / reassurance / closure
 - continue letting long-term relationship state and public-life state shape private-chat decisions without introducing a second generator
 
 **Do not parallel-build:**
@@ -242,6 +248,7 @@ These items are actively being developed on the mainline. Other branches should 
 - current limited act coverage and internal audit surfacing for:
   - `low_pressure_checkin`
   - `emotional_bid`
+  - `task_confirmation`
   - `open_question`
   - `reassurance_request`
   - `closure`

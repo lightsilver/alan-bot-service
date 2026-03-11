@@ -305,5 +305,6 @@ export function buildLimitedDecisionBasis(input: {
     retelling_source_type: retelling_hook?.source_type,
     retelling_pressure: retelling_hook?.retelling_pressure,
     curious_follow_up_intent: hasCuriousFollowUpIntent(interpretation),
+    task_confirmation_intent: interpretation.behavior_hint.task_confirmation_intent === true,
   };
 }
