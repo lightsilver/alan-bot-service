@@ -1,0 +1,577 @@
+import { timingSafeEqual } from 'node:crypto';
+import { Hono } from 'hono';
+import type { Context } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import type { DomainProfile } from '../../../behavior/state/types.js';
+import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
+import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
+import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
+import { extractProvidedKey } from '../../middleware/service-key-auth.js';
+import { MessageInbox } from '../../message-inbox.js';
+
+function safeCompare(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
+interface PgChatBody {
+  workspace_key?: string;
+  message: string;
+  timestamp?: string;
+  user_id: string;
+  character_id: string;
+  domain_profile?: DomainProfile;
+  response_locale?: string;
+}
+
+async function readPgChatBody(
+  c: Context,
+): Promise<{ body: PgChatBody } | { error: string; status: number }> {
+  try {
+    return { body: await c.req.json<PgChatBody>() };
+  } catch {
+    return { error: 'Malformed JSON body', status: 400 };
+  }
+}
+
+function normalizeResponseLocale(
+  value: unknown,
+): 'zh' | 'en' | 'ja' | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if (normalized === 'zh' || normalized.startsWith('zh-')) return 'zh';
+  if (normalized === 'en' || normalized.startsWith('en-')) return 'en';
+  if (normalized === 'ja' || normalized.startsWith('ja-')) return 'ja';
+  return undefined;
+}
+
+function normalizeDomainProfile(
+  value: unknown,
+): DomainProfile | undefined | 'invalid' {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim();
+  if (!normalized) return undefined;
+  if (
+    normalized === 'companion_safe'
+    || normalized === 'therapeutic_support'
+    || normalized === 'creator_adult'
+  ) {
+    return normalized;
+  }
+  return 'invalid';
+}
+
+interface WorkspaceKeyCacheEntry {
+  workspaceKey: string;
+  expiresAt: number;
+  source: 'db' | 'body';
+}
+
+const workspaceKeyCache = new Map<string, WorkspaceKeyCacheEntry>();
+const workspaceKeyValidationInFlight = new Map<string, Promise<void>>();
+const domainProfileCache = new Map<string, { value: DomainProfile; expiresAt: number }>();
+const WORKSPACE_KEY_TTL_MS = Number(process.env.CLAWTI_WORKSPACE_KEY_CACHE_TTL_MS ?? 30 * 60 * 1000);
+const TRUST_BODY_WORKSPACE_KEY_TTL_MS = Number(
+  process.env.CLAWTI_TRUST_BODY_WORKSPACE_KEY_TTL_MS ?? 30 * 60 * 1000,
+);
+const DOMAIN_PROFILE_TTL_MS = Number(
+  process.env.CLAWTI_DOMAIN_PROFILE_CACHE_TTL_MS ?? 5 * 60 * 1000,
+);
+
+function isSafeWorkspaceKey(value: string): boolean {
+  return /^[a-zA-Z0-9_-]+$/.test(value);
+}
+
+function cacheWorkspaceKey(
+  cacheKey: string,
+  workspaceKey: string,
+  ttlMs: number,
+  source: WorkspaceKeyCacheEntry['source'],
+): WorkspaceKeyCacheEntry {
+  const entry: WorkspaceKeyCacheEntry = {
+    workspaceKey,
+    expiresAt: Date.now() + Math.max(1_000, ttlMs),
+    source,
+  };
+  workspaceKeyCache.set(cacheKey, entry);
+  return entry;
+}
+
+function validateWorkspaceKeyCacheInBackground(
+  cacheKey: string,
+  characterId: string,
+  userId: string,
+  workspaceKey: string,
+  logLabel: string,
+): void {
+  if (workspaceKeyValidationInFlight.has(cacheKey)) return;
+  const validation = (async () => {
+    try {
+      const row = await clawtiQueryOne<{ workspace_key: string }>(
+        `SELECT workspace_key FROM clawti.vibe_agent
+         WHERE id = $1 AND owner_user_id = $2`,
+        [characterId, userId],
+      );
+      if (!row) {
+        console.warn(`[${logLabel}] workspace validation miss for ${cacheKey} body=${workspaceKey}`);
+        return;
+      }
+      if (row.workspace_key !== workspaceKey) {
+        console.warn(
+          `[${logLabel}] workspace validation mismatch for ${cacheKey} body=${workspaceKey} canonical=${row.workspace_key}`,
+        );
+      }
+      cacheWorkspaceKey(cacheKey, row.workspace_key, WORKSPACE_KEY_TTL_MS, 'db');
+    } catch (err) {
+      console.warn(
+        `[${logLabel}] workspace validation skipped for ${cacheKey}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    } finally {
+      workspaceKeyValidationInFlight.delete(cacheKey);
+    }
+  })();
+  workspaceKeyValidationInFlight.set(cacheKey, validation);
+}
+
+async function resolveWorkspaceKey(
+  characterId: string,
+  userId: string,
+  bodyWorkspaceKey: string | undefined,
+  logLabel: string,
+): Promise<{ workspaceKey: string } | { error: string; status: number }> {
+  const cacheKey = `${characterId}:${userId}`;
+  const cached = workspaceKeyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    if (bodyWorkspaceKey && bodyWorkspaceKey !== cached.workspaceKey) {
+      return {
+        error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${cached.workspaceKey}`,
+        status: 400,
+      };
+    }
+    return { workspaceKey: cached.workspaceKey };
+  }
+
+  if (bodyWorkspaceKey) {
+    if (!isSafeWorkspaceKey(bodyWorkspaceKey)) {
+      return { error: 'workspace_key contains unsafe characters', status: 400 };
+    }
+    if (cached && bodyWorkspaceKey !== cached.workspaceKey) {
+      return {
+        error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${cached.workspaceKey}`,
+        status: 400,
+      };
+    }
+    cacheWorkspaceKey(
+      cacheKey,
+      bodyWorkspaceKey,
+      cached?.source === 'db' ? WORKSPACE_KEY_TTL_MS : TRUST_BODY_WORKSPACE_KEY_TTL_MS,
+      cached?.source === 'db' ? 'db' : 'body',
+    );
+    if (!cached || cached.source !== 'db') {
+      validateWorkspaceKeyCacheInBackground(cacheKey, characterId, userId, bodyWorkspaceKey, logLabel);
+    }
+    return { workspaceKey: bodyWorkspaceKey };
+  }
+
+  let row: { workspace_key: string } | null = null;
+  try {
+    row = await clawtiQueryOne<{ workspace_key: string }>(
+      `SELECT workspace_key FROM clawti.vibe_agent
+       WHERE id = $1 AND owner_user_id = $2`,
+      [characterId, userId],
+    );
+  } catch (err) {
+    if (cached) {
+      console.warn(
+        `[${logLabel}] workspace lookup failed for ${cacheKey}, using stale cache: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      cacheWorkspaceKey(cacheKey, cached.workspaceKey, WORKSPACE_KEY_TTL_MS, cached.source);
+      return { workspaceKey: cached.workspaceKey };
+    }
+    throw err;
+  }
+
+  if (!row) {
+    return { error: 'Agent not found or owner mismatch', status: 404 };
+  }
+
+  if (bodyWorkspaceKey && bodyWorkspaceKey !== row.workspace_key) {
+    return {
+      error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${row.workspace_key}`,
+      status: 400,
+    };
+  }
+
+  cacheWorkspaceKey(cacheKey, row.workspace_key, WORKSPACE_KEY_TTL_MS, 'db');
+  return { workspaceKey: row.workspace_key };
+}
+
+function resolveServiceKey(candidates: string[]): string {
+  for (const name of candidates) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  return '';
+}
+
+async function resolveDomainProfileForWorkspace(
+  workspaceKey: string,
+  explicitDomainProfile: DomainProfile | undefined,
+): Promise<DomainProfile> {
+  if (explicitDomainProfile) return explicitDomainProfile;
+
+  const cached = domainProfileCache.get(workspaceKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  const resolved = await resolveClawtiWorkspaceDomainProfile(workspaceKey);
+  const effective = resolved ?? 'companion_safe';
+  domainProfileCache.set(workspaceKey, {
+    value: effective,
+    expiresAt: Date.now() + Math.max(1_000, DOMAIN_PROFILE_TTL_MS),
+  });
+  return effective;
+}
+
+export function createPgChatRoutes(input: {
+  engine: AlanBotEngine;
+  prefix: '/clawti' | '/soulvai2';
+  mode: string;
+  logLabel: string;
+  serviceKeyEnvNames: string[];
+  mergeWindowEnvName: string;
+  mergeLanguageEnvName: string;
+  messageIdPrefix: string;
+  deprecatedHeader?: string;
+}) {
+  const app = new Hono();
+  const serviceKey = resolveServiceKey(input.serviceKeyEnvNames);
+  const inboxes = new Map<string, MessageInbox>();
+  const rawMergeWindowMs = Number(process.env[input.mergeWindowEnvName] ?? '2000');
+  const mergeWindowMs = Number.isFinite(rawMergeWindowMs) && rawMergeWindowMs >= 0
+    ? rawMergeWindowMs
+    : 2000;
+  const mergeLanguage =
+    process.env[input.mergeLanguageEnvName] === 'en'
+      ? 'en'
+      : process.env[input.mergeLanguageEnvName] === 'ja'
+        ? 'ja'
+        : 'zh';
+
+  const generateId = (): string =>
+    input.messageIdPrefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  const getInbox = (
+    workspaceKey: string,
+    userId: string,
+    characterId: string,
+    domainProfile: DomainProfile,
+  ): MessageInbox => {
+    const key = `${workspaceKey}:${userId}:${characterId}:${domainProfile}`;
+    const existing = inboxes.get(key);
+    if (existing) return existing;
+
+    const inbox = new MessageInbox(
+      (event, hooks) => input.engine.run(
+        workspaceKey,
+        event,
+        {
+          userId,
+          characterId,
+          domainProfile,
+        },
+        hooks,
+      ),
+      {
+        mergeWindowMs,
+        language: mergeLanguage,
+      },
+    );
+    inboxes.set(key, inbox);
+    return inbox;
+  };
+
+  app.get(`${input.prefix}/health`, (c) => {
+    if (input.deprecatedHeader) {
+      c.header('X-Deprecated', input.deprecatedHeader);
+    }
+    return c.json({ status: 'ok', mode: input.mode });
+  });
+
+  if (input.deprecatedHeader) {
+    app.use(`${input.prefix}/*`, async (c, next) => {
+      c.header('X-Deprecated', input.deprecatedHeader);
+      await next();
+    });
+  }
+
+  const authorize = async (provided: string) => {
+    if (!serviceKey) return { error: 'Service key not configured', status: 500 };
+    if (!provided || !safeCompare(provided, serviceKey)) {
+      return { error: 'Unauthorized', status: 401 };
+    }
+    return null;
+  };
+
+  app.use(`${input.prefix}/chat`, async (c, next) => {
+    const failure = await authorize(
+      extractProvidedKey(c.req.header('x-service-key'), c.req.header('authorization')),
+    );
+    if (failure) return c.json({ error: failure.error }, failure.status as any);
+    await next();
+  });
+  app.use(`${input.prefix}/chat/*`, async (c, next) => {
+    const failure = await authorize(
+      extractProvidedKey(c.req.header('x-service-key'), c.req.header('authorization')),
+    );
+    if (failure) return c.json({ error: failure.error }, failure.status as any);
+    await next();
+  });
+
+  app.post(`${input.prefix}/chat`, async (c) => {
+    const parsed = await readPgChatBody(c);
+    if ('error' in parsed) {
+      return c.json({ error: parsed.error }, parsed.status as any);
+    }
+    const { body } = parsed;
+    const responseLanguage = normalizeResponseLocale(body.response_locale);
+    const domainProfile = normalizeDomainProfile(body.domain_profile);
+
+    if (!body.message || typeof body.message !== 'string'
+      || !body.character_id || typeof body.character_id !== 'string'
+      || !body.user_id || typeof body.user_id !== 'string') {
+      return c.json({ error: 'message, character_id, and user_id are required (strings)' }, 400);
+    }
+    if (body.message.length > 4000) {
+      return c.json({ error: 'message exceeds 4000 characters' }, 400);
+    }
+    if (domainProfile === 'invalid') {
+      return c.json(
+        { error: 'domain_profile must be one of companion_safe, therapeutic_support, creator_adult' },
+        400,
+      );
+    }
+
+    const resolved = await resolveWorkspaceKey(
+      body.character_id,
+      body.user_id,
+      body.workspace_key,
+      input.logLabel,
+    );
+    if ('error' in resolved) {
+      return c.json({ error: resolved.error }, resolved.status as any);
+    }
+
+    try {
+      const effectiveDomainProfile = await resolveDomainProfileForWorkspace(
+        resolved.workspaceKey,
+        domainProfile,
+      );
+      const inbox = getInbox(
+        resolved.workspaceKey,
+        body.user_id,
+        body.character_id,
+        effectiveDomainProfile,
+      );
+      const result = await inbox.submit({
+        trigger: 'user_message',
+        content: body.message,
+        timestamp: body.timestamp ?? new Date().toISOString(),
+        metadata: responseLanguage ? { response_locale: responseLanguage } : undefined,
+      });
+
+      return c.json({
+        reply: result.reply ?? '',
+        trace_id: result.trace_id ?? null,
+        decision: result.decision,
+        effective_domain_profile: effectiveDomainProfile,
+        emotion: result.emotion,
+        impulse: result.impulse,
+        merged_messages: result.merged_messages ?? 1,
+        segments: result.segments ?? null,
+        delivery_mode: result.delivery_mode ?? null,
+        kernel_entry: result.kernel_entry ?? null,
+        public_life_bridge: result.public_life_bridge ?? null,
+        side_effects: {
+          public_life_bridge_allowed:
+            result.kernel_entry?.capabilities?.public_life_side_effects_allowed === true,
+          public_life_bridge_executed: result.public_life_bridge != null,
+        },
+        metrics: result.metrics,
+      });
+    } catch (err) {
+      console.error(`[${input.logLabel}] pipeline error:`, err);
+      return c.json({ error: 'Pipeline execution failed' }, 500);
+    }
+  });
+
+  app.post(`${input.prefix}/chat/stream`, async (c) => {
+    const reqStart = Date.now();
+    const parsed = await readPgChatBody(c);
+    if ('error' in parsed) {
+      return c.json({ error: parsed.error }, parsed.status as any);
+    }
+    const { body } = parsed;
+    const responseLanguage = normalizeResponseLocale(body.response_locale);
+    const domainProfile = normalizeDomainProfile(body.domain_profile);
+
+    if (!body.message || typeof body.message !== 'string'
+      || !body.character_id || typeof body.character_id !== 'string'
+      || !body.user_id || typeof body.user_id !== 'string') {
+      return c.json({ error: 'message, character_id, and user_id are required (strings)' }, 400);
+    }
+    if (body.message.length > 4000) {
+      return c.json({ error: 'message exceeds 4000 characters' }, 400);
+    }
+    if (domainProfile === 'invalid') {
+      return c.json(
+        { error: 'domain_profile must be one of companion_safe, therapeutic_support, creator_adult' },
+        400,
+      );
+    }
+
+    const resolved = await resolveWorkspaceKey(
+      body.character_id,
+      body.user_id,
+      body.workspace_key,
+      input.logLabel,
+    );
+    console.info(`[${input.logLabel}] resolveWorkspaceKey: ${Date.now() - reqStart}ms`);
+    if ('error' in resolved) {
+      return c.json({ error: resolved.error }, resolved.status as any);
+    }
+
+    const workspaceKey = resolved.workspaceKey;
+    const encoder = new TextEncoder();
+    let firstTokenAt: number | null = null;
+
+    return streamSSE(c, async (stream) => {
+      const effectiveDomainProfile = await resolveDomainProfileForWorkspace(
+        workspaceKey,
+        domainProfile,
+      );
+      const inbox = getInbox(
+        workspaceKey,
+        body.user_id,
+        body.character_id,
+        effectiveDomainProfile,
+      );
+
+      const contentBlockIndex = 0;
+      await stream.writeSSE({
+        event: 'message_start',
+        data: JSON.stringify({
+          type: 'message_start',
+          message: {
+            id: generateId(),
+            type: 'message',
+            role: 'assistant',
+            content: [],
+            model: input.mode,
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: 0, output_tokens: 0 },
+          },
+        }),
+      });
+
+      await stream.writeSSE({
+        event: 'content_block_start',
+        data: JSON.stringify({
+          type: 'content_block_start',
+          index: contentBlockIndex,
+          content_block: { type: 'text', text: '' },
+        }),
+      });
+
+      const result = await inbox.submit({
+        trigger: 'user_message',
+        content: body.message,
+        timestamp: body.timestamp ?? new Date().toISOString(),
+        metadata: responseLanguage ? { response_locale: responseLanguage } : undefined,
+      }, {
+        onSystem2Chunk(chunk) {
+          if (firstTokenAt === null) {
+            firstTokenAt = Date.now();
+            console.info(
+              `[${input.logLabel}] first visible token: ${firstTokenAt - reqStart}ms from request`,
+            );
+          }
+          return stream.writeSSE({
+            event: 'content_block_delta',
+            data: JSON.stringify({
+              type: 'content_block_delta',
+              index: contentBlockIndex,
+              delta: { type: 'text_delta', text: chunk },
+            }),
+          });
+        },
+      });
+
+      if (firstTokenAt === null && result.reply) {
+        firstTokenAt = Date.now();
+        console.info(
+          `[${input.logLabel}] first visible token (buffered): ${firstTokenAt - reqStart}ms from request`,
+        );
+        await stream.writeSSE({
+          event: 'content_block_delta',
+          data: JSON.stringify({
+            type: 'content_block_delta',
+            index: contentBlockIndex,
+            delta: { type: 'text_delta', text: result.reply },
+          }),
+        });
+      }
+
+      await stream.writeSSE({
+        event: 'content_block_stop',
+        data: JSON.stringify({
+          type: 'content_block_stop',
+          index: contentBlockIndex,
+        }),
+      });
+
+      await stream.writeSSE({
+        event: 'message_delta',
+        data: JSON.stringify({
+          type: 'message_delta',
+          delta: { stop_reason: 'end_turn', stop_sequence: null },
+          usage: { output_tokens: result.metrics?.token_usage?.s2_out ?? 0 },
+        }),
+      });
+
+      await stream.writeSSE({
+        event: 'message_stop',
+        data: JSON.stringify({
+          type: 'message_stop',
+          trace_id: result.trace_id ?? null,
+          decision: result.decision,
+          effective_domain_profile: effectiveDomainProfile,
+          emotion: result.emotion,
+          impulse: result.impulse,
+          merged_messages: result.merged_messages ?? 1,
+          segments: result.segments ?? null,
+          delivery_mode: result.delivery_mode ?? null,
+          kernel_entry: result.kernel_entry ?? null,
+          public_life_bridge: result.public_life_bridge ?? null,
+          side_effects: {
+            public_life_bridge_allowed:
+              result.kernel_entry?.capabilities?.public_life_side_effects_allowed === true,
+            public_life_bridge_executed: result.public_life_bridge != null,
+          },
+          metrics: result.metrics,
+        }),
+      });
+
+      await stream.write(encoder.encode('event: ping\ndata: {}\n\n'));
+    });
+  });
+
+  return app;
+}

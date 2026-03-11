@@ -8,8 +8,13 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { DomainProfile } from '../../behavior/state/types.js';
 import type { CardData } from '../../card-import/mapper.js';
-import { clawtiQueryOne } from './clawti-pool.js';
+import type {
+  CharacterPackageClass,
+  ExternalAgentIdentity,
+} from '../../character-compilation/types.js';
+import { clawtiQuery, clawtiQueryOne } from './clawti-pool.js';
 
 /** Minimal default card data when alan_profile.card_data is null */
 const DEFAULT_CARD_DATA: CardData = {
@@ -20,6 +25,254 @@ const DEFAULT_CARD_DATA: CardData = {
   detected_language: 'zh',
 };
 
+export interface PreparedClawtiWorkspaceProfile {
+  identity: string;
+  soul: string;
+  cardData: CardData;
+  preset: Record<string, unknown> | null;
+  domainProfile?: DomainProfile;
+  publicProfilePackageClass?: CharacterPackageClass;
+  publicProfileExternalAgentIdentity?: ExternalAgentIdentity;
+}
+
+function normalizeJsonObject(value: unknown): Record<string, unknown> | null {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function asDomainProfile(value: unknown): DomainProfile | undefined {
+  if (value === 'companion_safe' || value === 'therapeutic_support' || value === 'creator_adult') {
+    return value;
+  }
+  return undefined;
+}
+
+function asCharacterPackageClass(value: unknown): CharacterPackageClass | undefined {
+  if (value === 'standard_character' || value === 'creator_twin') {
+    return value;
+  }
+  return undefined;
+}
+
+function asExternalAgentIdentity(value: unknown): ExternalAgentIdentity | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const did = objectValue.did;
+  const handle = objectValue.handle;
+  const provider = objectValue.provider;
+  const publicProfileUrl = objectValue.public_profile_url;
+  const mailboxAddress = objectValue.mailbox_address;
+  const verificationMethod = objectValue.verification_method;
+  const status = objectValue.status;
+
+  if (
+    typeof did !== 'string'
+    || typeof handle !== 'string'
+    || typeof provider !== 'string'
+    || typeof publicProfileUrl !== 'string'
+    || typeof mailboxAddress !== 'string'
+    || typeof verificationMethod !== 'string'
+    || (status !== 'linked' && status !== 'unverified' && status !== 'disabled')
+  ) {
+    return undefined;
+  }
+
+  return {
+    did,
+    handle,
+    provider,
+    public_profile_url: publicProfileUrl,
+    mailbox_address: mailboxAddress,
+    verification_method: verificationMethod,
+    status,
+  };
+}
+
+function extractExplicitDomainProfile(value: unknown): DomainProfile | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const direct = asDomainProfile(
+    objectValue.domain_profile ?? objectValue.runtime_domain_profile,
+  );
+  if (direct) return direct;
+
+  for (const nested of Object.values(objectValue)) {
+    const resolved = extractExplicitDomainProfile(nested);
+    if (resolved) return resolved;
+  }
+  return undefined;
+}
+
+function extractExplicitPackageClass(value: unknown): CharacterPackageClass | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const direct = asCharacterPackageClass(
+    objectValue.public_profile_package_class ?? objectValue.package_class,
+  );
+  if (direct) return direct;
+
+  for (const nested of Object.values(objectValue)) {
+    const resolved = extractExplicitPackageClass(nested);
+    if (resolved) return resolved;
+  }
+  return undefined;
+}
+
+function extractExplicitExternalAgentIdentity(value: unknown): ExternalAgentIdentity | undefined {
+  const objectValue = normalizeJsonObject(value);
+  if (!objectValue) return undefined;
+
+  const direct = asExternalAgentIdentity(
+    objectValue.public_profile_external_agent_identity ?? objectValue.external_agent_identity,
+  );
+  if (direct) return direct;
+
+  for (const nested of Object.values(objectValue)) {
+    const resolved = extractExplicitExternalAgentIdentity(nested);
+    if (resolved) return resolved;
+  }
+  return undefined;
+}
+
+async function loadClawtiWorkspaceProfileRow(workspaceKey: string) {
+  return clawtiQueryOne<{
+    agent_id: string | null;
+    identity: string | null;
+    soul: string | null;
+    card_data: CardData | null;
+    preset: unknown;
+    agent_metadata: unknown;
+  }>(
+    `SELECT a.id as agent_id,
+            p.identity,
+            p.soul,
+            p.card_data,
+            p.preset,
+            a.metadata AS agent_metadata
+     FROM clawti.alan_profile p
+     LEFT JOIN clawti.vibe_agent a
+       ON a.workspace_key = p.workspace_key
+     WHERE p.workspace_key = $1
+     ORDER BY CASE WHEN a.status = 'active' THEN 0 ELSE 1 END,
+              a.updated_at DESC NULLS LAST
+     LIMIT 1`,
+    [workspaceKey],
+  );
+}
+
+async function ensureWorkspaceProfileBootstrap(input: {
+  workspaceKey: string;
+  agentId: string | null;
+  preset: Record<string, unknown> | null;
+  agentMetadata: Record<string, unknown> | null;
+  canonicalDomainProfile: DomainProfile;
+}): Promise<{
+  preset: Record<string, unknown>;
+  agentMetadata: Record<string, unknown> | null;
+}> {
+  const nextPreset = {
+    ...(input.preset ?? {}),
+    runtime_domain_profile: input.canonicalDomainProfile,
+  };
+
+  let nextAgentMetadata: Record<string, unknown> | null = input.agentMetadata;
+  if (input.agentId) {
+    nextAgentMetadata = {
+      ...(input.agentMetadata ?? {}),
+      domain_profile: input.canonicalDomainProfile,
+    };
+  }
+
+  const presetDomain = asDomainProfile(input.preset?.runtime_domain_profile);
+  if (presetDomain !== input.canonicalDomainProfile) {
+    await clawtiQuery(
+      `UPDATE clawti.alan_profile
+       SET preset = $2::jsonb,
+           updated_at = now()
+       WHERE workspace_key = $1`,
+      [input.workspaceKey, JSON.stringify(nextPreset)],
+    );
+  }
+
+  const metadataDomain = asDomainProfile(input.agentMetadata?.domain_profile);
+  if (input.agentId && metadataDomain !== input.canonicalDomainProfile) {
+    await clawtiQuery(
+      `UPDATE clawti.vibe_agent
+       SET metadata = $2::jsonb,
+           updated_at = now()
+       WHERE id = $1`,
+      [input.agentId, JSON.stringify(nextAgentMetadata)],
+    );
+  }
+
+  return {
+    preset: nextPreset,
+    agentMetadata: nextAgentMetadata,
+  };
+}
+
+export async function loadClawtiWorkspaceProfile(
+  workspaceKey: string,
+): Promise<PreparedClawtiWorkspaceProfile | null> {
+  const row = await loadClawtiWorkspaceProfileRow(workspaceKey);
+  if (!row) return null;
+
+  const cardData: CardData = row.card_data ?? { ...DEFAULT_CARD_DATA };
+  let preset = normalizeJsonObject(row.preset);
+  let agentMetadata = normalizeJsonObject(row.agent_metadata);
+  const domainProfile = extractExplicitDomainProfile(row.preset)
+    ?? extractExplicitDomainProfile(row.agent_metadata)
+    ?? extractExplicitDomainProfile(row.card_data)
+    ?? 'companion_safe';
+  const ensured = await ensureWorkspaceProfileBootstrap({
+    workspaceKey,
+    agentId: row.agent_id,
+    preset,
+    agentMetadata,
+    canonicalDomainProfile: domainProfile,
+  });
+  preset = ensured.preset;
+  agentMetadata = ensured.agentMetadata;
+  const publicProfilePackageClass = extractExplicitPackageClass(row.preset)
+    ?? extractExplicitPackageClass(row.card_data)
+    ?? extractExplicitPackageClass(agentMetadata);
+  const publicProfileExternalAgentIdentity = extractExplicitExternalAgentIdentity(row.preset)
+    ?? extractExplicitExternalAgentIdentity(row.card_data)
+    ?? extractExplicitExternalAgentIdentity(agentMetadata);
+
+  return {
+    identity: row.identity ?? '',
+    soul: row.soul ?? '',
+    cardData,
+    preset,
+    domainProfile,
+    publicProfilePackageClass,
+    publicProfileExternalAgentIdentity,
+  };
+}
+
+export async function resolveClawtiWorkspaceDomainProfile(
+  workspaceKey: string,
+): Promise<DomainProfile | undefined> {
+  const profile = await loadClawtiWorkspaceProfile(workspaceKey);
+  return profile?.domainProfile;
+}
+
 /**
  * Load character card data from clawti PG and write to workspace file.
  * Pipeline reads card-data.json internally, so we prepare it before each run.
@@ -27,45 +280,39 @@ const DEFAULT_CARD_DATA: CardData = {
 export async function prepareClawtiCardData(
   workspacePath: string,
   workspaceKey: string,
-): Promise<CardData | null> {
-  const row = await clawtiQueryOne<{
-    identity: string | null;
-    soul: string | null;
-    card_data: CardData | null;
-    preset: unknown;
-  }>(
-    `SELECT identity, soul, card_data, preset
-     FROM clawti.alan_profile WHERE workspace_key = $1`,
-    [workspaceKey],
-  );
-
-  if (!row) return null;
-
-  // card_data is already a CardData JSON object; fall back to minimal default if null
-  const cardData: CardData = row.card_data ?? { ...DEFAULT_CARD_DATA };
+): Promise<PreparedClawtiWorkspaceProfile | null> {
+  const profile = await loadClawtiWorkspaceProfile(workspaceKey);
+  if (!profile) return null;
 
   // Write to workspace for Pipeline's loadCardData()
   const internalDir = path.join(workspacePath, 'internal');
   fs.mkdirSync(internalDir, { recursive: true });
   fs.writeFileSync(
     path.join(internalDir, 'card-data.json'),
-    JSON.stringify(cardData, null, 2),
+    JSON.stringify(profile.cardData, null, 2),
     'utf-8',
   );
+  if (profile.preset) {
+    fs.writeFileSync(
+      path.join(internalDir, 'preset.json'),
+      JSON.stringify(profile.preset, null, 2),
+      'utf-8',
+    );
+  }
 
   // Write SOUL.md
   fs.writeFileSync(
     path.join(workspacePath, 'SOUL.md'),
-    row.soul ?? '',
+    profile.soul,
     'utf-8',
   );
 
   // Write IDENTITY.md
   fs.writeFileSync(
     path.join(workspacePath, 'IDENTITY.md'),
-    row.identity ?? '',
+    profile.identity,
     'utf-8',
   );
 
-  return cardData;
+  return profile;
 }

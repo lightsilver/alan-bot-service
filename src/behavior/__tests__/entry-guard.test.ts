@@ -43,6 +43,7 @@ describe('decideBehaviorKernelEntry', () => {
   it('admits user_message in limited mode under canary when all hard guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
       trigger: 'user_message',
       runtime_state_available: true,
       planner_contract_available: true,
@@ -70,6 +71,7 @@ describe('decideBehaviorKernelEntry', () => {
   it('admits supported triggers in full mode when all hard guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'primary',
+      public_life_side_effects_mode: 'inherit',
       trigger: 'user_message',
       runtime_state_available: true,
       planner_contract_available: true,
@@ -97,6 +99,7 @@ describe('decideBehaviorKernelEntry', () => {
   it('keeps proactive_authorized outside the initial limited-entry slice', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
       trigger: 'proactive_authorized',
       runtime_state_available: true,
       planner_contract_available: true,
@@ -116,6 +119,7 @@ describe('decideBehaviorKernelEntry', () => {
   it('rejects supported triggers when hard readiness guarantees fail', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
       trigger: 'user_message',
       runtime_state_available: true,
       planner_contract_available: false,
@@ -130,5 +134,39 @@ describe('decideBehaviorKernelEntry', () => {
       entry_mode: 'reject',
       reject_reasons: ['planner_contract_unavailable'],
     });
+  });
+
+  it('allows canary entry to opt into public-life side effects explicitly', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'on',
+      trigger: 'user_message',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result.entry_mode).toBe('limited');
+    expect(result.capabilities?.public_life_side_effects_allowed).toBe(true);
+  });
+
+  it('allows primary entry to disable public-life side effects explicitly', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'primary',
+      public_life_side_effects_mode: 'off',
+      trigger: 'user_message',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result.entry_mode).toBe('full');
+    expect(result.capabilities?.public_life_side_effects_allowed).toBe(false);
   });
 });

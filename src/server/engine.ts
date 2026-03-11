@@ -24,7 +24,7 @@ import { makeEmotionState } from '../emotion/calculator.js';
 import { mapSocialEvent } from '../social/event-mapper.js';
 import type { SocialEvent } from '../social/types.js';
 import type { CardData } from '../card-import/mapper.js';
-import type { ModelEntry } from './routes/models.js';
+import type { ModelEntry } from './ops-state.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
 import { evaluateTriggers } from '../proactive/triggers.js';
 import type {
@@ -264,6 +264,7 @@ export class AlanEngine {
   private archiveTimer?: ReturnType<typeof setInterval>;
   private proactiveScheduler?: ProactiveScheduler;
   private readonly proactiveSink?: ProactiveMessageSink;
+  private destroyed = false;
   private readonly lifeLoopStatePath: string;
   private readonly proactiveStatePath: string;
   private readonly proactivePolicyPath: string;
@@ -569,6 +570,8 @@ export class AlanEngine {
     const faultState = this.faultStore.get();
     const kernelEntry = decideBehaviorKernelEntry({
       mode: this.config.behavior_kernel_entry_mode ?? 'off',
+      public_life_side_effects_mode:
+        this.config.behavior_public_life_side_effects_mode ?? 'inherit',
       trigger: event.trigger === 'heartbeat' ? 'heartbeat' : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
       runtime_state_available: this.behaviorRuntimeStore !== undefined && goalUserId.trim().length > 0,
       planner_contract_available: typeof runBehaviorKernelLimitedEntry === 'function',
@@ -1064,6 +1067,7 @@ export class AlanEngine {
   }
 
   destroy(): void {
+    this.destroyed = true;
     if (this.archiveTimer) clearInterval(this.archiveTimer);
     this.proactiveScheduler?.destroy();
   }
@@ -1100,24 +1104,30 @@ export class AlanEngine {
     if (!this.config.event_bus_url) return;
 
     const tick = async () => {
+      if (this.destroyed) return;
       let ranPipeline = false;
       try {
         // Heartbeat
         await fetch(`${this.config.event_bus_url}/agents/${this.config.agent_id}/heartbeat`, {
           method: 'POST',
         });
+        if (this.destroyed) return;
         // Poll events
         const res = await fetch(
           `${this.config.event_bus_url}/agents/${this.config.agent_id}/events?limit=10`,
         );
+        if (this.destroyed) return;
         if (res.ok) {
           const events = (await res.json()) as SocialEvent[];
+          if (this.destroyed) return;
           for (const evt of events) {
+            if (this.destroyed) return;
             const mapped = mapSocialEvent(evt);
             if (mapped) {
               ranPipeline = true;
               // run() calls reschedule() internally after each pipeline run
               await this.run(mapped);
+              if (this.destroyed) return;
             }
           }
         }
@@ -1158,6 +1168,7 @@ export class AlanEngine {
           triggerEval.winner.fired
           && triggerEval.winner.suggestedAction === 'message'
         ) {
+          if (this.destroyed) return;
           ranPipeline = true;
           this.proactiveSink?.setTyping?.(true);
           try {
@@ -1181,6 +1192,7 @@ export class AlanEngine {
                 goal_secondary_hint: triggerEval.goal_context.secondary_prompt_hint,
               },
             });
+            if (this.destroyed) return;
 
             if (result.reply) {
               this.pushProactiveMessage(result.reply, {
@@ -1219,9 +1231,12 @@ export class AlanEngine {
               });
             }
           } finally {
-            this.proactiveSink?.setTyping?.(false);
+            if (!this.destroyed) {
+              this.proactiveSink?.setTyping?.(false);
+            }
           }
         } else {
+          if (this.destroyed) return;
           const state = this.readLifeLoopState();
           const lifeEvent = maybeGenerateLifeEvent({
             nowIso,
@@ -1242,7 +1257,7 @@ export class AlanEngine {
       }
 
       // If this tick did not run the pipeline, we still need to schedule the next tick.
-      if (!ranPipeline) {
+      if (!this.destroyed && !ranPipeline) {
         this.proactiveScheduler?.reschedule(
           this.makeNeutralImpulse(),
           this.getSchedulingEmotionSnapshot(new Date().toISOString()),

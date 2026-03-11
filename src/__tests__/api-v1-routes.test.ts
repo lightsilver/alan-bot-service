@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
+
+const clawtiQueryOneMock = vi.fn();
+vi.mock('../storage/pg/clawti-pool.js', () => ({
+  clawtiQueryOne: (...args: unknown[]) => clawtiQueryOneMock(...args),
+}));
+
 import { AlanEngine } from '../server/engine.js';
 import { ProactiveMessageStore } from '../server/routes/proactive.js';
 import { createApiV1TestApp } from '../testkit/app-factory.js';
@@ -98,6 +104,8 @@ describe('api-v1 routes', () => {
   beforeEach(() => {
     tmpDir = createTempWorkspace('alan-api-v1-');
     engine = createTestAlanEngine({ workspacePath: tmpDir });
+    clawtiQueryOneMock.mockReset();
+    clawtiQueryOneMock.mockResolvedValue({ workspace_key: 'ws-1' });
   });
 
   afterEach(() => {
@@ -172,6 +180,468 @@ describe('api-v1 routes', () => {
       expect(body).not.toContain('event: delta');
       expect(done.reply).toBe('');
     }
+  });
+
+  it('routes chat/messages to the clawti PG engine when explicit PG scope is provided', async () => {
+    const alanSubmitSpy = vi.spyOn(engine.inbox, 'submit');
+    const clawtiRun = vi.fn().mockResolvedValue({
+      trace_id: 'trace-pg',
+      decision: 'reply',
+      reply: 'pg hello',
+      actions: [],
+      metrics: { token_usage: { s2_out: 2 } },
+      impulse: { value: 0.7 },
+      emotion: { current: { joy: 0.5 } },
+      merged_messages: 1,
+      segments: [{ content: 'pg hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: { run: clawtiRun } as any,
+    });
+
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'hello pg',
+        product: 'soulvai2',
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+      }),
+    });
+
+    const payload = await res.json() as Envelope<{ reply: string; trace_id: string }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.reply).toBe('pg hello');
+    expect(payload.data.trace_id).toBe('trace-pg');
+    expect(clawtiRun).toHaveBeenCalledTimes(1);
+    expect(clawtiRun.mock.calls[0]?.[2]).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
+    expect(alanSubmitSpy).not.toHaveBeenCalled();
+  });
+
+  it('routes public-profile and plaza reads to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetPublicProfile = vi.fn().mockResolvedValue({
+      character_id: 'char-a',
+      display_name: 'PG Character',
+      summary: 'pg summary',
+      public_capabilities: {
+        domain_profile: 'creator_adult',
+        public_life_enabled: true,
+        delegated_public_shadow_ready: true,
+      },
+      public_presence: {
+        status: 'public_ready',
+        handle: 'pg.handle',
+      },
+      public_presence_summary: {
+        status: 'recent_activity',
+        latest_plaza_id: 'plaza-pg',
+        latest_outcome_level: 'social_echo_return',
+        recent_public_activity: {
+          activity_count: 1,
+          latest_plaza_id: 'plaza-pg',
+          latest_outcome_level: 'social_echo_return',
+        },
+      },
+    });
+    const clawtiGetPlazaReadModel = vi.fn().mockResolvedValue({
+      plazas: [{ plaza_id: 'plaza-pg' }],
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getPublicProfile: clawtiGetPublicProfile,
+        getPlazaReadModel: clawtiGetPlazaReadModel,
+      } as any,
+    });
+
+    const profileRes = await app.request(
+      'http://local/api/v1/public-profile?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+    );
+    const plazaRes = await app.request(
+      'http://local/api/v1/plaza/read?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+    );
+
+    const profilePayload = await profileRes.json() as Envelope<{ display_name: string }>;
+    const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;
+
+    expect(profileRes.status).toBe(200);
+    expect(profilePayload.ok).toBe(true);
+    expect(profilePayload.data.display_name).toBe('PG Character');
+    expect(plazaRes.status).toBe(200);
+    expect(plazaPayload.ok).toBe(true);
+    expect(plazaPayload.data.plazas[0]?.plaza_id).toBe('plaza-pg');
+    expect(clawtiGetPublicProfile).toHaveBeenCalledTimes(1);
+    expect(clawtiGetPlazaReadModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes chat sessions and history to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiListChatSessions = vi.fn().mockResolvedValue([
+      {
+        session_id: 'conversation-1',
+        last_message: '2026-03-09T10:00:00.000Z',
+        message_count: 3,
+      },
+    ]);
+    const clawtiGetChatHistory = vi.fn().mockResolvedValue([
+      {
+        id: 0,
+        session_id: 'conversation-1',
+        role: 'user',
+        content: 'hello pg history',
+        timestamp: '2026-03-09T09:59:00.000Z',
+      },
+      {
+        id: 1,
+        session_id: 'conversation-1',
+        role: 'assistant',
+        content: 'hello back',
+        timestamp: '2026-03-09T10:00:00.000Z',
+      },
+    ]);
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        listChatSessions: clawtiListChatSessions,
+        getChatHistory: clawtiGetChatHistory,
+      } as any,
+    });
+
+    const sessionsRes = await app.request(
+      'http://local/api/v1/chat/sessions?workspace_key=ws-1&character_id=char-a&user_id=user-a&limit=5',
+    );
+    const historyRes = await app.request(
+      'http://local/api/v1/chat/history?workspace_key=ws-1&character_id=char-a&user_id=user-a&session_id=conversation-1&limit=10',
+    );
+
+    const sessionsPayload = await sessionsRes.json() as Envelope<{
+      sessions: Array<{ session_id: string; last_message: string; message_count: number }>;
+      count: number;
+    }>;
+    const historyPayload = await historyRes.json() as Envelope<{
+      messages: Array<{ session_id: string; role: string; content: string }>;
+      count: number;
+    }>;
+
+    expect(sessionsRes.status).toBe(200);
+    expect(sessionsPayload.ok).toBe(true);
+    expect(sessionsPayload.data.count).toBe(1);
+    expect(sessionsPayload.data.sessions[0]?.session_id).toBe('conversation-1');
+
+    expect(historyRes.status).toBe(200);
+    expect(historyPayload.ok).toBe(true);
+    expect(historyPayload.data.count).toBe(2);
+    expect(historyPayload.data.messages[0]?.content).toBe('hello pg history');
+    expect(historyPayload.data.messages[1]?.content).toBe('hello back');
+
+    expect(clawtiListChatSessions).toHaveBeenCalledTimes(1);
+    expect(clawtiListChatSessions).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      limit: 5,
+    });
+    expect(clawtiGetChatHistory).toHaveBeenCalledTimes(1);
+    expect(clawtiGetChatHistory).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      session_id: 'conversation-1',
+      limit: 10,
+    });
+  });
+
+  it('routes metrics and traces to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiListMetrics = vi.fn().mockResolvedValue([
+      {
+        timestamp: '2026-03-09T12:00:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 321,
+      },
+    ]);
+    const clawtiListTraces = vi.fn().mockResolvedValue([
+      {
+        trace_id: 'trace-pg',
+        timestamp: '2026-03-09T12:00:00.000Z',
+        event: { content: 'hello trace' },
+      },
+    ]);
+    const clawtiGetTraceById = vi.fn().mockResolvedValue({
+      trace_id: 'trace-pg',
+      timestamp: '2026-03-09T12:00:00.000Z',
+      event: { content: 'hello trace' },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        listMetrics: clawtiListMetrics,
+        listTraces: clawtiListTraces,
+        getTraceById: clawtiGetTraceById,
+      } as any,
+    });
+
+    const metricsRes = await app.request(
+      'http://local/api/v1/metrics?workspace_key=ws-1&character_id=char-a&user_id=user-a&last=5',
+    );
+    const tracesRes = await app.request(
+      'http://local/api/v1/debug/traces?workspace_key=ws-1&character_id=char-a&user_id=user-a&last=5',
+    );
+    const traceRes = await app.request(
+      'http://local/api/v1/debug/traces/trace-pg?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+    );
+
+    const metricsPayload = await metricsRes.json() as Envelope<{
+      metrics: Array<{ duration_ms: number }>;
+      count: number;
+    }>;
+    const tracesPayload = await tracesRes.json() as Envelope<{
+      traces: Array<{ trace_id: string }>;
+      count: number;
+    }>;
+    const tracePayload = await traceRes.json() as Envelope<{
+      trace_id: string;
+      event: { content: string };
+    }>;
+
+    expect(metricsRes.status).toBe(200);
+    expect(metricsPayload.ok).toBe(true);
+    expect(metricsPayload.data.count).toBe(1);
+    expect(metricsPayload.data.metrics[0]?.duration_ms).toBe(321);
+
+    expect(tracesRes.status).toBe(200);
+    expect(tracesPayload.ok).toBe(true);
+    expect(tracesPayload.data.count).toBe(1);
+    expect(tracesPayload.data.traces[0]?.trace_id).toBe('trace-pg');
+
+    expect(traceRes.status).toBe(200);
+    expect(tracePayload.ok).toBe(true);
+    expect(tracePayload.data.trace_id).toBe('trace-pg');
+    expect(tracePayload.data.event.content).toBe('hello trace');
+
+    expect(clawtiListMetrics).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      limit: 5,
+    });
+    expect(clawtiListTraces).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      limit: 5,
+    });
+    expect(clawtiGetTraceById).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      trace_id: 'trace-pg',
+    });
+  });
+
+  it('routes debug simulate to the clawti PG engine when PG scope is provided', async () => {
+    const alanRunSpy = vi.spyOn(engine, 'run');
+    const clawtiRun = vi.fn().mockResolvedValue({
+      trace_id: 'trace-pg-sim',
+      decision: 'reply',
+      reply: 'pg debug hello',
+      actions: [{ type: 'reply', content: 'pg debug hello' }],
+      impulse: { value: 0.7 },
+      emotion: { current: { joy: 0.5 } },
+      goal_runtime: null,
+      metrics: { duration_ms: 123 },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: { run: clawtiRun } as any,
+    });
+
+    const res = await app.request('http://local/api/v1/debug/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product: 'soulvai2',
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        content: 'hello pg simulate',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      status: 'ok';
+      trace_id: string;
+      reply: string | null;
+      action_types: string[];
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('ok');
+    expect(payload.data.trace_id).toBe('trace-pg-sim');
+    expect(payload.data.reply).toBe('pg debug hello');
+    expect(payload.data.action_types).toEqual(['reply']);
+    expect(clawtiRun).toHaveBeenCalledTimes(1);
+    expect(clawtiRun.mock.calls[0]?.[2]).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
+    expect(alanRunSpy).not.toHaveBeenCalled();
+  });
+
+  it('routes state snapshot to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetDebugStateSnapshot = vi.fn().mockResolvedValue({
+      emotion: { current: { joy: 0.5 } },
+      impulse: 'impulse text',
+      wi_total: 7,
+      card: { character_name: 'PG Character' },
+      preset: null,
+      session: {
+        session_id: 'conversation-1',
+        last_message: '2026-03-09T10:00:00.000Z',
+        message_count: 3,
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getDebugStateSnapshot: clawtiGetDebugStateSnapshot,
+      } as any,
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/state?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+    );
+    const payload = await res.json() as Envelope<{
+      wi: { total: number };
+      card: { character_name: string };
+      session: { session_id: string };
+      agent_id: string;
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.wi.total).toBe(7);
+    expect(payload.data.card.character_name).toBe('PG Character');
+    expect(payload.data.session.session_id).toBe('conversation-1');
+    expect(payload.data.agent_id).toBe('ws-1');
+    expect(clawtiGetDebugStateSnapshot).toHaveBeenCalledTimes(1);
+    expect(clawtiGetDebugStateSnapshot).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+  });
+
+  it('routes chat/messages/stream to the clawti PG engine when explicit PG scope is provided', async () => {
+    const alanSubmitSpy = vi.spyOn(engine.inbox, 'submit');
+    const clawtiRun = vi.fn().mockResolvedValue({
+      trace_id: 'trace-pg-stream',
+      decision: 'reply',
+      reply: 'pg stream hello',
+      actions: [],
+      metrics: { token_usage: { s2_out: 3 } },
+      impulse: { value: 0.7 },
+      emotion: { current: { joy: 0.5 } },
+      merged_messages: 1,
+      segments: [{ content: 'pg stream hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: { run: clawtiRun } as any,
+    });
+
+    const res = await app.request('http://local/api/v1/chat/messages/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'hello pg stream',
+        product: 'soulvai2',
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain('event: start');
+    expect(text).toContain('event: done');
+    expect(text).toContain('"trace_id":"trace-pg-stream"');
+    expect(text).toContain('"reply":"pg stream hello"');
+    expect(clawtiRun).toHaveBeenCalledTimes(1);
+    expect(clawtiRun.mock.calls[0]?.[2]).toEqual({
+      userId: 'user-a',
+      characterId: 'char-a',
+      domainProfile: 'companion_safe',
+    });
+    expect(alanSubmitSpy).not.toHaveBeenCalled();
+  });
+
+  it('routes debug behavior public-life simulate to the clawti PG engine when explicit PG scope is provided', async () => {
+    const clawtiBridge = vi.fn().mockResolvedValue({
+      public_life: {
+        created_offer: true,
+        created_dispatch: true,
+        created_retelling_hook: true,
+      },
+      retelling: {
+        consumed_pending_hook: false,
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: { runBehaviorPublicLifeBridge: clawtiBridge } as any,
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/debug/behavior/public-life/simulate',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspace_key: 'ws-1',
+          character_id: 'char-a',
+          user_id: 'user-a',
+          session_id: 'session-1',
+          domain_profile: 'creator_adult',
+          content: '我们去哪里转转？',
+          timestamp: '2026-03-08T12:00:00.000Z',
+          s1_output: {
+            event_interpretation: {
+              timing_read: 'steady',
+              interaction_read: 'open',
+              primary_meaning: 'gentle reconnection',
+              significance: 72,
+            },
+            signals: {
+              warmth: 76,
+              engagement: 68,
+              repair: 12,
+              boundary: 10,
+            },
+            affect_delta_hint: {
+              valence: 8,
+              arousal: 4,
+              tags: { curious: 12 },
+            },
+            relationship_delta_hint: {
+              trust: 4,
+              safety: 3,
+              rupture_load: -2,
+              interaction_momentum: 8,
+              initiative_habit: 1,
+            },
+            behavior_hint: {
+              stance: 'soft_approach',
+              urgency: 24,
+              reply_pressure: 'low',
+              delivery_bias: 'short_split',
+              await_reply_from_user: true,
+            },
+          },
+        }),
+      },
+    );
+
+    const payload = await res.json() as Envelope<{
+      public_life: { created_offer: boolean };
+    }>;
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.public_life.created_offer).toBe(true);
+    expect(clawtiBridge).toHaveBeenCalledTimes(1);
   });
 
 
@@ -835,6 +1305,329 @@ describe('api-v1 routes', () => {
     expect(payload.data.goal_context.user_id).toBe('user-get-1');
   });
 
+  it('routes proactive message and status APIs to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiListProactiveMessages = vi.fn().mockResolvedValue([
+      {
+        id: 'pg-msg-1',
+        characterId: 'char-a',
+        content: 'PG proactive',
+        createdAt: '2026-03-09T10:00:00.000Z',
+        isRead: false,
+        isMuted: false,
+      },
+    ]);
+    const clawtiGetProactiveStatus = vi.fn().mockResolvedValue({
+      isTyping: true,
+      lastMessageTime: '2026-03-09T10:00:00.000Z',
+      unreadCount: 1,
+    });
+    const clawtiMarkProactiveMessageRead = vi.fn().mockResolvedValue(true);
+    const clawtiMuteProactiveMessage = vi.fn().mockResolvedValue(true);
+    const clawtiEnqueueProactiveMessage = vi.fn().mockResolvedValue({
+      id: 'pg-msg-2',
+      characterId: 'char-a',
+      content: 'PG queued proactive',
+      createdAt: '2026-03-09T10:05:00.000Z',
+      isRead: false,
+      isMuted: false,
+      goalContext: {
+        userId: 'user-a',
+        source: 'mission',
+        primaryGoalId: 'user_delight',
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        listProactiveMessages: clawtiListProactiveMessages,
+        getProactiveStatus: clawtiGetProactiveStatus,
+        markProactiveMessageRead: clawtiMarkProactiveMessageRead,
+        muteProactiveMessage: clawtiMuteProactiveMessage,
+        enqueueProactiveMessage: clawtiEnqueueProactiveMessage,
+      } as any,
+    });
+
+    const listRes = await app.request(
+      'http://local/api/v1/proactive/messages?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2&unread=true&limit=5',
+    );
+    const statusRes = await app.request(
+      'http://local/api/v1/proactive/status?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const createRes = await app.request('http://local/api/v1/proactive/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        content: 'PG queued proactive',
+        goalContext: {
+          userId: 'user-a',
+          source: 'mission',
+          primaryGoalId: 'user_delight',
+        },
+      }),
+    });
+    const readRes = await app.request('http://local/api/v1/proactive/messages/pg-msg-1/read', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const muteRes = await app.request('http://local/api/v1/proactive/messages/pg-msg-1/mute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+
+    const listPayload = await listRes.json() as Envelope<{
+      messages: Array<{ id: string }>;
+      total: number;
+    }>;
+    const statusPayload = await statusRes.json() as Envelope<{
+      isTyping: boolean;
+      unreadCount: number;
+    }>;
+    const createPayload = await createRes.json() as Envelope<{
+      id: string;
+      goalContext?: { userId?: string };
+    }>;
+    const readPayload = await readRes.json() as Envelope<Record<string, never>>;
+    const mutePayload = await muteRes.json() as Envelope<Record<string, never>>;
+
+    expect(listRes.status).toBe(200);
+    expect(listPayload.ok).toBe(true);
+    expect(listPayload.data.messages[0]?.id).toBe('pg-msg-1');
+    expect(listPayload.data.total).toBe(1);
+    expect(clawtiListProactiveMessages).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      unread_only: true,
+      limit: 5,
+    });
+
+    expect(statusRes.status).toBe(200);
+    expect(statusPayload.ok).toBe(true);
+    expect(statusPayload.data.isTyping).toBe(true);
+    expect(statusPayload.data.unreadCount).toBe(1);
+    expect(clawtiGetProactiveStatus).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+    });
+
+    expect(createRes.status).toBe(201);
+    expect(createPayload.ok).toBe(true);
+    expect(createPayload.data.id).toBe('pg-msg-2');
+    expect(createPayload.data.goalContext?.userId).toBe('user-a');
+    expect(clawtiEnqueueProactiveMessage).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      message: expect.objectContaining({
+        characterId: 'char-a',
+        content: 'PG queued proactive',
+      }),
+    });
+
+    expect(readRes.status).toBe(200);
+    expect(readPayload.ok).toBe(true);
+    expect(clawtiMarkProactiveMessageRead).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      id: 'pg-msg-1',
+    });
+
+    expect(muteRes.status).toBe(200);
+    expect(mutePayload.ok).toBe(true);
+    expect(clawtiMuteProactiveMessage).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      id: 'pg-msg-1',
+    });
+  });
+
+  it('routes proactive policy and evaluation APIs to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetProactivePolicyInfo = vi.fn().mockResolvedValue({
+      path: 'pg://clawti.alan_proactive_policy/ws-1',
+      file_exists: true,
+      policy: {
+        template_id: 'companion_default',
+        cooldown_hours_by_type: { emotion: 4, idle: 8, night_checkin: 12, commitment_due: 2 },
+        quiet_hours: {
+          enabled: true,
+          start_hour: 23,
+          end_hour: 7,
+          urgent_confidence: 0.92,
+          allow_types: ['commitment_due'],
+        },
+      },
+    });
+    const clawtiUpdateProactivePolicy = vi.fn().mockResolvedValue({
+      template_id: 'companion_default',
+      cooldown_hours_by_type: { emotion: 3, idle: 8, night_checkin: 12, commitment_due: 2 },
+      quiet_hours: {
+        enabled: false,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+    });
+    const clawtiResetProactivePolicy = vi.fn().mockResolvedValue({
+      template_id: 'companion_default',
+      cooldown_hours_by_type: { emotion: 4, idle: 8, night_checkin: 12, commitment_due: 2 },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+    });
+    const clawtiApplyTemplate = vi.fn().mockResolvedValue({
+      template_id: 'quiet_mode',
+      cooldown_hours_by_type: { emotion: 6, idle: 12, night_checkin: 18, commitment_due: 4 },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 22,
+        end_hour: 8,
+        urgent_confidence: 0.97,
+        allow_types: ['commitment_due'],
+      },
+    });
+    const clawtiGetProactivePolicyAudit = vi.fn().mockResolvedValue([
+      { template_id: 'quiet_mode', actor: 'ops', reason: 'qa-check' },
+    ]);
+    const clawtiEvaluateProactiveNow = vi.fn().mockResolvedValue({
+      winner: { type: 'emotion', confidence: 0.82 },
+      candidates: [{ type: 'emotion', confidence: 0.82 }],
+      suppression_summary: { total_suppressed: 0 },
+      goal_context: { user_id: 'user-a' },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getProactivePolicyInfo: clawtiGetProactivePolicyInfo,
+        listProactivePolicyTemplates: () => [{ id: 'quiet_mode' }],
+        updateProactivePolicy: clawtiUpdateProactivePolicy,
+        resetProactivePolicy: clawtiResetProactivePolicy,
+        applyProactivePolicyTemplate: clawtiApplyTemplate,
+        getProactivePolicyAudit: clawtiGetProactivePolicyAudit,
+        evaluateProactiveNow: clawtiEvaluateProactiveNow,
+      } as any,
+    });
+
+    const getRes = await app.request(
+      'http://local/api/v1/proactive/policy?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const setRes = await app.request('http://local/api/v1/proactive/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        quiet_hours: { enabled: false },
+        actor: 'ops',
+        reason: 'qa-check',
+      }),
+    });
+    const resetRes = await app.request('http://local/api/v1/proactive/policy/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const templatesRes = await app.request(
+      'http://local/api/v1/proactive/policy/templates?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const applyRes = await app.request('http://local/api/v1/proactive/policy/templates/quiet_mode/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        actor: 'ops',
+        reason: 'qa-check',
+      }),
+    });
+    const auditRes = await app.request(
+      'http://local/api/v1/proactive/policy/audit?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2&limit=5',
+    );
+    const evalRes = await app.request('http://local/api/v1/proactive/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+
+    expect(getRes.status).toBe(200);
+    expect((await getRes.json() as Envelope<{ policy: { quiet_hours: { enabled: boolean } } }>).data.policy.quiet_hours.enabled).toBe(true);
+    expect(clawtiGetProactivePolicyInfo).toHaveBeenCalledWith({ workspace_key: 'ws-1' });
+
+    expect(setRes.status).toBe(200);
+    expect((await setRes.json() as Envelope<{ policy: { quiet_hours: { enabled: boolean } } }>).data.policy.quiet_hours.enabled).toBe(false);
+    expect(clawtiUpdateProactivePolicy).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      patch: { cooldown_hours_by_type: undefined, quiet_hours: { enabled: false } },
+      actor: 'ops',
+      reason: 'qa-check',
+    });
+
+    expect(resetRes.status).toBe(200);
+    expect((await resetRes.json() as Envelope<{ policy: { quiet_hours: { enabled: boolean } } }>).data.policy.quiet_hours.enabled).toBe(true);
+    expect(clawtiResetProactivePolicy).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      actor: undefined,
+      reason: undefined,
+    });
+
+    expect(templatesRes.status).toBe(200);
+    expect((await templatesRes.json() as Envelope<{ templates: Array<{ id: string }> }>).data.templates[0]?.id).toBe('quiet_mode');
+
+    expect(applyRes.status).toBe(200);
+    expect((await applyRes.json() as Envelope<{ template_id: string }>).data.template_id).toBe('quiet_mode');
+    expect(clawtiApplyTemplate).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      template_id: 'quiet_mode',
+      actor: 'ops',
+      reason: 'qa-check',
+    });
+
+    expect(auditRes.status).toBe(200);
+    expect((await auditRes.json() as Envelope<{ entries: Array<{ actor: string }> }>).data.entries[0]?.actor).toBe('ops');
+    expect(clawtiGetProactivePolicyAudit).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      limit: 5,
+    });
+
+    expect(evalRes.status).toBe(200);
+    expect((await evalRes.json() as Envelope<{ goal_context: { user_id: string } }>).data.goal_context.user_id).toBe('user-a');
+    expect(clawtiEvaluateProactiveNow).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      request: expect.objectContaining({
+        local_hour: 2,
+        hours_since_last_interaction: 4,
+      }),
+    });
+  });
+
   it('reloads memory extraction profile via api-v1 admin route', async () => {
     const app = createApiV1TestApp(engine);
     const profilePath = path.join(tmpDir, 'internal', 'memory-extraction.json');
@@ -982,6 +1775,169 @@ describe('api-v1 routes', () => {
     expect(payload.ok).toBe(true);
     expect(payload.data.reset).toBe(false);
     expect(payload.data.persist_stats).toBeNull();
+  });
+
+  it('routes memory snapshot and persist stats to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetStructuredMemorySnapshot = vi.fn().mockResolvedValue({
+      facts: [{ key: 'user.name', value: '小林' }],
+      episodes: [{ summary: '今天很开心。' }],
+      affective: [{ emotion: 'joy', summary: '开心' }],
+      commitments: [{ id: 1, content: '喝水', status: 'open' }],
+    });
+    const clawtiGetStructuredMemoryPersistStats = vi.fn().mockResolvedValue({
+      flushAttempts: 3,
+      flushSuccesses: 3,
+      flushRuns: 3,
+      noOpSkips: 0,
+      flushErrors: 0,
+      lastErrorAt: null,
+      lastErrorMessage: null,
+      factsUpserts: 1,
+      factsDeletes: 0,
+      episodesUpserts: 1,
+      episodesDeletes: 0,
+      affectiveUpserts: 1,
+      affectiveDeletes: 0,
+      commitmentsUpserts: 1,
+      commitmentsDeletes: 0,
+    });
+    const clawtiResetStructuredMemoryPersistStats = vi.fn().mockResolvedValue({
+      flushAttempts: 0,
+      flushSuccesses: 0,
+      flushRuns: 0,
+      noOpSkips: 0,
+      flushErrors: 0,
+      lastErrorAt: null,
+      lastErrorMessage: null,
+      factsUpserts: 0,
+      factsDeletes: 0,
+      episodesUpserts: 0,
+      episodesDeletes: 0,
+      affectiveUpserts: 0,
+      affectiveDeletes: 0,
+      commitmentsUpserts: 0,
+      commitmentsDeletes: 0,
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getStructuredMemorySnapshot: clawtiGetStructuredMemorySnapshot,
+        getStructuredMemoryPersistStats: clawtiGetStructuredMemoryPersistStats,
+        resetStructuredMemoryPersistStats: clawtiResetStructuredMemoryPersistStats,
+      } as any,
+    });
+
+    const snapshotRes = await app.request(
+      'http://local/api/v1/memory/snapshot?workspace_key=ws-1&character_id=char-a&user_id=user-a&include_persist_stats=1&fact_limit=5',
+    );
+    const persistRes = await app.request(
+      'http://local/api/v1/memory/persist-stats?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+    );
+    const resetRes = await app.request('http://local/api/v1/memory/persist-stats/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+      }),
+    });
+
+    const snapshotPayload = await snapshotRes.json() as Envelope<{
+      facts: Array<{ key: string; value: string }>;
+      persist_stats: { flushAttempts: number };
+    }>;
+    const persistPayload = await persistRes.json() as Envelope<{
+      persist_stats: { flushAttempts: number };
+    }>;
+    const resetPayload = await resetRes.json() as Envelope<{
+      reset: boolean;
+      persist_stats: { flushAttempts: number };
+    }>;
+
+    expect(snapshotRes.status).toBe(200);
+    expect(snapshotPayload.ok).toBe(true);
+    expect(snapshotPayload.data.facts[0]?.key).toBe('user.name');
+    expect(snapshotPayload.data.persist_stats.flushAttempts).toBe(3);
+
+    expect(persistRes.status).toBe(200);
+    expect(persistPayload.ok).toBe(true);
+    expect(persistPayload.data.persist_stats.flushAttempts).toBe(3);
+
+    expect(resetRes.status).toBe(200);
+    expect(resetPayload.ok).toBe(true);
+    expect(resetPayload.data.reset).toBe(true);
+    expect(resetPayload.data.persist_stats.flushAttempts).toBe(0);
+
+    expect(clawtiGetStructuredMemorySnapshot).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      fact_limit: 5,
+      episode_limit: 4,
+      affective_limit: 3,
+      commitment_limit: 3,
+      include_expired_facts: false,
+      mark_episode_recalled: false,
+      now_iso: undefined,
+    });
+  });
+
+  it('routes commitments list and status updates to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiListCommitments = vi.fn().mockResolvedValue([
+      { id: 1, content: '喝水', status: 'open' },
+    ]);
+    const clawtiSetCommitmentStatus = vi.fn().mockResolvedValue({
+      id: 1,
+      content: '喝水',
+      status: 'done',
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        listCommitments: clawtiListCommitments,
+        setCommitmentStatus: clawtiSetCommitmentStatus,
+      } as any,
+    });
+
+    const listRes = await app.request(
+      'http://local/api/v1/memory/commitments?workspace_key=ws-1&character_id=char-a&user_id=user-a&status=open&limit=5',
+    );
+    const updateRes = await app.request('http://local/api/v1/memory/commitments/1/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        status: 'done',
+      }),
+    });
+
+    const listPayload = await listRes.json() as Envelope<{
+      commitments: Array<{ id: number; status: string }>;
+      total: number;
+    }>;
+    const updatePayload = await updateRes.json() as Envelope<{
+      commitment: { id: number; status: string };
+    }>;
+
+    expect(listRes.status).toBe(200);
+    expect(listPayload.ok).toBe(true);
+    expect(listPayload.data.total).toBe(1);
+    expect(listPayload.data.commitments[0]?.status).toBe('open');
+
+    expect(updateRes.status).toBe(200);
+    expect(updatePayload.ok).toBe(true);
+    expect(updatePayload.data.commitment.status).toBe('done');
+
+    expect(clawtiListCommitments).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      status: 'open',
+      limit: 5,
+    });
+    expect(clawtiSetCommitmentStatus).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      id: 1,
+      status: 'done',
+      completed_at: undefined,
+    });
   });
 
   it('sets and clears per-user mission goals via api-v1', async () => {
@@ -1400,6 +2356,230 @@ describe('api-v1 routes', () => {
     ).toContain('feel understood');
   });
 
+  it('routes goal APIs to the clawti PG engine when PG scope is provided', async () => {
+    const goalState = {
+      active: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      mission: {
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      progress: {},
+      audit_log: [],
+      last_audit: { reason: 'mission_set' },
+    };
+    const clawtiGetGoalState = vi.fn().mockResolvedValue(goalState);
+    const clawtiGetGoalAudit = vi.fn().mockResolvedValue([
+      { reason: 'mission_set', user_id: 'user-a' },
+    ]);
+    const clawtiSetMissionGoals = vi.fn().mockResolvedValue(goalState);
+    const clawtiClearMissionGoals = vi.fn().mockResolvedValue({
+      ...goalState,
+      active: { source: 'baseline', primary_goal_id: 'school_crush' },
+      mission: undefined,
+      last_audit: { reason: 'mission_cleared' },
+    });
+    const clawtiSwapMissionGoals = vi.fn().mockResolvedValue({
+      swapped: true,
+      state: {
+        ...goalState,
+        active: {
+          source: 'mission',
+          primary_goal_id: 'upsell_gift',
+          secondary_goal_id: 'pet_bonding',
+        },
+      },
+      transition: { reason: 'mission_swapped' },
+    });
+    const clawtiGetGoalConfig = vi.fn().mockResolvedValue({
+      path: 'pg://clawti.alan_goal_config/ws-1',
+      file_exists: true,
+      config: {
+        baseline: { primary_goal_id: 'school_crush' },
+        goals: {
+          school_crush: { id: 'school_crush', enabled: true },
+        },
+      },
+    });
+    const clawtiSaveGoalConfig = vi.fn().mockResolvedValue({
+      path: 'pg://clawti.alan_goal_config/ws-1',
+      file_exists: true,
+      config: {
+        baseline: { primary_goal_id: 'user_delight' },
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+      warnings: ['normalized'],
+    });
+    const clawtiValidateGoalConfig = vi.fn().mockResolvedValue({
+      config: {
+        purchase_window_days: 7,
+        baseline: { primary_goal_id: 'user_delight' },
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+      warnings: ['normalized'],
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getGoalState: clawtiGetGoalState,
+        getGoalAudit: clawtiGetGoalAudit,
+        setMissionGoals: clawtiSetMissionGoals,
+        clearMissionGoals: clawtiClearMissionGoals,
+        swapMissionGoals: clawtiSwapMissionGoals,
+        getGoalConfig: clawtiGetGoalConfig,
+        saveGoalConfig: clawtiSaveGoalConfig,
+        validateGoalConfig: clawtiValidateGoalConfig,
+      } as any,
+    });
+
+    const stateRes = await app.request(
+      'http://local/api/v1/goals/state?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const auditRes = await app.request(
+      'http://local/api/v1/goals/audit?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2&reason=mission_set&limit=5',
+    );
+    const setRes = await app.request('http://local/api/v1/goals/mission', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      }),
+    });
+    const swapRes = await app.request('http://local/api/v1/goals/mission/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const clearRes = await app.request('http://local/api/v1/goals/mission/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+      }),
+    });
+    const getConfigRes = await app.request(
+      'http://local/api/v1/goals/config?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const setConfigRes = await app.request('http://local/api/v1/goals/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        config: {
+          baseline: { primary_goal_id: 'user_delight' },
+          goals: {
+            user_delight: { id: 'user_delight', enabled: true },
+          },
+        },
+      }),
+    });
+    const validateConfigRes = await app.request('http://local/api/v1/goals/config/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        config: {
+          goals: {
+            user_delight: { id: 'user_delight', enabled: true },
+          },
+        },
+      }),
+    });
+
+    expect(stateRes.status).toBe(200);
+    expect((await stateRes.json() as Envelope<{ active: { primary_goal_id: string } }>).data.active.primary_goal_id).toBe('pet_bonding');
+    expect(clawtiGetGoalState).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(auditRes.status).toBe(200);
+    expect((await auditRes.json() as Envelope<{ count: number }>).data.count).toBe(1);
+    expect(clawtiGetGoalAudit).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      query: { limit: 5, reason: 'mission_set' },
+    });
+
+    expect(setRes.status).toBe(200);
+    expect((await setRes.json() as Envelope<{ active: { source: string } }>).data.active.source).toBe('mission');
+    expect(clawtiSetMissionGoals).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      mission: {
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+    });
+
+    expect(swapRes.status).toBe(200);
+    expect((await swapRes.json() as Envelope<{ swapped: boolean }>).data.swapped).toBe(true);
+    expect(clawtiSwapMissionGoals).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(clearRes.status).toBe(200);
+    expect((await clearRes.json() as Envelope<{ active: { source: string } }>).data.active.source).toBe('baseline');
+    expect(clawtiClearMissionGoals).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(getConfigRes.status).toBe(200);
+    expect((await getConfigRes.json() as Envelope<{ file_exists: boolean }>).data.file_exists).toBe(true);
+    expect(clawtiGetGoalConfig).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+    });
+
+    expect(setConfigRes.status).toBe(200);
+    expect((await setConfigRes.json() as Envelope<{ warnings: string[] }>).data.warnings[0]).toBe('normalized');
+    expect(clawtiSaveGoalConfig).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      raw: {
+        baseline: { primary_goal_id: 'user_delight' },
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+    });
+
+    expect(validateConfigRes.status).toBe(200);
+    expect((await validateConfigRes.json() as Envelope<{ warnings: string[] }>).data.warnings[0]).toBe('normalized');
+    expect(clawtiValidateGoalConfig).toHaveBeenCalledWith({
+      raw: {
+        goals: {
+          user_delight: { id: 'user_delight', enabled: true },
+        },
+      },
+    });
+  });
+
   it('toggles worldbook and preset enabled state via api-v1 routes', async () => {
     const app = createApiV1TestApp(engine);
     const worldbookId = await uploadWorldbook(app, `wb-${Date.now()}`);
@@ -1652,6 +2832,180 @@ describe('api-v1 routes', () => {
     expect(applyPayload.data.faults.force_reply_text).toContain('FaultPreset');
   });
 
+  it('routes testing reply-mode to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetReplyTestMode = vi.fn().mockResolvedValue({
+      status: 'ok',
+      mode: 'force_reply',
+      canned_text: null,
+      faults: {
+        enabled: true,
+        force_decision: 'reply',
+        force_reply_text: null,
+      },
+    });
+    const clawtiSetReplyTestMode = vi.fn().mockResolvedValue({
+      status: 'ok',
+      mode: 'force_canned',
+      canned_text: 'pg canned reply',
+      faults: {
+        enabled: true,
+        force_decision: 'reply',
+        force_reply_text: 'pg canned reply',
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getReplyTestMode: clawtiGetReplyTestMode,
+        setReplyTestMode: clawtiSetReplyTestMode,
+      } as any,
+    });
+
+    const getRes = await app.request(
+      'http://local/api/v1/testing/reply-mode?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const getPayload = await getRes.json() as Envelope<{
+      mode: string;
+      canned_text: string | null;
+      faults: { enabled: boolean; force_decision: string | null };
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.mode).toBe('force_reply');
+    expect(clawtiGetReplyTestMode).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+    });
+
+    const setRes = await app.request('http://local/api/v1/testing/reply-mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        mode: 'force_canned',
+        canned_text: 'pg canned reply',
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      mode: string;
+      canned_text: string | null;
+      faults: { enabled: boolean; force_reply_text: string | null };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.mode).toBe('force_canned');
+    expect(setPayload.data.canned_text).toBe('pg canned reply');
+    expect(clawtiSetReplyTestMode).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      mode: 'force_canned',
+      canned_text: 'pg canned reply',
+    });
+  });
+
+  it('routes fault injection management to the clawti PG engine when PG scope is provided', async () => {
+    const clawtiGetFaultInjectionState = vi.fn().mockResolvedValue({
+      enabled: false,
+      force_s1_degraded: false,
+      force_s2_degraded: false,
+      disable_wi: false,
+      extra_latency_ms: 0,
+      force_decision: null,
+      force_reply_text: null,
+    });
+    const clawtiSetFaultInjectionState = vi.fn().mockResolvedValue({
+      enabled: true,
+      force_s1_degraded: true,
+      force_s2_degraded: false,
+      disable_wi: false,
+      extra_latency_ms: 2000,
+      force_decision: null,
+      force_reply_text: null,
+    });
+    const clawtiApplyFaultPreset = vi.fn().mockResolvedValue({
+      enabled: true,
+      force_s1_degraded: false,
+      force_s2_degraded: false,
+      disable_wi: false,
+      extra_latency_ms: 0,
+      force_decision: 'reply',
+      force_reply_text: '[FaultPreset] forced canned reply',
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getFaultInjectionState: clawtiGetFaultInjectionState,
+        setFaultInjectionState: clawtiSetFaultInjectionState,
+        applyFaultPreset: clawtiApplyFaultPreset,
+      } as any,
+    });
+
+    const getRes = await app.request(
+      'http://local/api/v1/debug/faults?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+    );
+    const getPayload = await getRes.json() as Envelope<{
+      enabled: boolean;
+      extra_latency_ms: number;
+    }>;
+    expect(getRes.status).toBe(200);
+    expect(getPayload.ok).toBe(true);
+    expect(getPayload.data.enabled).toBe(false);
+    expect(clawtiGetFaultInjectionState).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+    });
+
+    const setRes = await app.request('http://local/api/v1/debug/faults', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        product: 'soulvai2',
+        enabled: true,
+        force_s1_degraded: true,
+        extra_latency_ms: 2000,
+      }),
+    });
+    const setPayload = await setRes.json() as Envelope<{
+      status: string;
+      faults: { enabled: boolean; force_s1_degraded: boolean; extra_latency_ms: number };
+    }>;
+    expect(setRes.status).toBe(200);
+    expect(setPayload.ok).toBe(true);
+    expect(setPayload.data.faults.force_s1_degraded).toBe(true);
+    expect(clawtiSetFaultInjectionState).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      reset: false,
+      patch: {
+        enabled: true,
+        force_s1_degraded: true,
+        force_s2_degraded: undefined,
+        disable_wi: undefined,
+        extra_latency_ms: 2000,
+        force_decision: undefined,
+        force_reply_text: undefined,
+      },
+    });
+
+    const presetRes = await app.request(
+      'http://local/api/v1/debug/faults/presets/canned-reply?workspace_key=ws-1&character_id=char-a&user_id=user-a&product=soulvai2',
+      { method: 'POST' },
+    );
+    const presetPayload = await presetRes.json() as Envelope<{
+      preset: { id: string };
+      faults: { force_decision: string | null; force_reply_text: string | null };
+    }>;
+    expect(presetRes.status).toBe(200);
+    expect(presetPayload.ok).toBe(true);
+    expect(presetPayload.data.preset.id).toBe('canned-reply');
+    expect(presetPayload.data.faults.force_reply_text).toContain('FaultPreset');
+    expect(clawtiApplyFaultPreset).toHaveBeenCalledTimes(1);
+    expect(clawtiApplyFaultPreset.mock.calls[0]?.[0]).toMatchObject({
+      workspace_key: 'ws-1',
+      preset: { id: 'canned-reply' },
+    });
+  });
+
   it('returns wi explain validation errors with v1 envelope', async () => {
     const app = createApiV1TestApp(engine);
     const res = await app.request('http://local/api/v1/debug/wi/explain', {
@@ -1845,6 +3199,206 @@ describe('api-v1 routes', () => {
     expect(payload.data.goals.active.source).toBe('mission');
     expect(payload.data.goals.active.primary_goal_id).toBe('pet_bonding');
     expect(payload.data.goals.audit[0]?.reason).toBe('mission_set');
+  });
+
+  it('exports a PG-scoped debug bundle via api-v1 debug/export route', async () => {
+    const clawtiListMetrics = vi.fn().mockResolvedValue([
+      {
+        timestamp: '2026-03-09T10:00:00.000Z',
+        trigger: 'user_message',
+        duration_ms: 111,
+      },
+    ]);
+    const clawtiListTraces = vi.fn().mockResolvedValue([
+      {
+        trace_id: 'trace-pg-export',
+        timestamp: '2026-03-09T10:00:00.000Z',
+        event: { content: 'hello from pg export' },
+      },
+    ]);
+    const clawtiGetGoalState = vi.fn().mockResolvedValue({
+      active: {
+        source: 'mission',
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      mission: {
+        primary_goal_id: 'pet_bonding',
+        secondary_goal_id: 'upsell_gift',
+      },
+      progress: {},
+      audit_log: [],
+      last_audit: { reason: 'mission_set' },
+    });
+    const clawtiGetGoalAudit = vi.fn().mockResolvedValue([
+      { reason: 'mission_set', user_id: 'ignored-goal-user' },
+    ]);
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getDebugStateSnapshot: vi.fn().mockResolvedValue({
+          emotion: { current: { joy: 0.5 } },
+          impulse: null,
+          wi_total: 5,
+          card: { character_name: 'PG Character' },
+          preset: null,
+          session: {
+            session_id: 'conversation-1',
+            last_message: '2026-03-09T10:00:00.000Z',
+            message_count: 3,
+          },
+        }),
+        listChatSessions: vi.fn().mockResolvedValue([
+          {
+            session_id: 'conversation-1',
+            last_message: '2026-03-09T10:00:00.000Z',
+            message_count: 3,
+          },
+        ]),
+        getChatHistory: vi.fn().mockResolvedValue([
+          {
+            id: 0,
+            session_id: 'conversation-1',
+            role: 'user',
+            content: 'hello from pg export',
+            timestamp: '2026-03-09T09:59:00.000Z',
+          },
+        ]),
+        listMetrics: clawtiListMetrics,
+        listTraces: clawtiListTraces,
+        getFaultInjectionState: vi.fn().mockResolvedValue({
+          enabled: true,
+          force_s1_degraded: false,
+          force_s2_degraded: false,
+          disable_wi: false,
+          extra_latency_ms: 0,
+          force_decision: 'reply',
+          force_reply_text: '[FaultPreset] forced canned reply',
+        }),
+        getGoalState: clawtiGetGoalState,
+        getGoalAudit: clawtiGetGoalAudit,
+      } as any,
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/debug/export?workspace_key=ws-1&character_id=char-a&user_id=user-a&sessions_limit=1&messages_limit=1&goal_user_id=ignored-goal-user&goal_audit_reason=mission_set',
+    );
+    const payload = await res.json() as Envelope<{
+      agent_id: string;
+      state: { wi_total: number };
+      manifests: { cards: { character_name: string } };
+      sessions: Array<{ session_id: string }>;
+      chat_messages: Array<{ content: string }>;
+      metrics: Array<{ duration_ms: number }>;
+      traces: Array<{ trace_id: string }>;
+      fault_injection: { force_reply_text: string | null };
+      goals: {
+        availability: string;
+        source: string;
+        requested_user_id: string | null;
+        requested_audit_reason: string | null;
+        user_id: string | null;
+        active: { primary_goal_id: string; secondary_goal_id?: string } | null;
+        audit: Array<{ reason: string; user_id: string }>;
+        audit_count: number;
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.agent_id).toBe('ws-1');
+    expect(payload.data.state.wi_total).toBe(5);
+    expect(payload.data.manifests.cards.character_name).toBe('PG Character');
+    expect(payload.data.sessions[0]?.session_id).toBe('conversation-1');
+    expect(payload.data.chat_messages[0]?.content).toBe('hello from pg export');
+    expect(payload.data.metrics[0]?.duration_ms).toBe(111);
+    expect(payload.data.traces[0]?.trace_id).toBe('trace-pg-export');
+    expect(payload.data.fault_injection.force_reply_text).toContain('FaultPreset');
+    expect(payload.data.goals.availability).toBe('pg_scope');
+    expect(payload.data.goals.source).toBe('clawti_goal_runtime');
+    expect(payload.data.goals.requested_user_id).toBe('ignored-goal-user');
+    expect(payload.data.goals.requested_audit_reason).toBe('mission_set');
+    expect(payload.data.goals.user_id).toBe('ignored-goal-user');
+    expect(payload.data.goals.active?.primary_goal_id).toBe('pet_bonding');
+    expect(payload.data.goals.audit[0]?.reason).toBe('mission_set');
+    expect(payload.data.goals.audit_count).toBe(1);
+    expect(clawtiListMetrics).toHaveBeenCalled();
+    expect(clawtiListTraces).toHaveBeenCalled();
+    expect(clawtiGetGoalState).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'ignored-goal-user',
+    });
+    expect(clawtiGetGoalAudit).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      user_id: 'ignored-goal-user',
+      query: {
+        limit: 20,
+        reason: 'mission_set',
+      },
+    });
+  });
+
+  it('exports a PG-scoped debug bundle even when Alan debug_mode is disabled', async () => {
+    const nonDebugEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: { debug_mode: false },
+    });
+
+    try {
+      const app = createApiV1TestApp(nonDebugEngine, undefined, {
+        clawti: {
+          getDebugStateSnapshot: vi.fn().mockResolvedValue({
+            emotion: { current: { joy: 0.5 } },
+            impulse: null,
+            wi_total: 1,
+            card: { character_name: 'PG Character' },
+            preset: null,
+            session: null,
+          }),
+          listChatSessions: vi.fn().mockResolvedValue([]),
+          getChatHistory: vi.fn().mockResolvedValue([]),
+          listMetrics: vi.fn().mockResolvedValue([]),
+          listTraces: vi.fn().mockResolvedValue([]),
+          getFaultInjectionState: vi.fn().mockResolvedValue({
+            enabled: false,
+            force_s1_degraded: false,
+            force_s2_degraded: false,
+            disable_wi: false,
+            extra_latency_ms: 0,
+            force_decision: null,
+            force_reply_text: null,
+          }),
+          getGoalState: vi.fn().mockResolvedValue({
+            active: {
+              source: 'baseline',
+              primary_goal_id: 'school_crush',
+            },
+            mission: undefined,
+            progress: {},
+            audit_log: [],
+          }),
+          getGoalAudit: vi.fn().mockResolvedValue([]),
+        } as any,
+      });
+
+      const res = await app.request(
+        'http://local/api/v1/debug/export?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+      );
+      const payload = await res.json() as Envelope<{
+        agent_id: string;
+        debug_mode: boolean;
+        goals: {
+          availability: string;
+        };
+      }>;
+
+      expect(res.status).toBe(200);
+      expect(payload.ok).toBe(true);
+      expect(payload.data.agent_id).toBe('ws-1');
+      expect(payload.data.debug_mode).toBe(false);
+      expect(payload.data.goals.availability).toBe('pg_scope');
+    } finally {
+      nonDebugEngine.destroy();
+    }
   });
 
   it('filters mission self-heal audit reason in debug export goal bundle', async () => {
@@ -2042,6 +3596,187 @@ describe('api-v1 routes', () => {
     } finally {
       creatorEngine.destroy();
     }
+  });
+
+  it('routes runtime control-plane debug to the clawti PG engine when explicit PG scope is provided', async () => {
+    const clawtiRuntimeDebug = vi.fn().mockResolvedValue({
+      package_source: {
+        source_id: 'pkg-runtime',
+        package_class: 'creator_twin',
+        runtime_domain_profile: 'creator_adult',
+      },
+      policy_resolution: {
+        runtime_domain_profile: 'creator_adult',
+        relationship_seed: 'safe_default',
+        boundary_profile: 'safe_default',
+        warnings: [],
+      },
+      activation_readiness: {
+        private_activation_ready: true,
+        public_activation_ready: true,
+        lifecycle_state: 'active',
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getBehaviorRuntimeControlPlaneDebug: clawtiRuntimeDebug,
+      } as any,
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/debug/control-plane/runtime?workspace_key=ws-1&character_id=char-a&user_id=user-a&session_id=session-pg&domain_profile=creator_adult',
+    );
+    const payload = await res.json() as Envelope<{
+      package_source: { package_class: string; runtime_domain_profile: string };
+      policy_resolution: { relationship_seed: string; boundary_profile: string };
+      activation_readiness: { lifecycle_state: string };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.package_source.package_class).toBe('creator_twin');
+    expect(payload.data.package_source.runtime_domain_profile).toBe('creator_adult');
+    expect(payload.data.policy_resolution.relationship_seed).toBe('safe_default');
+    expect(payload.data.activation_readiness.lifecycle_state).toBe('active');
+    expect(clawtiRuntimeDebug).toHaveBeenCalledTimes(1);
+    expect(clawtiRuntimeDebug).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-pg',
+      domain_profile: 'creator_adult',
+    });
+  });
+
+  it('routes public-profile control-plane debug to the clawti PG engine when explicit PG scope is provided', async () => {
+    const clawtiPublicProfileDebug = vi.fn().mockResolvedValue({
+      package_source: {
+        source_id: 'pkg-public',
+        package_class: 'creator_twin',
+        runtime_domain_profile: 'creator_adult',
+        external_agent_identity: { handle: 'pg.handle' },
+      },
+      policy_resolution: {
+        runtime_domain_profile: 'creator_adult',
+        relationship_seed: 'safe_default',
+        boundary_profile: 'safe_default',
+        warnings: [],
+      },
+      activation_readiness: {
+        private_activation_ready: true,
+        public_activation_ready: true,
+        lifecycle_state: 'active',
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getPublicProfileControlPlaneDebug: clawtiPublicProfileDebug,
+      } as any,
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/debug/control-plane/public-profile?workspace_key=ws-1&character_id=char-a&user_id=user-a',
+    );
+    const payload = await res.json() as Envelope<{
+      package_source: {
+        package_class: string;
+        runtime_domain_profile: string;
+        external_agent_identity?: { handle: string };
+      };
+      policy_resolution: { relationship_seed: string; boundary_profile: string };
+      activation_readiness: { lifecycle_state: string };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.package_source.package_class).toBe('creator_twin');
+    expect(payload.data.package_source.runtime_domain_profile).toBe('creator_adult');
+    expect(payload.data.package_source.external_agent_identity?.handle).toBe('pg.handle');
+    expect(payload.data.policy_resolution.relationship_seed).toBe('safe_default');
+    expect(payload.data.activation_readiness.lifecycle_state).toBe('active');
+    expect(clawtiPublicProfileDebug).toHaveBeenCalledTimes(1);
+    expect(clawtiPublicProfileDebug).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      character_id: 'char-a',
+    });
+  });
+
+  it('routes control-plane compare to the clawti PG engine when explicit PG scope is provided', async () => {
+    const clawtiRuntimeDebug = vi.fn().mockResolvedValue({
+      package_source: {
+        source_id: 'pkg-runtime',
+        package_class: 'standard_character',
+        runtime_domain_profile: 'creator_adult',
+      },
+      policy_resolution: {
+        runtime_domain_profile: 'creator_adult',
+        relationship_seed: 'safe_default',
+        boundary_profile: 'safe_default',
+        warnings: [],
+      },
+      activation_readiness: {
+        private_activation_ready: true,
+        public_activation_ready: false,
+        lifecycle_state: 'runtime_only',
+      },
+    });
+    const clawtiPublicProfileDebug = vi.fn().mockResolvedValue({
+      package_source: {
+        source_id: 'pkg-public',
+        package_class: 'creator_twin',
+        runtime_domain_profile: 'creator_adult',
+      },
+      policy_resolution: {
+        runtime_domain_profile: 'creator_adult',
+        relationship_seed: 'unknown',
+        boundary_profile: 'review_required',
+        warnings: [],
+      },
+      activation_readiness: {
+        private_activation_ready: true,
+        public_activation_ready: true,
+        lifecycle_state: 'active',
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        getBehaviorRuntimeControlPlaneDebug: clawtiRuntimeDebug,
+        getPublicProfileControlPlaneDebug: clawtiPublicProfileDebug,
+      } as any,
+    });
+
+    const res = await app.request(
+      'http://local/api/v1/debug/control-plane/compare?workspace_key=ws-1&character_id=char-a&user_id=user-a&session_id=session-pg&domain_profile=creator_adult',
+    );
+    const payload = await res.json() as Envelope<{
+      runtime: { package_source: { package_class: string } };
+      public_profile: { package_source: { package_class: string } };
+      comparison: { matches: boolean; differences: string[] };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.runtime.package_source.package_class).toBe('standard_character');
+    expect(payload.data.public_profile.package_source.package_class).toBe('creator_twin');
+    expect(payload.data.comparison.matches).toBe(false);
+    expect(payload.data.comparison.differences).toEqual([
+      'package_class mismatch',
+      'relationship_seed mismatch',
+      'boundary_profile mismatch',
+    ]);
+    expect(clawtiRuntimeDebug).toHaveBeenCalledTimes(1);
+    expect(clawtiPublicProfileDebug).toHaveBeenCalledTimes(1);
+    expect(clawtiRuntimeDebug).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-pg',
+      domain_profile: 'creator_adult',
+    });
+    expect(clawtiPublicProfileDebug).toHaveBeenCalledWith({
+      workspace_key: 'ws-1',
+      character_id: 'char-a',
+    });
   });
 
 

@@ -1,0 +1,324 @@
+# Alan Engine Development Plan
+
+更新时间: 2026-03-11
+
+> 本文档受以下文档约束:
+> - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
+
+## 1. 当前目标
+
+当前计划不是单独推进某一条线，而是同时完成两件事:
+
+1. 让 `Alan behavior engine` 更完整地收敛到 spec
+2. 让 `soulvai2` 主产品路径真正服从同一套 kernel contract
+
+最终目标不是“能跑就行”，而是:
+
+```text
+single product path
+-> explicit domain policy
+-> shared bootstrap truth
+-> shared trace contract
+-> controlled fallback surface
+```
+
+## 2. 已完成基线
+
+### 2.1 服务面
+
+已完成:
+
+1. `soulvai2` 路由上线
+2. 单 app / 单 listener
+3. `/api/v1/*` 与 `/console/*` 同端口
+4. 代理、healthcheck、部署脚本从 `7089/internal` 收口到单 app
+
+### 2.2 持久化与产品路径
+
+已完成:
+
+1. config overrides PG 化
+2. model registry PG 化
+3. chat sessions / history PG 路径补齐
+4. runtime_state PG 化
+5. public_life PG 化
+6. public_profile / plaza PG 读路径
+7. traces / metrics / faults PG 读写
+8. goals / proactive 的 PG-scope API 与状态读写
+9. `soulvai2` 主链 private/shared/collective state 已显式拆分
+10. `fault state` / structured memory / goals / proactive runtime 已切到 `(workspace_key, user_id)`
+11. collective snapshot / event log 已独立于 private chat state
+12. 执行 lease、advisory lock、runtime workspace path 已下沉到 `(workspace_key, user_id, request)`
+
+### 2.3 验证
+
+已完成:
+
+1. `public-life` SQLite / PG conformance fixture tests
+2. restart persistence drill
+3. `soulvai2` / `clawti` / `soulvai` / `api-v1` 合同回归
+4. `kernel_entry` 在 `AlanBotEngine` / `SoulvaiEngine` 上的审计回归
+5. `soulvai2` 主路径支持显式 `domain_profile`
+6. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已批量初始化为 `companion_safe`
+7. `public-life` side-effect policy 已从只看 entry mode 提升为显式可配置
+8. private-state backfill / cutover / release-gate 校验链路已补齐
+
+## 3. 当前状态判断
+
+### 3.1 已经不是 blocker 的部分
+
+以下已经可用于联调和上线:
+
+1. `soulvai2` 主聊天面
+2. `/api/v1/*` 的 PG-scope chat/profile/plaza/debug/goals/proactive
+3. 单 app 部署
+4. restart persistence 演练
+5. `soulvai2` 主链 private/shared/collective 状态边界
+6. `soulvai2` 私聊路径的 `(workspace_key, user_id)` 持久化隔离
+7. `soulvai2` 主链的 `(workspace, user)` 执行隔离
+
+### 3.2 仍未完全收敛的部分
+
+当前主要差距不是“服务能不能响应”，而是“主产品路径是否被 spec 完整约束”。
+
+最主要缺口:
+
+1. `domain_profile` 已进入 `soulvai2` 主路径，但还没有在所有主产品路径上成为一等输入
+2. `Domain Policy Layer` 还没有在每条产品路径里被显式表达出来
+3. trace contract 还没有按 spec 的最低层级被统一文档化和逐路径验收
+4. bootstrap/control-plane truth 还存在 adapter-specific wiring
+5. `AlanEngine` 仍承担部分生产 fallback/admin/debug 宿主职责
+
+补充现状:
+
+1. `soulvai2` 现已支持显式 `domain_profile`
+2. 未显式提供时，当前实现会先读取 `alan_profile.preset.runtime_domain_profile`
+3. `vibe_agent.metadata.domain_profile` 现在只作为兼容 mirror 使用
+4. reviewed 最新 14 张活跃 `soulvai2` 角色卡已具备显式 `companion_safe` 绑定
+5. 未 review 的旧卡仍可能缺少显式 domain 字段
+6. public-life bridge 已进入允许 side effects 的普通聊天链，并会进入 trace/observability
+7. `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE` 已可独立覆盖 canary/primary 的默认 side-effect 语义
+8. release gate 已收敛为:
+
+```bash
+npm run verify:soulvai2:release-gate
+```
+
+9. private-state cutover 还新增独立验证:
+
+```bash
+npm run verify:soulvai2:private-state
+```
+
+10. `soulvai2` 主链现在默认要求 private/shared/collective 边界显式可审计
+11. `soulvai2` 私聊执行隔离已下沉到 `(workspace, user)`
+
+## 4. 剩余计划
+
+### Phase 0: Documentation Constraint Pack
+
+优先级: P0
+
+目标:
+
+把主文档从“实现描述”收敛到“spec 约束描述”。
+
+必须完成:
+
+1. 四份主文档全部改成单 kernel、多产品适配器口径
+2. 明确 `domain_profile` 是一等架构输入
+3. 明确 `RuntimeBootstrapSource` 是共享 bootstrap truth
+4. 明确 trace/glass-box contract 是内核正式约束
+
+输出:
+
+1. `docs/INTEGRATION-GUIDE.md`
+2. `docs/ARCHITECTURE.md`
+3. `docs/DEVELOPMENT-PLAN.md`
+4. `docs/API-REFERENCE.md`
+5. 后续实现 skills 约束包
+
+### Phase 1: Domain Policy First-Class Input
+
+优先级: P0
+
+目标:
+
+让 `domain_profile` 在产品主路径和 PG-scope 主路径上成为真正的一等输入。
+
+必须完成:
+
+1. `soulvai2` 主聊天路径不再依赖隐式 `companion_safe` 默认
+2. `/api/v1/chat/messages` 与 PG-scope simulate path 同样显式绑定有效 domain
+3. 任何产品路径都不得从用户文本推断 domain
+4. domain binding 的来源优先级必须固定并可调试
+
+验收:
+
+1. 产品路径能说明 effective domain 从何而来
+2. debug/control-plane 路径能展示相同的 runtime domain
+3. 回归测试覆盖不同 domain profile
+
+### Phase 2: Product Path / Kernel Contract Convergence
+
+优先级: P0
+
+目标:
+
+让 `soulvai2` 主路径与 `Alan behavior kernel` 的 admission / audit / side-effect contract 真正统一。
+
+必须完成:
+
+1. 继续收敛 `AlanBotEngine.run()` 与 `AlanEngine.run()` 的 admission 语义
+2. `kernel_entry`、trace、debug/export 的 contract 一致
+3. reduced/limited/full entry 的行为差异是清晰可审计的
+4. `SoulvaiEngine` 明确为 reduced-contract legacy path，或继续补齐 parity
+
+### Phase 3: Control-Plane and Bootstrap Parity
+
+优先级: P0
+
+目标:
+
+让产品路径、runtime debug、public-profile debug 共享同一套 bootstrap truth。
+
+必须完成:
+
+1. `PackageSourceRequest -> ResolvedPackageSource -> PolicyResolutionOutput -> ActivationInputSource -> RuntimeBootstrapSource` 作为统一对象链
+2. runtime bootstrap 与 public-profile bootstrap 使用同一套 package-source / policy semantics
+3. compare/debug 路径不再依赖路径特化的 ad-hoc assembly
+
+### Phase 4: Trace and Observability Parity
+
+优先级: P0
+
+目标:
+
+让产品路径真正满足 glass-box runtime 要求。
+
+必须完成:
+
+1. 明确 trace 的最低层级覆盖 `t0_state` 到 `t8_final_state`
+2. policy path、fallback、rollback、delivery outcome、state delta 有统一输出语义
+3. synthetic/debug/replay 数据不污染真实生产分析面
+4. `/api/v1/debug/*` 与 trace/export 文档和实现保持一致
+
+### Phase 5: Reduce AlanEngine Production Fallback
+
+优先级: P1
+
+目标:
+
+把 `AlanEngine` 从“生产 fallback 宿主”逐步降成“kernel harness + local mode host”。
+
+重点排查:
+
+1. cards / presets / worldbooks 管理
+2. custom-emotions
+3. memory-extraction admin
+4. remaining debug/admin helpers
+5. compatibility-only `/v1/messages` host path 的最终定位
+
+### Phase 6: Final Ownership Cleanup
+
+优先级: P2
+
+目标:
+
+明确哪些能力永久属于:
+
+1. shared kernel
+2. product/runtime adapter
+3. local-only ops/admin
+4. legacy compatibility path
+
+避免继续模糊边界。
+
+## 5. 代码整改方向
+
+### 5.1 产品路径
+
+整改方向:
+
+1. 让 `soulvai2` 成为真正的 spec-constrained product shell
+2. 把 domain policy、trace、bootstrap 这 3 条显式放到主路径
+3. 不再让类名掩盖架构边界
+
+### 5.2 共享内核
+
+整改方向:
+
+1. 继续把 adapter-specific wiring 向 shared kernel contract 收敛
+2. 收紧 runtime/public-profile/control-plane 的 bootstrap truth
+3. 收紧 side-effect policy 与 trace contract
+
+### 5.3 运维与文档
+
+整改方向:
+
+1. 所有主文档只保留 spec-constrained 叙述
+2. 旧阶段文档继续只保留在 git history
+3. 发布前检查包含文档、测试、drill 和 smoke
+
+## 6. 当前验收口径
+
+### 6.1 文档验收
+
+四份主文档必须同时满足:
+
+1. 不再把 `AlanBotEngine` / `SoulvaiEngine` 写成与 Alan 平级的架构引擎
+2. 明确 `domain_profile` 是 first-class input
+3. 明确 control-plane/bootstrap 对象链
+4. 明确 glass-box trace contract
+
+### 6.2 自动化验证
+
+至少保持以下命令通过:
+
+```bash
+npm run typecheck
+npm run verify:soulvai2:private-state
+npm run test:contract
+npx vitest run \
+  src/server/routes/__tests__/soulvai2.test.ts \
+  src/server/routes/__tests__/clawti.test.ts \
+  src/server/routes/__tests__/soulvai.test.ts \
+  src/storage/pg/__tests__/clawti-pool.test.ts \
+  src/storage/pg/__tests__/public-life-pg-store.conformance.test.ts \
+  src/public-life/__tests__/sqlite-store.conformance.test.ts \
+  src/storage/pg/__tests__/clawti-engine-kernel-entry.test.ts \
+  src/storage/pg/__tests__/soulvai-engine-kernel-entry.test.ts
+npm run verify:soulvai2:release-gate
+```
+
+### 6.3 上线前 smoke
+
+至少检查:
+
+1. `GET /health`
+2. `GET /soulvai2/health`
+3. `POST /soulvai2/chat`
+4. `POST /soulvai2/chat/stream`
+5. `GET /api/v1/health`
+6. `GET /api/v1/debug/export` with PG scope
+7. `./deploy/healthcheck.sh`
+
+### 6.4 restart persistence drill
+
+上线前应保留这条演练能力:
+
+```bash
+npm run drill:restart-persistence
+```
+
+## 7. 后续实现 skills 约束包
+
+文档整改完成后，应沉淀为以下实现约束 skills:
+
+1. `alan-kernel-boundary`
+2. `domain-policy-first`
+3. `control-plane-bootstrap-parity`
+4. `alan-trace-contract`
+5. `chat-test-code-read`
+
+这些 skill 的作用不是替代 spec，而是把 repo 当前的实现约束压缩成后续改代码时可直接调用的操作规则。

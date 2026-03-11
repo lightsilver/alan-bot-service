@@ -60,10 +60,28 @@ interface PersistRunSummary {
   commitmentsDeletes: number;
 }
 
+interface MemoryScope {
+  workspaceKey: string;
+  userId: string | null;
+}
+
+function resolveMemoryScope(rawWorkspaceKey: string): MemoryScope {
+  const marker = '::user:';
+  const index = rawWorkspaceKey.indexOf(marker);
+  if (index === -1) {
+    return { workspaceKey: rawWorkspaceKey, userId: null };
+  }
+  return {
+    workspaceKey: rawWorkspaceKey.slice(0, index),
+    userId: decodeURIComponent(rawWorkspaceKey.slice(index + marker.length)) || null,
+  };
+}
+
 export class ClawtiStructuredMemoryPgStore {
   private readonly db: Database.Database;
   private readonly structured: StructuredMemoryStore;
   private readonly preloadLimit: number;
+  private readonly scope: MemoryScope;
   private persistInFlight: Promise<void> | null = null;
   private persistPending = false;
   private pgStructuredTablesReady = false;
@@ -80,6 +98,7 @@ export class ClawtiStructuredMemoryPgStore {
       extractionProfile: options?.extractionProfile,
     });
     this.preloadLimit = clampInt(options?.preloadLimit ?? 400, 20, 2000);
+    this.scope = resolveMemoryScope(this.workspaceKey);
   }
 
   /** Rebuild in-memory structured memory from append-only clawti.alan_memory rows. */
@@ -90,13 +109,21 @@ export class ClawtiStructuredMemoryPgStore {
       return;
     }
 
-    const rows = await clawtiQuery<{ content: string; created_at: string }>(
-      `SELECT content, created_at FROM clawti.alan_memory
-       WHERE workspace_key = $1
-       ORDER BY created_at DESC
-       LIMIT $2`,
-      [this.workspaceKey, this.preloadLimit],
-    );
+    const rows = this.scope.userId
+      ? await clawtiQuery<{ content: string; created_at: string }>(
+        `SELECT content, created_at FROM clawti.alan_private_memory
+         WHERE workspace_key = $1 AND user_id = $2
+         ORDER BY created_at DESC
+         LIMIT $3`,
+        [this.scope.workspaceKey, this.scope.userId, this.preloadLimit],
+      )
+      : await clawtiQuery<{ content: string; created_at: string }>(
+        `SELECT content, created_at FROM clawti.alan_memory
+         WHERE workspace_key = $1
+         ORDER BY created_at DESC
+         LIMIT $2`,
+        [this.scope.workspaceKey, this.preloadLimit],
+      );
     clearStructuredTables(this.db);
     for (const row of rows.reverse()) {
       this.structured.ingest(row.content, {
@@ -165,11 +192,18 @@ export class ClawtiStructuredMemoryPgStore {
     });
     this.schedulePersistSnapshot();
 
-    clawtiQuery(
-      `INSERT INTO clawti.alan_memory (id, workspace_key, content, created_at)
-       VALUES (gen_random_uuid()::text, $1, $2, $3)`,
-      [this.workspaceKey, trimmed, timestamp],
-    ).catch((err) => {
+    const appendOnlyWrite = this.scope.userId
+      ? clawtiQuery(
+        `INSERT INTO clawti.alan_private_memory (id, workspace_key, user_id, content, created_at)
+         VALUES (gen_random_uuid()::text, $1, $2, $3, $4)`,
+        [this.scope.workspaceKey, this.scope.userId, trimmed, timestamp],
+      )
+      : clawtiQuery(
+        `INSERT INTO clawti.alan_memory (id, workspace_key, content, created_at)
+         VALUES (gen_random_uuid()::text, $1, $2, $3)`,
+        [this.scope.workspaceKey, trimmed, timestamp],
+      );
+    appendOnlyWrite.catch((err) => {
       console.error('[clawti-memory] ingest error:', err);
     });
   }
@@ -420,6 +454,81 @@ export class ClawtiStructuredMemoryPgStore {
       return;
     }
     await clawtiQuery(`
+      CREATE TABLE IF NOT EXISTS clawti.alan_private_memory (
+        id TEXT PRIMARY KEY,
+        workspace_key TEXT NOT NULL REFERENCES clawti.vibe_agent(workspace_key) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await clawtiQuery(`
+      CREATE INDEX IF NOT EXISTS idx_alan_private_memory_scope_created_at
+      ON clawti.alan_private_memory (workspace_key, user_id, created_at DESC)
+    `);
+    await clawtiQuery(`
+      CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_facts (
+        workspace_key TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        confidence DOUBLE PRECISION NOT NULL DEFAULT 0.7,
+        source TEXT,
+        updated_at TEXT NOT NULL,
+        expires_at TEXT,
+        row_updated_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_key, user_id, id),
+        UNIQUE (workspace_key, user_id, key)
+      )
+    `);
+    await clawtiQuery(`
+      CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_episodes (
+        workspace_key TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        summary TEXT NOT NULL,
+        salience DOUBLE PRECISION NOT NULL DEFAULT 0.5,
+        tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_at TEXT NOT NULL,
+        last_recalled_at TEXT,
+        source TEXT,
+        row_updated_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_key, user_id, id)
+      )
+    `);
+    await clawtiQuery(`
+      CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_affective_traces (
+        workspace_key TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        emotion TEXT NOT NULL,
+        valence DOUBLE PRECISION NOT NULL,
+        intensity DOUBLE PRECISION NOT NULL,
+        summary TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        source TEXT,
+        row_updated_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_key, user_id, id)
+      )
+    `);
+    await clawtiQuery(`
+      CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_commitments (
+        workspace_key TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        due_at TEXT,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        completed_at TEXT,
+        source TEXT,
+        last_reminded_at TEXT,
+        row_updated_at TEXT NOT NULL,
+        PRIMARY KEY (workspace_key, user_id, id)
+      )
+    `);
+    await clawtiQuery(`
       CREATE TABLE IF NOT EXISTS clawti.alan_memory_facts (
         workspace_key TEXT NOT NULL,
         id INTEGER NOT NULL,
@@ -518,35 +627,73 @@ export class ClawtiStructuredMemoryPgStore {
   }
 
   private async loadFromPgStructuredTables(): Promise<boolean> {
+    const queryScope = this.scope.userId
+      ? {
+        facts: () => clawtiQuery<FactMemory & { id: number }>(
+          `SELECT id, key, value, confidence, source, updated_at, expires_at
+           FROM clawti.alan_private_memory_facts
+           WHERE workspace_key = $1 AND user_id = $2
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey, this.scope.userId],
+        ),
+        episodes: () => clawtiQuery<Array<EpisodeMemory & { id: number; tags: unknown }>[number]>(
+          `SELECT id, summary, salience, tags, created_at, last_recalled_at, source
+           FROM clawti.alan_private_memory_episodes
+           WHERE workspace_key = $1 AND user_id = $2
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey, this.scope.userId],
+        ),
+        affective: () => clawtiQuery<AffectiveTraceMemory & { id: number }>(
+          `SELECT id, emotion, valence, intensity, summary, created_at, source
+           FROM clawti.alan_private_memory_affective_traces
+           WHERE workspace_key = $1 AND user_id = $2
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey, this.scope.userId],
+        ),
+        commitments: () => clawtiQuery<CommitmentMemory & { id: number }>(
+          `SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+           FROM clawti.alan_private_memory_commitments
+           WHERE workspace_key = $1 AND user_id = $2
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey, this.scope.userId],
+        ),
+      }
+      : {
+        facts: () => clawtiQuery<FactMemory & { id: number }>(
+          `SELECT id, key, value, confidence, source, updated_at, expires_at
+           FROM clawti.alan_memory_facts
+           WHERE workspace_key = $1
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey],
+        ),
+        episodes: () => clawtiQuery<Array<EpisodeMemory & { id: number; tags: unknown }>[number]>(
+          `SELECT id, summary, salience, tags, created_at, last_recalled_at, source
+           FROM clawti.alan_memory_episodes
+           WHERE workspace_key = $1
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey],
+        ),
+        affective: () => clawtiQuery<AffectiveTraceMemory & { id: number }>(
+          `SELECT id, emotion, valence, intensity, summary, created_at, source
+           FROM clawti.alan_memory_affective_traces
+           WHERE workspace_key = $1
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey],
+        ),
+        commitments: () => clawtiQuery<CommitmentMemory & { id: number }>(
+          `SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
+           FROM clawti.alan_memory_commitments
+           WHERE workspace_key = $1
+           ORDER BY id ASC`,
+          [this.scope.workspaceKey],
+        ),
+      };
+
     const [facts, episodes, affective, commitments] = await Promise.all([
-      clawtiQuery<FactMemory & { id: number }>(
-        `SELECT id, key, value, confidence, source, updated_at, expires_at
-         FROM clawti.alan_memory_facts
-         WHERE workspace_key = $1
-         ORDER BY id ASC`,
-        [this.workspaceKey],
-      ),
-      clawtiQuery<Array<EpisodeMemory & { id: number; tags: unknown }>[number]>(
-        `SELECT id, summary, salience, tags, created_at, last_recalled_at, source
-         FROM clawti.alan_memory_episodes
-         WHERE workspace_key = $1
-         ORDER BY id ASC`,
-        [this.workspaceKey],
-      ),
-      clawtiQuery<AffectiveTraceMemory & { id: number }>(
-        `SELECT id, emotion, valence, intensity, summary, created_at, source
-         FROM clawti.alan_memory_affective_traces
-         WHERE workspace_key = $1
-         ORDER BY id ASC`,
-        [this.workspaceKey],
-      ),
-      clawtiQuery<CommitmentMemory & { id: number }>(
-        `SELECT id, content, due_at, status, created_at, completed_at, source, last_reminded_at
-         FROM clawti.alan_memory_commitments
-         WHERE workspace_key = $1
-         ORDER BY id ASC`,
-        [this.workspaceKey],
-      ),
+      queryScope.facts(),
+      queryScope.episodes(),
+      queryScope.affective(),
+      queryScope.commitments(),
     ]);
 
     if (
@@ -629,6 +776,9 @@ export class ClawtiStructuredMemoryPgStore {
     let affectiveDeletes = 0;
     let commitmentsUpserts = 0;
     let commitmentsDeletes = 0;
+    const paramsPrefix = this.scope.userId
+      ? [this.scope.workspaceKey, this.scope.userId] as const
+      : [this.scope.workspaceKey] as const;
 
     const previousFacts = mapById(previous.facts);
     const currentFacts = mapById(snapshot.facts);
@@ -636,40 +786,75 @@ export class ClawtiStructuredMemoryPgStore {
       const prev = previousFacts.get(fact.id);
       if (prev && sameFact(prev, fact)) continue;
       const rowUpdatedAt = rowUpdatedAtForFact(fact);
-      await clawtiQuery(
-        `INSERT INTO clawti.alan_memory_facts (
-          workspace_key, id, key, value, confidence, source, updated_at, expires_at, row_updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        ON CONFLICT (workspace_key, id) DO UPDATE SET
-          key = excluded.key,
-          value = excluded.value,
-          confidence = excluded.confidence,
-          source = excluded.source,
-          updated_at = excluded.updated_at,
-          expires_at = excluded.expires_at,
-          row_updated_at = excluded.row_updated_at
-        WHERE excluded.row_updated_at >= clawti.alan_memory_facts.row_updated_at`,
-        [
-          this.workspaceKey,
-          fact.id,
-          fact.key,
-          fact.value,
-          fact.confidence,
-          fact.source,
-          fact.updated_at,
-          fact.expires_at,
-          rowUpdatedAt,
-        ],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_private_memory_facts (
+            workspace_key, user_id, id, key, value, confidence, source, updated_at, expires_at, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          ON CONFLICT (workspace_key, user_id, id) DO UPDATE SET
+            key = excluded.key,
+            value = excluded.value,
+            confidence = excluded.confidence,
+            source = excluded.source,
+            updated_at = excluded.updated_at,
+            expires_at = excluded.expires_at,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_private_memory_facts.row_updated_at`,
+          [
+            ...paramsPrefix,
+            fact.id,
+            fact.key,
+            fact.value,
+            fact.confidence,
+            fact.source,
+            fact.updated_at,
+            fact.expires_at,
+            rowUpdatedAt,
+          ],
+        );
+      } else {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_memory_facts (
+            workspace_key, id, key, value, confidence, source, updated_at, expires_at, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (workspace_key, id) DO UPDATE SET
+            key = excluded.key,
+            value = excluded.value,
+            confidence = excluded.confidence,
+            source = excluded.source,
+            updated_at = excluded.updated_at,
+            expires_at = excluded.expires_at,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_memory_facts.row_updated_at`,
+          [
+            ...paramsPrefix,
+            fact.id,
+            fact.key,
+            fact.value,
+            fact.confidence,
+            fact.source,
+            fact.updated_at,
+            fact.expires_at,
+            rowUpdatedAt,
+          ],
+        );
+      }
       factsUpserts += 1;
     }
     for (const prev of previous.facts) {
       if (currentFacts.has(prev.id)) continue;
       const prevRowUpdatedAt = rowUpdatedAtForFact(prev);
-      await clawtiQuery(
-        'DELETE FROM clawti.alan_memory_facts WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
-        [this.workspaceKey, prev.id, prevRowUpdatedAt],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_private_memory_facts WHERE workspace_key = $1 AND user_id = $2 AND id = $3 AND row_updated_at <= $4',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      } else {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_memory_facts WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      }
       factsDeletes += 1;
     }
 
@@ -679,40 +864,75 @@ export class ClawtiStructuredMemoryPgStore {
       const prev = previousEpisodes.get(episode.id);
       if (prev && sameEpisode(prev, episode)) continue;
       const rowUpdatedAt = rowUpdatedAtForEpisode(episode);
-      await clawtiQuery(
-        `INSERT INTO clawti.alan_memory_episodes (
-          workspace_key, id, summary, salience, tags, created_at, last_recalled_at, source, row_updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        ON CONFLICT (workspace_key, id) DO UPDATE SET
-          summary = excluded.summary,
-          salience = excluded.salience,
-          tags = excluded.tags,
-          created_at = excluded.created_at,
-          last_recalled_at = excluded.last_recalled_at,
-          source = excluded.source,
-          row_updated_at = excluded.row_updated_at
-        WHERE excluded.row_updated_at >= clawti.alan_memory_episodes.row_updated_at`,
-        [
-          this.workspaceKey,
-          episode.id,
-          episode.summary,
-          episode.salience,
-          JSON.stringify(episode.tags),
-          episode.created_at,
-          episode.last_recalled_at,
-          episode.source,
-          rowUpdatedAt,
-        ],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_private_memory_episodes (
+            workspace_key, user_id, id, summary, salience, tags, created_at, last_recalled_at, source, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          ON CONFLICT (workspace_key, user_id, id) DO UPDATE SET
+            summary = excluded.summary,
+            salience = excluded.salience,
+            tags = excluded.tags,
+            created_at = excluded.created_at,
+            last_recalled_at = excluded.last_recalled_at,
+            source = excluded.source,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_private_memory_episodes.row_updated_at`,
+          [
+            ...paramsPrefix,
+            episode.id,
+            episode.summary,
+            episode.salience,
+            JSON.stringify(episode.tags),
+            episode.created_at,
+            episode.last_recalled_at,
+            episode.source,
+            rowUpdatedAt,
+          ],
+        );
+      } else {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_memory_episodes (
+            workspace_key, id, summary, salience, tags, created_at, last_recalled_at, source, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (workspace_key, id) DO UPDATE SET
+            summary = excluded.summary,
+            salience = excluded.salience,
+            tags = excluded.tags,
+            created_at = excluded.created_at,
+            last_recalled_at = excluded.last_recalled_at,
+            source = excluded.source,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_memory_episodes.row_updated_at`,
+          [
+            ...paramsPrefix,
+            episode.id,
+            episode.summary,
+            episode.salience,
+            JSON.stringify(episode.tags),
+            episode.created_at,
+            episode.last_recalled_at,
+            episode.source,
+            rowUpdatedAt,
+          ],
+        );
+      }
       episodesUpserts += 1;
     }
     for (const prev of previous.episodes) {
       if (currentEpisodes.has(prev.id)) continue;
       const prevRowUpdatedAt = rowUpdatedAtForEpisode(prev);
-      await clawtiQuery(
-        'DELETE FROM clawti.alan_memory_episodes WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
-        [this.workspaceKey, prev.id, prevRowUpdatedAt],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_private_memory_episodes WHERE workspace_key = $1 AND user_id = $2 AND id = $3 AND row_updated_at <= $4',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      } else {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_memory_episodes WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      }
       episodesDeletes += 1;
     }
 
@@ -722,40 +942,75 @@ export class ClawtiStructuredMemoryPgStore {
       const prev = previousAffective.get(item.id);
       if (prev && sameAffective(prev, item)) continue;
       const rowUpdatedAt = rowUpdatedAtForAffective(item);
-      await clawtiQuery(
-        `INSERT INTO clawti.alan_memory_affective_traces (
-          workspace_key, id, emotion, valence, intensity, summary, created_at, source, row_updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-        ON CONFLICT (workspace_key, id) DO UPDATE SET
-          emotion = excluded.emotion,
-          valence = excluded.valence,
-          intensity = excluded.intensity,
-          summary = excluded.summary,
-          created_at = excluded.created_at,
-          source = excluded.source,
-          row_updated_at = excluded.row_updated_at
-        WHERE excluded.row_updated_at >= clawti.alan_memory_affective_traces.row_updated_at`,
-        [
-          this.workspaceKey,
-          item.id,
-          item.emotion,
-          item.valence,
-          item.intensity,
-          item.summary,
-          item.created_at,
-          item.source,
-          rowUpdatedAt,
-        ],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_private_memory_affective_traces (
+            workspace_key, user_id, id, emotion, valence, intensity, summary, created_at, source, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          ON CONFLICT (workspace_key, user_id, id) DO UPDATE SET
+            emotion = excluded.emotion,
+            valence = excluded.valence,
+            intensity = excluded.intensity,
+            summary = excluded.summary,
+            created_at = excluded.created_at,
+            source = excluded.source,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_private_memory_affective_traces.row_updated_at`,
+          [
+            ...paramsPrefix,
+            item.id,
+            item.emotion,
+            item.valence,
+            item.intensity,
+            item.summary,
+            item.created_at,
+            item.source,
+            rowUpdatedAt,
+          ],
+        );
+      } else {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_memory_affective_traces (
+            workspace_key, id, emotion, valence, intensity, summary, created_at, source, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+          ON CONFLICT (workspace_key, id) DO UPDATE SET
+            emotion = excluded.emotion,
+            valence = excluded.valence,
+            intensity = excluded.intensity,
+            summary = excluded.summary,
+            created_at = excluded.created_at,
+            source = excluded.source,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_memory_affective_traces.row_updated_at`,
+          [
+            ...paramsPrefix,
+            item.id,
+            item.emotion,
+            item.valence,
+            item.intensity,
+            item.summary,
+            item.created_at,
+            item.source,
+            rowUpdatedAt,
+          ],
+        );
+      }
       affectiveUpserts += 1;
     }
     for (const prev of previous.affective) {
       if (currentAffective.has(prev.id)) continue;
       const prevRowUpdatedAt = rowUpdatedAtForAffective(prev);
-      await clawtiQuery(
-        'DELETE FROM clawti.alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
-        [this.workspaceKey, prev.id, prevRowUpdatedAt],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_private_memory_affective_traces WHERE workspace_key = $1 AND user_id = $2 AND id = $3 AND row_updated_at <= $4',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      } else {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_memory_affective_traces WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      }
       affectiveDeletes += 1;
     }
 
@@ -765,42 +1020,79 @@ export class ClawtiStructuredMemoryPgStore {
       const prev = previousCommitments.get(commitment.id);
       if (prev && sameCommitment(prev, commitment)) continue;
       const rowUpdatedAt = rowUpdatedAtForCommitment(commitment);
-      await clawtiQuery(
-        `INSERT INTO clawti.alan_memory_commitments (
-          workspace_key, id, content, due_at, status, created_at, completed_at, source, last_reminded_at, row_updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-        ON CONFLICT (workspace_key, id) DO UPDATE SET
-          content = excluded.content,
-          due_at = excluded.due_at,
-          status = excluded.status,
-          created_at = excluded.created_at,
-          completed_at = excluded.completed_at,
-          source = excluded.source,
-          last_reminded_at = excluded.last_reminded_at,
-          row_updated_at = excluded.row_updated_at
-        WHERE excluded.row_updated_at >= clawti.alan_memory_commitments.row_updated_at`,
-        [
-          this.workspaceKey,
-          commitment.id,
-          commitment.content,
-          commitment.due_at,
-          commitment.status,
-          commitment.created_at,
-          commitment.completed_at,
-          commitment.source,
-          commitment.last_reminded_at,
-          rowUpdatedAt,
-        ],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_private_memory_commitments (
+            workspace_key, user_id, id, content, due_at, status, created_at, completed_at, source, last_reminded_at, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          ON CONFLICT (workspace_key, user_id, id) DO UPDATE SET
+            content = excluded.content,
+            due_at = excluded.due_at,
+            status = excluded.status,
+            created_at = excluded.created_at,
+            completed_at = excluded.completed_at,
+            source = excluded.source,
+            last_reminded_at = excluded.last_reminded_at,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_private_memory_commitments.row_updated_at`,
+          [
+            ...paramsPrefix,
+            commitment.id,
+            commitment.content,
+            commitment.due_at,
+            commitment.status,
+            commitment.created_at,
+            commitment.completed_at,
+            commitment.source,
+            commitment.last_reminded_at,
+            rowUpdatedAt,
+          ],
+        );
+      } else {
+        await clawtiQuery(
+          `INSERT INTO clawti.alan_memory_commitments (
+            workspace_key, id, content, due_at, status, created_at, completed_at, source, last_reminded_at, row_updated_at
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+          ON CONFLICT (workspace_key, id) DO UPDATE SET
+            content = excluded.content,
+            due_at = excluded.due_at,
+            status = excluded.status,
+            created_at = excluded.created_at,
+            completed_at = excluded.completed_at,
+            source = excluded.source,
+            last_reminded_at = excluded.last_reminded_at,
+            row_updated_at = excluded.row_updated_at
+          WHERE excluded.row_updated_at >= clawti.alan_memory_commitments.row_updated_at`,
+          [
+            ...paramsPrefix,
+            commitment.id,
+            commitment.content,
+            commitment.due_at,
+            commitment.status,
+            commitment.created_at,
+            commitment.completed_at,
+            commitment.source,
+            commitment.last_reminded_at,
+            rowUpdatedAt,
+          ],
+        );
+      }
       commitmentsUpserts += 1;
     }
     for (const prev of previous.commitments) {
       if (currentCommitments.has(prev.id)) continue;
       const prevRowUpdatedAt = rowUpdatedAtForCommitment(prev);
-      await clawtiQuery(
-        'DELETE FROM clawti.alan_memory_commitments WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
-        [this.workspaceKey, prev.id, prevRowUpdatedAt],
-      );
+      if (this.scope.userId) {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_private_memory_commitments WHERE workspace_key = $1 AND user_id = $2 AND id = $3 AND row_updated_at <= $4',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      } else {
+        await clawtiQuery(
+          'DELETE FROM clawti.alan_memory_commitments WHERE workspace_key = $1 AND id = $2 AND row_updated_at <= $3',
+          [...paramsPrefix, prev.id, prevRowUpdatedAt],
+        );
+      }
       commitmentsDeletes += 1;
     }
 

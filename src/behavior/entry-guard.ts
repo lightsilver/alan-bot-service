@@ -24,6 +24,7 @@ export type {
 } from './entry-guard-projectors.js';
 
 export type BehaviorKernelEntryMode = 'off' | 'canary' | 'primary';
+export type BehaviorPublicLifeSideEffectsMode = 'inherit' | 'off' | 'on';
 export type BehaviorKernelEntryDecisionMode = 'full' | 'limited' | 'reject';
 export type BehaviorKernelEntryRejectReason =
   | 'mode_disabled'
@@ -108,6 +109,7 @@ export interface BehaviorKernelEntryDecision extends BehaviorKernelEntryAudit {}
 
 export function decideBehaviorKernelEntry(input: {
   mode: BehaviorKernelEntryMode;
+  public_life_side_effects_mode?: BehaviorPublicLifeSideEffectsMode;
   trigger: TriggerType | 'proactive_authorized';
   runtime_state_available: boolean;
   planner_contract_available: boolean;
@@ -116,6 +118,7 @@ export function decideBehaviorKernelEntry(input: {
   state_integrity_safe: boolean;
   execution_reliability_safe: boolean;
 }): BehaviorKernelEntryDecision {
+  const publicLifeMode = input.public_life_side_effects_mode ?? 'inherit';
   if (input.mode === 'off') {
     return {
       accepted: false,
@@ -149,6 +152,7 @@ export function decideBehaviorKernelEntry(input: {
   }
 
   if (input.mode === 'canary') {
+    const publicLifeAllowed = publicLifeMode === 'on';
     return {
       accepted: true,
       entry_mode: 'limited',
@@ -157,13 +161,14 @@ export function decideBehaviorKernelEntry(input: {
         state_update_allowed: true,
         planner_allowed: true,
         s2_execution_allowed: true,
-        public_life_side_effects_allowed: false,
+        public_life_side_effects_allowed: publicLifeAllowed,
         tool_side_effects_allowed: false,
         media_side_effects_allowed: false,
       },
     };
   }
 
+  const publicLifeAllowed = publicLifeMode !== 'off';
   return {
     accepted: true,
     entry_mode: 'full',
@@ -172,7 +177,7 @@ export function decideBehaviorKernelEntry(input: {
       state_update_allowed: true,
       planner_allowed: true,
       s2_execution_allowed: true,
-      public_life_side_effects_allowed: true,
+      public_life_side_effects_allowed: publicLifeAllowed,
       tool_side_effects_allowed: true,
       media_side_effects_allowed: true,
     },

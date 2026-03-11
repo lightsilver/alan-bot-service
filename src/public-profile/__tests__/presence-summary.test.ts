@@ -208,3 +208,58 @@ it('prefers the latest completed dispatch when created_at and completed_at order
     },
   });
 });
+
+it('accepts Date-backed timestamps from PG-backed public-life stores', async () => {
+  const store = {
+    loadForScope: async () => ({
+      offers: [],
+      instances: [
+        {
+          dispatch_instance_id: 'dispatch:1',
+          character_id: 'char-a',
+          user_id: 'user-a',
+          source_offer_id: 'offer:1',
+          dispatch_type: 'public_dispatch',
+          status: 'completed',
+          created_at: new Date('2026-03-08T10:00:00.000Z'),
+          started_at: new Date('2026-03-08T10:02:00.000Z'),
+          completed_at: new Date('2026-03-08T10:10:00.000Z'),
+          dispatch_intent: 'gentle_public_presence',
+          intent_summary: 'went out',
+          candidate_hubs: ['the_midnight_convenience_store'],
+          selected_hub: 'the_midnight_convenience_store',
+          public_shadow_id: 'shadow:char-a',
+          outcome_level: 'social_echo_return',
+          primary_outcome_id: 'outcome:1',
+          created_from: 'accepted_offer',
+        },
+      ],
+      placements: [
+        {
+          placement_id: 'placement:1',
+          dispatch_instance_id: 'dispatch:1',
+          plaza_id: 'the_midnight_convenience_store',
+          visibility_state: 'live',
+        },
+      ],
+      retelling_hooks: [],
+    }),
+  } as any;
+
+  await expect(
+    buildPublicPresenceSummaryFromStore({
+      store,
+      character_id: 'char-a',
+      user_id: 'user-a',
+    }),
+  ).resolves.toEqual({
+    status: 'recent_activity',
+    latest_plaza_id: 'the_midnight_convenience_store',
+    latest_outcome_level: 'social_echo_return',
+    recent_public_activity: {
+      activity_count: 1,
+      latest_plaza_id: 'the_midnight_convenience_store',
+      latest_outcome_level: 'social_echo_return',
+    },
+  });
+});

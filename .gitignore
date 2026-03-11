@@ -1,9 +1,7 @@
 node_modules/
 dist/
-*.sqlite
 *.sqlite-shm
 *.sqlite-wal
-*.db
 *.db-shm
 *.db-wal
 *.jsonl
@@ -11,6 +9,7 @@ test-workspace/data/internal/
 .env
 .env.*
 .env
+.local-workspace-live/
 
 .run/
 .worktrees/

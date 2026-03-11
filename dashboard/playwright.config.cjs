@@ -24,14 +24,14 @@ module.exports = defineConfig({
     ? undefined
     : [
       {
-        command: `ALAN_WORKSPACE=${alanWorkspace} npm run dev`,
+        command: `ALAN_WORKSPACE_ROOT=${alanWorkspace} ALAN_SERVICE_KEY=dev-local-key npm run dev`,
         cwd: alanDir,
-        url: 'http://127.0.0.1:7089/api/v1/health',
+        url: 'http://127.0.0.1:7088/api/v1/health',
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
       },
       {
-        command: 'npm run dev',
+        command: 'ALAN_API_BASE_URL=http://127.0.0.1:7088 ALAN_API_SERVICE_KEY=dev-local-key npm run dev',
         cwd: dashboardDir,
         url: `${baseURL}/chat`,
         reuseExistingServer: !process.env.CI,
