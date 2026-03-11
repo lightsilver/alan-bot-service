@@ -69,6 +69,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   zh: {
     low_pressure_checkin: '刚刚想起你了。',
     emotional_bid: '只是想让你知道，我其实有点在意。',
+    repair_bid: '我们可以慢一点，把这里重新放软。',
     task_confirmation: '好，那就这样做。',
     open_question: '那对你来说是什么感觉？',
     reassurance_request: '只是想要一点点安稳感。',
@@ -80,6 +81,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   en: {
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
+    repair_bid: 'We can ease back into this.',
     task_confirmation: 'Okay, we can do that.',
     open_question: 'What was that like for you?',
     reassurance_request: 'I just needed a little steadiness from this.',
@@ -91,6 +93,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
     emotional_bid: '少しだけ、心に触れたって伝えたかった。',
+    repair_bid: '少しずつ、ここをやわらかくしていこう。',
     task_confirmation: 'うん、それで進めよう。',
     open_question: 'それはどんな感じだった？',
     reassurance_request: '少しだけ、安心したかった。',
@@ -331,6 +334,17 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
     return withdrawalPatterns.some((pattern) => pattern.test(normalized))
       || (warmReachPatterns.some((pattern) => pattern.test(normalized))
         && !repairPatterns.some((pattern) => pattern.test(normalized)));
+  }
+
+  if (plan.content_strategy.core_message === 'make_one_small_repair_reaching_move') {
+    const repairBidPatterns = language === 'zh'
+      ? [/重新放软/u, /慢一点/u, /修好/u]
+      : language === 'ja'
+        ? [/やわらかくしていこう/u, /少しずつ/u]
+        : [/ease back into this/u, /make this gentler/u, /soften this together/u];
+    return /[?？]/u.test(normalized)
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !repairBidPatterns.some((pattern) => pattern.test(normalized));
   }
 
   if (plan.content_strategy.core_message === 'lightly_share_a_recent_public_life_result') {

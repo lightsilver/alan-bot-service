@@ -31,6 +31,29 @@ function hasTaskConfirmationIntent(input: System1Output): boolean {
   return confirmCue && concreteNextStepCue && !curiosityCue;
 }
 
+function hasRepairBidIntent(input: System1Output): boolean {
+  const meaning = `${input.cognitive_projection} ${input.event_classification.type}`.toLowerCase();
+  const repairReachCue =
+    meaning.includes('trying to reconnect')
+    || meaning.includes('actively trying to reconnect')
+    || meaning.includes('mend')
+    || meaning.includes('gentler again')
+    || meaning.includes('softer again')
+    || meaning.includes('make this gentler')
+    || meaning.includes('make this better')
+    || meaning.includes('make this right')
+    || meaning.includes('ease back into this')
+    || meaning.includes('closer again');
+  const blockingCue =
+    meaning.includes('question')
+    || meaning.includes('curious')
+    || meaning.includes('follow-up')
+    || meaning.includes('follow up')
+    || meaning.includes('next step')
+    || meaning.includes('plan');
+  return repairReachCue && !blockingCue;
+}
+
 export function mapLegacySystem1ToBehaviorInterpretation(input: {
   trigger: 'user_message' | 'direct_message';
   system1: System1Output;
@@ -94,6 +117,7 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
       delivery_bias: deliveryBias,
       await_reply_from_user: input.trigger === 'user_message',
       task_confirmation_intent: hasTaskConfirmationIntent(input.system1),
+      repair_bid_intent: hasRepairBidIntent(input.system1),
     },
   };
 }

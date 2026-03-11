@@ -447,6 +447,47 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).not.toContain('?');
   });
 
+  it('uses a safe fallback for repair_bid', () => {
+    const result = enforceLimitedReply({
+      reply: 'Why did you do that to us? Can you answer me now?',
+      actions: [{ type: 'reply', content: 'Why did you do that to us? Can you answer me now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_bid' as any,
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'make_one_small_repair_reaching_move',
+          emotional_tone: 'gentle_repair_reaching',
+          must_include: ['one small move toward mending'],
+          must_avoid: ['accusation', 'pressure', 'reopening conflict'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+        await_contract_blueprint: {
+          expects_reply: true,
+          kind: 'repair_bid',
+          urgency: 1,
+          response_weight: 0.2,
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('We can ease back into this.');
+    expect(result.reply).not.toContain('?');
+  });
+
   it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
     const result = enforceLimitedReply({
       reply: 'Why did you do that?',

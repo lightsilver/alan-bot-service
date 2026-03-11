@@ -48,6 +48,7 @@ describe('behavior-kernel limited s1 adapter', () => {
 
     expect(result.behavior_hint.stance).toBe('soft_approach');
     expect((result.behavior_hint as any).task_confirmation_intent).toBe(false);
+    expect((result.behavior_hint as any).repair_bid_intent).toBe(false);
   });
 
   it('maps trust+hurt mixes to accept_repair_but_mark_hurt', () => {
@@ -108,5 +109,29 @@ describe('behavior-kernel limited s1 adapter', () => {
 
     expect(result.behavior_hint.stance).toBe('soft_approach');
     expect((result.behavior_hint as any).task_confirmation_intent).toBe(true);
+  });
+
+  it('surfaces repair_bid_intent for active mending and reconnection language', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0.04,
+          trust: 0.12,
+          sadness: 0.01,
+          anger: 0,
+          anxiety: 0.01,
+          longing: 0.08,
+        },
+        cognitive_projection: 'actively trying to reconnect and make this gentler again after a strain',
+      }),
+    });
+
+    expect(result.behavior_hint.stance).toBe('soft_approach');
+    expect((result.behavior_hint as any).repair_bid_intent).toBe(true);
   });
 });

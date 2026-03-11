@@ -30,6 +30,7 @@ export type BehaviorKernelLimitedReasonFamily =
   | 'retelling_social_return'
   | 'retelling_user_return'
   | 'retelling'
+  | 'repair_bid'
   | 'emotional_bid'
   | 'task_confirmation'
   | 'open_question'
@@ -75,6 +76,7 @@ export function projectLimitedReasonFamily(input: {
     if (input.decision_basis.repair_window) return 'repair_recovery_fragile';
     return 'repair_default';
   }
+  if (input.rule_id === 'repair_bid_signal') return 'repair_bid';
   if (input.rule_id === 'emotional_presence_bid') return 'emotional_bid';
   if (input.rule_id === 'task_confirmation_signal') return 'task_confirmation';
   if (input.rule_id === 'curious_open_question') return 'open_question';
@@ -160,6 +162,9 @@ export function projectLimitedDecisionSummary(input: {
       return 'Repair stays open because the turn still carries a visible repair window, but the relationship is only beginning to recover.';
     }
     return 'Repair acknowledgement is preferred because the relationship still reads as hurt-but-repairable.';
+  }
+  if (input.rule_id === 'repair_bid_signal') {
+    return 'The turn is actively trying to mend or reconnect within an existing repair window, so the kernel answers with a small repair-reaching move instead of only receiving the explanation.';
   }
   if (input.rule_id === 'boundary_pressure_withdrawal') {
     return 'Withdrawal is preferred because boundary pressure is high and safety is dropping.';

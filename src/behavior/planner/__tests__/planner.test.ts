@@ -742,6 +742,50 @@ describe('resolveActType', () => {
     })).toBe('task_confirmation_signal');
   });
 
+  it('returns repair_bid for soft_approach user messages that actively try to mend or reconnect', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 84,
+        safety_score: 78,
+        attachment_score: 74,
+        rupture_load: 14,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'user_message',
+        primary_meaning: 'actively trying to reconnect and make this gentler again after a strain',
+        significance: 0.62,
+      },
+      signals: { warmth: 1, engagement: 2, repair: 1, boundary: 0 },
+      affect_delta_hint: { valence: 3, arousal: 4, tags: {} },
+      relationship_delta_hint: { trust: 1, safety: 2, rupture_load: -1, interaction_momentum: 2, initiative_habit: 0 },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 22,
+        reply_pressure: 'low',
+        delivery_bias: 'short_split',
+        await_reply_from_user: true,
+        repair_bid_intent: true,
+      } as any,
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('repair_bid');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('repair_bid_signal');
+  });
+
   it('still keeps explicit hurt-marked repair on repair_acknowledgement even when reassurance-seeking anxiety is also visible', () => {
     const actType = resolveActType({
       state: {
@@ -766,6 +810,43 @@ describe('resolveActType', () => {
         affect_delta_hint: { valence: 2, arousal: 12, tags: { anxiety: 16, hurt: 14 } },
         relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -3, interaction_momentum: 4, initiative_habit: 0 },
         behavior_hint: { stance: 'accept_repair_but_mark_hurt', urgency: 24, reply_pressure: 'medium', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+  });
+
+  it('does not let repair_bid steal explicit repair_acknowledgement cases even when repair-reaching language is present', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 88,
+          safety_score: 84,
+          attachment_score: 82,
+          rupture_load: 14,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'trying to reconnect while also explaining the delay',
+          significance: 0.72,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 2, boundary: 0 },
+        affect_delta_hint: { valence: 2, arousal: 12, tags: { hurt: 14 } },
+        relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -3, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'accept_repair_but_mark_hurt',
+          urgency: 24,
+          reply_pressure: 'medium',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+          repair_bid_intent: true,
+        } as any,
       },
     });
 
@@ -867,6 +948,40 @@ describe('resolveActType', () => {
     });
 
     expect(actType).toBe('open_question');
+  });
+
+  it('does not let repair_bid steal withdrawal when boundary pressure is already high', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 18,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'user_message',
+          primary_meaning: 'trying to reconnect but still carrying clear hostility',
+          significance: 0.8,
+        },
+        signals: { warmth: 0, engagement: 1, repair: 1, boundary: 4 },
+        affect_delta_hint: { valence: -4, arousal: 10, tags: { anger: 12 } },
+        relationship_delta_hint: { trust: -1, safety: -4, rupture_load: 2, interaction_momentum: -1, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 22,
+          reply_pressure: 'low',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+          repair_bid_intent: true,
+        } as any,
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
   });
 
 
@@ -1279,6 +1394,7 @@ describe('resolveActType', () => {
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
       'high_rupture_withdrawal',
+      'repair_bid_signal',
       'emotional_presence_bid',
       'reassurance_seeking_signal',
       'task_confirmation_signal',
@@ -1304,6 +1420,7 @@ describe('resolveActType', () => {
     expect(hasActBuilder('retelling_update')).toBe(true);
     expect(hasActBuilder('low_pressure_checkin')).toBe(true);
     expect(hasActBuilder('emotional_bid')).toBe(true);
+    expect(hasActBuilder('repair_bid' as any)).toBe(true);
     expect(hasActBuilder('task_confirmation' as any)).toBe(true);
     expect(hasActBuilder('open_question' as any)).toBe(true);
     expect(hasActBuilder('reassurance_request' as any)).toBe(true);
@@ -1698,6 +1815,57 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.await_contract_blueprint.expects_reply).toBe(false);
     expect(plan.await_contract_blueprint.kind).toBe('task_confirmation');
     expect(plan.await_contract_blueprint.response_weight).toBe(0);
+  });
+
+  it('builds a repair_bid plan with a light repair-opening contract', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'user_message',
+        primary_meaning: 'actively trying to reconnect and soften the relationship again',
+        significance: 0.62,
+      },
+      signals: { warmth: 1, engagement: 2, repair: 1, boundary: 0 },
+      affect_delta_hint: {
+        valence: 3,
+        arousal: 4,
+        tags: {},
+      },
+      relationship_delta_hint: {
+        trust: 1,
+        safety: 2,
+        rupture_load: -1,
+        interaction_momentum: 2,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 20,
+        reply_pressure: 'low',
+        delivery_bias: 'short_split',
+        await_reply_from_user: true,
+        repair_bid_intent: true,
+      } as any,
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'repair_bid' as any,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('repair_bid');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('short_split');
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(true);
+    expect(plan.await_contract_blueprint.kind).toBe('repair_bid');
+    expect(plan.await_contract_blueprint.urgency).toBe(1);
+    expect(plan.await_contract_blueprint.response_weight).toBe(0.2);
   });
 
   it('can emit a low-pressure public dispatch proposal when turn goals and safety allow it', () => {

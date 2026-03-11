@@ -80,6 +80,7 @@ export interface BehaviorKernelLimitedDecisionBasis {
   retelling_pressure?: 'low' | 'medium' | 'high';
   curious_follow_up_intent: boolean;
   task_confirmation_intent?: boolean;
+  repair_bid_intent?: boolean;
 }
 
 export interface BehaviorKernelEntryAudit {

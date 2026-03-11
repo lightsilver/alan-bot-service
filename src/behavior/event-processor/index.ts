@@ -33,6 +33,7 @@ export interface EventInterpretationOutput {
     delivery_bias: string;
     await_reply_from_user: boolean;
     task_confirmation_intent?: boolean;
+    repair_bid_intent?: boolean;
   };
 }
 
