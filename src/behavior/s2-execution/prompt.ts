@@ -2,6 +2,7 @@ import type { ReplyBehaviorPlan } from '../planner/index.js';
 import type { RuntimeState } from '../state/types.js';
 import type { EventInterpretationOutput } from '../event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../domain-policy/index.js';
+import { compactStructuredToolResultContext, type StructuredToolResultContext } from './tool-result-context.js';
 
 function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): string {
   switch (replyLength) {
@@ -113,7 +114,7 @@ export function buildS2SystemPrompt(input: {
   state: RuntimeState;
   plan: ReplyBehaviorPlan;
   situation_summary: string;
-  tool_result_context?: string;
+  tool_result_context?: StructuredToolResultContext;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
 }): string {
@@ -192,7 +193,8 @@ export function buildS2SystemPrompt(input: {
     'Planner Blueprint:',
     JSON.stringify(input.plan, null, 2),
     '',
-    input.tool_result_context ? `Tool Result Context (internal structured context):\n${input.tool_result_context}` : '',
+    input.tool_result_context ? 'Structured Tool Result Context:' : '',
+    input.tool_result_context ? compactStructuredToolResultContext(input.tool_result_context) : '',
     '',
     'Hard Constraints:',
     questionRule(input.plan),

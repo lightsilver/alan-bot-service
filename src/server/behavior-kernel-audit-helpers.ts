@@ -27,10 +27,12 @@ export function buildKernelS1Audit(
 export function buildKernelFailurePolicyAudit(
   failureNode: FailureNode,
   decision: FailurePolicyDecision,
+  originStage?: NonNullable<BehaviorKernelEntryAudit['failure_policy']>['origin_stage'],
 ): NonNullable<BehaviorKernelEntryAudit['failure_policy']> {
   return {
     failure_node: failureNode,
     strategy: decision.strategy,
+    origin_stage: originStage,
     audit_reason: decision.audit_reason,
     mark_degraded: decision.mark_degraded,
     allow_safe_template_fallback: decision.allow_safe_template_fallback,

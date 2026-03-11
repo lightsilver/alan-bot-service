@@ -1211,7 +1211,7 @@ export class AlanBotEngine {
           });
           nextKernelEntry = {
             ...nextKernelEntry,
-            failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision),
+            failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision, 'time_sync'),
           };
         }
       }
@@ -1358,6 +1358,7 @@ export class AlanBotEngine {
           ? buildKernelFailurePolicyAudit(
               limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION',
               reactiveEnforcementPolicy,
+              's2',
             )
           : null,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
@@ -1432,7 +1433,7 @@ export class AlanBotEngine {
             }),
             result.metrics?.degraded === true,
           ),
-          failure_policy: buildKernelFailurePolicyAudit('PLANNER_FAILED', plannerFailurePolicy),
+          failure_policy: buildKernelFailurePolicyAudit('PLANNER_FAILED', plannerFailurePolicy, 'planner'),
           delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
           ownership_audit: buildKernelOwnershipAudit(proactiveResult.ownership_stages, true),
           tool_blueprint_audit: proactiveResult.attempted_act_type
@@ -1528,7 +1529,7 @@ export class AlanBotEngine {
           ...result.kernel_entry,
           s1_audit: buildKernelS1Audit(proactiveInterpretation, result.metrics?.degraded === true),
           failure_policy: proactiveEnforcementPolicy
-            ? buildKernelFailurePolicyAudit(proactiveFailureNode, proactiveEnforcementPolicy)
+            ? buildKernelFailurePolicyAudit(proactiveFailureNode, proactiveEnforcementPolicy, 's2')
             : null,
           delivery_audit: buildKernelDeliveryAudit(
             enforced.enforcement === 'dropped' ? 'dropped_before_delivery' : 'not_attempted',

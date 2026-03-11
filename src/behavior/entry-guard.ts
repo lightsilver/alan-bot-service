@@ -116,6 +116,7 @@ export interface BehaviorKernelEntryAudit {
   failure_policy?: {
     failure_node: FailureNode;
     strategy: FailureStrategy;
+    origin_stage?: 'precheck' | 'time_sync' | 's1' | 'planner' | 'tool_orchestration' | 'tool_execution' | 's2' | 'delivery';
     audit_reason: string | null;
     mark_degraded: boolean;
     allow_safe_template_fallback: boolean;

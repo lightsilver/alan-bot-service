@@ -78,11 +78,12 @@ describe('behavior kernel audit helpers', () => {
         prevent_normal_s2_path: false,
         discard_staged_tool_result_context: false,
       },
-    });
+    }, 's2');
 
     expect(audit).toEqual({
       failure_node: 'S2_CONSTRAINT_VIOLATION',
       strategy: 'FALLBACK_SAFE_TEMPLATE',
+      origin_stage: 's2',
       audit_reason: null,
       mark_degraded: true,
       allow_safe_template_fallback: true,

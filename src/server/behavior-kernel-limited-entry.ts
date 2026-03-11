@@ -54,6 +54,8 @@ export async function runBehaviorKernelLimitedEntry(input: {
     actor: 'user',
     observed_at: input.event.timestamp,
   });
+  assertOwnership(state, cadenceLearned.next_state, 'cadence_learner');
+  assertInvariants(state, cadenceLearned.next_state, 'cadence_learner');
 
   const mergedTurn = mergeUserTurnBatch([
     {
@@ -84,9 +86,13 @@ export async function runBehaviorKernelLimitedEntry(input: {
   ownershipStages.push('event_processor');
 
   const thresholdRefreshed = refreshThresholdOverrides(processed.next_state);
+  assertOwnership(processed.next_state, thresholdRefreshed.next_state, 'threshold_manager');
+  assertInvariants(processed.next_state, thresholdRefreshed.next_state, 'threshold_manager');
   const turnGoalsRefreshed = refreshTurnGoals(thresholdRefreshed.next_state, {
     interpretation,
   });
+  assertOwnership(thresholdRefreshed.next_state, turnGoalsRefreshed.next_state, 'goal_manager');
+  assertInvariants(thresholdRefreshed.next_state, turnGoalsRefreshed.next_state, 'goal_manager');
   const settledState = structuredClone(turnGoalsRefreshed.next_state);
   settledState.temporal_context.last_state_settled_at = input.event.timestamp;
   assertOwnership(turnGoalsRefreshed.next_state, settledState, 'event_settlement');
@@ -134,6 +140,8 @@ export async function runBehaviorKernelLimitedEntry(input: {
     relationshipReturnWindow: decisionBasis.reciprocal_response_window || decisionBasis.user_initiated_return_window,
   });
   const finalizedGoals = finalizeTurnGoals(settledState, { plan });
+  assertOwnership(settledState, finalizedGoals.next_state, 'goal_manager');
+  assertInvariants(settledState, finalizedGoals.next_state, 'goal_manager');
   await input.runtimeStore.saveState(finalizedGoals.next_state);
 
   await recordLimitedRetellingHookConsumption({

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { runLimitedS2Execution } from '../behavior-kernel-limited-s2-execution.js';
 import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
 import type { RuntimeState } from '../../behavior/state/types.js';
+import type { StructuredToolResultContext } from '../../behavior/s2-execution/tool-result-context.js';
 
 function makeState(): RuntimeState {
   return {
@@ -120,6 +121,18 @@ function makePlan(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']
   };
 }
 
+function makeStructuredToolResultContext(): StructuredToolResultContext {
+  return {
+    tool_family: 'calendar',
+    source: 'tool_result',
+    status: 'success',
+    goal_alignment: 'schedule_reconnect',
+    user_visible: false,
+    result_summary: 'Found one suitable evening slot next week.',
+    provenance_label: 'calendar.lookup',
+  };
+}
+
 describe('runLimitedS2Execution', () => {
   it('skips live S2 for acts outside the first-cut allowlist', async () => {
     const executePrompt = vi.fn();
@@ -166,6 +179,30 @@ describe('runLimitedS2Execution', () => {
 
     expect(result.eligible).toBe(true);
     expect(result.attempted).toBe(true);
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(executePrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes structured tool-result context into the assembled S2 prompt', async () => {
+    const executePrompt = vi.fn(async (prompt) => {
+      expect(prompt.system).toContain('Structured Tool Result Context:');
+      expect(prompt.system).toContain('"tool_family":"calendar"');
+      return { text: 'You crossed my mind.' };
+    });
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('low_pressure_checkin'),
+      situation_summary: 'The user asked for a concrete next step.',
+      tool_result_context: makeStructuredToolResultContext(),
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
     expect(result.reply).toBe('You crossed my mind.');
     expect(executePrompt).toHaveBeenCalledTimes(1);
   });

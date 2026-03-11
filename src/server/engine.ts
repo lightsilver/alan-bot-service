@@ -752,7 +752,7 @@ export class AlanEngine {
         });
         nextKernelEntry = {
           ...nextKernelEntry,
-          failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision),
+          failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision, 'time_sync'),
         };
       }
 
@@ -933,6 +933,7 @@ export class AlanEngine {
           ? buildKernelFailurePolicyAudit(
               limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION',
               reactiveEnforcementPolicy,
+              's2',
             )
           : null,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
@@ -1012,7 +1013,7 @@ export class AlanEngine {
             decision_basis: proactiveResult.decision_basis,
           }),
           s1_audit: buildKernelS1Audit(proactiveInterpretation, result.metrics?.degraded === true),
-          failure_policy: buildKernelFailurePolicyAudit('PLANNER_FAILED', plannerFailurePolicy),
+          failure_policy: buildKernelFailurePolicyAudit('PLANNER_FAILED', plannerFailurePolicy, 'planner'),
           delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
           ownership_audit: buildKernelOwnershipAudit(proactiveResult.ownership_stages, true),
           tool_blueprint_audit: proactiveResult.attempted_act_type
@@ -1133,6 +1134,7 @@ export class AlanEngine {
             ? buildKernelFailurePolicyAudit(
                 proactiveFailureNode,
                 proactiveEnforcementPolicy,
+                's2',
               )
             : null,
           delivery_audit: buildKernelDeliveryAudit(

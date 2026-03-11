@@ -4,6 +4,7 @@ import type { ReplyBehaviorPlan } from '../../planner/index.js';
 import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
 import type { ResolvedDomainPolicy } from '../../domain-policy/index.js';
+import type { StructuredToolResultContext } from '../tool-result-context.js';
 
 function makeState(): RuntimeState {
   return {
@@ -208,6 +209,18 @@ function makeDomainPolicy(): ResolvedDomainPolicy {
   };
 }
 
+function makeStructuredToolResultContext(): StructuredToolResultContext {
+  return {
+    tool_family: 'calendar',
+    source: 'tool_result',
+    status: 'success',
+    goal_alignment: 'schedule_reconnect',
+    user_visible: false,
+    result_summary: 'Found one suitable evening slot next week.',
+    provenance_label: 'calendar.lookup',
+  };
+}
+
 describe('buildS2SystemPrompt', () => {
   it('renders hard MUST/MUST NOT constraint translations for planner limits', () => {
     const prompt = buildS2SystemPrompt({
@@ -255,6 +268,20 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('"artifact_intent":"share_memory"');
     expect(prompt).toContain('You MUST NOT narrate imaginary tool completion.');
     expect(prompt).toContain('You MUST NOT emit attachment markup');
+  });
+
+  it('renders structured tool-result context as an explicit compact block', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan(),
+      situation_summary: 'The user asked for a concrete next step.',
+      tool_result_context: makeStructuredToolResultContext(),
+    });
+
+    expect(prompt).toContain('Structured Tool Result Context:');
+    expect(prompt).toContain('"tool_family":"calendar"');
+    expect(prompt).toContain('"status":"success"');
+    expect(prompt).toContain('"result_summary":"Found one suitable evening slot next week."');
   });
 
   it('renders await-reply and single-question rules as hard constraints', () => {

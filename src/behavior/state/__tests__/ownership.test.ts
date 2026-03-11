@@ -126,6 +126,48 @@ describe('runtime state ownership assertions', () => {
     );
   });
 
+  it('allows cadence learner to update cadence_baseline_hours and rejects other owners touching it', () => {
+    expectValidProtectedTransition('cadence_learner', (next) => {
+      next.temporal_context.cadence_baseline_hours = 6;
+    });
+
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.temporal_context.cadence_baseline_hours = 6;
+      },
+      /temporal_context\.cadence_baseline_hours/,
+    );
+  });
+
+  it('allows goal manager to update turn_goals and rejects other owners touching them', () => {
+    expectValidProtectedTransition('goal_manager', (next) => {
+      next.goal_stack.turn_goals = ['propose_public_dispatch'];
+    });
+
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.goal_stack.turn_goals = ['propose_public_dispatch'];
+      },
+      /goal_stack\.turn_goals/,
+    );
+  });
+
+  it('allows threshold manager to update threshold_overrides and rejects other owners touching them', () => {
+    expectValidProtectedTransition('threshold_manager', (next) => {
+      next.threshold_overrides = { trigger_initiative: 8 };
+    });
+
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.threshold_overrides = { trigger_initiative: 8 };
+      },
+      /threshold_overrides/,
+    );
+  });
+
   it('rejects delivery_commit when it mutates last_user_message_at or relationship fields', () => {
     expectInvalidProtectedTransition(
       'delivery_commit',
