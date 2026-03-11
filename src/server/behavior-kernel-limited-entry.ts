@@ -1,6 +1,5 @@
 import type { RuntimeStateStore } from '../behavior/state/store.js';
 import type { PublicLifeStore } from '../public-life/store.js';
-import { recordRetellingConsumption } from '../public-life/retelling-consumption.js';
 import { mergeUserTurnBatch } from '../behavior/intake/turn-assembler.js';
 import { ingestMergedUserTurn } from '../behavior/intake/state-ingestion.js';
 import { processIncomingEvent, type EventInterpretationOutput } from '../behavior/event-processor/index.js';
@@ -14,6 +13,10 @@ import {
   applyRetellingUserReturnAdjustments,
 } from './behavior-kernel-limited-plan-adjustments.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
+import {
+  loadLimitedPendingRetellingHook,
+  recordLimitedRetellingHookConsumption,
+} from './behavior-kernel-limited-retelling-hook-flow.js';
 
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
@@ -61,11 +64,11 @@ export async function runBehaviorKernelLimitedEntry(input: {
   processed.next_state.temporal_context.last_state_settled_at = input.event.timestamp;
   await input.runtimeStore.saveState(processed.next_state);
 
-  const pendingRetellingHooks = await input.publicLifeStore.loadPendingRetellingHooks(
-    processed.next_state.identity.character_id,
-    processed.next_state.identity.user_id,
-  );
-  const pendingRetellingHook = pendingRetellingHooks[0] ?? null;
+  const pendingRetellingHook = await loadLimitedPendingRetellingHook({
+    store: input.publicLifeStore,
+    character_id: processed.next_state.identity.character_id,
+    user_id: processed.next_state.identity.user_id,
+  });
 
   const rule = resolveActRule({
     state: processed.next_state,
@@ -100,10 +103,10 @@ export async function runBehaviorKernelLimitedEntry(input: {
     relationshipReturnWindow: decisionBasis.reciprocal_response_window || decisionBasis.user_initiated_return_window,
   });
 
-  await recordRetellingConsumption({
+  await recordLimitedRetellingHookConsumption({
     store: input.publicLifeStore,
     hook: pendingRetellingHook,
-    planner_result: { retelling_hook_consumed: plan.retelling_hook_consumed },
+    retelling_hook_consumed: plan.retelling_hook_consumed,
   });
 
   return {
