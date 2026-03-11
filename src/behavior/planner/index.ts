@@ -1,6 +1,8 @@
 import type { EventInterpretationOutput } from '../event-processor/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import type { RuntimeState } from '../state/types.js';
+import type { ResolvedDomainPolicy } from '../domain-policy/index.js';
+import { isPlannerActAllowedForDomain } from '../domain-policy/index.js';
 
 
 
@@ -14,6 +16,13 @@ type ActRuleInput = {
 export type ImplementedActType =
   | 'retelling_update'
   | 'low_pressure_checkin'
+  | 'emotional_bid'
+  | 'protest_bid'
+  | 'repair_bid'
+  | 'task_confirmation'
+  | 'open_question'
+  | 'reassurance_request'
+  | 'closure'
   | 'repair_acknowledgement'
   | 'withdrawal_marker';
 
@@ -78,6 +87,15 @@ export interface ReplyBehaviorPlan {
   retelling_hook_consumed: boolean;
 }
 
+const PROACTIVE_ALLOWED_ACT_TYPES = new Set<ImplementedActType>([
+  'low_pressure_checkin',
+  'retelling_update',
+]);
+
+export function isProactiveActTypeAllowed(actType: ImplementedActType): boolean {
+  return PROACTIVE_ALLOWED_ACT_TYPES.has(actType);
+}
+
 
 function buildDisabledOutingOfferBlueprint(): ReplyBehaviorPlan['outing_offer_blueprint'] {
   return {
@@ -93,7 +111,13 @@ function buildDisabledOutingOfferBlueprint(): ReplyBehaviorPlan['outing_offer_bl
   };
 }
 
-function maybeBuildOutingOfferBlueprint(state: RuntimeState): ReplyBehaviorPlan['outing_offer_blueprint'] {
+function maybeBuildOutingOfferBlueprint(
+  state: RuntimeState,
+  domainPolicy?: ResolvedDomainPolicy,
+): ReplyBehaviorPlan['outing_offer_blueprint'] {
+  if (domainPolicy && !domainPolicy.capability_profile.allow_outing_offer) {
+    return buildDisabledOutingOfferBlueprint();
+  }
   if (state.identity.domain_profile !== 'creator_adult') return buildDisabledOutingOfferBlueprint();
   if (!state.goal_stack.turn_goals.includes('propose_public_dispatch')) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.safety_score < 70) return buildDisabledOutingOfferBlueprint();
@@ -167,6 +191,91 @@ function buildRetellingPlan(): ReplyBehaviorPlan {
   };
 }
 
+
+
+
+function applyRepairToneAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState, interpretation: EventInterpretationOutput): ReplyBehaviorPlan {
+  if (plan.speech_act_blueprint.act_type !== 'repair_acknowledgement') return plan;
+  if (
+    state.relationship_profile.trust_score >= 85
+    && state.relationship_profile.familiarity_score >= 80
+    && state.relationship_profile.safety_score >= 80
+    && state.relationship_profile.attachment_score >= 70
+    && state.relationship_profile.rupture_load < 20
+    && (state.current_emotion_state.sparse_tags.hurt ?? 0) < 40
+    && state.temporal_context.interaction_momentum >= 20
+    && interpretation.event_interpretation.significance >= 0.3
+    && state.relationship_profile.rupture_load >= 8
+  ) {
+    return {
+      ...plan,
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'warm_reflective',
+      },
+    };
+  }
+  return plan;
+}
+
+function applyLowPressureToneAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState, interpretation: EventInterpretationOutput): ReplyBehaviorPlan {
+  if (plan.speech_act_blueprint.act_type !== 'low_pressure_checkin') return plan;
+  if (
+    state.relationship_profile.trust_score >= 85
+    && state.relationship_profile.familiarity_score >= 80
+    && state.relationship_profile.safety_score >= 80
+    && state.relationship_profile.attachment_score >= 70
+    && state.relationship_profile.initiative_habit >= 35
+    && state.temporal_context.interaction_momentum >= 30
+    && interpretation.event_interpretation.significance >= 0.3
+  ) {
+    return {
+      ...plan,
+      speech_act_blueprint: {
+        ...plan.speech_act_blueprint,
+        delivery_style: 'single',
+      },
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'warm_reflective',
+      },
+    };
+  }
+  return plan;
+}
+
+function applyRetellingHookAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState, hook: RetellingHook | null | undefined): ReplyBehaviorPlan {
+  if (!hook || hook.consumed || plan.speech_act_blueprint.act_type !== 'retelling_update') return plan;
+
+  if (
+    (hook.source_type === 'primary_encounter_return' || hook.retelling_pressure === 'high')
+    && state.relationship_profile.familiarity_score >= 70
+    && state.relationship_profile.safety_score >= 70
+    && state.relationship_profile.attachment_score >= 70
+    && state.temporal_context.interaction_momentum >= 25
+  ) {
+    return {
+      ...plan,
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'bright_return',
+      },
+    };
+  }
+
+  if (hook.source_type === 'ambient_return' && hook.retelling_pressure === 'low') {
+    return {
+      ...plan,
+      content_strategy: {
+        ...plan.content_strategy,
+        emotional_tone: 'quiet_observational',
+      },
+    };
+  }
+
+  return plan;
+}
+
 function normalizeDelivery(
   replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length'],
   deliveryStyle: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'],
@@ -184,6 +293,17 @@ function normalizeDelivery(
     return { reply_length: 'medium', delivery_style: 'short_split' };
   }
   return { reply_length: replyLength, delivery_style: deliveryStyle };
+}
+
+function normalizeActTypeForDomain(
+  actType: ImplementedActType,
+  domainPolicy?: ResolvedDomainPolicy,
+): ImplementedActType {
+  if (!domainPolicy) return actType;
+  if (isPlannerActAllowedForDomain(domainPolicy, actType)) return actType;
+  if (isPlannerActAllowedForDomain(domainPolicy, 'closure')) return 'closure';
+  const fallback = domainPolicy.capability_profile.planner_allowed_act_types[0];
+  return (fallback as ImplementedActType | undefined) ?? actType;
 }
 
 
@@ -357,14 +477,444 @@ function buildSafeProactivePlan(): ReplyBehaviorPlan {
   };
 }
 
+function buildEmotionalBidPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 7,
+    },
+    speech_act_blueprint: {
+      act_type: 'emotional_bid',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'lightly_show_that_the_turn_landed_emotionally',
+      emotional_tone: 'gentle_open_emotion',
+      must_include: ['轻轻承认这一刻确实落到了心里'],
+      must_avoid: ['强烈索求回应', '过度卑微', '继续升级情绪', '指责对方没有接住自己'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
+function buildProtestBidPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 8,
+    },
+    speech_act_blueprint: {
+      act_type: 'protest_bid',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'lightly_mark_that_it_did_not_land_well',
+      emotional_tone: 'bounded_protest',
+      must_include: ['轻轻标明这件事没有落得舒服'],
+      must_avoid: ['指责定性', '继续拉扯', '逼对方回应', '冷硬抽离'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'protest_bid',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
+function buildRepairBidPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'short_split');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 7,
+    },
+    speech_act_blueprint: {
+      act_type: 'repair_bid',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'make_one_small_repair_reaching_move',
+      emotional_tone: 'gentle_repair_reaching',
+      must_include: ['轻轻做一个修补关系的小动作'],
+      must_avoid: ['重新翻旧账', '逼对方立刻回应', '假装已经完全没事', '把修补变成质问'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: true,
+      kind: 'repair_bid',
+      urgency: 1,
+      response_weight: 0.2,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
+function buildOpenQuestionPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 7,
+    },
+    speech_act_blueprint: {
+      act_type: 'open_question',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'lightly_ask_one_grounded_follow_up_question',
+      emotional_tone: 'curious_and_grounded',
+      must_include: ['轻轻追问一个贴地的小问题'],
+      must_avoid: ['连续追问', '强烈索求回应', '突然打开新话题', '制造压力'],
+    },
+    interaction_constraints: {
+      may_ask_question: true,
+      question_count_max: 1,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 1,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'await_reply',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: true,
+      kind: 'open_question',
+      urgency: 1,
+      response_weight: 0.3,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
+function buildTaskConfirmationPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('micro', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 6,
+    },
+    speech_act_blueprint: {
+      act_type: 'task_confirmation',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'briefly_confirm_the_concrete_next_step',
+      emotional_tone: 'grounded_practical',
+      must_include: ['简短确认眼下这个具体下一步'],
+      must_avoid: ['引入新的流程安排', '重新打开话题', '把确认改写成追问'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 1,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'task_confirmation',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
+function buildReassuranceRequestPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 7,
+    },
+    speech_act_blueprint: {
+      act_type: 'reassurance_request',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'lightly_seek_a_little_reassurance_without_pressure',
+      emotional_tone: 'quiet_reassurance_seeking',
+      must_include: ['轻轻表达自己想要一点安稳感'],
+      must_avoid: ['强烈索求回应', '过度卑微', '逼问对方是不是还在', '制造愧疚感'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
+function buildClosurePlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('micro', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 6,
+    },
+    speech_act_blueprint: {
+      act_type: 'closure',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'gently_settle_the_moment_without_reopening_it',
+      emotional_tone: 'calm_settling',
+      must_include: ['轻轻把这一刻收住'],
+      must_avoid: ['继续拉近', '重新打开话题', '制造等待感', '冷硬抽离'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 0,
+      max_emotional_intensity: 1,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
 
 
 const ACT_PLAN_BUILDERS: Record<ImplementedActType, (interpretation: EventInterpretationOutput) => ReplyBehaviorPlan> = {
   retelling_update: (_interpretation) => buildRetellingPlan(),
   low_pressure_checkin: (_interpretation) => buildSafeProactivePlan(),
+  emotional_bid: (_interpretation) => buildEmotionalBidPlan(),
+  protest_bid: (_interpretation) => buildProtestBidPlan(),
+  repair_bid: (_interpretation) => buildRepairBidPlan(),
+  task_confirmation: (_interpretation) => buildTaskConfirmationPlan(),
+  open_question: (_interpretation) => buildOpenQuestionPlan(),
+  reassurance_request: (_interpretation) => buildReassuranceRequestPlan(),
+  closure: (_interpretation) => buildClosurePlan(),
   repair_acknowledgement: (_interpretation) => buildRepairAcknowledgementPlan(),
   withdrawal_marker: (interpretation) => buildDismissiveWithdrawalPlan(interpretation),
 };
+
+function hasCuriousFollowUpIntent(interpretation: EventInterpretationOutput): boolean {
+  const meaning = interpretation.event_interpretation.primary_meaning.toLowerCase();
+  const tags = interpretation.affect_delta_hint.tags;
+  return (
+    meaning.includes('question')
+    || meaning.includes('curious')
+    || meaning.includes('follow-up')
+    || meaning.includes('follow up')
+    || meaning.includes('wonder')
+    || meaning.includes('ask')
+    || (tags.curiosity ?? 0) >= 12
+  );
+}
+
+function hasTaskConfirmationIntent(interpretation: EventInterpretationOutput): boolean {
+  return interpretation.behavior_hint.task_confirmation_intent === true;
+}
+
+function hasRepairBidIntent(interpretation: EventInterpretationOutput): boolean {
+  return interpretation.behavior_hint.repair_bid_intent === true;
+}
+
+function hasProtestBidIntent(interpretation: EventInterpretationOutput): boolean {
+  return interpretation.behavior_hint.protest_bid_intent === true;
+}
+
+function hasRepairBidWindow(input: ActRuleInput): boolean {
+  return (
+    input.interpretation.signals.repair >= 1
+    || (
+      input.interpretation.relationship_delta_hint.safety >= 2
+      && input.interpretation.relationship_delta_hint.rupture_load < 0
+    )
+    || (
+      input.state.relationship_profile.rupture_load >= 8
+      && input.interpretation.relationship_delta_hint.safety >= 1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+    )
+  );
+}
+
+function isReactiveUserFacingTrigger(trigger: ActRuleInput['trigger']): boolean {
+  return trigger === 'user_message' || trigger === 'direct_message';
+}
 
 export function hasActBuilder(actType: ImplementedActType): boolean {
   return actType in ACT_PLAN_BUILDERS;
@@ -390,6 +940,16 @@ export const ACT_TYPE_RULES = [
       || (
         input.interpretation.relationship_delta_hint.rupture_load <= -2
         && input.interpretation.relationship_delta_hint.safety >= 4
+      )
+      || (
+        input.interpretation.relationship_delta_hint.interaction_momentum >= 6
+        && input.interpretation.relationship_delta_hint.safety >= 4
+        && input.interpretation.relationship_delta_hint.rupture_load < 0
+      )
+      || (
+        input.state.relationship_profile.trust_score >= 85
+        && input.interpretation.relationship_delta_hint.safety >= 4
+        && input.interpretation.relationship_delta_hint.rupture_load < 0
       )
     ),
   },
@@ -420,11 +980,119 @@ export const ACT_TYPE_RULES = [
     when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized' && input.state.relationship_profile.rupture_load >= 30,
   },
   {
-    id: 'proactive_or_soft_approach',
+    id: 'protest_bid_signal',
+    act_type: 'protest_bid' as const,
+    summary: 'Prefer protest bid when the turn expresses bounded pushback without fully withdrawing or reaching to repair.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.signals.boundary >= 1
+      && input.interpretation.signals.boundary <= 3
+      && input.interpretation.relationship_delta_hint.safety > -4
+      && input.interpretation.relationship_delta_hint.rupture_load > -2
+      && !hasRepairBidIntent(input.interpretation)
+      && hasProtestBidIntent(input.interpretation),
+  },
+  {
+    id: 'repair_bid_signal',
+    act_type: 'repair_bid' as const,
+    summary: 'Prefer repair bid when the turn is actively trying to mend or reconnect inside an existing repair window.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+      && hasRepairBidIntent(input.interpretation)
+      && hasRepairBidWindow(input),
+  },
+  {
+    id: 'emotional_presence_bid',
+    act_type: 'emotional_bid' as const,
+    summary: 'Prefer emotional bid when the turn carries clear emotional presence without repair or withdrawal pressure.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.7
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 2
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) < 12
+      && (
+        input.interpretation.signals.engagement >= 4
+        || (
+          input.interpretation.signals.warmth >= 3
+          && input.interpretation.affect_delta_hint.arousal >= 18
+        )
+      ),
+  },
+  {
+    id: 'reassurance_seeking_signal',
+    act_type: 'reassurance_request' as const,
+    summary: 'Prefer reassurance request when the turn lightly seeks steadiness without repair or withdrawal pressure.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.7
+      && input.interpretation.signals.boundary <= 2
+      && input.interpretation.signals.repair <= 2
+      && input.interpretation.signals.engagement >= 2
+      && input.interpretation.relationship_delta_hint.safety >= -1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) >= 12,
+  },
+  {
+    id: 'task_confirmation_signal',
+    act_type: 'task_confirmation' as const,
+    summary: 'Prefer task confirmation when the turn clearly accepts a concrete next step without reopening the conversation.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.relationship_delta_hint.safety >= -1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && hasTaskConfirmationIntent(input.interpretation)
+      && !hasCuriousFollowUpIntent(input.interpretation),
+  },
+  {
+    id: 'curious_open_question',
+    act_type: 'open_question' as const,
+    summary: 'Prefer open question when the turn carries a clear grounded follow-up curiosity rather than only soft contact.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.45
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.engagement >= 2
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && hasCuriousFollowUpIntent(input.interpretation),
+  },
+  {
+    id: 'gentle_closure_signal',
+    act_type: 'closure' as const,
+    summary: 'Prefer closure when the turn is better handled as calm settling than continued contact.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.interaction_read === 'neutral_reply'
+      && input.interpretation.event_interpretation.significance <= 0.3
+      && input.interpretation.signals.warmth <= 1
+      && input.interpretation.signals.engagement <= 1
+      && input.interpretation.signals.repair <= 0
+      && input.interpretation.signals.boundary <= 0
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+      && input.interpretation.affect_delta_hint.arousal <= 4,
+  },
+  {
+    id: 'proactive_low_pressure_checkin',
     act_type: 'low_pressure_checkin' as const,
-    summary: 'Default to low-pressure contact for proactive sends or soft approach stance.',
+    summary: 'Default proactive sends to low-pressure contact unless a higher-priority proactive-safe rule already matched.',
     // Proactive sends always stay low-pressure, even if the carried stance is hurt-leaning.
-    when: (input: ActRuleInput) => input.interpretation.behavior_hint.stance === 'soft_approach' || input.trigger === 'proactive_authorized',
+    when: (input: ActRuleInput) => input.trigger === 'proactive_authorized',
+  },
+  {
+    id: 'soft_approach_low_pressure',
+    act_type: 'low_pressure_checkin' as const,
+    summary: 'Default soft-approach user turns to low-pressure contact when no more specific soft act matched.',
+    when: (input: ActRuleInput) => input.interpretation.behavior_hint.stance === 'soft_approach',
   },
   {
     id: 'fallback_withdrawal',
@@ -477,15 +1145,17 @@ export function planReplyBehavior(input: {
   override?: {
     interaction_constraints?: Partial<ReplyBehaviorPlan['interaction_constraints']>;
   };
+  domain_policy?: ResolvedDomainPolicy;
 }): ReplyBehaviorPlan {
   const { interpretation, trigger, override } = input;
 
-  const actType = input.preResolvedActType ?? resolveActType({
+  const resolvedActType = input.preResolvedActType ?? resolveActType({
     state: input.state,
     trigger,
     interpretation,
     retelling_hook: input.retelling_hook,
   });
+  const actType = normalizeActTypeForDomain(resolvedActType, input.domain_policy);
 
   const buildPlan = ACT_PLAN_BUILDERS[actType];
   let plan = buildPlan(interpretation);
@@ -512,8 +1182,64 @@ export function planReplyBehavior(input: {
     };
   }
 
+  if (trigger === 'proactive_authorized') {
+    plan = {
+      ...plan,
+      speech_act_blueprint: {
+        ...plan.speech_act_blueprint,
+        delivery_style: plan.speech_act_blueprint.delivery_style === 'burst_candidate'
+          ? 'short_split'
+          : plan.speech_act_blueprint.delivery_style,
+      },
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        reply_length: plan.interaction_constraints.reply_length === 'long'
+          ? 'short'
+          : plan.interaction_constraints.reply_length === 'medium'
+            ? 'short'
+            : plan.interaction_constraints.reply_length,
+        may_open_new_topic: false,
+        max_new_information_units: Math.min(plan.interaction_constraints.max_new_information_units, 1),
+        max_emotional_intensity: Math.min(plan.interaction_constraints.max_emotional_intensity, 2),
+        max_accusation_level: 0,
+        max_submission_level: Math.min(plan.interaction_constraints.max_submission_level, 1),
+      },
+      await_contract_blueprint: {
+        ...plan.await_contract_blueprint,
+        expects_reply: plan.speech_act_blueprint.act_type === 'retelling_update'
+          ? false
+          : plan.await_contract_blueprint.expects_reply,
+        urgency: Math.min(plan.await_contract_blueprint.urgency, 1),
+      },
+    };
+  }
+
+  if (input.domain_policy) {
+    const allowedKinds = input.domain_policy.await_contract_policy.allowed_kinds;
+    const kindAllowed = allowedKinds.includes(plan.await_contract_blueprint.kind);
+    const maxUrgency = input.domain_policy.await_contract_policy.max_urgency;
+    plan = {
+      ...plan,
+      await_contract_blueprint: kindAllowed
+        ? {
+            ...plan.await_contract_blueprint,
+            urgency: Math.min(plan.await_contract_blueprint.urgency, maxUrgency),
+          }
+        : {
+            expects_reply: false,
+            kind: 'closure',
+            urgency: 0,
+            response_weight: 0,
+          },
+    };
+  }
+
+  plan = applyRepairToneAdjustments(plan, input.state, input.interpretation);
+  plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
+  plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
+
   return {
     ...plan,
-    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state),
+    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.domain_policy),
   };
 }

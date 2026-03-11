@@ -1,5 +1,28 @@
 import type { TriggerType } from '../types/actions.js';
 import type { ImplementedActType, ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import type { DomainPolicyAudit } from './domain-policy/index.js';
+import {
+  projectLimitedContentFrame,
+  projectLimitedDecisionSummary,
+  projectLimitedReasonFamily,
+  projectLimitedStabilityBand,
+} from './entry-guard-projectors.js';
+import type {
+  BehaviorKernelLimitedContentFrame,
+  BehaviorKernelLimitedReasonFamily,
+  BehaviorKernelLimitedStabilityBand,
+} from './entry-guard-projectors.js';
+export {
+  projectLimitedContentFrame,
+  projectLimitedDecisionSummary,
+  projectLimitedReasonFamily,
+  projectLimitedStabilityBand,
+} from './entry-guard-projectors.js';
+export type {
+  BehaviorKernelLimitedContentFrame,
+  BehaviorKernelLimitedReasonFamily,
+  BehaviorKernelLimitedStabilityBand,
+} from './entry-guard-projectors.js';
 
 export type BehaviorKernelEntryMode = 'off' | 'canary' | 'primary';
 export type BehaviorPublicLifeSideEffectsMode = 'inherit' | 'off' | 'on';
@@ -14,43 +37,67 @@ export type BehaviorKernelEntryRejectReason =
   | 'state_integrity_risk'
   | 'execution_reliability_risk';
 
-export interface BehaviorKernelLimitedContentFrame {
-  core_message: ReplyBehaviorPlan['content_strategy']['core_message'];
-  emotional_tone: ReplyBehaviorPlan['content_strategy']['emotional_tone'];
-  must_avoid: ReplyBehaviorPlan['content_strategy']['must_avoid'];
-  question_budget: ReplyBehaviorPlan['interaction_constraints']['question_count_max'];
-  may_open_new_topic: ReplyBehaviorPlan['interaction_constraints']['may_open_new_topic'];
-  reply_length: ReplyBehaviorPlan['interaction_constraints']['reply_length'];
-  delivery_style: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'];
+export interface BehaviorKernelProactiveAudit {
+  authorization_present: boolean;
+  runtime_policy_authorized: boolean;
+  consent_allowed: boolean;
+  await_stack_clear: boolean;
 }
-
-
-export function projectLimitedContentFrame(plan: ReplyBehaviorPlan): BehaviorKernelLimitedContentFrame {
-  return {
-    core_message: plan.content_strategy.core_message,
-    emotional_tone: plan.content_strategy.emotional_tone,
-    must_avoid: [...plan.content_strategy.must_avoid],
-    question_budget: plan.interaction_constraints.question_count_max,
-    may_open_new_topic: plan.interaction_constraints.may_open_new_topic,
-    reply_length: plan.interaction_constraints.reply_length,
-    delivery_style: plan.speech_act_blueprint.delivery_style,
-  };
-}
-
 
 export interface BehaviorKernelLimitedDecisionBasis {
   interaction_read: string;
+  signal_engagement: number;
   signal_repair: number;
   signal_boundary: number;
   delta_safety: number;
   delta_rupture_load: number;
   state_rupture_load: number;
+  repair_window: boolean;
+  high_boundary_pressure: boolean;
+  high_rupture_state: boolean;
+  relationship_fatigue_withdrawal: boolean;
+  high_trust_repair_window: boolean;
+  repair_significance_gate: boolean;
+  warm_repair_buffer: boolean;
+  user_initiated_repair_return_window: boolean;
+  residual_hurt_guard: boolean;
+  repair_cooldown_guard: boolean;
+  cooling_repair_guard: boolean;
+  warm_low_pressure_buffer: boolean;
+  settled_soft_contact_buffer: boolean;
+  reciprocal_response_window: boolean;
+  user_initiated_return_window: boolean;
+  reciprocity_missing_guard: boolean;
+  sustained_momentum_buffer: boolean;
+  cooling_momentum_guard: boolean;
+  dismissive_signal: boolean;
+  retelling_pending: boolean;
+  user_initiated_retelling_return_window: boolean;
+  warm_retelling_return_buffer: boolean;
+  social_retelling_return_buffer: boolean;
+  momentum_repair_window: boolean;
+  repair_recovery_stage?: 'fragile' | 'settled';
+  bright_retelling_buffer: boolean;
+  settled_retelling_buffer: boolean;
+  cooling_retelling_guard: boolean;
+  quiet_retelling_buffer: boolean;
+  warmth_buffer_kind?: 'repair' | 'low_pressure' | 'retelling_bright' | 'retelling_quiet' | 'retelling_return' | 'retelling_social';
+  buffer_origin?: 'repair_depth_momentum' | 'low_pressure_depth_initiative_momentum' | 'retelling_intensity_depth_momentum' | 'retelling_ambient_lightness' | 'retelling_user_return' | 'retelling_social_user_return';
+  cooling_guard_kind?: 'repair' | 'low_pressure' | 'retelling';
+  retelling_source_type?: 'ambient_return' | 'social_echo_return' | 'primary_encounter_return';
+  retelling_pressure?: 'low' | 'medium' | 'high';
+  curious_follow_up_intent: boolean;
+  task_confirmation_intent?: boolean;
+  repair_bid_intent?: boolean;
+  protest_bid_intent?: boolean;
 }
 
 export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
+  proactive?: BehaviorKernelProactiveAudit;
+  domain_policy?: DomainPolicyAudit;
   capabilities?: {
     state_update_allowed: boolean;
     planner_allowed: boolean;
@@ -63,10 +110,16 @@ export interface BehaviorKernelEntryAudit {
   limited_act_type?: ImplementedActType;
   limited_rule_id?: string;
   limited_rule_summary?: string;
+  limited_decision_summary?: string;
+  limited_reason_family?: BehaviorKernelLimitedReasonFamily;
+  limited_stability_band?: BehaviorKernelLimitedStabilityBand;
   limited_content_frame?: BehaviorKernelLimitedContentFrame;
   limited_decision_basis?: BehaviorKernelLimitedDecisionBasis;
-  limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback';
+  limited_reply_enforcement?: 'validated_passthrough' | 'safe_fallback' | 'dropped';
   limited_reply_validation_errors?: string[];
+  limited_s2_attempted?: boolean;
+  limited_s2_act_eligible?: boolean;
+  limited_s2_source?: 'generated' | 'fallback_template' | 'dropped';
 }
 
 // Keep decision distinct from the shared audit shape so future entry-only fields can diverge
@@ -82,21 +135,53 @@ export function decideBehaviorKernelEntry(input: {
   policy_allows_entry: boolean;
   state_integrity_safe: boolean;
   execution_reliability_safe: boolean;
+  proactive?: Partial<BehaviorKernelProactiveAudit>;
+  domain_policy?: DomainPolicyAudit;
 }): BehaviorKernelEntryDecision {
   const publicLifeMode = input.public_life_side_effects_mode ?? 'inherit';
+  const proactiveAudit = input.trigger === 'proactive_authorized'
+    ? {
+        authorization_present: input.proactive?.authorization_present === true,
+        runtime_policy_authorized: input.proactive?.runtime_policy_authorized === true,
+        consent_allowed: input.proactive?.consent_allowed === true,
+        await_stack_clear: input.proactive?.await_stack_clear === true,
+      }
+    : undefined;
   if (input.mode === 'off') {
     return {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['mode_disabled'],
+      domain_policy: input.domain_policy,
     };
   }
 
-  if (input.trigger !== 'user_message') {
+  if (input.trigger !== 'user_message' && input.trigger !== 'direct_message' && input.trigger !== 'proactive_authorized') {
     return {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
+      domain_policy: input.domain_policy,
+    };
+  }
+
+  if (input.trigger === 'proactive_authorized' && input.mode === 'primary') {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['unsupported_trigger'],
+      proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
+    };
+  }
+
+  if (input.domain_policy?.boundary_blocked === true) {
+    return {
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['policy_blocked'],
+      proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
     };
   }
 
@@ -107,12 +192,22 @@ export function decideBehaviorKernelEntry(input: {
   if (!input.policy_allows_entry) reasons.push('policy_blocked');
   if (!input.state_integrity_safe) reasons.push('state_integrity_risk');
   if (!input.execution_reliability_safe) reasons.push('execution_reliability_risk');
+  if (input.trigger === 'proactive_authorized' && proactiveAudit) {
+    if (!proactiveAudit.authorization_present || !proactiveAudit.await_stack_clear) {
+      reasons.push('state_integrity_risk');
+    }
+    if (!proactiveAudit.runtime_policy_authorized || !proactiveAudit.consent_allowed) {
+      reasons.push('policy_blocked');
+    }
+  }
 
   if (reasons.length > 0) {
     return {
       accepted: false,
       entry_mode: 'reject',
-      reject_reasons: reasons,
+      reject_reasons: [...new Set(reasons)],
+      proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
     };
   }
 
@@ -122,6 +217,8 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'limited',
       reject_reasons: [],
+      proactive: proactiveAudit,
+      domain_policy: input.domain_policy,
       capabilities: {
         state_update_allowed: true,
         planner_allowed: true,
@@ -138,6 +235,8 @@ export function decideBehaviorKernelEntry(input: {
     accepted: true,
     entry_mode: 'full',
     reject_reasons: [],
+    proactive: proactiveAudit,
+    domain_policy: input.domain_policy,
     capabilities: {
       state_update_allowed: true,
       planner_allowed: true,

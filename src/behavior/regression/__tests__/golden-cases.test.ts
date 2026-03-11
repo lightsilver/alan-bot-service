@@ -15,6 +15,12 @@ describe('golden regression harness', () => {
       'BR-002',
       'BR-003',
       'BR-004',
+      'BR-005',
+      'BR-006',
+      'BR-007',
+      'BR-008',
+      'BR-009',
+      'BR-010',
     ]);
   });
 
@@ -40,9 +46,13 @@ describe('golden regression harness', () => {
       plan: run.plan,
       validation: run.s2_validation,
       merged_turn: run.merged_turn,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
     });
 
-    expect(run.plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -57,9 +67,13 @@ describe('golden regression harness', () => {
       plan: run.plan,
       validation: run.s2_validation,
       merged_turn: run.merged_turn,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
     });
 
-    expect(run.plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('withdrawal_marker');
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });
@@ -73,9 +87,13 @@ describe('golden regression harness', () => {
       expected: loaded.expected,
       plan: run.plan,
       validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
     });
 
-    expect(run.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(structural.ok).toBe(true);
     expect(directions.ok).toBe(true);
   });
@@ -90,10 +108,132 @@ describe('golden regression harness', () => {
       plan: run.plan,
       validation: run.s2_validation,
       merged_turn: run.merged_turn,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
     });
 
     expect(run.merged_turn?.fragments).toHaveLength(3);
     expect(run.merged_turn?.first_arrival_at).toBe('2026-03-07T15:00:00.000Z');
+    expect(directions.ok).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('executes proactive initiative collapse as a tentative low-pressure proactive case', () => {
+    const loaded = loadGoldenCaseFixtures('BR-005');
+    const run = executeGoldenCase('BR-005');
+
+    const directions = validateExpectedDirections(run.before_state, run.after_time_sync, loaded.expected);
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(directions.ok).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('keeps high-conflict proactive behavior normalized into safe low-pressure contact', () => {
+    const loaded = loadGoldenCaseFixtures('BR-006');
+    const run = executeGoldenCase('BR-006');
+
+    const directions = validateExpectedDirections(run.before_state, run.after_time_sync, loaded.expected);
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(directions.ok).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('drops proactive retelling failure without consuming the pending hook', () => {
+    const loaded = loadGoldenCaseFixtures('BR-007');
+    const run = executeGoldenCase('BR-007');
+
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(run.dropped).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('blocks creator-adult proactive without creator consent before planner matters', () => {
+    const loaded = loadGoldenCaseFixtures('BR-008');
+    const run = executeGoldenCase('BR-008');
+
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan).toBeNull();
+    expect(run.dropped).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('normalizes therapeutic protest into an allowed calmer act', () => {
+    const loaded = loadGoldenCaseFixtures('BR-009');
+    const run = executeGoldenCase('BR-009');
+
+    const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('closure');
+    expect(directions.ok).toBe(true);
+    expect(structural.ok).toBe(true);
+  });
+
+  it('collapses awaiting soft contact when domain await hard limits require it', () => {
+    const loaded = loadGoldenCaseFixtures('BR-010');
+    const run = executeGoldenCase('BR-010');
+
+    const directions = validateExpectedDirections(run.after_time_sync, run.after_event!, loaded.expected);
+    const structural = validateStructuralOutputExpectations({
+      expected: loaded.expected,
+      plan: run.plan,
+      validation: run.s2_validation,
+      rule_id: run.rule_id,
+      dropped: run.dropped,
+      hook_consumed_after_outcome: run.hook_consumed_after_outcome,
+      domain_policy_audit: run.domain_policy_audit,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(directions.ok).toBe(true);
     expect(structural.ok).toBe(true);
   });

@@ -84,8 +84,12 @@ import {
   type ReplyTestMode,
 } from '../../server/routes/shared/fault-injection.js';
 import { decideBehaviorKernelEntry } from '../../behavior/entry-guard.js';
-import { runBehaviorKernelLimitedEntry } from '../../server/behavior-kernel-limited-entry.js';
+import { runBehaviorKernelLimitedEntry, runBehaviorKernelLimitedProactiveEntry } from '../../server/behavior-kernel-limited-entry.js';
 import { enforceLimitedReply } from '../../server/behavior-kernel-limited-reply.js';
+import {
+  buildLimitedS2System2Config,
+  runLimitedS2Execution,
+} from '../../server/behavior-kernel-limited-s2-execution.js';
 import {
   beginDeliveryAttempt,
   commitDeliveryAttempt,
@@ -106,6 +110,8 @@ import {
   type ProactiveRuntimePolicy,
 } from '../../server/engine.js';
 import type { ProactiveMessage, ProactiveStatus } from '../../server/routes/proactive.js';
+import { mapLegacySystem1ToBehaviorInterpretation } from '../../server/behavior-kernel-limited-s1-adapter.js';
+import { recordLimitedRetellingHookConsumption } from '../../server/behavior-kernel-limited-retelling-hook-flow.js';
 import {
   enqueueClawtiProactiveMessage,
   evaluateClawtiProactiveNow,
@@ -138,6 +144,7 @@ import type {
   CharacterPackageClass,
   ExternalAgentIdentity,
 } from '../../character-compilation/types.js';
+import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../../behavior/domain-policy/index.js';
 
 type CommitmentAutoCloseStore = Pick<
   ClawtiStructuredMemoryPgStore,
@@ -145,6 +152,26 @@ type CommitmentAutoCloseStore = Pick<
 >;
 
 type UpdateMemoryStore = Pick<ClawtiStructuredMemoryPgStore, 'ingest'>;
+
+function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
+  const raw = metadata?.creator_consent;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const consent = raw as Record<string, unknown>;
+  if (typeof consent.proactive_intimacy_allowed !== 'boolean' || typeof consent.explicit_content_allowed !== 'boolean') {
+    return null;
+  }
+  return {
+    proactive_intimacy_allowed: consent.proactive_intimacy_allowed,
+    explicit_content_allowed: consent.explicit_content_allowed,
+    allowed_intimacy_modes: Array.isArray(consent.allowed_intimacy_modes)
+      ? consent.allowed_intimacy_modes.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    forbidden_tones: Array.isArray(consent.forbidden_tones)
+      ? consent.forbidden_tones.filter((item): item is string => typeof item === 'string')
+      : undefined,
+    persona_fidelity_lock: consent.persona_fidelity_lock === true,
+  };
+}
 
 export function maybeCloseCommitmentFromEvent(
   memoryStore: CommitmentAutoCloseStore,
@@ -1074,6 +1101,33 @@ export class AlanBotEngine {
     }
     const previousLastInteraction = emotionStore.read(stateScopeKey)?.last_interaction ?? null;
     const faultState = faultStore.get();
+    const sessionIdForKernel = runContext.sessionId?.trim()
+      || chatHistory.getOrCreateSession(
+        previousLastInteraction,
+        config.session_timeout_hours,
+      );
+    const proactiveRuntimeState = event.trigger === 'proactive_authorized' && runContext.userId && runContext.characterId
+      ? await this.createBehaviorRuntimeStore({
+        workspaceKey,
+        workspacePath,
+        characterId: runContext.characterId,
+      }).getOrCreateState({
+        tenant_id: workspaceKey,
+        character_id: runContext.characterId,
+        user_id: runContext.userId,
+        session_id: sessionIdForKernel,
+        domain_profile: effectiveDomainProfile,
+      })
+      : null;
+    const creatorConsentRuntime = resolveCreatorConsentRuntimeInput(event.metadata);
+    const domainPolicy = resolveDomainPolicy({
+      domain_profile: effectiveDomainProfile,
+      creator_consent: creatorConsentRuntime,
+    });
+    const domainPolicyAudit = buildDomainPolicyAudit({
+      policy: domainPolicy,
+      trigger: event.trigger,
+    });
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
       public_life_side_effects_mode:
@@ -1082,18 +1136,35 @@ export class AlanBotEngine {
         ? 'heartbeat'
         : event.trigger as Parameters<typeof decideBehaviorKernelEntry>[0]['trigger'],
       runtime_state_available: Boolean(runContext.userId && runContext.characterId),
-      planner_contract_available: typeof runBehaviorKernelLimitedEntry === 'function',
+      planner_contract_available: event.trigger === 'proactive_authorized'
+        ? typeof runBehaviorKernelLimitedProactiveEntry === 'function'
+        : typeof runBehaviorKernelLimitedEntry === 'function',
       s2_execution_available: !(faultState.enabled && faultState.force_s2_degraded),
       policy_allows_entry: !(
         faultState.enabled
         && faultState.force_decision !== null
         && faultState.force_decision !== 'reply'
       ),
-      state_integrity_safe: Boolean(runContext.userId) && event.content.trim().length > 0,
+      state_integrity_safe: Boolean(runContext.userId) && (event.trigger !== 'user_message' || event.content.trim().length > 0),
       execution_reliability_safe: !(
         faultState.enabled
         && (faultState.force_s1_degraded || faultState.force_s2_degraded)
       ),
+      proactive: event.trigger === 'proactive_authorized'
+        ? {
+          authorization_present:
+            typeof event.metadata?.proactive_trigger === 'string'
+            && typeof event.metadata?.proactive_reason === 'string'
+            && typeof event.metadata?.proactive_confidence === 'number',
+          runtime_policy_authorized: !domainPolicyAudit.boundary_blocked,
+          consent_allowed: !domainPolicy.boundary_policy.require_creator_consent || creatorConsentRuntime !== null,
+          await_stack_clear: !(
+            proactiveRuntimeState?.await_contract.status === 'active'
+            && proactiveRuntimeState.await_contract.target === 'user'
+          ),
+        }
+        : undefined,
+      domain_policy: domainPolicyAudit,
     });
     const enrichedEvent: CoordinatorEvent = {
       ...event,
@@ -1134,6 +1205,14 @@ export class AlanBotEngine {
     const result = await pipeline.run(enrichedEvent, hooks);
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
     result.kernel_entry = kernelEntry;
+    if (
+      enrichedEvent.trigger === 'proactive_authorized'
+      && result.kernel_entry?.accepted === false
+      && result.kernel_entry.reject_reasons.includes('policy_blocked')
+    ) {
+      result.reply = undefined;
+      result.actions = [];
+    }
 
     const runtimeStore = runContext.characterId
       ? this.createBehaviorRuntimeStore({
@@ -1143,6 +1222,7 @@ export class AlanBotEngine {
         })
       : null;
     let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
+    let proactiveRetellingConsumption: { hook: any; retelling_hook_consumed: boolean } | null = null;
     if (
       result.kernel_entry?.accepted === true
       && result.kernel_entry.entry_mode === 'limited'
@@ -1152,14 +1232,12 @@ export class AlanBotEngine {
       && runContext.characterId
       && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
     ) {
-      const sessionIdForKernel = runContext.sessionId?.trim()
-        || chatHistory.getOrCreateSession(
-          previousLastInteraction,
-          config.session_timeout_hours,
-        );
       const domainProfileForKernel = effectiveDomainProfile;
       const limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore,
+        publicLifeStore: createPgPublicLifeStore({
+          workspaceKey,
+        }),
         tenant_id: workspaceKey,
         character_id: runContext.characterId,
         user_id: runContext.userId,
@@ -1171,12 +1249,30 @@ export class AlanBotEngine {
           timestamp: enrichedEvent.timestamp,
         },
         system1: result.system1,
+        domain_policy: domainPolicy,
       });
+      const limitedS2 = await runLimitedS2Execution({
+        state: limitedPlan.base_state,
+        plan: limitedPlan.plan,
+        situation_summary: `Latest user message: ${enrichedEvent.content}`,
+        system2Config: buildLimitedS2System2Config(config),
+      });
+      const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
+      const candidateActions = candidateReply
+        ? result.actions.map((action) =>
+            action.type === 'reply'
+              ? { ...action, content: candidateReply }
+              : action,
+          )
+        : result.actions;
       const enforced = enforceLimitedReply({
-        reply: result.reply,
-        actions: result.actions,
+        reply: candidateReply,
+        actions: candidateActions,
         plan: limitedPlan.plan,
         language: config.character_language,
+        limited_s2_attempted: limitedS2.attempted,
+        limited_s2_act_eligible: limitedS2.eligible,
+        enforce_planner_delivery_style: limitedS2.eligible,
       });
       result.reply = enforced.reply;
       result.actions = enforced.actions;
@@ -1184,6 +1280,9 @@ export class AlanBotEngine {
         ...result.kernel_entry,
         limited_reply_enforcement: enforced.enforcement,
         limited_reply_validation_errors: enforced.validation_errors,
+        limited_s2_attempted: enforced.limited_s2_attempted,
+        limited_s2_act_eligible: enforced.limited_s2_act_eligible,
+        limited_s2_source: enforced.limited_s2_source,
       };
 
       const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
@@ -1199,6 +1298,103 @@ export class AlanBotEngine {
           created_at: enrichedEvent.timestamp,
           message_text: finalReplyText,
         });
+      }
+    } else if (
+      result.kernel_entry?.accepted === true
+      && result.kernel_entry.entry_mode === 'limited'
+      && result.kernel_entry.capabilities?.state_update_allowed === true
+      && runtimeStore
+      && runContext.userId
+      && runContext.characterId
+      && enrichedEvent.trigger === 'proactive_authorized'
+    ) {
+      const domainProfileForKernel = effectiveDomainProfile;
+      const proactiveResult = await runBehaviorKernelLimitedProactiveEntry({
+        runtimeStore,
+        publicLifeStore: createPgPublicLifeStore({
+          workspaceKey,
+        }),
+        tenant_id: workspaceKey,
+        character_id: runContext.characterId,
+        user_id: runContext.userId,
+        session_id: sessionIdForKernel,
+        domain_profile: domainProfileForKernel,
+        event: {
+          type: 'proactive_authorized',
+          timestamp: enrichedEvent.timestamp,
+        },
+        interpretation: mapLegacySystem1ToBehaviorInterpretation({
+          trigger: 'proactive_authorized',
+          system1: result.system1,
+        }),
+        domain_policy: domainPolicy,
+      });
+      if (proactiveResult.status === 'drop') {
+        result.reply = undefined;
+        result.actions = [];
+        result.kernel_entry = {
+          ...result.kernel_entry,
+          limited_reply_enforcement: 'dropped',
+          limited_reply_validation_errors: [proactiveResult.drop_reason],
+          limited_s2_attempted: false,
+          limited_s2_act_eligible: false,
+          limited_s2_source: 'dropped',
+        };
+      } else {
+        const limitedPlan = proactiveResult;
+        proactiveRetellingConsumption = {
+          hook: proactiveResult.pending_retelling_hook,
+          retelling_hook_consumed: proactiveResult.retelling_hook_consumption_pending,
+        };
+        const limitedS2 = await runLimitedS2Execution({
+          state: limitedPlan.base_state,
+          plan: limitedPlan.plan,
+          situation_summary: `Authorized proactive send: ${String(enrichedEvent.metadata?.proactive_trigger ?? 'unknown')}; reason: ${String(enrichedEvent.metadata?.proactive_reason ?? enrichedEvent.content)}`,
+          system2Config: buildLimitedS2System2Config(config),
+        });
+        const candidateReply = limitedS2.reply;
+        const candidateActions = candidateReply
+          ? result.actions.map((action) =>
+              action.type === 'reply'
+                ? { ...action, content: candidateReply }
+                : action,
+            )
+          : result.actions;
+        const enforced = enforceLimitedReply({
+          reply: candidateReply,
+          actions: candidateActions,
+          plan: limitedPlan.plan,
+          language: config.character_language,
+          limited_s2_attempted: limitedS2.attempted,
+          limited_s2_act_eligible: limitedS2.eligible,
+          enforce_planner_delivery_style: limitedS2.eligible,
+          on_failure: 'drop',
+        });
+        result.reply = enforced.reply;
+        result.actions = enforced.actions;
+        result.kernel_entry = {
+          ...result.kernel_entry,
+          limited_reply_enforcement: enforced.enforcement,
+          limited_reply_validation_errors: enforced.validation_errors,
+          limited_s2_attempted: enforced.limited_s2_attempted,
+          limited_s2_act_eligible: enforced.limited_s2_act_eligible,
+          limited_s2_source: enforced.limited_s2_source,
+        };
+
+        const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
+          ? result.reply
+          : (() => {
+              const replyAction = result.actions.find((action) => action.type === 'reply');
+              return replyAction && 'content' in replyAction ? replyAction.content : '';
+            })();
+        if (finalReplyText.trim().length > 0) {
+          limitedDeliveryAttempt = beginDeliveryAttempt({
+            state: limitedPlan.base_state,
+            plan: limitedPlan.plan,
+            created_at: enrichedEvent.timestamp,
+            message_text: finalReplyText,
+          });
+        }
       }
     }
 
@@ -1225,6 +1421,15 @@ export class AlanBotEngine {
         committed_at: enrichedEvent.timestamp,
       });
       await runtimeStore.saveState(committed.next_state);
+      if (proactiveRetellingConsumption) {
+        await recordLimitedRetellingHookConsumption({
+          store: createPgPublicLifeStore({
+            workspaceKey,
+          }),
+          hook: proactiveRetellingConsumption.hook,
+          retelling_hook_consumed: proactiveRetellingConsumption.retelling_hook_consumed,
+        });
+      }
     }
 
     // 12. Post-run: flush updated emotion state back to PG
@@ -2101,7 +2306,6 @@ export class AlanBotEngine {
       });
     }
   }
-
   async getProactivePolicyInfo(input: {
     workspace_key: string;
   }) {

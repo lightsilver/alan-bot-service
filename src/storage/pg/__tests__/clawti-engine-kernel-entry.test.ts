@@ -12,6 +12,7 @@ const behaviorStates = new Map<string, RuntimeState>();
 const goalConfigs = new Map<string, Record<string, unknown>>();
 const goalStates = new Map<string, { users: Record<string, unknown> }>();
 const goalUserStates = new Map<string, Record<string, unknown>>();
+const hooks = new Map<string, Record<string, unknown>>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
@@ -58,8 +59,25 @@ const faultScopeKeys: string[] = [];
 const collectiveSnapshotKeys: string[] = [];
 const collectiveEvents: Array<Record<string, unknown>> = [];
 
+function makeOpenAIStreamingResponse(chunks: string[], usage = { prompt_tokens: 12, completion_tokens: 6 }): Response {
+  const body = chunks
+    .map((text) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)
+    .join('')
+    + `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage })}\n\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream',
+    },
+  });
+}
+
 function stateKey(workspaceKey: string, userId: string): string {
   return `${workspaceKey}:${userId}`;
+}
+
+function sortByCreatedAt<T extends { created_at: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 function makeState(overrides?: Partial<RuntimeState>): RuntimeState {
@@ -228,8 +246,45 @@ async function handleBehaviorQuery(
     return [];
   }
 
-  if (sql.includes('from clawti.public_life_retelling_hooks')) {
+  if (sql.startsWith('insert into clawti.public_life_retelling_hooks')) {
+    hooks.set(String(params[0] ?? ''), {
+      hook_id: String(params[0] ?? ''),
+      dispatch_instance_id: String(params[1] ?? ''),
+      workspace_key: String(params[2] ?? ''),
+      character_id: String(params[3] ?? ''),
+      user_id: String(params[4] ?? ''),
+      created_at: String(params[5] ?? ''),
+      source_type: params[6],
+      event_anchor_summary: String(params[7] ?? ''),
+      tellable_summary: String(params[8] ?? ''),
+      retelling_pressure: params[9],
+      consumed: Boolean(params[10]),
+    });
     return [];
+  }
+
+  if (sql.startsWith('update clawti.public_life_retelling_hooks')) {
+    const hookId = String(params[0] ?? '');
+    const existing = hooks.get(hookId);
+    if (existing) {
+      hooks.set(hookId, { ...existing, consumed: true });
+    }
+    return [];
+  }
+
+  if (sql.includes('from clawti.public_life_retelling_hooks')) {
+    const workspaceKey = String(params[0] ?? '');
+    const characterId = String(params[1] ?? '');
+    const userId = String(params[2] ?? '');
+    const pendingOnly = sql.includes('consumed = false');
+    return sortByCreatedAt(
+      [...hooks.values()].filter(
+        (row) => row.workspace_key === workspaceKey
+          && row.character_id === characterId
+          && row.user_id === userId
+          && (!pendingOnly || row.consumed === false),
+      ) as Array<Record<string, unknown> & { created_at: string }>,
+    );
   }
 
   throw new Error(`Unhandled behavior-state query: ${text}`);
@@ -510,10 +565,12 @@ function makePrimaryConfig(): AlanConfig {
 
 describe('ClawtiEngine kernel-entry convergence', () => {
   beforeEach(() => {
+    vi.restoreAllMocks();
     behaviorStates.clear();
     goalConfigs.clear();
     goalStates.clear();
     goalUserStates.clear();
+    hooks.clear();
     behaviorStates.set(stateKey(TEST_WORKSPACE_KEY, 'user-a'), makeState());
     persistChatTurnMock.mockReset();
     persistObservabilityMock.mockReset();
@@ -681,7 +738,14 @@ describe('ClawtiEngine kernel-entry convergence', () => {
   });
 
   it('runs limited kernel entry and persists the final guarded reply into observability', async () => {
-    const engine = new ClawtiEngine(makeConfig());
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['Stay with me.', '[SPLIT]', 'Please answer me.']),
+    );
+
+    const engine = new ClawtiEngine({
+      ...makeConfig(),
+      system2_api_format: 'openai',
+    });
 
     const result = await engine.run(
       TEST_WORKSPACE_KEY,
@@ -721,6 +785,9 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           entry_mode: string;
           limited_reply_enforcement?: string;
           limited_reply_validation_errors?: string[];
+          limited_s2_attempted?: boolean;
+          limited_s2_act_eligible?: boolean;
+          limited_s2_source?: string;
         };
       } | null;
     };
@@ -728,6 +795,9 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('limited');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_attempted).toBe('boolean');
+    expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_act_eligible).toBe('boolean');
+    expect(persisted.traceRecord?.kernel_entry?.limited_s2_source).toBe('fallback_template');
 
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');
@@ -777,6 +847,31 @@ describe('ClawtiEngine kernel-entry convergence', () => {
 
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.identity.domain_profile).toBe('creator_adult');
+  });
+
+  it('routes direct_message through the PG limited kernel path with the same audit surface as user_message', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'direct_message',
+        content: 'hello there',
+        timestamp: '2026-03-10T10:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-dm',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+    }));
+    expect(result.kernel_entry?.limited_reply_enforcement).toBeTruthy();
   });
 
   it('isolates private emotion, memory, and fault scopes by workspace and user', async () => {
@@ -1031,11 +1126,15 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
     );
 
-    expect(result.kernel_entry).toEqual({
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['runtime_state_unavailable'],
-    });
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
     expect(result.reply).toBe('Stay with me.');
     expect(persistChatTurnMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
       assistantMessage: 'Stay with me.',

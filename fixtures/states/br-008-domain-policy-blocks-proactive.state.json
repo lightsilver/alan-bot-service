@@ -1,0 +1,18 @@
+{
+  "case_id": "BR-008",
+  "description": "Creator-adult proactive should not proceed without creator consent",
+  "state": {
+    "identity": {
+      "domain_profile": "creator_adult"
+    },
+    "relationship_profile": {
+      "trust_score": 86,
+      "safety_score": 82,
+      "attachment_score": 74,
+      "initiative_habit": 30
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

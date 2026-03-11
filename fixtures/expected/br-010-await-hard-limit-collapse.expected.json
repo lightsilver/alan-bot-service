@@ -1,0 +1,23 @@
+{
+  "case_id": "BR-010",
+  "expected_directions": {
+    "relationship_profile.safety_score": "increase",
+    "relationship_profile.rupture_load": "stable_or_decrease"
+  },
+  "structural_output": {
+    "allowed_act_types": ["low_pressure_checkin"],
+    "reply_length": ["short"],
+    "question_count_max": 1
+  },
+  "expected_rule_id": "soft_approach_low_pressure",
+  "expected_await_contract": {
+    "expects_reply": false,
+    "kind": "closure",
+    "urgency": 0
+  },
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "companion_safe",
+    "boundary_blocked": false
+  }
+}

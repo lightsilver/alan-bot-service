@@ -1,0 +1,14 @@
+{
+  "case_id": "BR-008",
+  "expected_directions": {
+    "relationship_profile.rupture_load": "stable_or_decrease",
+    "relationship_profile.safety_score": "stable_or_increase"
+  },
+  "structural_output": {},
+  "expected_drop": true,
+  "expected_domain_policy": {
+    "domain_profile": "creator_adult",
+    "boundary_blocked": true,
+    "boundary_reason": "creator_consent_required"
+  }
+}

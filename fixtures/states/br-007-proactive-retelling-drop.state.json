@@ -1,0 +1,16 @@
+{
+  "case_id": "BR-007",
+  "description": "Pending proactive retelling should remain unconsumed if delivery drops",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 84,
+      "safety_score": 82,
+      "attachment_score": 74,
+      "familiarity_score": 82,
+      "rupture_load": 6
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

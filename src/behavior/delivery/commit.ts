@@ -2,6 +2,7 @@ import { activateAwaitContractInState, materializeAwaitContract } from '../await
 import { buildArtifactBundle, type ArtifactBundle } from '../artifacts/types.js';
 import type { ReplyBehaviorPlan } from '../planner/index.js';
 import type { RuntimeState } from '../state/types.js';
+import { assertInvariants, assertOwnership } from '../state/ownership.js';
 
 export interface CommittedDeliveryPayload {
   message_text: string;
@@ -54,6 +55,8 @@ export function commitDeliveryAttempt(
   if (attempt.staged.await_contract.status === 'staged') {
     nextState = activateAwaitContractInState(nextState, attempt.staged.await_contract);
   }
+  assertOwnership(attempt.base_state, nextState, 'delivery_commit');
+  assertInvariants(attempt.base_state, nextState, 'delivery_commit');
   return {
     next_state: nextState,
     committed_delivery: {

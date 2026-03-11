@@ -68,6 +68,34 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('admits direct_message in limited mode under canary when all hard guarantees pass', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
+      trigger: 'direct_message',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
   it('admits supported triggers in full mode when all hard guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'primary',
@@ -96,7 +124,7 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
-  it('keeps proactive_authorized outside the initial limited-entry slice', () => {
+  it('admits proactive_authorized in limited mode when proactive-specific guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
       public_life_side_effects_mode: 'inherit',
@@ -107,12 +135,64 @@ describe('decideBehaviorKernelEntry', () => {
       policy_allows_entry: true,
       state_integrity_safe: true,
       execution_reliability_safe: true,
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+    });
+  });
+
+  it('rejects proactive_authorized when proactive authorization detail is missing', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
+      trigger: 'proactive_authorized',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      proactive: {
+        authorization_present: false,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
     });
 
     expect(result).toEqual({
       accepted: false,
       entry_mode: 'reject',
-      reject_reasons: ['unsupported_trigger'],
+      reject_reasons: ['state_integrity_risk'],
+      proactive: {
+        authorization_present: false,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
     });
   });
 
@@ -133,6 +213,64 @@ describe('decideBehaviorKernelEntry', () => {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['planner_contract_unavailable'],
+    });
+  });
+
+  it('lets domain boundary blocks outrank planner and s2 readiness checks', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      public_life_side_effects_mode: 'inherit',
+      trigger: 'proactive_authorized',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: false,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+      domain_policy: {
+        domain_profile: 'creator_adult',
+        interpretation_profile: 'creator_adult',
+        planner_allowed_act_types: ['low_pressure_checkin'],
+        proactive_allowed_act_types: ['low_pressure_checkin'],
+        await_contract_max_urgency: 1,
+        allow_outing_offer: true,
+        boundary_blocked: true,
+        boundary_reason: 'proactive_intimacy_blocked',
+        creator_consent_present: true,
+        proactive_intimacy_allowed: false,
+        explicit_content_allowed: false,
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['policy_blocked'],
+      proactive: {
+        authorization_present: true,
+        runtime_policy_authorized: true,
+        consent_allowed: true,
+        await_stack_clear: true,
+      },
+      domain_policy: {
+        domain_profile: 'creator_adult',
+        interpretation_profile: 'creator_adult',
+        planner_allowed_act_types: ['low_pressure_checkin'],
+        proactive_allowed_act_types: ['low_pressure_checkin'],
+        await_contract_max_urgency: 1,
+        allow_outing_offer: true,
+        boundary_blocked: true,
+        boundary_reason: 'proactive_intimacy_blocked',
+        creator_consent_present: true,
+        proactive_intimacy_allowed: false,
+        explicit_content_allowed: false,
+      },
     });
   });
 

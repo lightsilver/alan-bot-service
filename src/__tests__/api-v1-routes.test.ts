@@ -957,6 +957,39 @@ describe('api-v1 routes', () => {
     expect(typeof payload.data.kernel_entry?.limited_decision_basis?.interaction_read).toBe('string');
     expect(typeof payload.data.kernel_entry?.limited_decision_basis?.signal_repair).toBe('number');
     expect(typeof payload.data.kernel_entry?.limited_decision_basis?.state_rupture_load).toBe('number');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.repair_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.high_boundary_pressure).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.relationship_fatigue_withdrawal).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.momentum_repair_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.repair_recovery_stage === 'string' || payload.data.kernel_entry?.limited_decision_basis?.repair_recovery_stage === undefined).toBe(true);
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.high_trust_repair_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.repair_significance_gate).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.warm_repair_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.user_initiated_repair_return_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.residual_hurt_guard).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.repair_cooldown_guard).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.cooling_repair_guard).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.warm_low_pressure_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.settled_soft_contact_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.user_initiated_return_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.reciprocity_missing_guard).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.sustained_momentum_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.cooling_momentum_guard).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.user_initiated_retelling_return_window).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.warm_retelling_return_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.social_retelling_return_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.retelling_source_type === 'string' || payload.data.kernel_entry?.limited_decision_basis?.retelling_source_type === undefined).toBe(true);
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.bright_retelling_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.settled_retelling_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.cooling_retelling_guard).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.quiet_retelling_buffer).toBe('boolean');
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.warmth_buffer_kind === 'string' || payload.data.kernel_entry?.limited_decision_basis?.warmth_buffer_kind === undefined).toBe(true);
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.buffer_origin === 'string' || payload.data.kernel_entry?.limited_decision_basis?.buffer_origin === undefined).toBe(true);
+    expect(typeof payload.data.kernel_entry?.limited_decision_basis?.cooling_guard_kind === 'string' || payload.data.kernel_entry?.limited_decision_basis?.cooling_guard_kind === undefined).toBe(true);
+    expect(typeof payload.data.kernel_entry?.limited_decision_summary).toBe('string');
+    expect(typeof payload.data.kernel_entry?.limited_reason_family).toBe('string');
+    expect(typeof payload.data.kernel_entry?.limited_stability_band).toBe('string');
     expect(typeof payload.data.kernel_entry?.limited_reply_enforcement).toBe('string');
     expect(Array.isArray(payload.data.kernel_entry?.limited_reply_validation_errors)).toBe(true);
   });
@@ -1377,7 +1410,6 @@ describe('api-v1 routes', () => {
     expect(listPayload.data.total).toBe(1);
     expect(clawtiListProactiveMessages).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       unread_only: true,
       limit: 5,
     });
@@ -1388,7 +1420,6 @@ describe('api-v1 routes', () => {
     expect(statusPayload.data.unreadCount).toBe(1);
     expect(clawtiGetProactiveStatus).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
     });
 
     expect(createRes.status).toBe(201);
@@ -1397,7 +1428,6 @@ describe('api-v1 routes', () => {
     expect(createPayload.data.goalContext?.userId).toBe('user-a');
     expect(clawtiEnqueueProactiveMessage).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       message: expect.objectContaining({
         characterId: 'char-a',
         content: 'PG queued proactive',
@@ -1408,7 +1438,6 @@ describe('api-v1 routes', () => {
     expect(readPayload.ok).toBe(true);
     expect(clawtiMarkProactiveMessageRead).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       id: 'pg-msg-1',
     });
 
@@ -1416,67 +1445,7 @@ describe('api-v1 routes', () => {
     expect(mutePayload.ok).toBe(true);
     expect(clawtiMuteProactiveMessage).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
-      user_id: 'user-a',
       id: 'pg-msg-1',
-    });
-  });
-
-  it('routes proactive check generation to the clawti PG engine when PG scope is provided', async () => {
-    const clawtiRunProactiveCheck = vi.fn().mockResolvedValue({
-      status: 'generated',
-      evaluation: {
-        status: 'ok',
-        winner: {
-          type: 'idle',
-          fired: true,
-          confidence: 0.88,
-          reason: 'idle gap=8h',
-          suggestedAction: 'message',
-        },
-      },
-      message: {
-        id: 'pg-msg-3',
-        characterId: 'char-a',
-        content: 'Just thought of you.',
-        createdAt: '2026-03-11T08:00:00.000Z',
-        isRead: false,
-        isMuted: false,
-      },
-    });
-    const app = createApiV1TestApp(engine, undefined, {
-      clawti: {
-        runProactiveCheck: clawtiRunProactiveCheck,
-      } as any,
-    });
-
-    const res = await app.request('http://local/api/v1/proactive/check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        workspace_key: 'ws-1',
-        character_id: 'char-a',
-        user_id: 'user-a',
-        product: 'soulvai2',
-      }),
-    });
-    const payload = await res.json() as Envelope<{
-      status: string;
-      message?: { id: string; content: string };
-      evaluation?: {
-        winner?: { type?: string; fired?: boolean };
-      };
-    }>;
-
-    expect(res.status).toBe(200);
-    expect(payload.ok).toBe(true);
-    expect(payload.data.status).toBe('generated');
-    expect(payload.data.message?.id).toBe('pg-msg-3');
-    expect(payload.data.evaluation?.winner?.type).toBe('idle');
-    expect(clawtiRunProactiveCheck).toHaveBeenCalledWith({
-      workspace_key: 'ws-1',
-      user_id: 'user-a',
-      character_id: 'char-a',
-      request: expect.objectContaining({}),
     });
   });
 
@@ -2784,6 +2753,9 @@ describe('api-v1 routes', () => {
     expect(Array.isArray(detailPayload.data.kernel_entry?.limited_content_frame?.must_avoid)).toBe(true);
     expect(typeof detailPayload.data.kernel_entry?.limited_decision_basis?.interaction_read).toBe('string');
     expect(typeof detailPayload.data.kernel_entry?.limited_decision_basis?.signal_boundary).toBe('number');
+    expect(typeof detailPayload.data.kernel_entry?.limited_decision_basis?.high_rupture_state).toBe('boolean');
+    expect(typeof detailPayload.data.kernel_entry?.limited_decision_basis?.retelling_pressure === 'string' || detailPayload.data.kernel_entry?.limited_decision_basis?.retelling_pressure === undefined).toBe(true);
+    expect(typeof detailPayload.data.kernel_entry?.limited_decision_summary).toBe('string');
     expect(typeof detailPayload.data.kernel_entry?.limited_reply_enforcement).toBe('string');
   });
 
@@ -3127,6 +3099,9 @@ describe('api-v1 routes', () => {
             reply_length: string;
             delivery_style: string;
           };
+          limited_decision_summary?: string;
+          limited_reason_family?: string;
+          limited_stability_band?: string;
           limited_decision_basis?: {
             interaction_read: string;
             signal_repair: number;
@@ -3134,6 +3109,38 @@ describe('api-v1 routes', () => {
             delta_safety: number;
             delta_rupture_load: number;
             state_rupture_load: number;
+            repair_window: boolean;
+            high_boundary_pressure: boolean;
+            relationship_fatigue_withdrawal: boolean;
+            high_rupture_state: boolean;
+            dismissive_signal: boolean;
+            retelling_pending: boolean;
+            momentum_repair_window: boolean;
+            repair_recovery_stage?: string;
+            high_trust_repair_window: boolean;
+            repair_significance_gate: boolean;
+            warm_repair_buffer: boolean;
+            user_initiated_repair_return_window: boolean;
+            residual_hurt_guard: boolean;
+            repair_cooldown_guard: boolean;
+            cooling_repair_guard: boolean;
+            warm_low_pressure_buffer: boolean;
+            settled_soft_contact_buffer: boolean;
+            reciprocal_response_window: boolean;
+            user_initiated_return_window: boolean;
+            reciprocity_missing_guard: boolean;
+            sustained_momentum_buffer: boolean;
+            cooling_momentum_guard: boolean;
+            user_initiated_retelling_return_window: boolean;
+            warm_retelling_return_buffer: boolean;
+            social_retelling_return_buffer: boolean;
+            retelling_source_type?: string;
+            retelling_pressure?: string;
+            bright_retelling_buffer: boolean;
+            quiet_retelling_buffer: boolean;
+            warmth_buffer_kind?: string;
+            buffer_origin?: string;
+            cooling_guard_kind?: string;
           };
         };
       }>;
@@ -3153,11 +3160,41 @@ describe('api-v1 routes', () => {
     expect(payload.data.manifests).toHaveProperty('models');
     expect(payload.data.traces[0]?.kernel_entry).toBeDefined();
     expect(typeof payload.data.traces[0]?.kernel_entry?.accepted).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_summary).toBe('string');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_reason_family).toBe('string');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_stability_band).toBe('string');
     expect(typeof payload.data.traces[0]?.kernel_entry?.limited_content_frame?.core_message).toBe('string');
     expect(typeof payload.data.traces[0]?.kernel_entry?.limited_content_frame?.emotional_tone).toBe('string');
     expect(Array.isArray(payload.data.traces[0]?.kernel_entry?.limited_content_frame?.must_avoid)).toBe(true);
     expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.interaction_read).toBe('string');
     expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.state_rupture_load).toBe('number');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.retelling_pending).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.relationship_fatigue_withdrawal).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.momentum_repair_window).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.repair_recovery_stage === 'string' || payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.repair_recovery_stage === undefined).toBe(true);
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.high_trust_repair_window).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.repair_significance_gate).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.warm_repair_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.user_initiated_repair_return_window).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.residual_hurt_guard).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.repair_cooldown_guard).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.cooling_repair_guard).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.warm_low_pressure_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.settled_soft_contact_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.reciprocal_response_window).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.user_initiated_return_window).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.reciprocity_missing_guard).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.sustained_momentum_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.cooling_momentum_guard).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.user_initiated_retelling_return_window).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.warm_retelling_return_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.social_retelling_return_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.retelling_source_type === 'string' || payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.retelling_source_type === undefined).toBe(true);
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.bright_retelling_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.quiet_retelling_buffer).toBe('boolean');
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.warmth_buffer_kind === 'string' || payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.warmth_buffer_kind === undefined).toBe(true);
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.buffer_origin === 'string' || payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.buffer_origin === undefined).toBe(true);
+    expect(typeof payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.cooling_guard_kind === 'string' || payload.data.traces[0]?.kernel_entry?.limited_decision_basis?.cooling_guard_kind === undefined).toBe(true);
     expect(payload.data.goals.user_id).toBe('export-goal-user');
     expect(payload.data.goals.active.source).toBe('mission');
     expect(payload.data.goals.active.primary_goal_id).toBe('pet_bonding');

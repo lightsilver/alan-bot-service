@@ -1156,7 +1156,6 @@ export function apiV1Routes(
         const limit = parseLimit(c.req.query('limit') ?? undefined, 50, 100);
         const messages = await pgEngines.clawti!.listProactiveMessages({
           workspace_key: clawtiScope.workspaceKey,
-          user_id: resolvedUserId ?? clawtiScope.userId,
           unread_only: unreadOnly,
           limit,
         });
@@ -1189,7 +1188,6 @@ export function apiV1Routes(
       try {
         const status = await pgEngines.clawti!.getProactiveStatus({
           workspace_key: clawtiScope.workspaceKey,
-          user_id: resolvedUserId ?? clawtiScope.userId,
         });
         return c.json({ ok: true, data: status });
       } catch (err) {
@@ -1250,7 +1248,6 @@ export function apiV1Routes(
       501,
     );
   });
-
   app.post('/api/v1/proactive/messages/:id/read', async (c) => {
     const body = (await readJsonBody<GoalUserBody>(c.req.raw)) ?? {} as GoalUserBody;
     const resolvedUserId = resolveClientUserId(c.req.raw, body.user_id);
@@ -1270,7 +1267,6 @@ export function apiV1Routes(
       try {
         const ok = await pgEngines.clawti!.markProactiveMessageRead({
           workspace_key: clawtiScope.workspaceKey,
-          user_id: resolvedUserId ?? clawtiScope.userId,
           id: c.req.param('id'),
         });
         if (!ok) {
@@ -1306,7 +1302,6 @@ export function apiV1Routes(
       try {
         const ok = await pgEngines.clawti!.muteProactiveMessage({
           workspace_key: clawtiScope.workspaceKey,
-          user_id: resolvedUserId ?? clawtiScope.userId,
           id: c.req.param('id'),
         });
         if (!ok) {
@@ -1345,7 +1340,6 @@ export function apiV1Routes(
       try {
         const msg = await pgEngines.clawti!.enqueueProactiveMessage({
           workspace_key: clawtiScope.workspaceKey,
-          user_id: resolvedUserId ?? clawtiScope.userId,
           message: {
             characterId: body.characterId ?? clawtiScope.characterId,
             content: body.content,

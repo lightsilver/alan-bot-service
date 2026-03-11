@@ -10,6 +10,7 @@ import type { DomainProfile } from '../behavior/state/types.js';
 
 export type TriggerType =
   | 'user_message'
+  | 'proactive_authorized'
   | 'heartbeat'
   | 'cron'
   | 'direct_message'
