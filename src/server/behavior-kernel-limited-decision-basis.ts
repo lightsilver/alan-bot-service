@@ -10,6 +10,20 @@ function isLaterTimestamp(left: string | null, right: string | null): boolean {
   return Date.parse(left) > Date.parse(right);
 }
 
+function hasCuriousFollowUpIntent(interpretation: EventInterpretationOutput): boolean {
+  const meaning = interpretation.event_interpretation.primary_meaning.toLowerCase();
+  const tags = interpretation.affect_delta_hint.tags;
+  return (
+    meaning.includes('question')
+    || meaning.includes('curious')
+    || meaning.includes('follow-up')
+    || meaning.includes('follow up')
+    || meaning.includes('wonder')
+    || meaning.includes('ask')
+    || (tags.curiosity ?? 0) >= 12
+  );
+}
+
 export function buildLimitedDecisionBasis(input: {
   pre_state: RuntimeState;
   next_state: RuntimeState;
@@ -247,6 +261,7 @@ export function buildLimitedDecisionBasis(input: {
 
   return {
     interaction_read: interpretation.event_interpretation.interaction_read,
+    signal_engagement: interpretation.signals.engagement,
     signal_repair: interpretation.signals.repair,
     signal_boundary: interpretation.signals.boundary,
     delta_safety: interpretation.relationship_delta_hint.safety,
@@ -289,5 +304,6 @@ export function buildLimitedDecisionBasis(input: {
     cooling_guard_kind: coolingGuardKind,
     retelling_source_type: retelling_hook?.source_type,
     retelling_pressure: retelling_hook?.retelling_pressure,
+    curious_follow_up_intent: hasCuriousFollowUpIntent(interpretation),
   };
 }

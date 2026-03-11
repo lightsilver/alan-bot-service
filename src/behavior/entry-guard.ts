@@ -38,6 +38,7 @@ export type BehaviorKernelEntryRejectReason =
 
 export interface BehaviorKernelLimitedDecisionBasis {
   interaction_read: string;
+  signal_engagement: number;
   signal_repair: number;
   signal_boundary: number;
   delta_safety: number;
@@ -77,6 +78,7 @@ export interface BehaviorKernelLimitedDecisionBasis {
   cooling_guard_kind?: 'repair' | 'low_pressure' | 'retelling';
   retelling_source_type?: 'ambient_return' | 'social_echo_return' | 'primary_encounter_return';
   retelling_pressure?: 'low' | 'medium' | 'high';
+  curious_follow_up_intent: boolean;
 }
 
 export interface BehaviorKernelEntryAudit {

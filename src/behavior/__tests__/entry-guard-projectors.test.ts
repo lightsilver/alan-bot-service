@@ -11,6 +11,7 @@ import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
 function makeDecisionBasis(overrides: Partial<BehaviorKernelLimitedDecisionBasis> = {}): BehaviorKernelLimitedDecisionBasis {
   return {
     interaction_read: 'open',
+    signal_engagement: 0,
     signal_repair: 0,
     signal_boundary: 0,
     delta_safety: 0,
@@ -44,6 +45,7 @@ function makeDecisionBasis(overrides: Partial<BehaviorKernelLimitedDecisionBasis
     settled_retelling_buffer: false,
     cooling_retelling_guard: false,
     quiet_retelling_buffer: false,
+    curious_follow_up_intent: false,
     ...overrides,
   };
 }
@@ -181,6 +183,23 @@ describe('entry-guard projectors', () => {
       rule_id: 'proactive_or_soft_approach',
       decision_basis: basis,
     })).toBe('fragile');
+  });
+
+  it('projects open-question explainability as warming curiosity', () => {
+    const basis = makeDecisionBasis();
+
+    expect(projectLimitedReasonFamily({
+      rule_id: 'curious_open_question',
+      decision_basis: basis,
+    })).toBe('open_question');
+    expect(projectLimitedDecisionSummary({
+      rule_id: 'curious_open_question',
+      decision_basis: basis,
+    })).toBe('The turn carries a clear grounded follow-up curiosity, so the kernel asks one small open question instead of staying with generic low-pressure contact.');
+    expect(projectLimitedStabilityBand({
+      rule_id: 'curious_open_question',
+      decision_basis: basis,
+    })).toBe('warming');
   });
 
   it('projects withdrawal relationship fatigue explainability', () => {

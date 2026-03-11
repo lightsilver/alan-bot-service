@@ -1810,6 +1810,84 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
+  it('surfaces open_question audit visibility when grounded follow-up curiosity is selected', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-open-question-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 82;
+    pre.relationship_profile.safety_score = 80;
+    pre.relationship_profile.attachment_score = 74;
+    pre.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-open-question',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'What was that like for you?', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T13:40:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T13:40:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 1.0 },
+        emotional_interpretation: { joy: 0.08, trust: 0.1, anxiety: 0, longing: 0.22 },
+        cognitive_projection: 'gently asking a curious follow-up question to understand a little more',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'What was that like for you?',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'what was that part like for you?',
+      timestamp: '2026-03-11T13:40:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('open_question');
+    expect(result.kernel_entry?.limited_rule_id).toBe('curious_open_question');
+    expect(result.kernel_entry?.limited_reason_family).toBe('open_question');
+    expect(result.kernel_entry?.limited_stability_band).toBe('warming');
+    expect(result.kernel_entry?.limited_decision_basis).toMatchObject({
+      interaction_read: 'user_message',
+      signal_engagement: 3,
+      signal_repair: 1,
+      signal_boundary: 0,
+      curious_follow_up_intent: true,
+    });
+    expect(result.kernel_entry?.limited_decision_summary).toBe('The turn carries a clear grounded follow-up curiosity, so the kernel asks one small open question instead of staying with generic low-pressure contact.');
+    expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('curious_and_grounded');
+    expect(result.reply).toBe('What was that like for you?');
+
+    engine.destroy();
+  });
+
   it('surfaces closure through limited kernel-entry audit when the turn is better handled as calm settling', async () => {
     workspacePath = createTempWorkspace('alan-engine-limited-closure-');
     writeFile('IDENTITY.md', '# Test Character');
