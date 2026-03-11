@@ -5,6 +5,8 @@ import type { System2Config, System2Result } from '../coordinator/system2/types.
 import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
 import type { RuntimeState } from '../behavior/state/types.js';
 import type { AlanConfig } from '../types/actions.js';
+import type { EventInterpretationOutput } from '../behavior/event-processor/index.js';
+import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
 
 const LIMITED_LIVE_S2_QUEUE = new S2Queue();
 const LIMITED_LIVE_S2_ACT_ALLOWLIST = new Set<ReplyBehaviorPlan['speech_act_blueprint']['act_type']>([
@@ -48,6 +50,8 @@ export interface RunLimitedS2ExecutionInput {
   plan: ReplyBehaviorPlan;
   situation_summary: string;
   tool_result_context?: string;
+  interpretation?: EventInterpretationOutput;
+  domain_policy?: ResolvedDomainPolicy;
   system2Config: System2Config;
   executePrompt?: (prompt: AssembledPrompt, config: System2Config) => Promise<Pick<System2Result, 'text'>>;
 }
@@ -100,6 +104,8 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       plan: input.plan,
       situation_summary: input.situation_summary,
       tool_result_context: input.tool_result_context,
+      interpretation: input.interpretation,
+      domain_policy: input.domain_policy,
     }),
     messages: [
       {

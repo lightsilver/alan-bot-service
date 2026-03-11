@@ -1,5 +1,7 @@
 import type { ReplyBehaviorPlan } from '../planner/index.js';
 import type { RuntimeState } from '../state/types.js';
+import type { EventInterpretationOutput } from '../event-processor/index.js';
+import type { ResolvedDomainPolicy } from '../domain-policy/index.js';
 
 function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): string {
   switch (replyLength) {
@@ -77,32 +79,112 @@ function endingRule(endingShape: ReplyBehaviorPlan['interaction_constraints']['e
   }
 }
 
+function compactJson(value: unknown): string {
+  return JSON.stringify(value);
+}
+
+function contentFrameLabel(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']): string {
+  switch (actType) {
+    case 'repair_acknowledgement':
+    case 'repair_bid':
+      return 'repair';
+    case 'protest_bid':
+      return 'protest';
+    case 'withdrawal_marker':
+      return 'withdrawal';
+    case 'retelling_update':
+      return 'retelling';
+    case 'reassurance_request':
+      return 'reassurance';
+    case 'task_confirmation':
+      return 'task';
+    case 'open_question':
+      return 'question';
+    case 'closure':
+      return 'closure';
+    case 'emotional_bid':
+      return 'emotional_presence';
+    case 'low_pressure_checkin':
+      return 'low_pressure';
+  }
+}
+
 export function buildS2SystemPrompt(input: {
   state: RuntimeState;
   plan: ReplyBehaviorPlan;
   situation_summary: string;
   tool_result_context?: string;
+  interpretation?: EventInterpretationOutput;
+  domain_policy?: ResolvedDomainPolicy;
 }): string {
+  const interpretationContext = input.interpretation
+    ? compactJson({
+        interaction_read: input.interpretation.event_interpretation.interaction_read,
+        primary_meaning: input.interpretation.event_interpretation.primary_meaning,
+        significance: input.interpretation.event_interpretation.significance,
+        signals: input.interpretation.signals,
+      })
+    : null;
+  const domainConstraintSummary = input.domain_policy
+    ? compactJson({
+        domain_profile: input.domain_policy.domain_profile,
+        outing_allowed: input.domain_policy.capability_profile.allow_outing_offer,
+        await_contract_max_urgency: input.domain_policy.await_contract_policy.max_urgency,
+        proactive_intimacy_blocked: input.domain_policy.boundary_policy.block_proactive_intimacy,
+      })
+    : null;
+
   return [
     'You are not the planner, judge, therapist, or policy engine.',
     'You are a constrained dialogue performer.',
     '',
-    'Character identity:',
-    input.state.identity.character_id,
+    'Character Identity & Domain:',
+    compactJson({
+      character_id: input.state.identity.character_id,
+      tenant_id: input.state.identity.tenant_id,
+      domain_profile: input.state.identity.domain_profile,
+    }),
     '',
     'Current relationship snapshot:',
-    JSON.stringify(input.state.relationship_profile),
+    compactJson(input.state.relationship_profile),
     '',
     'Current emotional snapshot:',
-    JSON.stringify(input.state.current_emotion_state),
+    compactJson(input.state.current_emotion_state),
+    '',
+    interpretationContext ? 'Interpretation Context:' : '',
+    interpretationContext ?? '',
     '',
     'Situation:',
     input.situation_summary,
     '',
+    domainConstraintSummary ? 'Domain Constraint Summary:' : '',
+    domainConstraintSummary ?? '',
+    '',
+    'Highlighted Planner Sub-blocks:',
+    'Speech Act Blueprint:',
+    compactJson(input.plan.speech_act_blueprint),
+    'Content Strategy:',
+    compactJson(input.plan.content_strategy),
+    'Interaction Constraints:',
+    compactJson(input.plan.interaction_constraints),
+    'Await Contract Blueprint:',
+    compactJson(input.plan.await_contract_blueprint),
+    'Optional Execution Blocks:',
+    'Outing Offer Blueprint:',
+    compactJson(input.plan.outing_offer_blueprint),
+    '',
+    'Target Content Frame:',
+    compactJson({
+      act_type: input.plan.speech_act_blueprint.act_type,
+      frame: contentFrameLabel(input.plan.speech_act_blueprint.act_type),
+      emotional_tone: input.plan.content_strategy.emotional_tone,
+    }),
+    'Content Frame Rule:\nYou MUST NOT drift into a different act frame than the target content frame.',
+    '',
     'Planner Blueprint:',
     JSON.stringify(input.plan, null, 2),
     '',
-    input.tool_result_context ? `Tool result context:\n${input.tool_result_context}` : '',
+    input.tool_result_context ? `Tool Result Context (internal structured context):\n${input.tool_result_context}` : '',
     '',
     'Hard Constraints:',
     questionRule(input.plan),

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildS2SystemPrompt } from '../prompt.js';
 import type { ReplyBehaviorPlan } from '../../planner/index.js';
 import type { RuntimeState } from '../../state/types.js';
+import type { EventInterpretationOutput } from '../../event-processor/index.js';
+import type { ResolvedDomainPolicy } from '../../domain-policy/index.js';
 
 function makeState(): RuntimeState {
   return {
@@ -124,7 +126,72 @@ function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan
       ...(overrides.await_contract_blueprint ?? {}),
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     ...overrides,
+  };
+}
+
+function makeInterpretation(): EventInterpretationOutput {
+  return {
+    event_interpretation: {
+      timing_read: 'steady',
+      interaction_read: 'open',
+      primary_meaning: 'gentle reconnection',
+      significance: 0.62,
+    },
+    signals: {
+      warmth: 3,
+      engagement: 2,
+      repair: 0,
+      boundary: 1,
+    },
+    affect_delta_hint: {
+      valence: 4,
+      arousal: 8,
+      tags: {},
+    },
+    relationship_delta_hint: {
+      trust: 1,
+      safety: 1,
+      rupture_load: 0,
+      interaction_momentum: 2,
+      initiative_habit: 0,
+    },
+    behavior_hint: {
+      stance: 'soft_approach',
+      urgency: 16,
+      reply_pressure: 'low',
+      delivery_bias: 'single',
+      await_reply_from_user: true,
+    },
+  };
+}
+
+function makeDomainPolicy(): ResolvedDomainPolicy {
+  return {
+    domain_profile: 'creator_adult',
+    capability_profile: {
+      planner_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
+      proactive_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
+      allow_outing_offer: true,
+      allow_media_payload: false,
+      allow_tool_orchestration: false,
+    },
+    s1_policy: {
+      interpretation_profile: 'creator_adult',
+      boundary_bias: 'moderate',
+    },
+    await_contract_policy: {
+      allowed_kinds: ['closure', 'low_pressure_checkin'],
+      max_urgency: 1,
+      allow_repeated_high_urgency: false,
+    },
+    boundary_policy: {
+      block_proactive_intimacy: true,
+      block_explicit_content: true,
+      require_creator_consent: true,
+    },
+    creator_consent: null,
   };
 }
 
@@ -185,5 +252,124 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('You MUST end in a way that clearly expects a response.');
     expect(prompt).toContain('You MUST NOT violate the question limit or the emotional-intensity cap.');
     expect(prompt).toContain('Delivery & Formatting Rule: SINGLE');
+  });
+
+  it('renders interpretation context and domain constraint summary when provided', () => {
+    const prompt = buildS2SystemPrompt({
+      state: {
+        ...makeState(),
+        identity: {
+          ...makeState().identity,
+          domain_profile: 'creator_adult',
+        },
+      },
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'warm_reflective',
+          must_include: ['bring back one small thing'],
+          must_avoid: ['pressure'],
+        },
+        outing_offer_blueprint: {
+          enabled: false,
+          offer_type: 'public_dispatch',
+          dispatch_intent: 'none',
+          intent_summary: '',
+          candidate_hubs: [],
+          tone_profile: 'share_not_beg',
+          user_visible_pitch: '',
+          shadow_ref: null,
+          public_identity_handle: null,
+        },
+      }),
+      situation_summary: 'A pending retelling hook is being answered.',
+      interpretation: makeInterpretation(),
+      domain_policy: makeDomainPolicy(),
+    });
+
+    expect(prompt).toContain('Character Identity & Domain:');
+    expect(prompt).toContain('"domain_profile":"creator_adult"');
+    expect(prompt).toContain('Interpretation Context:');
+    expect(prompt).toContain('"interaction_read":"open"');
+    expect(prompt).toContain('"primary_meaning":"gentle reconnection"');
+    expect(prompt).toContain('Domain Constraint Summary:');
+    expect(prompt).toContain('"outing_allowed":true');
+    expect(prompt).toContain('"await_contract_max_urgency":1');
+    expect(prompt).toContain('"proactive_intimacy_blocked":true');
+  });
+
+  it('renders highlighted planner sub-blocks and explicit content-frame declaration', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_bid',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'offer_a_small_repairing_reach_without_pressure',
+          emotional_tone: 'careful_repair',
+          must_include: ['small repairing move'],
+          must_avoid: ['accusation'],
+        },
+        await_contract_blueprint: {
+          expects_reply: true,
+          kind: 'repair_bid',
+          urgency: 1,
+          response_weight: 0.2,
+        },
+      }),
+      situation_summary: 'The user made a small move back toward repair.',
+      interpretation: makeInterpretation(),
+    });
+
+    expect(prompt).toContain('Highlighted Planner Sub-blocks:');
+    expect(prompt).toContain('Speech Act Blueprint:');
+    expect(prompt).toContain('Content Strategy:');
+    expect(prompt).toContain('Interaction Constraints:');
+    expect(prompt).toContain('Await Contract Blueprint:');
+    expect(prompt).toContain('Target Content Frame:');
+    expect(prompt).toContain('"act_type":"repair_bid"');
+    expect(prompt).toContain('"emotional_tone":"careful_repair"');
+    expect(prompt).toContain('You MUST NOT drift into a different act frame than the target content frame.');
+    expect(prompt).toContain('Optional Execution Blocks:');
+    expect(prompt).toContain('Outing Offer Blueprint:');
+  });
+
+  it('renders a target content frame declaration for every current act type', () => {
+    const actTypes: ReplyBehaviorPlan['speech_act_blueprint']['act_type'][] = [
+      'low_pressure_checkin',
+      'emotional_bid',
+      'task_confirmation',
+      'open_question',
+      'reassurance_request',
+      'closure',
+      'repair_acknowledgement',
+      'withdrawal_marker',
+      'retelling_update',
+      'repair_bid',
+      'protest_bid',
+    ];
+
+    for (const actType of actTypes) {
+      const prompt = buildS2SystemPrompt({
+        state: makeState(),
+        plan: makePlan({
+          speech_act_blueprint: {
+            act_type: actType,
+            delivery_style: 'single',
+          },
+        }),
+        situation_summary: `Exercise ${actType}.`,
+      });
+
+      expect(prompt).toContain('Target Content Frame:');
+      expect(prompt).toContain(`"act_type":"${actType}"`);
+      expect(prompt).toContain('You MUST NOT drift into a different act frame than the target content frame.');
+    }
   });
 });

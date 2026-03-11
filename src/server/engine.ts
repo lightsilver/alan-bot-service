@@ -771,6 +771,8 @@ export class AlanEngine {
         state: limitedPlan.base_state,
         plan: limitedPlan.plan,
         situation_summary: `Latest user message: ${enrichedEvent.content}`,
+        interpretation: reactiveInterpretation,
+        domain_policy: domainPolicy,
         system2Config: buildLimitedS2System2Config(this.config),
       });
       const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
@@ -942,6 +944,8 @@ export class AlanEngine {
           state: limitedPlan.base_state,
           plan: limitedPlan.plan,
           situation_summary: `Authorized proactive send: ${String(enrichedEvent.metadata?.proactive_trigger ?? 'unknown')}; reason: ${String(enrichedEvent.metadata?.proactive_reason ?? enrichedEvent.content)}`,
+          interpretation: proactiveInterpretation,
+          domain_policy: domainPolicy,
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.reply;
