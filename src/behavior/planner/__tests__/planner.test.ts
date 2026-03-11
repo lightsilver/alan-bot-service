@@ -548,6 +548,36 @@ describe('resolveActType', () => {
     expect(actType).toBe('low_pressure_checkin');
   });
 
+  it('returns emotional_bid for soft_approach user messages with stronger emotional presence than ordinary low-pressure contact', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 84,
+          safety_score: 74,
+          attachment_score: 82,
+          rupture_load: 12,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'quietly letting the other person know the turn really landed',
+          significance: 0.72,
+        },
+        signals: { warmth: 3, engagement: 4, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 8, arousal: 18, tags: { longing: 18, anticipation: 10 } },
+        relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 24, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('emotional_bid');
+  });
+
 
   it('uses a warmer low-pressure tone when trust and familiarity are already high', () => {
     const state = {
@@ -958,6 +988,7 @@ describe('resolveActType', () => {
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
       'high_rupture_withdrawal',
+      'emotional_presence_bid',
       'proactive_or_soft_approach',
       'fallback_withdrawal',
     ]);
@@ -977,6 +1008,7 @@ describe('resolveActType', () => {
   it('has a registered builder for every currently resolved act type', () => {
     expect(hasActBuilder('retelling_update')).toBe(true);
     expect(hasActBuilder('low_pressure_checkin')).toBe(true);
+    expect(hasActBuilder('emotional_bid')).toBe(true);
     expect(hasActBuilder('repair_acknowledgement')).toBe(true);
     expect(hasActBuilder('withdrawal_marker')).toBe(true);
   });
@@ -1095,6 +1127,61 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.outing_offer_blueprint).toBeDefined();
     expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('builds an emotional bid plan', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 84,
+        safety_score: 74,
+        attachment_score: 82,
+        rupture_load: 12,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'quietly letting the other person know the turn really landed',
+        significance: 0.72,
+      },
+      signals: { warmth: 3, engagement: 4, repair: 0, boundary: 0 },
+      affect_delta_hint: {
+        valence: 8,
+        arousal: 18,
+        tags: { longing: 18, anticipation: 10 },
+      },
+      relationship_delta_hint: {
+        trust: 1,
+        safety: 1,
+        rupture_load: 0,
+        interaction_momentum: 2,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 24,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+      },
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'emotional_bid',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('emotional_bid');
+    expect(plan.content_strategy.core_message).toBe('lightly_show_that_the_turn_landed_emotionally');
+    expect(plan.content_strategy.emotional_tone).toBe('gentle_open_emotion');
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
   });
 
   it('can emit a low-pressure public dispatch proposal when turn goals and safety allow it', () => {

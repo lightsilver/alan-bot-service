@@ -14,6 +14,7 @@ type ActRuleInput = {
 export type ImplementedActType =
   | 'retelling_update'
   | 'low_pressure_checkin'
+  | 'emotional_bid'
   | 'repair_acknowledgement'
   | 'withdrawal_marker';
 
@@ -442,11 +443,66 @@ function buildSafeProactivePlan(): ReplyBehaviorPlan {
   };
 }
 
+function buildEmotionalBidPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 7,
+    },
+    speech_act_blueprint: {
+      act_type: 'emotional_bid',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'lightly_show_that_the_turn_landed_emotionally',
+      emotional_tone: 'gentle_open_emotion',
+      must_include: ['轻轻承认这一刻确实落到了心里'],
+      must_avoid: ['强烈索求回应', '过度卑微', '继续升级情绪', '指责对方没有接住自己'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
 
 
 const ACT_PLAN_BUILDERS: Record<ImplementedActType, (interpretation: EventInterpretationOutput) => ReplyBehaviorPlan> = {
   retelling_update: (_interpretation) => buildRetellingPlan(),
   low_pressure_checkin: (_interpretation) => buildSafeProactivePlan(),
+  emotional_bid: (_interpretation) => buildEmotionalBidPlan(),
   repair_acknowledgement: (_interpretation) => buildRepairAcknowledgementPlan(),
   withdrawal_marker: (interpretation) => buildDismissiveWithdrawalPlan(interpretation),
 };
@@ -513,6 +569,25 @@ export const ACT_TYPE_RULES = [
     // rupture_load >= 30 is intentionally late: this should represent repeated accumulated strain,
     // not a single bad exchange. Repair signals still outrank this rule.
     when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized' && input.state.relationship_profile.rupture_load >= 30,
+  },
+  {
+    id: 'emotional_presence_bid',
+    act_type: 'emotional_bid' as const,
+    summary: 'Prefer emotional bid when the turn carries clear emotional presence without repair or withdrawal pressure.',
+    when: (input: ActRuleInput) => input.trigger === 'user_message'
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.7
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 2
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && (
+        input.interpretation.signals.engagement >= 4
+        || (
+          input.interpretation.signals.warmth >= 3
+          && input.interpretation.affect_delta_hint.arousal >= 18
+        )
+      ),
   },
   {
     id: 'proactive_or_soft_approach',

@@ -1535,6 +1535,77 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
+  it('surfaces emotional_bid through limited kernel-entry audit when the turn carries clearer emotional presence', async () => {
+    workspacePath = createTempWorkspace('alan-engine-limited-emotional-bid-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const pre = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 84;
+    pre.relationship_profile.safety_score = 74;
+    pre.relationship_profile.attachment_score = 82;
+    pre.relationship_profile.rupture_load = 12;
+    await engine.behaviorRuntimeStore.saveState(pre);
+
+    const fakeRun = async () => ({
+      trace_id: 'trace-limited-emotional-bid',
+      decision: 'reply',
+      actions: [{ type: 'reply', content: 'Tell me you felt that too?', delivery_mode: 'single' }],
+      metrics: {
+        timestamp: '2026-03-11T10:40:00.000Z',
+        trigger: 'user_message', duration_ms: 1, system1_ms: 1, system2_ms: 1,
+        emotion_delta: {}, wi_activated: 0, wi_total: 0, actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 }, degraded: false,
+      },
+      impulse: { value: 0.5, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-11T10:40:00.000Z', session_start: '2026-03-11T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'user_message', importance: 1.0 },
+        emotional_interpretation: { joy: 0.2, trust: 0.18, longing: 0.22 },
+        cognitive_projection: 'quietly letting the other person know the turn really landed',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'Tell me you felt that too?',
+      stream: undefined,
+      segments: undefined,
+      delivery_mode: 'single',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'user_message',
+      content: 'that actually mattered to me',
+      timestamp: '2026-03-11T10:40:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(result.kernel_entry?.limited_act_type).toBe('emotional_bid');
+    expect(result.kernel_entry?.limited_rule_id).toBe('emotional_presence_bid');
+    expect(result.kernel_entry?.limited_reason_family).toBe('emotional_bid');
+    expect(result.kernel_entry?.limited_stability_band).toBe('warming');
+    expect(result.kernel_entry?.limited_content_frame?.emotional_tone).toBe('gentle_open_emotion');
+    expect(result.kernel_entry?.limited_decision_summary).toBe('The turn carries clear emotional presence without repair or withdrawal pressure, so the kernel prefers a restrained emotional bid over ordinary low-pressure contact.');
+    expect(result.reply).toBe('I wanted you to know that reached me.');
+
+    engine.destroy();
+  });
+
 
 
   it('lets limited entry reach a repair acknowledgement fallback when legacy S1 carries mixed trust and hurt', async () => {

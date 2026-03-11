@@ -67,6 +67,57 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.plan.interaction_constraints.reply_length).not.toBe('long');
   });
 
+  it('routes a higher-significance soft approach into emotional_bid instead of low-pressure contact', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 84;
+    pre.relationship_profile.safety_score = 74;
+    pre.relationship_profile.attachment_score = 82;
+    pre.relationship_profile.rupture_load = 12;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'that actually mattered to me',
+        timestamp: '2026-03-11T10:40:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 1.0,
+        },
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.18,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.22,
+        },
+        cognitive_projection: 'quietly letting the other person know the turn really landed',
+      }),
+    });
+
+    expect(result.plan.speech_act_blueprint.act_type).toBe('emotional_bid');
+    expect(result.plan.content_strategy.emotional_tone).toBe('gentle_open_emotion');
+    expect(result.rule_id).toBe('emotional_presence_bid');
+  });
+
 
 
   it('uses a pending retelling hook in limited entry and marks retelling_pending in decision basis', async () => {
