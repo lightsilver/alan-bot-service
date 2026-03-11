@@ -32,6 +32,7 @@ export type BehaviorKernelLimitedReasonFamily =
   | 'retelling'
   | 'emotional_bid'
   | 'reassurance_request'
+  | 'closure'
   | 'repair_user_return'
   | 'repair_warm'
   | 'repair_residual_hurt'
@@ -74,6 +75,7 @@ export function projectLimitedReasonFamily(input: {
   }
   if (input.rule_id === 'emotional_presence_bid') return 'emotional_bid';
   if (input.rule_id === 'reassurance_seeking_signal') return 'reassurance_request';
+  if (input.rule_id === 'gentle_closure_signal') return 'closure';
   if (input.rule_id === 'boundary_pressure_withdrawal') return 'withdrawal_boundary';
   if (input.rule_id === 'high_rupture_withdrawal') {
     if (input.decision_basis.relationship_fatigue_withdrawal) return 'withdrawal_relationship_fatigue';
@@ -172,6 +174,9 @@ export function projectLimitedDecisionSummary(input: {
   }
   if (input.rule_id === 'reassurance_seeking_signal') {
     return 'The turn lightly seeks steadiness without repair or withdrawal pressure, so the kernel prefers a restrained reassurance request over ordinary soft contact.';
+  }
+  if (input.rule_id === 'gentle_closure_signal') {
+    return 'The turn reads as calm settling rather than continued contact, so the kernel prefers a restrained closure over reopening the loop.';
   }
   if (input.rule_id === 'proactive_or_soft_approach') {
     if (input.decision_basis.settled_soft_contact_buffer) {

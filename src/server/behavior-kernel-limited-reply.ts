@@ -70,6 +70,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
     low_pressure_checkin: '刚刚想起你了。',
     emotional_bid: '只是想让你知道，我其实有点在意。',
     reassurance_request: '只是想要一点点安稳感。',
+    closure: '这样就可以了。',
     repair_acknowledgement: '我知道了，刚才还是会有点难受。',
     withdrawal_marker: '我知道了。',
     retelling_update: '刚刚有个小见闻，想带回来给你。',
@@ -78,6 +79,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
     reassurance_request: 'I just needed a little steadiness from this.',
+    closure: 'That is enough for now.',
     repair_acknowledgement: 'I hear you. It still hurt a little.',
     withdrawal_marker: 'Got it.',
     retelling_update: 'I wanted to bring back a small thing I noticed.',
@@ -86,6 +88,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
     low_pressure_checkin: 'ふと思い出してた。',
     emotional_bid: '少しだけ、心に触れたって伝えたかった。',
     reassurance_request: '少しだけ、安心したかった。',
+    closure: '今はこれでいい。',
     repair_acknowledgement: 'わかったよ。少しだけ、しんどかった。',
     withdrawal_marker: 'わかった。',
     retelling_update: 'さっきの小さなことを、持ち帰ってきた。',
@@ -130,6 +133,11 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
     reassurance_request: {
       quiet_reassurance_seeking: [
         { text: 'I just needed a little steadiness from this.', risk_tags: [] },
+      ],
+    },
+    closure: {
+      calm_settling: [
+        { text: 'That is enough for now.', risk_tags: [] },
       ],
     },
     retelling_update: {
@@ -184,6 +192,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     reassurance_request: {
       quiet_reassurance_seeking: '只是想要一点点安稳感。',
     },
+    closure: {
+      calm_settling: '这样就可以了。',
+    },
     retelling_update: {
       bright_return: '想带回来一件还留在我心里的小事。',
       soft_personal_return: '有件刚刚留下点回声的小事，回来就想先告诉你。',
@@ -207,6 +218,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     reassurance_request: {
       quiet_reassurance_seeking: 'I just needed a little steadiness from this.',
     },
+    closure: {
+      calm_settling: 'That is enough for now.',
+    },
     retelling_update: {
       bright_return: 'I wanted to bring back something that stayed with me.',
       soft_personal_return: 'I wanted to bring back something a little closer and tell you first.',
@@ -229,6 +243,9 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     },
     reassurance_request: {
       quiet_reassurance_seeking: '少しだけ、安心したかった。',
+    },
+    closure: {
+      calm_settling: '今はこれでいい。',
     },
     retelling_update: {
       bright_return: 'まだ心に残っている小さなことを、持ち帰ってきた。',

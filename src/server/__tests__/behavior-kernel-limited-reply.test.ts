@@ -326,6 +326,46 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).toBe('I just needed a little steadiness from this.');
   });
 
+  it('uses a safe fallback for closure', () => {
+    const result = enforceLimitedReply({
+      reply: 'Can we keep talking about this?',
+      actions: [{ type: 'reply', content: 'Can we keep talking about this?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'closure' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'gently_settle_the_moment_without_reopening_it',
+          emotional_tone: 'calm_settling',
+          must_include: ['gently settle the moment'],
+          must_avoid: ['strong pressure', 'new open loop', 'accusation'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 0,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'closure',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('That is enough for now.');
+  });
+
   it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
     const result = enforceLimitedReply({
       reply: 'Why did you do that?',
