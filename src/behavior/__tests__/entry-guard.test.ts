@@ -238,6 +238,109 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('keeps monetization_event subscription_change internal with no delivery scope', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'monetization_event',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        monetization_event: {
+          subtype: 'subscription_change',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      monetization_event_subtype: 'subscription_change',
+      monetization_event_audit: {
+        acknowledgement_eligible: false,
+        delivery_scope: 'none',
+      },
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('admits monetization_event gift_received with constrained single-message delivery scope', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'monetization_event',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        monetization_event: {
+          subtype: 'gift_received',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      monetization_event_subtype: 'gift_received',
+      monetization_event_audit: {
+        acknowledgement_eligible: true,
+        delivery_scope: 'single',
+      },
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
+  it('rejects monetization_event tip_received when governed visible execution guarantees are missing', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'monetization_event',
+      runtime_state_available: true,
+      planner_contract_available: false,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        monetization_event: {
+          subtype: 'tip_received',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['planner_contract_unavailable'],
+      monetization_event_subtype: 'tip_received',
+      monetization_event_audit: {
+        acknowledgement_eligible: true,
+        delivery_scope: 'single',
+      },
+    });
+  });
+
   it('admits user_message in limited mode under canary when all hard guarantees pass', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',

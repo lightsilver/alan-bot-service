@@ -254,6 +254,30 @@ describe('failure policy router', () => {
     expect(result.audit_reason).toContain('social_notification:DELIVERY_COMMIT_FAILED');
   });
 
+  it('drops monetization_event transport failures with audit instead of safe-template fallback', () => {
+    const result = resolveFailurePolicy({
+      trigger: 'monetization_event',
+      failure_node: 'S2_TRANSPORT_FAILED',
+      safe_template_fallback_enabled: true,
+    });
+
+    expect(result.strategy).toBe('DROP_AND_AUDIT');
+    expect(result.surface_structured_error).toBe(false);
+    expect(result.audit_reason).toContain('monetization_event:S2_TRANSPORT_FAILED');
+    expect(result.allow_safe_template_fallback).toBe(false);
+  });
+
+  it('drops monetization_event delivery failures without surfacing user-facing errors', () => {
+    const result = resolveFailurePolicy({
+      trigger: 'monetization_event',
+      failure_node: 'DELIVERY_COMMIT_FAILED',
+    });
+
+    expect(result.strategy).toBe('DROP_AND_AUDIT');
+    expect(result.surface_structured_error).toBe(false);
+    expect(result.audit_reason).toContain('monetization_event:DELIVERY_COMMIT_FAILED');
+  });
+
   it('treats tool broker unavailability as orchestration failure readiness', () => {
     const blocking = resolveFailurePolicy({
       trigger: 'user_message',

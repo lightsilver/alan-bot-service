@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   AlanConfig,
   DeliveryMode,
+  MonetizationEventSubtype,
   SocialNotificationDeliveryScope,
   SocialNotificationVisibility,
   SystemEventSubtype,
@@ -102,7 +103,7 @@ function mergeFailureAudit(validationErrors: string[], auditReason: string | nul
 }
 
 function makeInternalOnlySystem1Output(
-  triggerType: 'system_event' | 'social_notification' = 'system_event',
+  triggerType: 'system_event' | 'social_notification' | 'monetization_event' = 'system_event',
 ): import('../types/index.js').System1Output {
   return {
     event_classification: { type: triggerType, importance: 0.3 },
@@ -146,9 +147,22 @@ function resolveSocialNotificationAudit(metadata: Record<string, unknown> | unde
   };
 }
 
-function applySocialNotificationDeliveryScope(
+function resolveMonetizationEventSubtype(metadata: Record<string, unknown> | undefined): MonetizationEventSubtype {
+  const raw = metadata?.monetization_event_subtype;
+  if (
+    raw === 'subscription_change'
+    || raw === 'gift_received'
+    || raw === 'tip_received'
+    || raw === 'purchase_completed'
+  ) {
+    return raw;
+  }
+  return 'purchase_completed';
+}
+
+function applySingleReplyDeliveryScope(
   result: ActionList,
-  deliveryScope: SocialNotificationDeliveryScope,
+  deliveryScope: DeliveryMode,
 ): void {
   let replyKept = false;
   const nextActions = result.actions.flatMap((action) => {
@@ -177,6 +191,17 @@ function applySocialNotificationDeliveryScope(
       result.reply = replyAction.content;
     }
   }
+}
+
+function applySocialNotificationDeliveryScope(
+  result: ActionList,
+  deliveryScope: SocialNotificationDeliveryScope,
+): void {
+  applySingleReplyDeliveryScope(result, deliveryScope);
+}
+
+function applyMonetizationEventDeliveryScope(result: ActionList): void {
+  applySingleReplyDeliveryScope(result, 'single');
 }
 
 async function runInternalOnlySystem1(input: {
@@ -767,6 +792,12 @@ export class AlanEngine {
         ? {
             social_notification: resolveSocialNotificationAudit(event.metadata),
           }
+        : event.trigger === 'monetization_event'
+          ? {
+              monetization_event: {
+                subtype: resolveMonetizationEventSubtype(event.metadata),
+              },
+            }
         : undefined;
     const proactiveRuntimeState = event.trigger === 'proactive_authorized'
       ? await this.behaviorRuntimeStore.getOrCreateState({
@@ -851,12 +882,18 @@ export class AlanEngine {
         trigger_class: triggerClass,
         system_event_subtype: kernelEntry.system_event_subtype,
         social_notification_audit: kernelEntry.social_notification_audit,
+        monetization_event_subtype: kernelEntry.monetization_event_subtype,
+        monetization_event_audit: kernelEntry.monetization_event_audit,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
         failure_policy: null,
       };
       let system1Output = makeInternalOnlySystem1Output(
-        triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+        triggerClass === 'social_notification'
+          ? 'social_notification'
+          : triggerClass === 'monetization_event'
+            ? 'monetization_event'
+            : 'system_event',
       );
       try {
         const state = await this.behaviorRuntimeStore.getOrCreateState({
@@ -876,7 +913,9 @@ export class AlanEngine {
               ? 'fact_sync'
               : triggerClass === 'system_event'
                 ? 'system_event'
-                : 'social_notification',
+                : triggerClass === 'social_notification'
+                  ? 'social_notification'
+                  : 'monetization_event',
           failure_node: 'TIME_SYNC_FAILED',
         });
         nextKernelEntry = {
@@ -1006,6 +1045,13 @@ export class AlanEngine {
           ? 'single'
           : result.kernel_entry.social_notification_audit.delivery_scope,
       );
+    }
+    if (
+      enrichedEvent.trigger === 'monetization_event'
+      && result.kernel_entry?.accepted === true
+      && result.kernel_entry.monetization_event_audit?.delivery_scope === 'single'
+    ) {
+      applyMonetizationEventDeliveryScope(result);
     }
     if (
       enrichedEvent.trigger === 'proactive_authorized'

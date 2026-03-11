@@ -1085,6 +1085,129 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     }));
   });
 
+  it('keeps monetization_event subscription_change internal by default in the PG adapter', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'monetization_event',
+        content: '[Commerce] subscription changed',
+        timestamp: '2026-03-10T10:05:00.000Z',
+        metadata: {
+          monetization_event_subtype: 'subscription_change',
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      trigger_class: 'monetization_event',
+      monetization_event_subtype: 'subscription_change',
+      monetization_event_audit: {
+        acknowledgement_eligible: false,
+        delivery_scope: 'none',
+      },
+    }));
+  });
+
+  it('constrains monetization_event tip_received to a single visible acknowledgement in the PG adapter', async () => {
+    pipelineRunMock.mockImplementationOnce(async () => ({
+      trace_id: 'trace-monetization-tip',
+      decision: 'reply',
+      actions: [
+        { type: 'reply', content: 'first thanks', delivery_mode: 'burst' },
+        { type: 'reply', content: 'second thanks', delivery_mode: 'burst' },
+        { type: 'update_memory', content: 'tip acknowledged' },
+      ],
+      metrics: {
+        timestamp: '2026-03-10T10:05:00.000Z',
+        trigger: 'monetization_event',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply', 'reply', 'update_memory'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: {
+        value: 0.8,
+        components: {
+          base_impulse: 0,
+          emotion_urgency: 0,
+          suppression_pressure: 0,
+          memory_pressure: 0,
+          time_pressure: 0,
+          event_importance: 0,
+          user_message_increment: 0,
+        },
+        fire_threshold: 0.5,
+        fired: true,
+      },
+      emotion: structuredClone(defaultEmotionSnapshot),
+      system1: {
+        event_classification: { type: 'tip_received', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1, trust: 0.1 },
+        cognitive_projection: 'a small thank-you is enough here',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy monetization reply',
+      delivery_mode: 'burst',
+    }));
+
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'monetization_event',
+        content: '[Commerce] tip received',
+        timestamp: '2026-03-10T10:05:00.000Z',
+        metadata: {
+          monetization_event_subtype: 'tip_received',
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).toHaveBeenCalledTimes(1);
+    expect(result.actions).toEqual([
+      { type: 'reply', content: 'first thanks', delivery_mode: 'single' },
+      { type: 'update_memory', content: 'tip acknowledged' },
+    ]);
+    expect(result.delivery_mode).toBe('single');
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      trigger_class: 'monetization_event',
+      monetization_event_subtype: 'tip_received',
+      monetization_event_audit: {
+        acknowledgement_eligible: true,
+        delivery_scope: 'single',
+      },
+    }));
+  });
+
   it('uses the prepared workspace domain profile when the caller omits one', async () => {
     preparedCardProfile.domainProfile = 'creator_adult';
     const engine = new ClawtiEngine(makeConfig());

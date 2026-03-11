@@ -1,4 +1,5 @@
 import type {
+  MonetizationEventSubtype,
   SocialNotificationDeliveryScope,
   SocialNotificationVisibility,
   SystemEventSubtype,
@@ -112,6 +113,11 @@ export interface BehaviorKernelEntryAudit {
     promoted: boolean;
     delivery_scope: 'none' | SocialNotificationDeliveryScope;
   };
+  monetization_event_subtype?: MonetizationEventSubtype;
+  monetization_event_audit?: {
+    acknowledgement_eligible: boolean;
+    delivery_scope: 'none' | 'single';
+  };
   s1_audit?: {
     degraded: boolean;
     interaction_read: string;
@@ -209,6 +215,9 @@ interface TriggerDetailsInput {
     visibility?: SocialNotificationVisibility;
     delivery_scope?: SocialNotificationDeliveryScope;
   };
+  monetization_event?: {
+    subtype?: MonetizationEventSubtype;
+  };
 }
 
 function resolveSystemEventSubtype(input?: TriggerDetailsInput): SystemEventSubtype {
@@ -228,6 +237,28 @@ function resolveSocialNotificationAudit(input?: TriggerDetailsInput): NonNullabl
     visibility,
     promoted: visibility === 'visible',
     delivery_scope: deliveryScope,
+  };
+}
+
+function resolveMonetizationEventSubtype(input?: TriggerDetailsInput): MonetizationEventSubtype {
+  const subtype = input?.monetization_event?.subtype;
+  if (
+    subtype === 'subscription_change'
+    || subtype === 'gift_received'
+    || subtype === 'tip_received'
+    || subtype === 'purchase_completed'
+  ) {
+    return subtype;
+  }
+  return 'purchase_completed';
+}
+
+function resolveMonetizationEventAudit(input?: TriggerDetailsInput): NonNullable<BehaviorKernelEntryAudit['monetization_event_audit']> {
+  const subtype = resolveMonetizationEventSubtype(input);
+  const acknowledgementEligible = subtype === 'gift_received' || subtype === 'tip_received';
+  return {
+    acknowledgement_eligible: acknowledgementEligible,
+    delivery_scope: acknowledgementEligible ? 'single' : 'none',
   };
 }
 
@@ -354,6 +385,86 @@ export function decideBehaviorKernelEntry(input: {
       reject_reasons: [],
       domain_policy: input.domain_policy,
       social_notification_audit: socialAudit,
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    };
+  }
+
+  if (input.trigger === 'monetization_event') {
+    const subtype = resolveMonetizationEventSubtype(input.trigger_details);
+    const monetizationAudit = resolveMonetizationEventAudit(input.trigger_details);
+    if (!monetizationAudit.acknowledgement_eligible) {
+      if (!input.runtime_state_available || !input.state_integrity_safe) {
+        return {
+          accepted: false,
+          entry_mode: 'reject',
+          reject_reasons: ['runtime_state_unavailable'],
+          domain_policy: input.domain_policy,
+          monetization_event_subtype: subtype,
+          monetization_event_audit: monetizationAudit,
+        };
+      }
+      return {
+        accepted: true,
+        entry_mode: 'state_only',
+        reject_reasons: [],
+        domain_policy: input.domain_policy,
+        monetization_event_subtype: subtype,
+        monetization_event_audit: monetizationAudit,
+        capabilities: {
+          state_update_allowed: true,
+          planner_allowed: false,
+          s2_execution_allowed: false,
+          public_life_side_effects_allowed: false,
+          tool_side_effects_allowed: false,
+          media_side_effects_allowed: false,
+        },
+      };
+    }
+
+    if (input.domain_policy?.boundary_blocked === true) {
+      return {
+        accepted: false,
+        entry_mode: 'reject',
+        reject_reasons: ['policy_blocked'],
+        domain_policy: input.domain_policy,
+        monetization_event_subtype: subtype,
+        monetization_event_audit: monetizationAudit,
+      };
+    }
+
+    const reasons: BehaviorKernelEntryRejectReason[] = [];
+    if (!input.runtime_state_available) reasons.push('runtime_state_unavailable');
+    if (!input.planner_contract_available) reasons.push('planner_contract_unavailable');
+    if (!input.s2_execution_available) reasons.push('s2_execution_unavailable');
+    if (!input.policy_allows_entry) reasons.push('policy_blocked');
+    if (!input.state_integrity_safe) reasons.push('state_integrity_risk');
+    if (!input.execution_reliability_safe) reasons.push('execution_reliability_risk');
+
+    if (reasons.length > 0) {
+      return {
+        accepted: false,
+        entry_mode: 'reject',
+        reject_reasons: [...new Set(reasons)],
+        domain_policy: input.domain_policy,
+        monetization_event_subtype: subtype,
+        monetization_event_audit: monetizationAudit,
+      };
+    }
+
+    return {
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      domain_policy: input.domain_policy,
+      monetization_event_subtype: subtype,
+      monetization_event_audit: monetizationAudit,
       capabilities: {
         state_update_allowed: true,
         planner_allowed: true,

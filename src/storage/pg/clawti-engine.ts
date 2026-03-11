@@ -18,6 +18,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type {
   AlanConfig,
+  MonetizationEventSubtype,
   SocialNotificationDeliveryScope,
   SocialNotificationVisibility,
   SystemEventSubtype,
@@ -198,7 +199,7 @@ function mergeFailureAudit(validationErrors: string[], auditReason: string | nul
 }
 
 function makeInternalOnlySystem1Output(
-  triggerType: 'system_event' | 'social_notification' = 'system_event',
+  triggerType: 'system_event' | 'social_notification' | 'monetization_event' = 'system_event',
 ): import('../../types/index.js').System1Output {
   return {
     event_classification: { type: triggerType, importance: 0.3 },
@@ -257,9 +258,22 @@ function resolveSocialNotificationAudit(metadata: Record<string, unknown> | unde
   };
 }
 
-function applySocialNotificationDeliveryScope(
+function resolveMonetizationEventSubtype(metadata: Record<string, unknown> | undefined): MonetizationEventSubtype {
+  const raw = metadata?.monetization_event_subtype;
+  if (
+    raw === 'subscription_change'
+    || raw === 'gift_received'
+    || raw === 'tip_received'
+    || raw === 'purchase_completed'
+  ) {
+    return raw;
+  }
+  return 'purchase_completed';
+}
+
+function applySingleReplyDeliveryScope(
   result: ActionList,
-  deliveryScope: SocialNotificationDeliveryScope,
+  deliveryScope: 'single' | SocialNotificationDeliveryScope,
 ): void {
   let replyKept = false;
   const nextActions = result.actions.flatMap((action) => {
@@ -288,6 +302,17 @@ function applySocialNotificationDeliveryScope(
       result.reply = replyAction.content;
     }
   }
+}
+
+function applySocialNotificationDeliveryScope(
+  result: ActionList,
+  deliveryScope: SocialNotificationDeliveryScope,
+): void {
+  applySingleReplyDeliveryScope(result, deliveryScope);
+}
+
+function applyMonetizationEventDeliveryScope(result: ActionList): void {
+  applySingleReplyDeliveryScope(result, 'single');
 }
 
 async function runInternalOnlySystem1(input: {
@@ -1205,6 +1230,12 @@ export class AlanBotEngine {
         ? {
             social_notification: resolveSocialNotificationAudit(event.metadata),
           }
+        : event.trigger === 'monetization_event'
+          ? {
+              monetization_event: {
+                subtype: resolveMonetizationEventSubtype(event.metadata),
+              },
+            }
         : undefined;
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
@@ -1304,12 +1335,18 @@ export class AlanBotEngine {
         trigger_class: triggerClass,
         system_event_subtype: kernelEntry.system_event_subtype,
         social_notification_audit: kernelEntry.social_notification_audit,
+        monetization_event_subtype: kernelEntry.monetization_event_subtype,
+        monetization_event_audit: kernelEntry.monetization_event_audit,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
         failure_policy: null,
       };
       let system1Output = makeInternalOnlySystem1Output(
-        triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+        triggerClass === 'social_notification'
+          ? 'social_notification'
+          : triggerClass === 'monetization_event'
+            ? 'monetization_event'
+            : 'system_event',
       );
 
       if (runtimeStore && runContext.userId && runContext.characterId) {
@@ -1326,12 +1363,14 @@ export class AlanBotEngine {
         } catch {
           const failureDecision = resolveFailurePolicy({
             trigger: kernelEntry.entry_mode === 'scheduler_only'
-              ? (triggerClass === 'heartbeat' ? 'heartbeat_tick' : 'cron')
-              : triggerClass === 'fact_sync'
+            ? (triggerClass === 'heartbeat' ? 'heartbeat_tick' : 'cron')
+            : triggerClass === 'fact_sync'
                 ? 'fact_sync'
                 : triggerClass === 'system_event'
                   ? 'system_event'
-                  : 'social_notification',
+                  : triggerClass === 'social_notification'
+                    ? 'social_notification'
+                    : 'monetization_event',
             failure_node: 'TIME_SYNC_FAILED',
           });
           nextKernelEntry = {
@@ -1443,6 +1482,13 @@ export class AlanBotEngine {
           ? 'single'
           : result.kernel_entry.social_notification_audit.delivery_scope,
       );
+    }
+    if (
+      enrichedEvent.trigger === 'monetization_event'
+      && result.kernel_entry?.accepted === true
+      && result.kernel_entry.monetization_event_audit?.delivery_scope === 'single'
+    ) {
+      applyMonetizationEventDeliveryScope(result);
     }
     if (
       enrichedEvent.trigger === 'proactive_authorized'

@@ -50,7 +50,7 @@ export interface FailurePolicyDecision {
 }
 
 function isUserFacing(trigger: FailureTrigger): boolean {
-  return trigger === 'user_message' || trigger === 'direct_message' || trigger === 'monetization_event';
+  return trigger === 'user_message' || trigger === 'direct_message';
 }
 
 function isInternal(trigger: FailureTrigger): boolean {

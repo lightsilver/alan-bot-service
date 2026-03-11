@@ -22,6 +22,11 @@ export type TriggerType =
 export type SystemEventSubtype = 'state_update' | 'context_refresh' | 'admin_command';
 export type SocialNotificationVisibility = 'internal' | 'visible';
 export type SocialNotificationDeliveryScope = 'single' | 'minimal';
+export type MonetizationEventSubtype =
+  | 'subscription_change'
+  | 'gift_received'
+  | 'tip_received'
+  | 'purchase_completed';
 
 // ============================================================
 // Delivery Modes
