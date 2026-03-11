@@ -1,4 +1,5 @@
 import type { TriggerType } from '../types/actions.js';
+import type { DebugCapabilityLevel, DebugRunKind } from '../types/debug.js';
 import type { ImplementedActType, ReplyBehaviorPlan } from '../behavior/planner/index.js';
 import type { DomainPolicyAudit } from './domain-policy/index.js';
 import type { FailureNode, FailureStrategy } from './failure-policy/index.js';
@@ -97,6 +98,8 @@ export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
+  run_kind?: DebugRunKind;
+  debug_capability_level?: DebugCapabilityLevel;
   trigger_class?: 'user_message' | 'direct_message' | 'proactive_authorized' | 'heartbeat' | 'cron' | 'fact_sync';
   s1_audit?: {
     degraded: boolean;

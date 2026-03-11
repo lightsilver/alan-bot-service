@@ -61,6 +61,7 @@ import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
 import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDecisionSummary, projectLimitedReasonFamily, projectLimitedStabilityBand } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
+import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
 import { recordLimitedRetellingHookConsumption } from './behavior-kernel-limited-retelling-hook-flow.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../behavior/domain-policy/index.js';
@@ -619,6 +620,8 @@ export class AlanEngine {
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
+    const runKind = resolveDebugRunKind(event.metadata);
+    const debugCapabilityLevel = resolveDebugCapabilityLevel(this.config.debug_mode);
     const goalUserId = resolveGoalUserId(event.metadata);
     const goalStateBefore = this.goalRuntimeStore.getActiveProactiveInfluence(
       goalUserId,
@@ -723,6 +726,8 @@ export class AlanEngine {
       };
       let nextKernelEntry = {
         ...kernelEntry,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
         trigger_class: triggerClass,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
@@ -799,6 +804,8 @@ export class AlanEngine {
     const result = await this.pipeline.run(enrichedEvent);
     result.kernel_entry = {
       ...kernelEntry,
+      run_kind: runKind,
+      debug_capability_level: debugCapabilityLevel,
       trigger_class:
         enrichedEvent.trigger === 'user_message'
         || enrichedEvent.trigger === 'direct_message'
@@ -1209,7 +1216,39 @@ export class AlanEngine {
     }
 
     if (result.trace_id) {
+      const stageEnvelope = {
+        stage: 'full' as const,
+        t4_planner_output: limitedPlan
+          ? {
+              rule_id: limitedPlan.rule_id,
+              rule_summary: limitedPlan.rule_summary,
+              act_type: limitedPlan.plan.speech_act_blueprint.act_type,
+            }
+          : undefined,
+        t6_s2_execution: result.kernel_entry
+          ? {
+              attempted: result.kernel_entry.limited_s2_attempted ?? false,
+              eligible: result.kernel_entry.limited_s2_act_eligible ?? false,
+              source: result.kernel_entry.limited_s2_source ?? null,
+              validation_errors: result.kernel_entry.limited_reply_validation_errors ?? [],
+            }
+          : undefined,
+        t7_delivery: {
+          delivery_audit: result.kernel_entry?.delivery_audit ?? null,
+          delivery_mode: result.delivery_mode ?? null,
+          segment_count: result.segments?.length ?? 0,
+          artifact_bundle: result.artifact_bundle ?? null,
+        },
+        t8_final_state: {
+          decision: result.decision,
+          reply: result.reply ?? null,
+        },
+      };
       this.traceWriter.patchById(result.trace_id, {
+        trace_version: 2,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
+        stage_envelope: stageEnvelope,
         actions: result.actions,
         action_types: result.actions.map((action) => action.type),
         reply: result.reply ?? null,

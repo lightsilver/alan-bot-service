@@ -15,6 +15,9 @@ import { createJsonContractRuns } from '../testkit/contract-runner.js';
 import { createTestAlanEngine } from '../testkit/engine-factory.js';
 import { createOpenAIFetchMock } from '../testkit/provider-mock.js';
 import { createTempWorkspace, removeTempWorkspace } from '../testkit/tmp-workspace.js';
+import type { RuntimeState } from '../behavior/state/types.js';
+import type { System1Output } from '../types/index.js';
+import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
 
 let tmpDir: string;
 let engine: AlanEngine;
@@ -24,6 +27,146 @@ type Envelope<T> = {
   data: T;
   error?: { code?: string; message?: string };
 };
+
+function makeOpenAIStreamingResponse(chunks: string[], usage = { prompt_tokens: 12, completion_tokens: 6 }): Response {
+  const body = chunks
+    .map((text) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)
+    .join('')
+    + `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage })}\n\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream',
+    },
+  });
+}
+
+function makeDebugState(): RuntimeState {
+  return {
+    schema_version: 1,
+    identity: {
+      tenant_id: 'api-v1-test-agent',
+      character_id: 'debug-char',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    },
+    temporal_context: {
+      last_user_message_at: null,
+      last_character_message_at: null,
+      last_state_settled_at: null,
+      awaiting_reply_from: 'none',
+      turn_count: 0,
+      cadence_baseline_hours: 24,
+      interaction_momentum: 50,
+    },
+    relationship_profile: {
+      familiarity_score: 50,
+      trust_score: 55,
+      attachment_score: 30,
+      safety_score: 60,
+      initiative_habit: 20,
+      rupture_load: 5,
+      power_dynamic: 0,
+    },
+    personality_profile: {
+      initiative: 35,
+      inhibition: 60,
+      expressivity: 40,
+      attachment_need: 50,
+      boundary_sensitivity: 50,
+      conflict_reactivity: 30,
+    },
+    goal_stack: {
+      domain_goals: ['maintain_engagement'],
+      character_goals: [],
+      turn_goals: [],
+    },
+    current_emotion_state: {
+      valence: 0,
+      arousal: 20,
+      sparse_tags: {},
+    },
+    cognitive_modifiers: [],
+    threshold_overrides: {},
+    await_contract: { status: 'none' },
+  };
+}
+
+function makeDebugSystem1Output(): System1Output {
+  return {
+    event_classification: { type: 'neutral_reply', importance: 0.6 },
+    emotional_interpretation: { joy: 0.1, trust: 0.1 },
+    cognitive_projection: 'gentle reconnection',
+    wi_expansion: [],
+    impulse_narrative: 'steady',
+    memory_consolidation: { should_save: false, summary: '' },
+  };
+}
+
+function makeDebugPlan(): ReplyBehaviorPlan {
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 0,
+    },
+    speech_act_blueprint: {
+      act_type: 'low_pressure_checkin',
+      delivery_style: 'single',
+    },
+    content_strategy: {
+      core_message: 'gently_reach_out_without_pressure',
+      emotional_tone: 'shy_but_warm',
+      must_include: ['lightly express remembering the user'],
+      must_avoid: ['strong pressure'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: 'short',
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: {
+      enabled: false,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'none',
+      intent_summary: '',
+      candidate_hubs: [],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: '',
+      shadow_ref: null,
+      public_identity_handle: null,
+    },
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
+  };
+}
 
 async function uploadWorldbook(app: Hono, name: string): Promise<string> {
   const body = new FormData();
@@ -941,6 +1084,8 @@ describe('api-v1 routes', () => {
     expect(payload.data.kernel_entry).toBeDefined();
     expect(typeof payload.data.kernel_entry?.accepted).toBe('boolean');
     expect(typeof payload.data.kernel_entry?.entry_mode).toBe('string');
+    expect(payload.data.kernel_entry?.run_kind).toBe('real');
+    expect(payload.data.kernel_entry?.debug_capability_level).toBe(1);
     expect(Array.isArray(payload.data.kernel_entry?.reject_reasons)).toBe(true);
     expect(payload.data.kernel_entry?.capabilities).toBeDefined();
     expect(typeof payload.data.kernel_entry?.capabilities?.state_update_allowed).toBe('boolean');
@@ -2712,11 +2857,14 @@ describe('api-v1 routes', () => {
       trace_id: string;
       decision: string;
       action_types: string[];
+      kernel_entry?: import('../behavior/entry-guard.js').BehaviorKernelEntryAudit;
     }>;
     expect(simulateRes.status).toBe(200);
     expect(simulatePayload.ok).toBe(true);
     expect(simulatePayload.data.status).toBe('ok');
     expect(typeof simulatePayload.data.trace_id).toBe('string');
+    expect(simulatePayload.data.kernel_entry?.run_kind).toBe('synthetic');
+    expect(simulatePayload.data.kernel_entry?.debug_capability_level).toBe(1);
     expect(Array.isArray(simulatePayload.data.action_types)).toBe(true);
 
     const tracesRes = await app.request('http://local/api/v1/debug/traces?last=10');
@@ -2735,14 +2883,23 @@ describe('api-v1 routes', () => {
     const detailRes = await app.request(`http://local/api/v1/debug/traces/${traceId}`);
     const detailPayload = await detailRes.json() as Envelope<{
       trace_id: string;
+      run_kind?: string;
+      debug_capability_level?: number;
+      trace_version?: number;
+      stage_envelope?: { stage?: string };
       event: { content: string };
       kernel_entry?: import('../behavior/entry-guard.js').BehaviorKernelEntryAudit;
     }>;
     expect(detailRes.status).toBe(200);
     expect(detailPayload.ok).toBe(true);
     expect(detailPayload.data.trace_id).toBe(traceId);
+    expect(detailPayload.data.run_kind).toBe('synthetic');
+    expect(detailPayload.data.debug_capability_level).toBe(1);
+    expect(detailPayload.data.trace_version).toBe(2);
+    expect(detailPayload.data.stage_envelope?.stage).toBe('full');
     expect(detailPayload.data.event.content).toBe('trace test message');
     expect(detailPayload.data.kernel_entry).toBeDefined();
+    expect(detailPayload.data.kernel_entry?.run_kind).toBe('synthetic');
     expect(typeof detailPayload.data.kernel_entry?.accepted).toBe('boolean');
     expect(typeof detailPayload.data.kernel_entry?.entry_mode).toBe('string');
     expect(Array.isArray(detailPayload.data.kernel_entry?.reject_reasons)).toBe(true);
@@ -2757,6 +2914,191 @@ describe('api-v1 routes', () => {
     expect(typeof detailPayload.data.kernel_entry?.limited_decision_basis?.retelling_pressure === 'string' || detailPayload.data.kernel_entry?.limited_decision_basis?.retelling_pressure === undefined).toBe(true);
     expect(typeof detailPayload.data.kernel_entry?.limited_decision_summary).toBe('string');
     expect(typeof detailPayload.data.kernel_entry?.limited_reply_enforcement).toBe('string');
+  });
+
+  it('returns isolated S1 stage debug output via api-v1 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (url.host !== 'localhost:19991') {
+        throw new TypeError('fetch failed');
+      }
+      return new Response(JSON.stringify(url.pathname === '/v1/messages'
+        ? {
+            content: [{
+              type: 'tool_use',
+              name: 'process_event',
+              input: {
+                event_classification: { type: 'neutral_reply', importance: 0.6 },
+                emotional_interpretation: { joy: 0.1, trust: 0.1 },
+                cognitive_projection: 'gentle reconnection',
+                wi_expansion: [],
+                impulse_narrative: 'steady',
+                memory_consolidation: { should_save: false, summary: '' },
+              },
+            }],
+          }
+        : {
+            choices: [{
+              message: {
+                tool_calls: [{
+                  function: {
+                    name: 'process_event',
+                    arguments: JSON.stringify({
+                      event_classification: { type: 'neutral_reply', importance: 0.6 },
+                      emotional_interpretation: { joy: 0.1, trust: 0.1 },
+                      cognitive_projection: 'gentle reconnection',
+                      wi_expansion: [],
+                      impulse_narrative: 'steady',
+                      memory_consolidation: { should_save: false, summary: '' },
+                    }),
+                  },
+                }],
+              },
+            }],
+          }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'hello debug s1',
+        trigger: 'user_message',
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t3_s1_output?: unknown;
+          t4_planner_output?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s1');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBe('gentle reconnection');
+    expect(payload.data.debug.run_kind).toBe('debug');
+    expect(payload.data.debug.debug_capability_level).toBe(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s1');
+    expect(payload.data.debug.stage_envelope.t3_s1_output).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t4_planner_output).toBeUndefined();
+  });
+
+  it('returns isolated planner stage debug output via api-v1 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/planner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        trigger: 'user_message',
+        system1_output: makeDebugSystem1Output(),
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        rule_id: string;
+        plan: { speech_act_blueprint: { act_type: string } };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t4_planner_output?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('planner');
+    expect(typeof payload.data.business_output.rule_id).toBe('string');
+    expect(payload.data.business_output.plan.speech_act_blueprint.act_type).toBeTruthy();
+    expect(payload.data.debug.run_kind).toBe('debug');
+    expect(payload.data.debug.debug_capability_level).toBe(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('planner');
+    expect(payload.data.debug.stage_envelope.t4_planner_output).toBeDefined();
+  });
+
+  it('returns isolated S2 stage debug output via api-v1 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['You crossed my mind.'])));
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        plan: makeDebugPlan(),
+        situation_summary: 'Debug stage execution.',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        result: { attempted: boolean };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t6_s2_execution?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s2');
+    expect(payload.data.business_output.result.attempted).toBe(true);
+    expect(payload.data.debug.run_kind).toBe('debug');
+    expect(payload.data.debug.debug_capability_level).toBe(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s2');
+    expect(payload.data.debug.stage_envelope.t6_s2_execution).toBeDefined();
   });
 
   it('supports fault injection management via api-v1 debug routes', async () => {

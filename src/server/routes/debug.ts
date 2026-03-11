@@ -17,6 +17,12 @@ import type { GoalAuditReason } from '../../goals/runtime.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 import { loadModelRegistry, opsStoreScopeForEngine } from '../ops-state.js';
 import { FAULT_PRESETS, getFaultPreset } from './shared/fault-injection.js';
+import { resolveDebugCapabilityLevel } from '../../types/debug.js';
+import {
+  runDebugPlannerStage,
+  runDebugS1Stage,
+  runDebugS2Stage,
+} from '../debug-stage-runner.js';
 
 function asInt(value: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -58,6 +64,7 @@ function isGoalAuditReason(value: string | undefined): value is GoalAuditReason 
 export function debugRoutes(engine: AlanEngine) {
   const app = new Hono();
   const opsScope = opsStoreScopeForEngine(engine);
+  const debugCapabilityLevel = resolveDebugCapabilityLevel(engine.config.debug_mode);
 
   app.get('/debug/emotion', (c) => {
     const snapshot = engine.emotionStore.read(engine.config.workspace_path);
@@ -239,6 +246,71 @@ export function debugRoutes(engine: AlanEngine) {
       activated_ids: activated.map((entry) => entry.id),
       candidates: explainedCandidates,
     });
+  });
+
+  app.post('/debug/s1', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<{
+      content?: string;
+      trigger?: 'user_message' | 'direct_message';
+      timestamp?: string;
+      user_id?: string;
+      session_id?: string;
+      domain_profile?: string;
+    }>().catch(() => null);
+    if (!body?.content?.trim()) {
+      return c.json({ error: 'content is required' }, 400);
+    }
+    return c.json(await runDebugS1Stage(engine, {
+      content: body.content,
+      trigger: body.trigger,
+      timestamp: body.timestamp,
+      user_id: body.user_id,
+      session_id: body.session_id,
+      domain_profile: body.domain_profile,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/planner', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<{
+      state?: import('../../behavior/state/types.js').RuntimeState;
+      trigger?: 'user_message' | 'direct_message' | 'proactive_authorized';
+      system1_output?: import('../../types/index.js').System1Output;
+    }>().catch(() => null);
+    if (!body?.state || !body.system1_output || !body.trigger) {
+      return c.json({ error: 'state, trigger, and system1_output are required' }, 400);
+    }
+    return c.json(await runDebugPlannerStage({
+      state: body.state,
+      trigger: body.trigger,
+      system1_output: body.system1_output,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/s2', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<{
+      state?: import('../../behavior/state/types.js').RuntimeState;
+      plan?: import('../../behavior/planner/index.js').ReplyBehaviorPlan;
+      situation_summary?: string;
+      interpretation?: import('../../behavior/event-processor/index.js').EventInterpretationOutput;
+    }>().catch(() => null);
+    if (!body?.state || !body.plan) {
+      return c.json({ error: 'state and plan are required' }, 400);
+    }
+    return c.json(await runDebugS2Stage(engine, {
+      state: body.state,
+      plan: body.plan,
+      situation_summary: body.situation_summary,
+      interpretation: body.interpretation,
+    }, debugCapabilityLevel));
   });
 
   if (engine.config.debug_mode === true) {

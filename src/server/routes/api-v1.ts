@@ -2335,8 +2335,12 @@ export function apiV1Routes(
           ? {
               ...(metadata ?? {}),
               response_locale: responseLocale,
+              __debug_run_kind: 'synthetic',
             }
-          : metadata;
+          : {
+              ...(metadata ?? {}),
+              __debug_run_kind: 'synthetic',
+            };
         const result = await pgEngines.clawti!.run(
           clawtiScope.workspaceKey,
           {
@@ -2385,6 +2389,21 @@ export function apiV1Routes(
       body: JSON.stringify(body),
     });
     const res = await adminApp.request(req);
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/s1', async (c) => {
+    const res = await forward(debugApp, '/debug/s1', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/planner', async (c) => {
+    const res = await forward(debugApp, '/debug/planner', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/s2', async (c) => {
+    const res = await forward(debugApp, '/debug/s2', c, 'POST');
     return wrapForward(c, res);
   });
 

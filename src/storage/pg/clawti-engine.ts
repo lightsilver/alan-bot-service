@@ -23,6 +23,7 @@ import type {
   PipelineRunHooks,
 } from '../../coordinator/types.js';
 import type { EmotionSnapshot } from '../../types/index.js';
+import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../../types/debug.js';
 import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { DEFAULT_FAULTS } from '../../storage/faults.js';
@@ -816,6 +817,8 @@ export class AlanBotEngine {
     },
     hooks?: PipelineRunHooks,
   ): Promise<ActionList> {
+    const runKind = resolveDebugRunKind(event.metadata);
+    const debugCapabilityLevel = resolveDebugCapabilityLevel(this.baseConfig.debug_mode);
     // 1. Prepare workspace directory
     fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
 
@@ -1180,6 +1183,8 @@ export class AlanBotEngine {
       };
       let nextKernelEntry = {
         ...kernelEntry,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
         trigger_class: triggerClass,
         delivery_audit: buildKernelDeliveryAudit('not_attempted'),
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
@@ -1241,6 +1246,8 @@ export class AlanBotEngine {
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
     result.kernel_entry = {
       ...kernelEntry,
+      run_kind: runKind,
+      debug_capability_level: debugCapabilityLevel,
       trigger_class:
         enrichedEvent.trigger === 'user_message'
         || enrichedEvent.trigger === 'direct_message'
@@ -1756,7 +1763,39 @@ export class AlanBotEngine {
 
     if (result.trace_id) {
       const traceWriter = new TraceWriter(workspacePath);
+      const stageEnvelope = {
+        stage: 'full' as const,
+        t4_planner_output: result.kernel_entry?.limited_rule_id
+          ? {
+              rule_id: result.kernel_entry.limited_rule_id,
+              rule_summary: result.kernel_entry.limited_rule_summary ?? null,
+              act_type: result.kernel_entry.limited_act_type ?? null,
+            }
+          : undefined,
+        t6_s2_execution: result.kernel_entry
+          ? {
+              attempted: result.kernel_entry.limited_s2_attempted ?? false,
+              eligible: result.kernel_entry.limited_s2_act_eligible ?? false,
+              source: result.kernel_entry.limited_s2_source ?? null,
+              validation_errors: result.kernel_entry.limited_reply_validation_errors ?? [],
+            }
+          : undefined,
+        t7_delivery: {
+          delivery_audit: result.kernel_entry?.delivery_audit ?? null,
+          delivery_mode: result.delivery_mode ?? null,
+          segment_count: result.segments?.length ?? 0,
+          artifact_bundle: result.artifact_bundle ?? null,
+        },
+        t8_final_state: {
+          decision: result.decision,
+          reply: result.reply ?? null,
+        },
+      };
       traceWriter.patchById(result.trace_id, {
+        trace_version: 2,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
+        stage_envelope: stageEnvelope,
         actions: result.actions,
         action_types: result.actions.map((action) => action.type),
         reply: result.reply ?? null,

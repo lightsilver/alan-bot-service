@@ -414,7 +414,10 @@ export function adminRoutes(engine: AlanEngine) {
         trigger: body.trigger ?? 'user_message',
         content: body.content,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: attachClientIdMetadata(c.req.raw, body.metadata),
+        metadata: {
+          ...(attachClientIdMetadata(c.req.raw, body.metadata) ?? {}),
+          __debug_run_kind: 'synthetic',
+        },
       });
 
       return c.json({
@@ -426,6 +429,7 @@ export function adminRoutes(engine: AlanEngine) {
         impulse: result.impulse,
         emotion: result.emotion,
         goal_runtime: result.goal_runtime,
+        kernel_entry: result.kernel_entry,
         metrics: result.metrics,
         reply: result.reply ?? null,
       });
