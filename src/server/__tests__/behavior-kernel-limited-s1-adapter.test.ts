@@ -49,6 +49,7 @@ describe('behavior-kernel limited s1 adapter', () => {
     expect(result.behavior_hint.stance).toBe('soft_approach');
     expect((result.behavior_hint as any).task_confirmation_intent).toBe(false);
     expect((result.behavior_hint as any).repair_bid_intent).toBe(false);
+    expect((result.behavior_hint as any).protest_bid_intent).toBe(false);
   });
 
   it('maps trust+hurt mixes to accept_repair_but_mark_hurt', () => {
@@ -133,5 +134,29 @@ describe('behavior-kernel limited s1 adapter', () => {
 
     expect(result.behavior_hint.stance).toBe('soft_approach');
     expect((result.behavior_hint as any).repair_bid_intent).toBe(true);
+  });
+
+  it('surfaces protest_bid_intent for bounded pushback language that does not withdraw', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0.08,
+          sadness: 0.04,
+          anger: 0.03,
+          anxiety: 0.02,
+          longing: 0.03,
+        },
+        cognitive_projection: 'quietly pushing back because this did not sit right, but staying in contact',
+      }),
+    });
+
+    expect(result.behavior_hint.stance).toBe('soft_approach');
+    expect((result.behavior_hint as any).protest_bid_intent).toBe(true);
   });
 });

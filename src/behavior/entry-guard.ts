@@ -81,6 +81,7 @@ export interface BehaviorKernelLimitedDecisionBasis {
   curious_follow_up_intent: boolean;
   task_confirmation_intent?: boolean;
   repair_bid_intent?: boolean;
+  protest_bid_intent?: boolean;
 }
 
 export interface BehaviorKernelEntryAudit {

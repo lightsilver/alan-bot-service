@@ -28,6 +28,8 @@ This document exists to help other Alan-based implementation partners answer fou
 - `docs/plans/2026-03-11-open-question.md`
 - `docs/plans/2026-03-11-closure-design.md`
 - `docs/plans/2026-03-11-task-confirmation-design.md`
+- `docs/plans/2026-03-11-repair-bid-design.md`
+- `docs/plans/2026-03-11-protest-bid-design.md`
 
 ### Conflict rule
 If old product code, older frontend assumptions, or legacy Alan behavior conflicts with the new engine spec, the **new engine spec wins**.
@@ -111,6 +113,8 @@ The following are already on the engine mainline and should **not** be reimpleme
 Current limited path can already distinguish and audit:
 - `low_pressure_checkin`
 - `emotional_bid`
+- `protest_bid`
+- `repair_bid`
 - `task_confirmation`
 - `reassurance_request`
 - `closure`
@@ -125,16 +129,21 @@ Current limited path can already distinguish and audit:
 - relationship-presence differentiation that now distinguishes:
   - ordinary low-pressure contact
   - restrained emotional presence (`emotional_bid`)
+  - bounded relational protest (`protest_bid`)
+  - active repair-reaching (`repair_bid`)
   - concrete next-step acceptance (`task_confirmation`)
   - grounded follow-up curiosity (`open_question`)
   - light reassurance-seeking (`reassurance_request`)
   - calm settling / non-reopening closure (`closure`)
 - narrower soft-act boundaries so the limited path can now distinguish:
+  - bounded protest vs active repair-reaching
+  - bounded protest vs withdrawal
   - concrete next-step acceptance vs grounded follow-up curiosity
   - ordinary soft contact vs grounded follow-up curiosity
   - emotional presence vs reassurance-seeking
   - reassurance-seeking vs visible repair
   - calm closure vs ordinary low-pressure contact
+- all V1 spec-listed limited-path acts are now covered on the engine mainline
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -159,6 +168,8 @@ These items are actively being developed on the mainline. Other branches should 
 - limited decision-basis audit
 - broader limited act coverage now including:
   - `emotional_bid`
+  - `protest_bid`
+  - `repair_bid`
   - `task_confirmation`
   - `open_question`
   - `reassurance_request`
@@ -184,6 +195,8 @@ These items are actively being developed on the mainline. Other branches should 
 - these explainability layers are now coherent across `limited_reason_family`, `limited_stability_band`, `warmth_buffer_kind`, `buffer_origin`, and `cooling_guard_kind`, so internal partners can reason about both *what* the kernel chose and *how stable / warm / tentative* that choice currently is
 - newer soft-act explainability now also distinguishes:
   - `emotional_bid`
+  - `protest_bid`
+  - `repair_bid`
   - `task_confirmation`
   - `open_question`
   - `reassurance_request`
@@ -198,6 +211,7 @@ These items are actively being developed on the mainline. Other branches should 
 - continue moving from pure safety net behavior toward more genuine private-chat control
 - expand content-frame use from audit-only into tighter but still deterministic expression control
 - keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / withdrawal / recovery / retelling / emotional presence / task confirmation / grounded curiosity / reassurance / closure
+- keep improving internal explainability so other Alan implementation partners can understand why a relationship turn was treated as repair / protest / withdrawal / recovery / retelling / emotional presence / task confirmation / grounded curiosity / reassurance / closure
 - continue letting long-term relationship state and public-life state shape private-chat decisions without introducing a second generator
 
 **Do not parallel-build:**
@@ -248,6 +262,8 @@ These items are actively being developed on the mainline. Other branches should 
 - current limited act coverage and internal audit surfacing for:
   - `low_pressure_checkin`
   - `emotional_bid`
+  - `protest_bid`
+  - `repair_bid`
   - `task_confirmation`
   - `open_question`
   - `reassurance_request`
@@ -255,6 +271,7 @@ These items are actively being developed on the mainline. Other branches should 
   - `repair_acknowledgement`
   - `withdrawal_marker`
   - `retelling_update`
+- all V1 spec-listed planner acts are now implemented on the limited private-chat path
 
 ### Use Carefully / Experimental
 - limited private-chat path behavior fields

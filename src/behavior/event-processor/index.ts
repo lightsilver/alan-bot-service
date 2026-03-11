@@ -34,6 +34,7 @@ export interface EventInterpretationOutput {
     await_reply_from_user: boolean;
     task_confirmation_intent?: boolean;
     repair_bid_intent?: boolean;
+    protest_bid_intent?: boolean;
   };
 }
 

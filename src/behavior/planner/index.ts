@@ -15,6 +15,7 @@ export type ImplementedActType =
   | 'retelling_update'
   | 'low_pressure_checkin'
   | 'emotional_bid'
+  | 'protest_bid'
   | 'repair_bid'
   | 'task_confirmation'
   | 'open_question'
@@ -502,6 +503,60 @@ function buildEmotionalBidPlan(): ReplyBehaviorPlan {
   };
 }
 
+function buildProtestBidPlan(): ReplyBehaviorPlan {
+  const normalized = normalizeDelivery('short', 'single');
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 8,
+    },
+    speech_act_blueprint: {
+      act_type: 'protest_bid',
+      delivery_style: normalized.delivery_style,
+    },
+    content_strategy: {
+      core_message: 'lightly_mark_that_it_did_not_land_well',
+      emotional_tone: 'bounded_protest',
+      must_include: ['轻轻标明这件事没有落得舒服'],
+      must_avoid: ['指责定性', '继续拉扯', '逼对方回应', '冷硬抽离'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: normalized.reply_length,
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: buildDisabledOutingOfferBlueprint(),
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'protest_bid',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+  };
+}
+
 function buildRepairBidPlan(): ReplyBehaviorPlan {
   const normalized = normalizeDelivery('short', 'short_split');
   return {
@@ -778,6 +833,7 @@ const ACT_PLAN_BUILDERS: Record<ImplementedActType, (interpretation: EventInterp
   retelling_update: (_interpretation) => buildRetellingPlan(),
   low_pressure_checkin: (_interpretation) => buildSafeProactivePlan(),
   emotional_bid: (_interpretation) => buildEmotionalBidPlan(),
+  protest_bid: (_interpretation) => buildProtestBidPlan(),
   repair_bid: (_interpretation) => buildRepairBidPlan(),
   task_confirmation: (_interpretation) => buildTaskConfirmationPlan(),
   open_question: (_interpretation) => buildOpenQuestionPlan(),
@@ -807,6 +863,10 @@ function hasTaskConfirmationIntent(interpretation: EventInterpretationOutput): b
 
 function hasRepairBidIntent(interpretation: EventInterpretationOutput): boolean {
   return interpretation.behavior_hint.repair_bid_intent === true;
+}
+
+function hasProtestBidIntent(interpretation: EventInterpretationOutput): boolean {
+  return interpretation.behavior_hint.protest_bid_intent === true;
 }
 
 function hasRepairBidWindow(input: ActRuleInput): boolean {
@@ -886,6 +946,19 @@ export const ACT_TYPE_RULES = [
     // rupture_load >= 30 is intentionally late: this should represent repeated accumulated strain,
     // not a single bad exchange. Repair signals still outrank this rule.
     when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized' && input.state.relationship_profile.rupture_load >= 30,
+  },
+  {
+    id: 'protest_bid_signal',
+    act_type: 'protest_bid' as const,
+    summary: 'Prefer protest bid when the turn expresses bounded pushback without fully withdrawing or reaching to repair.',
+    when: (input: ActRuleInput) => input.trigger === 'user_message'
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.signals.boundary >= 1
+      && input.interpretation.signals.boundary <= 3
+      && input.interpretation.relationship_delta_hint.safety > -4
+      && input.interpretation.relationship_delta_hint.rupture_load > -2
+      && !hasRepairBidIntent(input.interpretation)
+      && hasProtestBidIntent(input.interpretation),
   },
   {
     id: 'repair_bid_signal',

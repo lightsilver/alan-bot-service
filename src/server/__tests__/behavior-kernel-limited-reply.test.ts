@@ -488,6 +488,47 @@ describe('enforceLimitedReply', () => {
     expect(result.reply).not.toContain('?');
   });
 
+  it('uses a safe fallback for protest_bid', () => {
+    const result = enforceLimitedReply({
+      reply: 'You always do this. Why should I trust this now?',
+      actions: [{ type: 'reply', content: 'You always do this. Why should I trust this now?', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'protest_bid' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_mark_that_it_did_not_land_well',
+          emotional_tone: 'bounded_protest',
+          must_include: ['one bounded protest move'],
+          must_avoid: ['accusation', 'pressure', 'hard close'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'protest_bid',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'en',
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('That did not sit right with me.');
+    expect(result.reply).not.toContain('?');
+  });
+
   it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
     const result = enforceLimitedReply({
       reply: 'Why did you do that?',

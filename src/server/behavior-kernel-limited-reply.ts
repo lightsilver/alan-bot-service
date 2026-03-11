@@ -69,6 +69,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   zh: {
     low_pressure_checkin: '刚刚想起你了。',
     emotional_bid: '只是想让你知道，我其实有点在意。',
+    protest_bid: '这一下还是让我有点不舒服。',
     repair_bid: '我们可以慢一点，把这里重新放软。',
     task_confirmation: '好，那就这样做。',
     open_question: '那对你来说是什么感觉？',
@@ -81,6 +82,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   en: {
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
+    protest_bid: 'That did not sit right with me.',
     repair_bid: 'We can ease back into this.',
     task_confirmation: 'Okay, we can do that.',
     open_question: 'What was that like for you?',
@@ -93,6 +95,7 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
     emotional_bid: '少しだけ、心に触れたって伝えたかった。',
+    protest_bid: 'それは少し、引っかかった。',
     repair_bid: '少しずつ、ここをやわらかくしていこう。',
     task_confirmation: 'うん、それで進めよう。',
     open_question: 'それはどんな感じだった？',
@@ -345,6 +348,17 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
     return /[?？]/u.test(normalized)
       || withdrawalPatterns.some((pattern) => pattern.test(normalized))
       || !repairBidPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_mark_that_it_did_not_land_well') {
+    const protestBidPatterns = language === 'zh'
+      ? [/不舒服/u, /不太对劲/u, /不太好受/u]
+      : language === 'ja'
+        ? [/引っかかった/u, /少し/u]
+        : [/did not sit right/u, /didn't sit right/u, /did not feel good/u];
+    return /[?？]/u.test(normalized)
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !protestBidPatterns.some((pattern) => pattern.test(normalized));
   }
 
   if (plan.content_strategy.core_message === 'lightly_share_a_recent_public_life_result') {

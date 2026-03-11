@@ -54,6 +54,28 @@ function hasRepairBidIntent(input: System1Output): boolean {
   return repairReachCue && !blockingCue;
 }
 
+function hasProtestBidIntent(input: System1Output): boolean {
+  const meaning = `${input.cognitive_projection} ${input.event_classification.type}`.toLowerCase();
+  const protestCue =
+    meaning.includes('did not sit right')
+    || meaning.includes("didn't sit right")
+    || meaning.includes('did not feel good')
+    || meaning.includes("didn't feel good")
+    || meaning.includes('pushing back')
+    || meaning.includes('push back')
+    || meaning.includes('not okay with that')
+    || meaning.includes('staying in contact')
+    || meaning.includes('still here but');
+  const blockingCue =
+    meaning.includes('trying to reconnect')
+    || meaning.includes('actively trying to reconnect')
+    || meaning.includes('mend')
+    || meaning.includes('dismissive')
+    || meaning.includes('leave me alone')
+    || meaning.includes('go away');
+  return protestCue && !blockingCue;
+}
+
 export function mapLegacySystem1ToBehaviorInterpretation(input: {
   trigger: 'user_message' | 'direct_message';
   system1: System1Output;
@@ -118,6 +140,7 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
       await_reply_from_user: input.trigger === 'user_message',
       task_confirmation_intent: hasTaskConfirmationIntent(input.system1),
       repair_bid_intent: hasRepairBidIntent(input.system1),
+      protest_bid_intent: hasProtestBidIntent(input.system1),
     },
   };
 }

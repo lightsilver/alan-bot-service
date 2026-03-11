@@ -786,6 +786,50 @@ describe('resolveActType', () => {
     })).toBe('repair_bid_signal');
   });
 
+  it('returns protest_bid for soft_approach user messages that express bounded relational pushback', () => {
+    const state = {
+      ...makeBaseState(),
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 80,
+        safety_score: 72,
+        attachment_score: 72,
+        rupture_load: 16,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'user_message',
+        primary_meaning: 'quietly pushing back because this did not sit right, but staying in contact',
+        significance: 0.6,
+      },
+      signals: { warmth: 0, engagement: 2, repair: 0, boundary: 2 },
+      affect_delta_hint: { valence: -2, arousal: 5, tags: { hurt: 8 } },
+      relationship_delta_hint: { trust: 0, safety: -1, rupture_load: 1, interaction_momentum: 0, initiative_habit: 0 },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 20,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+        protest_bid_intent: true,
+      } as any,
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('protest_bid');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('protest_bid_signal');
+  });
+
   it('still keeps explicit hurt-marked repair on repair_acknowledgement even when reassurance-seeking anxiety is also visible', () => {
     const actType = resolveActType({
       state: {
@@ -846,6 +890,43 @@ describe('resolveActType', () => {
           delivery_bias: 'short_split',
           await_reply_from_user: true,
           repair_bid_intent: true,
+        } as any,
+      },
+    });
+
+    expect(actType).toBe('repair_acknowledgement');
+  });
+
+  it('does not let protest_bid steal explicit repair_acknowledgement cases even when the turn also contains pushback', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 88,
+          safety_score: 84,
+          attachment_score: 82,
+          rupture_load: 14,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'delayed_repair',
+          primary_meaning: 'explaining the delay while also saying it still did not sit right',
+          significance: 0.72,
+        },
+        signals: { warmth: 1, engagement: 3, repair: 2, boundary: 1 },
+        affect_delta_hint: { valence: 1, arousal: 10, tags: { hurt: 14 } },
+        relationship_delta_hint: { trust: 1, safety: 5, rupture_load: -3, interaction_momentum: 4, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'accept_repair_but_mark_hurt',
+          urgency: 24,
+          reply_pressure: 'medium',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+          protest_bid_intent: true,
         } as any,
       },
     });
@@ -977,6 +1058,78 @@ describe('resolveActType', () => {
           delivery_bias: 'short_split',
           await_reply_from_user: true,
           repair_bid_intent: true,
+        } as any,
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
+  });
+
+  it('does not let protest_bid steal repair_bid when the turn is clearly trying to mend', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 84,
+          safety_score: 78,
+          attachment_score: 74,
+          rupture_load: 14,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'user_message',
+          primary_meaning: 'trying to reconnect and also lightly saying it still did not sit right',
+          significance: 0.64,
+        },
+        signals: { warmth: 1, engagement: 2, repair: 1, boundary: 1 },
+        affect_delta_hint: { valence: 1, arousal: 5, tags: { hurt: 4 } },
+        relationship_delta_hint: { trust: 1, safety: 2, rupture_load: -1, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 21,
+          reply_pressure: 'low',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+          repair_bid_intent: true,
+          protest_bid_intent: true,
+        } as any,
+      },
+    });
+
+    expect(actType).toBe('repair_bid');
+  });
+
+  it('does not let protest_bid steal withdrawal when boundary pressure is already high', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          rupture_load: 18,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'user_message',
+          primary_meaning: 'pushing back strongly enough that it is almost a shutdown',
+          significance: 0.8,
+        },
+        signals: { warmth: 0, engagement: 1, repair: 0, boundary: 4 },
+        affect_delta_hint: { valence: -5, arousal: 10, tags: { anger: 12, hurt: 10 } },
+        relationship_delta_hint: { trust: -1, safety: -4, rupture_load: 2, interaction_momentum: -1, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 22,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          protest_bid_intent: true,
         } as any,
       },
     });
@@ -1394,6 +1547,7 @@ describe('resolveActType', () => {
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
       'high_rupture_withdrawal',
+      'protest_bid_signal',
       'repair_bid_signal',
       'emotional_presence_bid',
       'reassurance_seeking_signal',
@@ -1420,6 +1574,7 @@ describe('resolveActType', () => {
     expect(hasActBuilder('retelling_update')).toBe(true);
     expect(hasActBuilder('low_pressure_checkin')).toBe(true);
     expect(hasActBuilder('emotional_bid')).toBe(true);
+    expect(hasActBuilder('protest_bid' as any)).toBe(true);
     expect(hasActBuilder('repair_bid' as any)).toBe(true);
     expect(hasActBuilder('task_confirmation' as any)).toBe(true);
     expect(hasActBuilder('open_question' as any)).toBe(true);
@@ -1866,6 +2021,57 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.await_contract_blueprint.kind).toBe('repair_bid');
     expect(plan.await_contract_blueprint.urgency).toBe(1);
     expect(plan.await_contract_blueprint.response_weight).toBe(0.2);
+  });
+
+  it('builds a protest_bid plan with a non-pressuring bounded-protest contract', () => {
+    const state = makeBaseState();
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'user_message',
+        primary_meaning: 'quietly pushing back because this did not sit right, but staying in contact',
+        significance: 0.6,
+      },
+      signals: { warmth: 0, engagement: 2, repair: 0, boundary: 2 },
+      affect_delta_hint: {
+        valence: -2,
+        arousal: 5,
+        tags: { hurt: 8 },
+      },
+      relationship_delta_hint: {
+        trust: 0,
+        safety: -1,
+        rupture_load: 1,
+        interaction_momentum: 0,
+        initiative_habit: 0,
+      },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 20,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+        protest_bid_intent: true,
+      } as any,
+    };
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation,
+      preResolvedActType: 'protest_bid' as any,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('protest_bid');
+    expect(plan.speech_act_blueprint.delivery_style).toBe('single');
+    expect(plan.interaction_constraints.reply_length).toBe('short');
+    expect(plan.interaction_constraints.question_count_max).toBe(0);
+    expect(plan.interaction_constraints.may_open_new_topic).toBe(false);
+    expect(plan.interaction_constraints.ending_shape).toBe('soft_close');
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.await_contract_blueprint.kind).toBe('protest_bid');
+    expect(plan.await_contract_blueprint.urgency).toBe(0);
+    expect(plan.await_contract_blueprint.response_weight).toBe(0);
   });
 
   it('can emit a low-pressure public dispatch proposal when turn goals and safety allow it', () => {

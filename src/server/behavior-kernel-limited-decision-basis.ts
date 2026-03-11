@@ -307,5 +307,6 @@ export function buildLimitedDecisionBasis(input: {
     curious_follow_up_intent: hasCuriousFollowUpIntent(interpretation),
     task_confirmation_intent: interpretation.behavior_hint.task_confirmation_intent === true,
     repair_bid_intent: interpretation.behavior_hint.repair_bid_intent === true,
+    protest_bid_intent: interpretation.behavior_hint.protest_bid_intent === true,
   };
 }
