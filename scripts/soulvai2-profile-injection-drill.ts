@@ -14,16 +14,7 @@ import {
   maybeWriteProfileInjectionReport,
   parseProfileInjectionGateArgs,
 } from '../src/storage/pg/soulvai2-profile-injection-gate.js';
-
-function requirePgUrl(): string {
-  const url = process.env.CLAWTI_PG_URL?.trim()
-    || process.env.ALAN_PG_URL?.trim()
-    || process.env.SOULVAI_PG_URL?.trim();
-  if (!url) {
-    throw new Error('Missing CLAWTI_PG_URL/ALAN_PG_URL/SOULVAI_PG_URL');
-  }
-  return url;
-}
+import { resolveSoulvai2PgUrl } from '../src/testing/local-regression-context.js';
 
 async function queryCandidates(client: Client, latestCount: number) {
   const result = await client.query<CandidateRow>(
@@ -137,7 +128,7 @@ async function main() {
   const args = parseProfileInjectionDrillArgs(argv);
   const gateArgs = parseProfileInjectionGateArgs(argv);
   const gateEnabled = argv.includes('--gate');
-  const client = new Client({ connectionString: requirePgUrl() });
+  const client = new Client({ connectionString: resolveSoulvai2PgUrl() });
   await client.connect();
   try {
     const targets = selectProfileInjectionTargets(

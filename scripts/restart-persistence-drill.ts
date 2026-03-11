@@ -6,6 +6,10 @@ import { loadConfig } from '../src/server/config.js';
 import { ClawtiEngine } from '../src/storage/pg/clawti-engine.js';
 import { closeClawtiPool, clawtiQueryOne } from '../src/storage/pg/clawti-pool.js';
 import type { DomainProfile, RuntimeState } from '../src/behavior/state/types.js';
+import {
+  loadSimpleEnvFile,
+  resolveRestartDrillDefaults,
+} from '../src/testing/local-regression-context.js';
 
 type JsonValue =
   | string
@@ -40,33 +44,19 @@ const envFile = path.join(repoRoot, '.env.local');
 const drillWorkspaceRoot = path.join(repoRoot, '.tmp-restart-persistence-drill');
 const drillPort = Number(process.env.ALAN_DRILL_PORT ?? 7190);
 const domainProfile: DomainProfile = 'creator_adult';
+const restartDrillDefaults = resolveRestartDrillDefaults({ repoRoot });
 const regressionUserId =
   process.env.DRILL_USER_ID
-  ?? '2wyWMMxuydR0fUgNdoWu1enQdEGLkK2A';
+  ?? restartDrillDefaults.userId;
 const regressionCharacterId =
   process.env.DRILL_CHARACTER_ID
-  ?? 'efbfc837-c3fc-4f6b-b6c3-369882c3a693';
+  ?? restartDrillDefaults.characterId;
 const regressionSessionId =
   process.env.DRILL_SESSION_ID
-  ?? `drill-session-${Date.now().toString(36)}`;
+  ?? `${restartDrillDefaults.sessionIdPrefix}-${Date.now().toString(36)}`;
 const drillRunId = `drill-${Date.now().toString(36)}`;
 const drillMessage = `[restart-drill] ${drillRunId} 你还记得这条消息吗？`;
 const cannedReply = `[restart-drill] canned ${drillRunId}`;
-
-function loadEnvFile(filePath: string): Record<string, string> {
-  const raw = fs.readFileSync(filePath, 'utf-8');
-  const result: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const separator = trimmed.indexOf('=');
-    if (separator === -1) continue;
-    const key = trimmed.slice(0, separator).trim();
-    const value = trimmed.slice(separator + 1).trim();
-    result[key] = value;
-  }
-  return result;
-}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));

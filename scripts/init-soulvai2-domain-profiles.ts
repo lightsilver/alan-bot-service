@@ -4,16 +4,7 @@ import {
   parseRepairArgs,
   type Soulvai2RepairCandidate,
 } from '../src/storage/pg/soulvai2-domain-profile-repair.js';
-
-function requirePgUrl(): string {
-  const url = process.env.CLAWTI_PG_URL?.trim()
-    || process.env.ALAN_PG_URL?.trim()
-    || process.env.SOULVAI_PG_URL?.trim();
-  if (!url) {
-    throw new Error('Missing CLAWTI_PG_URL/ALAN_PG_URL/SOULVAI_PG_URL');
-  }
-  return url;
-}
+import { resolveSoulvai2PgUrl } from '../src/testing/local-regression-context.js';
 
 async function queryLatestCandidates(
   client: Client,
@@ -111,7 +102,7 @@ async function verifyRepairPlan(
 
 async function main() {
   const args = parseRepairArgs(process.argv.slice(2));
-  const client = new Client({ connectionString: requirePgUrl() });
+  const client = new Client({ connectionString: resolveSoulvai2PgUrl() });
   await client.connect();
   try {
     const candidates = await queryLatestCandidates(client, args.latestCount);

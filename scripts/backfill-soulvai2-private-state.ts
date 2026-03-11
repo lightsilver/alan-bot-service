@@ -4,21 +4,12 @@ import {
   parseSyntheticPrivateScope,
   planSyntheticScopeRows,
 } from '../src/storage/pg/private-state-cutover';
+import { resolveSoulvai2PgUrl } from '../src/testing/local-regression-context.js';
 
 export {
   parseSyntheticPrivateScope,
   planSyntheticScopeRows,
 };
-
-function requirePgUrl(): string {
-  const url = process.env.CLAWTI_PG_URL?.trim()
-    || process.env.ALAN_PG_URL?.trim()
-    || process.env.SOULVAI_PG_URL?.trim();
-  if (!url) {
-    throw new Error('Missing CLAWTI_PG_URL/ALAN_PG_URL/SOULVAI_PG_URL');
-  }
-  return url;
-}
 
 async function backfillStructuredTable(client: Client, input: {
   sourceTable: string;
@@ -140,7 +131,7 @@ export async function backfillSoulvai2PrivateState(client: Client): Promise<Reco
 }
 
 async function main() {
-  const client = new Client({ connectionString: requirePgUrl() });
+  const client = new Client({ connectionString: resolveSoulvai2PgUrl() });
   await client.connect();
   try {
     const summary = await backfillSoulvai2PrivateState(client);
