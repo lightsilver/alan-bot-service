@@ -30,7 +30,6 @@ export interface PreparedClawtiWorkspaceProfile {
   soul: string;
   cardData: CardData;
   preset: Record<string, unknown> | null;
-  agentMetadata?: Record<string, unknown> | null;
   domainProfile?: DomainProfile;
   publicProfilePackageClass?: CharacterPackageClass;
   publicProfileExternalAgentIdentity?: ExternalAgentIdentity;
@@ -261,7 +260,6 @@ export async function loadClawtiWorkspaceProfile(
     soul: row.soul ?? '',
     cardData,
     preset,
-    agentMetadata,
     domainProfile,
     publicProfilePackageClass,
     publicProfileExternalAgentIdentity,
