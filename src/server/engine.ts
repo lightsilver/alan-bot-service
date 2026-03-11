@@ -18,7 +18,6 @@ import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
 import { DeliveryAdapter } from '../action/adapters/delivery.js';
-import type { DeliveryPayload } from '../action/adapters/delivery.js';
 import { MemoryAdapter } from '../action/adapters/memory.js';
 import { EventBusAdapter } from '../action/adapters/event-bus.js';
 import { initDatabase } from '../storage/database.js';
@@ -57,7 +56,7 @@ import {
   buildLimitedS2System2Config,
   runLimitedS2Execution,
 } from './behavior-kernel-limited-s2-execution.js';
-import { beginDeliveryAttempt, commitDeliveryAttempt } from '../behavior/delivery/commit.js';
+import { beginDeliveryAttempt } from '../behavior/delivery/commit.js';
 import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
 import { createWorkspaceBackedRuntimeStateStore, resolveWorkspaceBackedControlPlaneArtifacts } from '../behavior/runtime/workspace-backed-store.js';
 import type { RuntimeStateStore } from '../behavior/state/store.js';
@@ -70,7 +69,8 @@ import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDe
 import type { EmotionSnapshot } from '../types/index.js';
 import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
-import { recordLimitedRetellingHookConsumption } from './behavior-kernel-limited-retelling-hook-flow.js';
+import { applyBehaviorKernelDeliveryPolicies, runBehaviorKernelDeliveryOrchestration } from './behavior-kernel-delivery-orchestration.js';
+import { finalizeBehaviorTurnStateSettlement } from './behavior-kernel-state-settlement.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../behavior/domain-policy/index.js';
 import { resolveFailurePolicy } from '../behavior/failure-policy/index.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
@@ -158,50 +158,6 @@ function resolveMonetizationEventSubtype(metadata: Record<string, unknown> | und
     return raw;
   }
   return 'purchase_completed';
-}
-
-function applySingleReplyDeliveryScope(
-  result: ActionList,
-  deliveryScope: DeliveryMode,
-): void {
-  let replyKept = false;
-  const nextActions = result.actions.flatMap((action) => {
-    if (action.type !== 'reply') {
-      return [action];
-    }
-    if (replyKept) {
-      return [];
-    }
-    replyKept = true;
-    return [{ ...action, delivery_mode: deliveryScope }];
-  });
-  if (!replyKept && typeof result.reply === 'string' && result.reply.trim().length > 0) {
-    nextActions.unshift({
-      type: 'reply',
-      content: result.reply,
-      delivery_mode: deliveryScope,
-    });
-    replyKept = true;
-  }
-  result.actions = nextActions;
-  result.delivery_mode = replyKept ? deliveryScope : undefined;
-  if (replyKept) {
-    const replyAction = nextActions.find((action) => action.type === 'reply');
-    if (replyAction && 'content' in replyAction) {
-      result.reply = replyAction.content;
-    }
-  }
-}
-
-function applySocialNotificationDeliveryScope(
-  result: ActionList,
-  deliveryScope: SocialNotificationDeliveryScope,
-): void {
-  applySingleReplyDeliveryScope(result, deliveryScope);
-}
-
-function applyMonetizationEventDeliveryScope(result: ActionList): void {
-  applySingleReplyDeliveryScope(result, 'single');
 }
 
 async function runInternalOnlySystem1(input: {
@@ -1034,33 +990,10 @@ export class AlanEngine {
       debug_capability_level: debugCapabilityLevel,
       trigger_class: enrichedEvent.trigger,
     };
-    if (
-      enrichedEvent.trigger === 'social_notification'
-      && result.kernel_entry?.accepted === true
-      && result.kernel_entry.social_notification_audit?.visibility === 'visible'
-    ) {
-      applySocialNotificationDeliveryScope(
-        result,
-        result.kernel_entry.social_notification_audit.delivery_scope === 'none'
-          ? 'single'
-          : result.kernel_entry.social_notification_audit.delivery_scope,
-      );
-    }
-    if (
-      enrichedEvent.trigger === 'monetization_event'
-      && result.kernel_entry?.accepted === true
-      && result.kernel_entry.monetization_event_audit?.delivery_scope === 'single'
-    ) {
-      applyMonetizationEventDeliveryScope(result);
-    }
-    if (
-      enrichedEvent.trigger === 'proactive_authorized'
-      && result.kernel_entry?.accepted === false
-      && result.kernel_entry.reject_reasons.includes('policy_blocked')
-    ) {
-      result.reply = undefined;
-      result.actions = [];
-    }
+    applyBehaviorKernelDeliveryPolicies({
+      trigger: enrichedEvent.trigger,
+      result,
+    });
 
     let limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null = null;
     let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
@@ -1450,129 +1383,30 @@ export class AlanEngine {
       }
     }
 
-    // Dispatch actions and extract delivery segments
-    const dispatchResult = await this.dispatcher.dispatch(result.actions);
-
-    // Extract segments from delivery adapter result
-    for (const dr of dispatchResult.results) {
-      if (dr.success && dr.payload && 'segments' in (dr.payload as object)) {
-        const deliveryPayload = dr.payload as DeliveryPayload;
-        if (deliveryPayload.segments) {
-          result.segments = deliveryPayload.segments;
-          result.delivery_mode = deliveryPayload.delivery_mode;
-          result.artifact_bundle = deliveryPayload.artifact_bundle ?? null;
-          if (result.kernel_entry?.media_blueprint_audit && result.artifact_bundle) {
-            result.kernel_entry.media_blueprint_audit = {
-              ...result.kernel_entry.media_blueprint_audit,
-              execution_status: 'artifact_bundle_staged',
-            };
-          }
-          break;
-        }
-      }
-    }
-
-    if (limitedDeliveryAttempt && dispatchResult.success) {
-      const committed = commitDeliveryAttempt(limitedDeliveryAttempt, {
-        committed_at: enrichedEvent.timestamp,
-      });
-      await this.behaviorRuntimeStore.saveState(committed.next_state);
-      if (result.kernel_entry?.ownership_audit) {
-        result.kernel_entry.ownership_audit = buildKernelOwnershipAudit(
-          [...result.kernel_entry.ownership_audit.stages, 'delivery_commit'],
-          true,
-        );
-      }
-      if (result.kernel_entry) {
-        result.kernel_entry.delivery_audit = buildKernelDeliveryAudit('committed');
-      }
-      if (proactiveRetellingConsumption) {
-        await recordLimitedRetellingHookConsumption({
-          store: this.publicLifeStore,
-          hook: proactiveRetellingConsumption.hook,
-          retelling_hook_consumed: proactiveRetellingConsumption.retelling_hook_consumed,
-        });
-      }
-    } else if (limitedDeliveryAttempt && !dispatchResult.success && result.kernel_entry) {
-      result.kernel_entry.delivery_audit = buildKernelDeliveryAudit('failed');
-    }
-
-    if (result.trace_id) {
-      const stageEnvelope = {
-        stage: 'full' as const,
-        t4_planner_output: limitedPlan
-          ? {
-              rule_id: limitedPlan.rule_id,
-              rule_summary: limitedPlan.rule_summary,
-              act_type: limitedPlan.plan.speech_act_blueprint.act_type,
-            }
-          : undefined,
-        t6_s2_execution: result.kernel_entry
-          ? {
-              attempted: result.kernel_entry.limited_s2_attempted ?? false,
-              eligible: result.kernel_entry.limited_s2_act_eligible ?? false,
-              source: result.kernel_entry.limited_s2_source ?? null,
-              validation_errors: result.kernel_entry.limited_reply_validation_errors ?? [],
-            }
-          : undefined,
-        t7_delivery: {
-          delivery_audit: result.kernel_entry?.delivery_audit ?? null,
-          delivery_mode: result.delivery_mode ?? null,
-          segment_count: result.segments?.length ?? 0,
-          artifact_bundle: result.artifact_bundle ?? null,
-        },
-        t8_final_state: {
-          decision: result.decision,
-          reply: result.reply ?? null,
-        },
-      };
-      this.traceWriter.patchById(result.trace_id, {
-        trace_version: 2,
-        run_kind: runKind,
-        debug_capability_level: debugCapabilityLevel,
-        stage_envelope: stageEnvelope,
-        actions: result.actions,
-        action_types: result.actions.map((action) => action.type),
-        reply: result.reply ?? null,
-        kernel_entry: result.kernel_entry,
-      });
-    }
-
-    // Write chat history
-    const sessionId = this.chatHistory.getOrCreateSession(
-      prevLastInteraction,
-      this.config.session_timeout_hours,
-    );
-    if (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message') {
-      this.chatHistory.write(sessionId, 'user', enrichedEvent.content);
-    }
-    if (result.reply) {
-      this.chatHistory.write(sessionId, 'assistant', result.reply);
-    }
-
-    const goalUpdate = this.goalRuntimeStore.applyEvent(goalUserId, {
-      trigger: enrichedEvent.trigger,
-      timestamp: enrichedEvent.timestamp,
-      metadata: enrichedEvent.metadata,
+    await runBehaviorKernelDeliveryOrchestration({
+      dispatcher: this.dispatcher,
+      result,
+      limitedDeliveryAttempt,
+      behaviorRuntimeStore: this.behaviorRuntimeStore,
+      publicLifeStore: this.publicLifeStore,
+      proactiveRetellingConsumption,
+      committed_at: enrichedEvent.timestamp,
     });
-    result.goal_runtime = {
-      user_id: goalUserId,
-      before: goalUpdate.before_active,
-      after: goalUpdate.active,
-      switched_to_baseline: goalUpdate.switched_to_baseline,
-      secondary_disabled: goalUpdate.secondary_disabled,
-      transition: goalUpdate.transition,
-    };
-    if (goalUpdate.switched_to_baseline) {
-      console.log(
-        `[alan-engine] goal mission completed for user=${goalUserId}, switched to baseline`,
-      );
-    }
 
-
-
-    // Reschedule proactive check based on post-run emotional state
-    this.proactiveScheduler?.reschedule(result.impulse, result.emotion, result.decision);
+    finalizeBehaviorTurnStateSettlement({
+      result,
+      enrichedEvent,
+      prevLastInteraction,
+      session_timeout_hours: this.config.session_timeout_hours,
+      runKind,
+      debugCapabilityLevel,
+      limitedPlan,
+      traceWriter: this.traceWriter,
+      chatHistory: this.chatHistory,
+      goalRuntimeStore: this.goalRuntimeStore,
+      goalUserId,
+      proactiveScheduler: this.proactiveScheduler,
+    });
 
     return result;
   }
