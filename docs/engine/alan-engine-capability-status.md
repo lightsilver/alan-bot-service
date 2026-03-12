@@ -1,6 +1,6 @@
 # Alan Engine Capability Status
 
-_Last updated: 2026-03-12 (debug surface refinements checkpoint)_  
+_Last updated: 2026-03-12 (public eligibility gating checkpoint)_
 _Update cadence: checkpoint-based, not every commit_
 
 ## Purpose
@@ -94,7 +94,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Golden regression coverage includes `BR-001` through `BR-023`.
   - Full act-level content-frame matrix coverage exists for all 11 current V1 acts.
   - Phase-2 candidate cases from PRD Section 10.6 are implemented.
-  - Mainline test coverage is now `1599+` tests across `191` test files.
+  - Mainline test coverage is now `1610+` tests across `191` test files.
 - **Domain Policy Hardening**
   - V1 capability profile fields (`romantic_allowed`, `flirting_allowed`, `explicit_adult_allowed`, `roleplay_allowed`, `image_suggestion_allowed`, `voice_intimacy_allowed`) are resolved per domain and audited.
   - Hard boundary pre-enforcement runs before the planner and blocks plans that violate domain-level safety constraints.
@@ -109,6 +109,15 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Planner decision enrichment includes cadence rhythm deviation, momentum+depth scoring, and threshold override integration.
   - S2 prompt enrichment includes relationship trajectory context, interaction pattern summary, and threshold override visibility.
   - Decision basis enrichment includes cadence rhythm deviation, threshold override summary, turn-goal lifecycle, and cognitive modifier audit.
+- **State Invariant Hardening**
+  - `assertEmotionStateRanges()` validates valence (-100..100), arousal (0..100), and sparse_tags values (0..100).
+  - `interaction_momentum` range (0..100) is validated in `assertInvariants()`.
+  - Trace stage envelope population covers t0 through t8 at runtime (previously t0-t3/t5 were missing).
+- **Public Eligibility Gating**
+  - Commissioning state check at public-life bridge boundary: `validated_active`, `provisional_active`, `public_ready` → allowed; all else → fail-closed block.
+  - Max-1-concurrent-offer-per-character-user guard prevents duplicate pending offers.
+  - Retelling hooks remain queryable after consumption for replay/debug.
+  - Runtime path defaults to `provisional_active` (entry guard already validates character eligibility).
 
 ### In Progress
 - **Full Private-Chat Kernel Takeover**
