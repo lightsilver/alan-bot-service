@@ -1,5 +1,9 @@
 import type { DomainProfile } from '../behavior/state/types.js';
-import type { CharacterPackageClass, ExternalAgentIdentity } from '../character-compilation/types.js';
+import type {
+  ActivationState,
+  CharacterPackageClass,
+  ExternalAgentIdentity,
+} from '../character-compilation/types.js';
 import type { ActivationInputSource } from '../character-compilation/activation-inputs.js';
 
 export interface PackageSourceRequest {
@@ -34,6 +38,36 @@ export interface RuntimeBootstrapSource {
   activation_inputs: ActivationInputSource;
 }
 
+export interface RecommendedCalibrationPatch {
+  path: string;
+  recommended_value: string | boolean;
+  reason: string;
+}
+
+export interface CompileArtifactSurface {
+  import_recipe_version: string;
+  compile_report: {
+    lifecycle_state: ActivationState['lifecycle_state'];
+    commissioning_state: ActivationState['commissioning_state'];
+    blockers: string[];
+    warnings: string[];
+  };
+  validation_profile: {
+    relationship_seed: ActivationInputSource['relationship_seed'];
+    boundary_profile: ActivationInputSource['boundary_profile'];
+    runtime_domain_profile: DomainProfile;
+    blocker_count: number;
+    warning_count: number;
+  };
+  recommended_calibration_patches: RecommendedCalibrationPatch[];
+}
+
+export interface ControlPlaneArtifactBundle {
+  bootstrap_source: RuntimeBootstrapSource;
+  compile_artifacts: CompileArtifactSurface;
+  activation_readiness: ActivationState;
+}
+
 export function createPackageSourceRequest(input: PackageSourceRequest): PackageSourceRequest {
   return { ...input };
 }
@@ -53,8 +87,34 @@ export function createActivationInputSource(input: ActivationInputSource): Activ
 export function createBootstrapSource(input: RuntimeBootstrapSource): RuntimeBootstrapSource {
   return {
     package_source: { ...input.package_source },
-    policy_resolution: { ...input.policy_resolution },
+    policy_resolution: { ...input.policy_resolution, warnings: [...input.policy_resolution.warnings] },
     activation_inputs: { ...input.activation_inputs },
+  };
+}
+
+export function createCompileArtifactSurface(input: CompileArtifactSurface): CompileArtifactSurface {
+  return {
+    import_recipe_version: input.import_recipe_version,
+    compile_report: {
+      lifecycle_state: input.compile_report.lifecycle_state,
+      commissioning_state: input.compile_report.commissioning_state,
+      blockers: [...input.compile_report.blockers],
+      warnings: [...input.compile_report.warnings],
+    },
+    validation_profile: { ...input.validation_profile },
+    recommended_calibration_patches: input.recommended_calibration_patches.map((patch) => ({ ...patch })),
+  };
+}
+
+export function createControlPlaneArtifactBundle(input: ControlPlaneArtifactBundle): ControlPlaneArtifactBundle {
+  return {
+    bootstrap_source: createBootstrapSource(input.bootstrap_source),
+    compile_artifacts: createCompileArtifactSurface(input.compile_artifacts),
+    activation_readiness: {
+      ...input.activation_readiness,
+      blockers: [...input.activation_readiness.blockers],
+      warnings: [...input.activation_readiness.warnings],
+    },
   };
 }
 

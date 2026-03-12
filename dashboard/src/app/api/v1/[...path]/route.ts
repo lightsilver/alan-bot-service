@@ -3,8 +3,14 @@ import type { NextRequest } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const INTERNAL_BASE =
-  process.env.ALAN_INTERNAL_BASE_URL ?? 'http://127.0.0.1:7089';
+const API_BASE =
+  process.env.ALAN_API_BASE_URL ?? 'http://127.0.0.1:7088';
+const API_SERVICE_KEY =
+  process.env.ALAN_API_SERVICE_KEY
+  ?? process.env.ALAN_SERVICE_KEY
+  ?? process.env.CLAWTI_SERVICE_KEY
+  ?? process.env.SOULVAI_SERVICE_KEY
+  ?? '';
 
 type RouteContext = {
   params: Promise<{
@@ -35,7 +41,7 @@ function resolveTenantFromRequest(req: NextRequest): string {
 
 async function proxy(req: NextRequest, ctx: RouteContext): Promise<Response> {
   const { path = [] } = await ctx.params;
-  const target = new URL(`/api/v1/${path.join('/')}`, INTERNAL_BASE);
+  const target = new URL(`/api/v1/${path.join('/')}`, API_BASE);
   target.search = req.nextUrl.search;
 
   const headers = new Headers(req.headers);
@@ -43,6 +49,9 @@ async function proxy(req: NextRequest, ctx: RouteContext): Promise<Response> {
   headers.delete('connection');
   headers.delete('content-length');
   headers.set('x-alan-tenant-id', resolveTenantFromRequest(req));
+  if (API_SERVICE_KEY) {
+    headers.set('x-service-key', API_SERVICE_KEY);
+  }
 
   const method = req.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
@@ -71,7 +80,7 @@ async function proxy(req: NextRequest, ctx: RouteContext): Promise<Response> {
         error: {
           code: 'UPSTREAM_UNREACHABLE',
           message:
-            err instanceof Error ? err.message : 'Failed to reach Alan internal API',
+            err instanceof Error ? err.message : 'Failed to reach Alan API',
         },
       },
       { status: 502 },

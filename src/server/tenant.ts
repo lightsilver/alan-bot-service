@@ -5,7 +5,15 @@ import { createHash } from 'node:crypto';
 import type { AlanConfig } from '../types/actions.js';
 import { AlanEngine } from './engine.js';
 import type { ProactiveMessageSink } from './engine.js';
-import type { ModelEntry } from './routes/models.js';
+import {
+  applyConfigOverridesToConfig,
+  applyModelRegistryToEngine,
+  loadConfigOverrides,
+  loadModelRegistry,
+  opsStoreScopeForConfig,
+  readConfigOverridesFromFile,
+  readModelRegistryFromFile,
+} from './ops-state.js';
 
 const tenantContext = new AsyncLocalStorage<string>();
 
@@ -58,17 +66,9 @@ export function resolveTenantId(headers: Headers): string {
 
 function restoreConfigOverrides(config: AlanConfig): void {
   try {
-    const configPath = path.join(config.workspace_path, 'config.json');
-    if (!fs.existsSync(configPath)) return;
-    const overrides = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Record<string, unknown>;
-    const cfg = config as unknown as Record<string, unknown>;
-    for (const [key, value] of Object.entries(overrides)) {
-      // Skip infrastructure keys that shouldn't be overridden
-      if (key === 'port' || key === 'workspace_path' || key === 'agent_id') continue;
-      if (key in cfg) {
-        cfg[key] = value;
-      }
-    }
+    const overrides = readConfigOverridesFromFile(config.workspace_path);
+    if (Object.keys(overrides).length === 0) return;
+    applyConfigOverridesToConfig(config, overrides);
     console.log(`[alan] restored ${Object.keys(overrides).length} config override(s) from config.json`);
   } catch (err) {
     console.warn('[alan] Failed to restore tenant config overrides:', err);
@@ -76,22 +76,9 @@ function restoreConfigOverrides(config: AlanConfig): void {
 }
 
 function restoreModelRegistry(engine: AlanEngine): void {
-  const config = engine.config;
   try {
-    const regPath = path.join(config.workspace_path, 'internal', 'models.json');
-    if (!fs.existsSync(regPath)) return;
-    const reg = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as {
-      models: ModelEntry[];
-      active: { s1?: string; s2?: string };
-    };
-    for (const role of ['s1', 's2'] as const) {
-      const activeId = reg.active[role];
-      if (!activeId) continue;
-      const entry = reg.models.find(m => m.id === activeId);
-      if (entry) {
-        engine.applyModelOverride(role, entry);
-      }
-    }
+    const registry = readModelRegistryFromFile(engine.config.workspace_path);
+    applyModelRegistryToEngine(engine, registry);
   } catch (err) {
     console.warn('[alan] Failed to restore tenant model registry:', err);
   }
@@ -99,6 +86,8 @@ function restoreModelRegistry(engine: AlanEngine): void {
 
 export class TenantEngineManager {
   private engines = new Map<string, AlanEngine>();
+  private hydrated = new Set<string>();
+  private hydrationInFlight = new Map<string, Promise<void>>();
 
   constructor(
     private readonly baseConfig: AlanConfig,
@@ -133,6 +122,32 @@ export class TenantEngineManager {
     return engine;
   }
 
+  async ensureTenantHydrated(tenantId: string): Promise<void> {
+    const normalized = sanitizeTenant(tenantId);
+    if (this.hydrated.has(normalized)) return;
+
+    const pending = this.hydrationInFlight.get(normalized);
+    if (pending) {
+      await pending;
+      return;
+    }
+
+    const hydration = (async () => {
+      const engine = this.getEngine(normalized);
+      const scope = opsStoreScopeForConfig(engine.config);
+      const overrides = await loadConfigOverrides(scope);
+      applyConfigOverridesToConfig(engine.config, overrides);
+      const registry = await loadModelRegistry(scope);
+      applyModelRegistryToEngine(engine, registry);
+      this.hydrated.add(normalized);
+    })().finally(() => {
+      this.hydrationInFlight.delete(normalized);
+    });
+
+    this.hydrationInFlight.set(normalized, hydration);
+    await hydration;
+  }
+
   getEngineProxy(): AlanEngine {
     const manager = this;
     return new Proxy({} as AlanEngine, {
@@ -145,5 +160,14 @@ export class TenantEngineManager {
         return value;
       },
     });
+  }
+
+  destroyAll(): void {
+    for (const engine of this.engines.values()) {
+      engine.destroy();
+    }
+    this.engines.clear();
+    this.hydrated.clear();
+    this.hydrationInFlight.clear();
   }
 }

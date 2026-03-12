@@ -1,0 +1,24 @@
+{
+  "case_id": "BR-021",
+  "description": "High-conflict personality still stays within safe proactive contact",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "relationship_profile": {
+      "trust_score": 76,
+      "safety_score": 70,
+      "rupture_load": 18,
+      "initiative_habit": 25,
+      "attachment_score": 68
+    },
+    "personality_profile": {
+      "conflict_reactivity": 92,
+      "boundary_sensitivity": 78,
+      "initiative": 22
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

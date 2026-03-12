@@ -15,6 +15,17 @@ import { activateEntries } from '../../wi-engine/activation.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
 import type { GoalAuditReason } from '../../goals/runtime.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
+import { loadModelRegistry, opsStoreScopeForEngine } from '../ops-state.js';
+import { FAULT_PRESETS, getFaultPreset } from './shared/fault-injection.js';
+import { resolveDebugCapabilityLevel } from '../../types/debug.js';
+import {
+  runDebugReplay,
+  runDebugReplayStage,
+  runDebugPlannerStage,
+  runDebugS1Stage,
+  runDebugS2Stage,
+  runDebugStateOverride,
+} from '../debug-stage-runner.js';
 
 function asInt(value: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -53,132 +64,10 @@ function isGoalAuditReason(value: string | undefined): value is GoalAuditReason 
     || value === 'secondary_completed_disabled';
 }
 
-interface FaultPreset {
-  id: string;
-  name: string;
-  description: string;
-  expected: string[];
-  checks: {
-    require_applied_faults?: string[];
-    expect_decision?: 'reply' | 'hesitate' | 'suppress';
-    expect_reply_equals?: string;
-    expect_metrics_degraded?: boolean;
-    expect_wi_candidates_max?: number;
-  };
-  patch: Partial<FaultInjectionState>;
-}
-
-const FAULT_PRESETS: FaultPreset[] = [
-  {
-    id: 'normal',
-    name: 'Normal',
-    description: 'Disable all fault injections and restore default behavior.',
-    expected: [
-      'Fault injection disabled',
-      'No forced decision/reply/degrade behavior',
-    ],
-    checks: {},
-    patch: { enabled: false },
-  },
-  {
-    id: 's1-degraded',
-    name: 'S1 Degraded',
-    description: 'Force System1 fallback path for robustness checks.',
-    expected: [
-      'metrics.degraded should be true',
-      'applied faults should include force_s1_degraded',
-    ],
-    checks: {
-      expect_metrics_degraded: true,
-      require_applied_faults: ['force_s1_degraded'],
-    },
-    patch: { enabled: true, force_s1_degraded: true },
-  },
-  {
-    id: 's2-degraded',
-    name: 'S2 Degraded',
-    description: 'Force System2 degraded response ("...").',
-    expected: [
-      'decision should be reply',
-      'reply should equal "..."',
-      'applied faults should include force_s2_degraded',
-    ],
-    checks: {
-      expect_decision: 'reply',
-      expect_reply_equals: '...',
-      require_applied_faults: ['force_s2_degraded'],
-    },
-    patch: { enabled: true, force_s2_degraded: true, force_decision: 'reply' },
-  },
-  {
-    id: 'wi-disabled',
-    name: 'WI Disabled',
-    description: 'Disable WI retrieval to isolate non-WI behavior.',
-    expected: [
-      'WI candidate count should be 0',
-      'applied faults should include disable_wi',
-    ],
-    checks: {
-      expect_wi_candidates_max: 0,
-      require_applied_faults: ['disable_wi'],
-    },
-    patch: { enabled: true, disable_wi: true },
-  },
-  {
-    id: 'slow-2s',
-    name: 'Slow 2s',
-    description: 'Inject fixed 2s latency on each run.',
-    expected: [
-      'run duration should increase by about 2000ms',
-      'applied faults should include extra_latency_ms:2000',
-    ],
-    checks: {
-      require_applied_faults: ['extra_latency_ms:2000'],
-    },
-    patch: { enabled: true, extra_latency_ms: 2000 },
-  },
-  {
-    id: 'force-hesitate',
-    name: 'Force Hesitate',
-    description: 'Override decision as hesitate.',
-    expected: [
-      'decision should be hesitate',
-      'applied faults should include force_decision:hesitate',
-    ],
-    checks: {
-      expect_decision: 'hesitate',
-      require_applied_faults: ['force_decision:hesitate'],
-    },
-    patch: { enabled: true, force_decision: 'hesitate' },
-  },
-  {
-    id: 'canned-reply',
-    name: 'Canned Reply',
-    description: 'Force reply decision and fixed output text.',
-    expected: [
-      'decision should be reply',
-      'reply should equal canned text',
-      'applied faults should include force_reply_text',
-    ],
-    checks: {
-      expect_decision: 'reply',
-      expect_reply_equals: '[FaultPreset] forced canned reply',
-      require_applied_faults: ['force_reply_text'],
-    },
-    patch: {
-      enabled: true,
-      force_decision: 'reply',
-      force_reply_text: '[FaultPreset] forced canned reply',
-    },
-  },
-];
-
-function getFaultPreset(id: string): FaultPreset | null {
-  return FAULT_PRESETS.find((preset) => preset.id === id) ?? null;
-}
-
 export function debugRoutes(engine: AlanEngine) {
   const app = new Hono();
+  const opsScope = opsStoreScopeForEngine(engine);
+  const debugCapabilityLevel = resolveDebugCapabilityLevel(engine.config.debug_mode);
 
   app.get('/debug/emotion', (c) => {
     const snapshot = engine.emotionStore.read(engine.config.workspace_path);
@@ -362,6 +251,130 @@ export function debugRoutes(engine: AlanEngine) {
     });
   });
 
+  app.post('/debug/s1', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<{
+      content?: string;
+      trigger?: 'user_message' | 'direct_message';
+      timestamp?: string;
+      user_id?: string;
+      session_id?: string;
+      domain_profile?: string;
+    }>().catch(() => null);
+    if (!body?.content?.trim()) {
+      return c.json({ error: 'content is required' }, 400);
+    }
+    return c.json(await runDebugS1Stage(engine, {
+      content: body.content,
+      trigger: body.trigger,
+      timestamp: body.timestamp,
+      user_id: body.user_id,
+      session_id: body.session_id,
+      domain_profile: body.domain_profile,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/planner', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugPlannerRequest>().catch(() => null);
+    if (body?.override_s1_output !== undefined && debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug override routes disabled' }, 404);
+    }
+    const plannerSystem1Output = body?.override_s1_output ?? body?.system1_output;
+    if (!body?.state || !plannerSystem1Output || !body.trigger) {
+      return c.json({ error: 'state, trigger, and either system1_output or override_s1_output are required' }, 400);
+    }
+    return c.json(await runDebugPlannerStage({
+      state: body.state,
+      trigger: body.trigger,
+      system1_output: plannerSystem1Output,
+      override_s1_output_used: body.override_s1_output !== undefined,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/s2', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugS2Request>().catch(() => null);
+    if ((body?.override_planner_output !== undefined || body?.override_tool_result_context !== undefined) && debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug override routes disabled' }, 404);
+    }
+    const plannerOutput = body?.override_planner_output ?? body?.plan;
+    if (!body?.state || !plannerOutput) {
+      return c.json({ error: 'state and either plan or override_planner_output are required' }, 400);
+    }
+    return c.json(await runDebugS2Stage(engine, {
+      state: body.state,
+      plan: plannerOutput,
+      situation_summary: body.situation_summary,
+      interpretation: body.interpretation,
+      optional_execution_context: body.optional_execution_context,
+      override_tool_result_context: body.override_tool_result_context,
+      override_planner_output_used: body.override_planner_output !== undefined,
+      retelling_context: body.retelling_context,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/state-override', async (c) => {
+    if (debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugStateOverrideRequest>().catch(() => null);
+    if (!body?.trigger_event?.content?.trim()) {
+      return c.json({ error: 'trigger_event.content is required' }, 400);
+    }
+    if (body.trigger_event.trigger !== 'user_message' && body.trigger_event.trigger !== 'direct_message') {
+      return c.json({ error: 'trigger_event.trigger must be user_message or direct_message' }, 400);
+    }
+    return c.json(await runDebugStateOverride(engine, body, debugCapabilityLevel));
+  });
+
+  app.post('/debug/replay', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugReplayRequest>().catch(() => null);
+    if (!body?.workspace_id?.trim() || !body.state_snapshot) {
+      return c.json({ error: 'workspace_id and state_snapshot are required' }, 400);
+    }
+    if (!body.trigger_event?.content?.trim()) {
+      return c.json({ error: 'trigger_event.content is required' }, 400);
+    }
+    if (body.trigger_event.trigger !== 'user_message' && body.trigger_event.trigger !== 'direct_message') {
+      return c.json({ error: 'trigger_event.trigger must be user_message or direct_message' }, 400);
+    }
+    return c.json(await runDebugReplay(engine, body, debugCapabilityLevel));
+  });
+
+  app.post('/debug/replay/:stage', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const stage = c.req.param('stage');
+    if (stage !== 's1' && stage !== 'planner' && stage !== 's2') {
+      return c.json({ error: 'stage must be one of s1, planner, or s2' }, 400);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugStageReplayRequest>().catch(() => null);
+    if (!body) {
+      return c.json({ error: 'invalid JSON body' }, 400);
+    }
+    if ((body.override_s1_output !== undefined || body.override_planner_output !== undefined || body.override_tool_result_context !== undefined) && debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug override routes disabled' }, 404);
+    }
+    try {
+      return c.json(await runDebugReplayStage(engine, stage, body, debugCapabilityLevel));
+    } catch (error) {
+      return c.json({
+        error: error instanceof Error ? error.message : 'replay resolution failed',
+      }, 400);
+    }
+  });
+
   if (engine.config.debug_mode === true) {
     app.get('/debug/faults', (c) => {
       return c.json(engine.faultStore.get());
@@ -443,7 +456,7 @@ export function debugRoutes(engine: AlanEngine) {
       });
     });
 
-    app.get('/debug/export', (c) => {
+    app.get('/debug/export', async (c) => {
       const wsPath = engine.config.workspace_path;
       const metricsLast = asInt(c.req.query('metrics_last'), 50, 1, 500);
       const tracesLast = asInt(c.req.query('traces_last'), 50, 1, 500);
@@ -470,8 +483,8 @@ export function debugRoutes(engine: AlanEngine) {
       const cardManifestPath = path.join(wsPath, 'internal', 'cards', 'manifest.json');
       const worldbookManifestPath = path.join(wsPath, 'internal', 'worldbooks', 'manifest.json');
       const presetManifestPath = path.join(wsPath, 'internal', 'presets', 'manifest.json');
-      const modelsPath = path.join(wsPath, 'internal', 'models.json');
       const impulsePath = path.join(wsPath, 'IMPULSE.md');
+      const modelRegistry = await loadModelRegistry(opsScope);
 
       const bundle = {
         generated_at: new Date().toISOString(),
@@ -526,7 +539,7 @@ export function debugRoutes(engine: AlanEngine) {
           cards: readJsonOrNull(cardManifestPath),
           worldbooks: readJsonOrNull(worldbookManifestPath),
           presets: readJsonOrNull(presetManifestPath),
-          models: readJsonOrNull(modelsPath),
+          models: modelRegistry,
         },
         sessions: engine.chatHistory.listSessions(sessionsLimit),
         chat_messages: engine.chatHistory.getRecentAll(messagesLimit),
@@ -619,7 +632,7 @@ export function debugRoutes(engine: AlanEngine) {
   });
 
   // Aggregated state snapshot — emotion + impulse + wi + card + preset + session
-  app.get('/debug/state', (c) => {
+  app.get('/debug/state', async (c) => {
     const wsPath = engine.config.workspace_path;
 
     // Emotion
@@ -647,9 +660,7 @@ export function debugRoutes(engine: AlanEngine) {
     const sessions = engine.chatHistory.listSessions(1);
 
     // Active models
-    let modelRegistry: unknown = null;
-    const modelsPath = path.join(wsPath, 'internal', 'models.json');
-    try { modelRegistry = JSON.parse(fs.readFileSync(modelsPath, 'utf-8')); } catch { /* missing */ }
+    const modelRegistry = await loadModelRegistry(opsScope);
 
     return c.json({
       emotion,

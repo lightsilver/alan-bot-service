@@ -1,0 +1,23 @@
+{
+  "case_id": "BR-023",
+  "description": "Repeated non-response keeps proactive behavior minimal after initiative collapse",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "relationship_profile": {
+      "trust_score": 74,
+      "safety_score": 72,
+      "rupture_load": 18,
+      "initiative_habit": 6,
+      "attachment_score": 82
+    },
+    "personality_profile": {
+      "initiative": 10,
+      "inhibition": 90
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

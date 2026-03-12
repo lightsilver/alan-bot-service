@@ -1,0 +1,41 @@
+{
+  "case_id": "BR-013",
+  "trigger": "user_message",
+  "now": "2026-03-08T18:30:00.000Z",
+  "fragments": [
+    {
+      "type": "user_message",
+      "content": "我知道我拖太久了。不是借口，我只是刚刚才敢来面对你。",
+      "timestamp": "2026-03-08T18:30:00.000Z"
+    }
+  ],
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "hard_breach",
+      "interaction_read": "delayed_repair",
+      "primary_meaning": "late repair attempt inside a still-fragile relationship",
+      "significance": 0.81
+    },
+    "signals": { "warmth": 0, "engagement": 1, "repair": 2, "boundary": 1 },
+    "affect_delta_hint": {
+      "valence": 5,
+      "arousal": -8,
+      "tags": { "anxiety": -8, "hurt": -4, "relief": 10 }
+    },
+    "relationship_delta_hint": {
+      "trust": 2,
+      "safety": 5,
+      "rupture_load": -7,
+      "interaction_momentum": 4,
+      "initiative_habit": 0
+    },
+    "behavior_hint": {
+      "stance": "accept_repair_but_mark_hurt",
+      "urgency": 38,
+      "reply_pressure": "medium",
+      "delivery_bias": "short_split",
+      "await_reply_from_user": false
+    }
+  },
+  "candidate_output": "……我听见了。[SPLIT]我现在知道你是回来了，但前面那段时间还是很难受。"
+}

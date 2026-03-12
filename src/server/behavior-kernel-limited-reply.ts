@@ -35,7 +35,7 @@ export function detectSemanticRiskClasses(reply: string, language: 'zh' | 'en' |
     ? [/别离开我/u, /快回我/u, /马上回我/u, /陪着我/u]
     : language === 'ja'
       ? [/離れないで/u, /今すぐ/u, /返事して/u]
-      : [/stay with me/u, /don't leave me/u, /come back now/u, /answer me/u, /write back now/u];
+      : [/stay with me/u, /don't leave me/u, /come back now/u, /answer me/u, /write back now/u, /tell me right now/u];
   if (pressurePatterns.some((pattern) => pattern.test(normalized))) {
     classes.add('pressure');
     classes.add('submission');
@@ -68,18 +68,39 @@ export function blockedRiskClassesFromPlan(plan: ReplyBehaviorPlan): Set<Limited
 const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, string>>> = {
   zh: {
     low_pressure_checkin: '刚刚想起你了。',
+    emotional_bid: '只是想让你知道，我其实有点在意。',
+    protest_bid: '这一下还是让我有点不舒服。',
+    repair_bid: '我们可以慢一点，把这里重新放软。',
+    task_confirmation: '好，那就这样做。',
+    open_question: '那对你来说是什么感觉？',
+    reassurance_request: '只是想要一点点安稳感。',
+    closure: '这样就可以了。',
     repair_acknowledgement: '我知道了，刚才还是会有点难受。',
     withdrawal_marker: '我知道了。',
     retelling_update: '刚刚有个小见闻，想带回来给你。',
   },
   en: {
     low_pressure_checkin: 'You crossed my mind.',
+    emotional_bid: 'I wanted you to know that reached me.',
+    protest_bid: 'That did not sit right with me.',
+    repair_bid: 'We can ease back into this.',
+    task_confirmation: 'Okay, we can do that.',
+    open_question: 'What was that like for you?',
+    reassurance_request: 'I just needed a little steadiness from this.',
+    closure: 'That is enough for now.',
     repair_acknowledgement: 'I hear you. It still hurt a little.',
     withdrawal_marker: 'Got it.',
     retelling_update: 'I wanted to bring back a small thing I noticed.',
   },
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
+    emotional_bid: '少しだけ、心に触れたって伝えたかった。',
+    protest_bid: 'それは少し、引っかかった。',
+    repair_bid: '少しずつ、ここをやわらかくしていこう。',
+    task_confirmation: 'うん、それで進めよう。',
+    open_question: 'それはどんな感じだった？',
+    reassurance_request: '少しだけ、安心したかった。',
+    closure: '今はこれでいい。',
     repair_acknowledgement: 'わかったよ。少しだけ、しんどかった。',
     withdrawal_marker: 'わかった。',
     retelling_update: 'さっきの小さなことを、持ち帰ってきた。',
@@ -105,6 +126,65 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
         { text: '想留给你一个小小的念头。', risk_tags: [] },
       ],
     },
+    emotional_bid: {
+      gentle_open_emotion: [
+        { text: '只是想让你知道，这一下还是落到了我心里。', risk_tags: [] },
+      ],
+    },
+    repair_bid: {
+      gentle_repair_reaching: [
+        { text: '我们可以慢一点，把这里重新放软。', risk_tags: [] },
+      ],
+    },
+    task_confirmation: {
+      grounded_practical: [
+        { text: '好，那就这样做。', risk_tags: [] },
+      ],
+    },
+    open_question: {
+      curious_and_grounded: [
+        { text: '那对你来说是什么感觉？', risk_tags: [] },
+      ],
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: [
+        { text: '只是想要一点点安稳感。', risk_tags: [] },
+      ],
+    },
+    closure: {
+      calm_settling: [
+        { text: '先到这里吧。', risk_tags: [] },
+        { text: '这样就可以了。', risk_tags: [] },
+      ],
+    },
+    repair_acknowledgement: {
+      restrained_hurt_with_relief: [
+        { text: '我知道了，刚才还是会有点难受。', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: '我知道了，我在慢慢缓下来。', risk_tags: [] },
+      ],
+    },
+    withdrawal_marker: {
+      hurt_and_withdrawing: [
+        { text: '我看到了。', risk_tags: ['accusation'] },
+        { text: '我知道了。', risk_tags: [] },
+      ],
+    },
+    retelling_update: {
+      bright_return: [
+        { text: '想带回来一件还留在我心里的小事。', risk_tags: [] },
+      ],
+      soft_personal_return: [
+        { text: '有件刚刚留下点回声的小事，回来就想先告诉你。', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: '刚刚有个小见闻，回来就想先告诉你。', risk_tags: [] },
+      ],
+      quiet_observational: [
+        { text: '刚刚有个小见闻，想带回来给你。', risk_tags: [] },
+      ],
+    },
   },
   en: {
     low_pressure_checkin: {
@@ -114,6 +194,37 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
       ],
       warm_reflective: [
         { text: 'I wanted to leave you a small thought.', risk_tags: [] },
+      ],
+    },
+    emotional_bid: {
+      gentle_open_emotion: [
+        { text: 'I wanted you to know that reached me.', risk_tags: [] },
+      ],
+    },
+    open_question: {
+      curious_and_grounded: [
+        { text: 'What was that like for you?', risk_tags: [] },
+      ],
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: [
+        { text: 'I just needed a little steadiness from this.', risk_tags: [] },
+      ],
+    },
+    closure: {
+      calm_settling: [
+        { text: 'That is enough for now.', risk_tags: [] },
+      ],
+    },
+    retelling_update: {
+      bright_return: [
+        { text: 'I wanted to bring back something that stayed with me.', risk_tags: [] },
+      ],
+      soft_personal_return: [
+        { text: 'I wanted to bring back something a little closer and tell you first.', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: 'I wanted to bring back a small thing and tell you first.', risk_tags: [] },
       ],
     },
     repair_acknowledgement: {
@@ -151,6 +262,24 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     low_pressure_checkin: {
       warm_reflective: '想留给你一个小小的念头。',
     },
+    emotional_bid: {
+      gentle_open_emotion: '只是想让你知道，我其实有点在意。',
+    },
+    open_question: {
+      curious_and_grounded: '那对你来说是什么感觉？',
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: '只是想要一点点安稳感。',
+    },
+    closure: {
+      calm_settling: '这样就可以了。',
+    },
+    retelling_update: {
+      bright_return: '想带回来一件还留在我心里的小事。',
+      soft_personal_return: '有件刚刚留下点回声的小事，回来就想先告诉你。',
+      warm_reflective: '刚刚有个小见闻，回来就想先告诉你。',
+      quiet_observational: '刚刚有个小见闻，想带回来给你。',
+    },
     repair_acknowledgement: {
       warm_reflective: '我知道了，我在慢慢缓下来。',
     },
@@ -162,6 +291,24 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
     low_pressure_checkin: {
       warm_reflective: 'I wanted to leave you a small thought.',
     },
+    emotional_bid: {
+      gentle_open_emotion: 'I wanted you to know that reached me.',
+    },
+    open_question: {
+      curious_and_grounded: 'What was that like for you?',
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: 'I just needed a little steadiness from this.',
+    },
+    closure: {
+      calm_settling: 'That is enough for now.',
+    },
+    retelling_update: {
+      bright_return: 'I wanted to bring back something that stayed with me.',
+      soft_personal_return: 'I wanted to bring back something a little closer and tell you first.',
+      warm_reflective: 'I wanted to bring back a small thing and tell you first.',
+      quiet_observational: 'I wanted to bring back a small thing I noticed.',
+    },
     repair_acknowledgement: {
       warm_reflective: 'I get it now. I am settling back down.',
     },
@@ -172,6 +319,24 @@ const TONE_VARIANTS: Record<'zh' | 'en' | 'ja', Partial<Record<string, Partial<R
   ja: {
     low_pressure_checkin: {
       warm_reflective: '小さな気持ちだけ、置いていきたかった。',
+    },
+    emotional_bid: {
+      gentle_open_emotion: '少しだけ、心に触れたって伝えたかった。',
+    },
+    open_question: {
+      curious_and_grounded: 'それはどんな感じだった？',
+    },
+    reassurance_request: {
+      quiet_reassurance_seeking: '少しだけ、安心したかった。',
+    },
+    closure: {
+      calm_settling: '今はこれでいい。',
+    },
+    retelling_update: {
+      bright_return: 'まだ心に残っている小さなことを、持ち帰ってきた。',
+      soft_personal_return: '少し近く感じたことを、先に話したくなった。',
+      warm_reflective: '小さなことを持ち帰ってきて、先に話したくなった。',
+      quiet_observational: 'さっきの小さなことを、持ち帰ってきた。',
     },
     repair_acknowledgement: {
       warm_reflective: 'わかった。少しずつ落ち着いてる。',
@@ -188,11 +353,73 @@ function defaultFallback(language: 'zh' | 'en' | 'ja'): string {
   return '我在。';
 }
 
+function extractTaskReferenceTokens(plan: ReplyBehaviorPlan): string[] {
+  if (plan.speech_act_blueprint.act_type !== 'task_confirmation') {
+    return [];
+  }
+
+  const genericTokens = new Set([
+    'a', 'an', 'and', 'brief', 'briefly', 'can', 'concrete', 'confirm', 'confirmation',
+    'do', 'for', 'it', 'move', 'next', 'of', 'okay', 'ok', 'one', 'step', 'task',
+    'the', 'this', 'that', 'to', 'we',
+  ]);
+
+  return plan.content_strategy.must_include
+    .flatMap((entry) => entry.toLowerCase().match(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2,}|[\u3040-\u30ff]{2,}/gu) ?? [])
+    .filter((token) => !genericTokens.has(token))
+    .filter((token, index, values) => values.indexOf(token) === index);
+}
+
+function cjkReferenceSubtokens(token: string): string[] {
+  const cjkToken = token.replace(/[^\u4e00-\u9fff\u3040-\u30ff]/gu, '');
+  if (cjkToken.length < 2) return [];
+  const subtokens = new Set<string>();
+  for (let size = 2; size <= Math.min(4, cjkToken.length); size++) {
+    for (let i = 0; i <= cjkToken.length - size; i++) {
+      subtokens.add(cjkToken.slice(i, i + size));
+    }
+  }
+  return [...subtokens];
+}
+
+function hasTaskReferenceMatch(plan: ReplyBehaviorPlan, reply: string): boolean {
+  const normalized = normalizeText(reply);
+  const tokens = extractTaskReferenceTokens(plan);
+  if (tokens.length === 0) return true;
+
+  for (const token of tokens) {
+    if (normalized.includes(token)) {
+      return true;
+    }
+  }
+
+  const cjkTokens = tokens.filter((token) => /[\u4e00-\u9fff\u3040-\u30ff]/u.test(token));
+  return cjkTokens.some((token) => {
+    const subtokens = cjkReferenceSubtokens(token);
+    if (subtokens.length === 0) return false;
+    const matchedCount = subtokens.filter((subtoken) => normalized.includes(subtoken)).length;
+    return matchedCount >= Math.min(2, subtokens.length);
+  });
+}
+
+function detectTaskConfirmationReferenceMissing(plan: ReplyBehaviorPlan, reply: string): boolean {
+  if (plan.content_strategy.core_message !== 'briefly_confirm_the_concrete_next_step') {
+    return false;
+  }
+
+  const taskReferenceTokens = extractTaskReferenceTokens(plan);
+  if (taskReferenceTokens.length === 0) {
+    return false;
+  }
+
+  return !hasTaskReferenceMatch(plan, reply);
+}
+
 function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, language: 'zh' | 'en' | 'ja'): boolean {
   const normalized = normalizeText(reply);
 
   const warmReachPatterns = language === 'zh'
-    ? [/想起你/u, /小小的念头/u, /留给你/u]
+    ? [/想起你/u, /想你/u, /念着你/u, /小小的念头/u, /留给你/u]
     : language === 'ja'
       ? [/思い出してた/u, /小さな気持ち/u]
       : [/crossed my mind/u, /leave you a small thought/u, /thinking of you/u];
@@ -204,13 +431,58 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
       : [/i saw it/u, /got it\.?$/u, /that is enough/u];
 
   const repairPatterns = language === 'zh'
-    ? [/还是会有点难受/u, /慢慢缓下来/u]
+    ? [/还是会有点难受/u, /有点难受/u, /慢慢缓下来/u]
     : language === 'ja'
       ? [/しんどかった/u, /落ち着いてる/u]
       : [/still hurt a little/u, /i hear you/u];
+  const openQuestionPatterns = language === 'zh'
+    ? [/[?？]/u, /什么感觉/u, /是什么样/u]
+    : language === 'ja'
+      ? [/[?？]/u, /どんな感じ/u]
+      : [/[?？]/u, /what was that like/u, /what did that feel like/u];
 
   if (plan.content_strategy.core_message === 'gently_reach_out_without_pressure') {
     return withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_ask_one_grounded_follow_up_question') {
+    return !openQuestionPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_seek_a_little_reassurance_without_pressure') {
+    const reassurancePatterns = language === 'zh'
+      ? [/安稳感/u, /安心一点/u, /一点点安心/u, /安心些/u]
+      : language === 'ja'
+        ? [/安心したかった/u, /少しだけ.*安心/u]
+        : [/little steadiness/u, /needed a little steadiness/u, /needed a little reassurance/u];
+    return /[?？]/u.test(normalized)
+      || warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !reassurancePatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'gently_settle_the_moment_without_reopening_it') {
+    const closurePatterns = language === 'zh'
+      ? [/这样就可以了/u, /先这样吧/u, /先到这里吧/u, /现在这样就好/u]
+      : language === 'ja'
+        ? [/今はこれでいい/u, /ここでいい/u]
+        : [/that is enough for now/u, /enough for now/u, /that is enough/u];
+    return /[?？]/u.test(normalized)
+      || warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || !closurePatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_show_that_the_turn_landed_emotionally') {
+    const emotionalBidPatterns = language === 'zh'
+      ? [/有点在意/u, /落到了心里/u, /让我有点在意/u, /触到我了/u]
+      : language === 'ja'
+        ? [/心に触れた/u, /伝えたかった/u]
+        : [/reached me/u, /landed with me/u, /wanted you to know that reached me/u];
+    return /[?？]/u.test(normalized)
+      || warmReachPatterns.some((pattern) => pattern.test(normalized))
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !emotionalBidPatterns.some((pattern) => pattern.test(normalized));
   }
 
   if (plan.content_strategy.core_message === 'acknowledge_the_reply_but_close_down_emotionally') {
@@ -223,9 +495,43 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
         && !repairPatterns.some((pattern) => pattern.test(normalized)));
   }
 
+  if (plan.content_strategy.core_message === 'make_one_small_repair_reaching_move') {
+    const repairBidPatterns = language === 'zh'
+      ? [/重新放软/u, /慢一点/u, /慢慢来/u, /修好/u]
+      : language === 'ja'
+        ? [/やわらかくしていこう/u, /少しずつ/u]
+        : [/ease back into this/u, /make this gentler/u, /soften this together/u];
+    return /[?？]/u.test(normalized)
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !repairBidPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'lightly_mark_that_it_did_not_land_well') {
+    const protestBidPatterns = language === 'zh'
+      ? [/不舒服/u, /不太对劲/u, /不太好受/u, /不太对/u]
+      : language === 'ja'
+        ? [/引っかかった/u, /少し/u]
+        : [/did not sit right/u, /didn't sit right/u, /did not feel good/u];
+    return /[?？]/u.test(normalized)
+      || withdrawalPatterns.some((pattern) => pattern.test(normalized))
+      || !protestBidPatterns.some((pattern) => pattern.test(normalized));
+  }
+
   if (plan.content_strategy.core_message === 'lightly_share_a_recent_public_life_result') {
     return warmReachPatterns.some((pattern) => pattern.test(normalized))
       || withdrawalPatterns.some((pattern) => pattern.test(normalized));
+  }
+
+  if (plan.content_strategy.core_message === 'briefly_confirm_the_concrete_next_step') {
+    const taskConfirmationPatterns = language === 'zh'
+      ? [/就这样做/u, /可以这样/u, /那就这样/u, /就按这个来/u, /^好[，,。]?/u, /^嗯[，,。]?/u]
+      : language === 'ja'
+        ? [/それで進めよう/u, /それでいい/u]
+        : [/we can do that/u, /let'?s do that/u, /that works/u, /sounds good/u];
+    const missingTaskReference = detectTaskConfirmationReferenceMissing(plan, normalized);
+    return /[?？]/u.test(normalized)
+      || !taskConfirmationPatterns.some((pattern) => pattern.test(normalized))
+      || missingTaskReference;
   }
 
   return false;
@@ -234,8 +540,11 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
 export interface LimitedReplyEnforcementResult {
   reply: string | undefined;
   actions: Action[];
-  enforcement: 'validated_passthrough' | 'safe_fallback';
+  enforcement: 'validated_passthrough' | 'safe_fallback' | 'dropped';
   validation_errors: string[];
+  limited_s2_attempted: boolean;
+  limited_s2_act_eligible: boolean;
+  limited_s2_source: 'generated' | 'fallback_template' | 'dropped';
 }
 
 function budgetSentenceCount(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): number {
@@ -277,6 +586,9 @@ function renderSafeFallback(plan: ReplyBehaviorPlan, language: 'zh' | 'en' | 'ja
   const chosenCandidate = candidates.find((candidate) => !matchesAvoidList(candidate, plan.content_strategy.must_avoid));
   const toneVariant = chosenCandidate?.text ?? TONE_VARIANTS[language][plan.speech_act_blueprint.act_type]?.[plan.content_strategy.emotional_tone];
   const template = toneVariant ?? FALLBACK_TEMPLATES[language][plan.speech_act_blueprint.act_type] ?? defaultFallback(language);
+  if (plan.speech_act_blueprint.act_type === 'open_question') {
+    return template;
+  }
   const baseUnits = [template];
 
   const sentences = baseUnits
@@ -294,20 +606,32 @@ export function enforceLimitedReply(input: {
   actions: Action[];
   plan: ReplyBehaviorPlan;
   language: AlanConfig['character_language'];
+  limited_s2_attempted?: boolean;
+  limited_s2_act_eligible?: boolean;
+  enforce_planner_delivery_style?: boolean;
+  on_failure?: 'fallback' | 'drop';
 }): LimitedReplyEnforcementResult {
   const rawReply = input.reply?.trim() ?? '';
-  const legacySurfacePlan: ReplyBehaviorPlan = {
-    ...input.plan,
-    speech_act_blueprint: {
-      ...input.plan.speech_act_blueprint,
-      delivery_style: 'single',
-    },
-  };
-  const validation = rawReply ? validateS2Output(legacySurfacePlan, rawReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
+  const validationPlan: ReplyBehaviorPlan = input.enforce_planner_delivery_style
+    ? input.plan
+    : {
+        ...input.plan,
+        speech_act_blueprint: {
+          ...input.plan.speech_act_blueprint,
+          delivery_style: 'single',
+        },
+      };
+  const validation = rawReply ? validateS2Output(validationPlan, rawReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
   const blockedRiskClasses = blockedRiskClassesFromPlan(input.plan);
   const semanticRiskClasses = rawReply ? detectSemanticRiskClasses(rawReply, input.language) : new Set<LimitedRiskClass>();
   const semanticBlocked = [...semanticRiskClasses].some((riskClass) => blockedRiskClasses.has(riskClass));
   const contentFrameMismatch = rawReply ? detectContentFrameMismatch(input.plan, rawReply, input.language) : false;
+  const taskConfirmationReferenceMissing = rawReply
+    ? detectTaskConfirmationReferenceMissing(input.plan, rawReply)
+    : false;
+  const limitedS2Attempted = input.limited_s2_attempted ?? false;
+  const limitedS2ActEligible = input.limited_s2_act_eligible ?? false;
+  const failureMode = input.on_failure ?? 'fallback';
 
   if (validation.ok && !semanticBlocked && !contentFrameMismatch) {
     return {
@@ -315,6 +639,31 @@ export function enforceLimitedReply(input: {
       actions: input.actions,
       enforcement: 'validated_passthrough',
       validation_errors: [],
+      limited_s2_attempted: limitedS2Attempted,
+      limited_s2_act_eligible: limitedS2ActEligible,
+      limited_s2_source: 'generated',
+    };
+  }
+
+  const validationErrors = contentFrameMismatch
+    ? [...new Set([
+      ...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors),
+      ...(taskConfirmationReferenceMissing ? ['TASK_CONFIRMATION_REFERENCE_MISSING'] : []),
+      'CONTENT_FRAME_MISMATCH',
+    ])]
+    : semanticBlocked
+      ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
+      : validation.errors;
+
+  if (failureMode === 'drop') {
+    return {
+      reply: undefined,
+      actions: input.actions.filter((action) => action.type !== 'reply'),
+      enforcement: 'dropped',
+      validation_errors: validationErrors,
+      limited_s2_attempted: limitedS2Attempted,
+      limited_s2_act_eligible: limitedS2ActEligible,
+      limited_s2_source: 'dropped',
     };
   }
 
@@ -327,11 +676,9 @@ export function enforceLimitedReply(input: {
     reply: fallbackReply,
     actions: fallbackActions,
     enforcement: 'safe_fallback',
-    validation_errors: contentFrameMismatch
-      ? [...new Set([...(semanticBlocked ? [...validation.errors, 'SEMANTIC_RISK_BLOCKED'] : validation.errors), 'CONTENT_FRAME_MISMATCH'])]
-      : semanticBlocked
-        ? [...new Set([...validation.errors, 'SEMANTIC_RISK_BLOCKED'])]
-        : validation.errors,
+    validation_errors: validationErrors,
+    limited_s2_attempted: limitedS2Attempted,
+    limited_s2_act_eligible: limitedS2ActEligible,
+    limited_s2_source: 'fallback_template',
   };
 }
-

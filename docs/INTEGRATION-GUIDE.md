@@ -1,0 +1,372 @@
+# Alan Engine Integration Guide
+
+更新时间: 2026-03-10
+
+> 本文档受以下文档约束:
+> - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
+
+## 1. 文档目的
+
+这份文档回答 4 个问题:
+
+1. 当前外部流量如何进入服务
+2. 流量如何进入 `Alan behavior engine`
+3. `soulvai2` 如何作为产品壳承接内核
+4. 当前实现与行为内核 spec 仍有哪些差距
+
+## 2. 正确心智模型
+
+当前系统应理解为:
+
+```text
+single app
+-> route/auth/scope layer
+-> domain policy layer
+-> product/runtime adapter
+-> Alan behavior kernel
+-> control-plane / public-life / public-profile
+-> PG persistence + workspace execution cache
+```
+
+关键边界:
+
+1. `Alan behavior engine` 是唯一共享内核主语
+2. `soulvai2` / `clawti` / `soulvai` 是产品路径，不是平级内核
+3. `AlanEngine` / `AlanBotEngine` / `SoulvaiEngine` 是当前实现类名，不是架构层顶级概念
+4. `character-compilation` 与 `public-life/public-profile/plaza` 是上游或并行系统，不等于私聊 kernel
+5. `workspace/internal/*` 是执行缓存，不是第二个 HTTP 服务面
+
+## 3. 当前服务面
+
+当前只有一个 listener:
+
+```text
+0.0.0.0:${ALAN_PORT:-7088}
+```
+
+对外路由族:
+
+- `GET /health`
+- `POST /v1/messages`
+- `/soulvai2/*`
+- `/clawti/*`
+- `/soulvai/*`
+- `/api/v1/*`
+- `/console/*`
+
+不存在第二个独立的 `internalApp`。
+
+## 4. 总调用链
+
+```text
+external client
+-> single Hono app
+-> tenant/auth/scope resolution
+-> domain policy binding
+-> product/runtime adapter
+-> Alan behavior kernel
+-> control-plane / public-life / public-profile / persistence
+-> response
+```
+
+### 4.1 Route/Auth/Scope Layer
+
+这一层负责:
+
+1. tenant 识别与 Alan fallback workspace hydration
+2. `x-service-key` / Bearer / Basic 认证
+3. `workspace_key` / `character_id + user_id` scope 解析
+4. `MessageInbox` 消息合并
+
+### 4.2 Domain Policy Layer
+
+按 `alan-behavior-engine` spec，`domain_profile` 必须在以下步骤之前已知:
+
+1. trigger policy evaluation
+2. S1 prompt construction
+3. planner act authorization
+4. S2 routing
+5. hard-boundary enforcement
+
+当前文档口径必须因此统一为:
+
+- `domain_profile` 是一等架构输入
+- 产品路径不得靠用户文本推断 domain
+- 当前还没显式暴露或绑定 domain 的路径，必须标注为架构债
+
+### 4.3 Product/Runtime Adapter Layer
+
+当前存在 3 个实现宿主类:
+
+- `AlanEngine`: Anthropic compatibility 与 Alan/local fallback host
+- `AlanBotEngine`: 当前 `soulvai2` / `clawti` PG 产品适配器类
+- `SoulvaiEngine`: 旧 `soulvai` 兼容适配器类
+
+这 3 个类共享的目标不是“多引擎并存”，而是把请求接入同一个 Alan behavior kernel contract。
+
+补充:
+
+- `ClawtiEngine` 仍保留为 legacy export name
+- 文档主语统一按 `AlanBotEngine` 书写
+
+## 5. 主要入口调用链
+
+### 5.1 `POST /v1/messages`
+
+这是 Anthropic compatibility 路径，不是 `soulvai2` 主聊天入口。
+
+```text
+/v1/messages
+-> anthropicRoutes()
+-> extractUserMessage(messages)
+-> AlanEngine.inbox.submit()
+-> AlanEngine.run()
+-> behavior-kernel entry guard / limited entry / Pipeline.run()
+-> Anthropic-compatible JSON or SSE
+```
+
+当前状态:
+
+1. 这是 `AlanEngine` host path，不是 `soulvai2` 产品壳
+2. 当前请求 contract 没有显式 `domain_profile`
+3. 因此它仍属于兼容/host path，不应被误写成主产品路径
+
+### 5.2 `POST /soulvai2/chat`
+
+这是当前主产品非流式聊天入口。
+
+```text
+/soulvai2/chat
+-> createPgChatRoutes()
+-> x-service-key auth
+-> resolveWorkspaceKey(character_id, user_id, workspace_key?)
+-> bind effective domain policy
+-> MessageInbox.submit()
+-> current AlanBotEngine class
+-> runtime bootstrap + PG hydrate to runtime workspace
+-> Alan behavior kernel admission / pipeline
+-> public-life bridge (only when kernel side effects are allowed)
+-> delivery + persistence
+-> JSON response
+```
+
+当前实现事实:
+
+1. 这条路径今天由 `AlanBotEngine` 类承接
+2. `workspace_key` 是 canonical runtime scope
+3. 请求 contract 现已支持显式 `domain_profile`
+4. 未显式提供 `domain_profile` 时，会先尝试读取 PG-backed workspace profile 中的明确 domain 元数据
+5. 当前 canonical domain source 是 `alan_profile.preset.runtime_domain_profile`
+6. `vibe_agent.metadata.domain_profile` 仅作为兼容 mirror，读取优先级低于 preset
+7. runtime materialization 前如果发现 canonical/mirror 缺失，会在 reviewed 卡上自动补齐为 `companion_safe`
+8. `kernel_entry` 已进入返回、trace 和 debug 面
+9. 最近 reviewed 14 张活跃 `soulvai2` 角色卡已补齐显式 `companion_safe` 绑定，因此主链不再主要依赖空值 fallback
+10. `public_life_side_effects_allowed` 当前由两层配置控制:
+   - `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
+   - `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
+
+发布前 gate:
+
+```bash
+npm run verify:soulvai2:release-gate
+```
+
+当前架构债:
+
+1. 文档目标是“domain policy first”
+2. 但当前实现仍没有把“自动 domain 绑定结果”公开给调用方
+3. 未 review 的旧卡仍可能缺少显式 `domain_profile/runtime_domain_profile` 字段，因此自动绑定不能被视为对全库完全收敛
+4. 这仍是 transitional debt，不是最终架构
+
+### 5.3 `POST /soulvai2/chat/stream`
+
+链路与非流式一致，差异只在输出:
+
+```text
+/soulvai2/chat/stream
+-> createPgChatRoutes()
+-> MessageInbox.submit(hooks)
+-> current AlanBotEngine class
+-> Alan behavior kernel
+-> onSystem2Chunk
+-> Anthropic-style SSE
+```
+
+### 5.4 `/clawti/*`
+
+这是兼容前缀，不是独立产品架构。
+
+```text
+/clawti/*
+-> same adapter chain as /soulvai2/*
+-> deprecated compatibility header
+```
+
+### 5.5 `/soulvai/*`
+
+这是旧产品兼容路径，不是当前主路径。
+
+```text
+/soulvai/chat
+-> soulvaiRoutes()
+-> x-service-key auth
+-> validate workspace_key
+-> bind effective domain policy
+-> MessageInbox.submit()
+-> current SoulvaiEngine class
+-> runtime workspace hydrate + pipeline
+-> JSON or Anthropic SSE
+```
+
+当前状态:
+
+1. 它是 legacy adapter path
+2. 它不是当前主要验收面
+3. 它当前不是完整的 runtime-state / planner-contract parity path
+4. 它也应最终服从相同的 domain-policy / trace / control-plane contract
+
+## 6. `/api/v1/*` 如何接入内核
+
+`/api/v1/*` 不是“旧 internal 路由原封不动搬出”，而是聚合层。
+
+```text
+/api/v1/*
+-> serviceKeyAuth
+-> apiV1Routes()
+-> resolveClawtiScope()
+-> bind effective domain policy
+-> if PG scope:
+     current AlanBotEngine helper / PG-backed path
+   else:
+     AlanEngine-backed fallback/admin/debug path
+-> envelope JSON
+```
+
+### 6.1 PG scope 命中条件
+
+以下任一条件满足即可尝试命中当前 PG 产品适配器:
+
+1. `workspace_key`
+2. `product=soulvai2|clawti` + `character_id + user_id`
+
+### 6.2 当前已接上 PG scope 的能力
+
+- chat / sessions / history
+- public-profile / plaza
+- goals
+- proactive
+- testing reply-mode
+- structured memory / commitments / persist-stats
+- debug simulate / traces / faults / control-plane / export
+- metrics
+
+### 6.3 当前仍保留 Alan fallback 的能力
+
+- cards / presets / worldbooks
+- 部分 admin helper
+- `custom-emotions`
+- `memory extraction`
+- 未带 PG scope 的 `/api/v1/*` 请求
+
+## 7. 存储与执行边界
+
+### 7.1 行为真相与持久化真源
+
+要区分两个层次:
+
+1. `runtime_state` 是行为内核的 canonical truth slice
+2. PG 是主产品路径的持久化真源
+
+当前 PG 持久化覆盖:
+
+- chat history / sessions
+- emotion / WI / structured memory
+- runtime_state
+- public_life
+- proactive / goals
+- traces / metrics / faults
+- config overrides / model registry
+
+### 7.2 workspace 是执行缓存
+
+当前 pipeline / compiler / debug 仍然依赖 workspace 文件:
+
+- `SOUL.md`
+- `IDENTITY.md`
+- `IMPULSE.md`
+- `internal/card-data.json`
+- `internal/models.json`
+- `config.json`
+
+正确链路是:
+
+```text
+PG hydrate
+-> runtime workspace materialize
+-> kernel / pipeline execution
+-> flush back to PG
+```
+
+不是“已经纯 PG”。
+
+## 8. Trace / Control-Plane Contract
+
+按 spec，Alan behavior engine 必须是 glass-box runtime。
+
+因此文档口径必须固定为:
+
+1. meaningful run 必须可生成结构化 trace
+2. trace 必须记录 rule/policy path、fallback、rollback、state delta
+3. runtime debug 与 public-profile debug 应共享 control-plane/bootstrap truth
+4. synthetic/debug path 不得污染真实生产分析面
+
+当前已接上的实现面:
+
+- `kernel_entry`
+- traces / metrics / faults
+- control-plane runtime / public-profile / compare
+- debug export
+
+目标上的最低 trace 层级应包括:
+
+- `t0_state`
+- `t1_time_sync`
+- `t2_event_context`
+- `t3_s1_output`
+- `t4_planner_output`
+- `t5_tool_orchestration`
+- `t6_s2_execution`
+- `t7_delivery`
+- `t8_final_state`
+
+control-plane 上的共享 bootstrap truth 应收敛到:
+
+```text
+PackageSourceRequest
+-> ResolvedPackageSource
+-> PolicyResolutionOutput
+-> ActivationInputSource
+-> RuntimeBootstrapSource
+```
+
+仍需继续收敛的点见开发计划。
+
+## 9. 当前架构债
+
+以下是当前实现仍未完全满足 spec 的点:
+
+1. `domain_profile` 已成为 `soulvai2` 主路径的显式输入，但还没有在所有产品路径上收敛
+2. 部分产品路径今天仍以 `companion_safe` 作为实现默认值
+3. `AlanEngine` 仍承载部分 fallback/admin/debug 路由
+4. control-plane/bootstrap 虽然已存在正式对象，但并非每条产品路径都完全共享同一套绑定语义
+5. 文档之外的部分代码注释与类名仍会让人误解为“多个平级引擎”
+
+## 10. 文档关系
+
+这份文档回答“怎么接”。
+
+其余主文档职责:
+
+- `docs/ARCHITECTURE.md`: 定义分层与边界
+- `docs/DEVELOPMENT-PLAN.md`: 定义剩余收敛计划
+- `docs/API-REFERENCE.md`: 定义 HTTP contract 与逐路由调用链

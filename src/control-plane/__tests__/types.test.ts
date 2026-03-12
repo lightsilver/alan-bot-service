@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   createActivationInputSource,
+  createControlPlaneArtifactBundle,
   createBootstrapSource,
+  createCompileArtifactSurface,
   createPackageSourceRequest,
   createPolicyResolutionOutput,
   createResolvedPackageSource,
   type ActivationInputSource,
+  type ControlPlaneArtifactBundle,
   type PackageSourceRequest,
   type PolicyResolutionOutput,
   type ResolvedPackageSource,
@@ -71,5 +74,57 @@ describe('control-plane types', () => {
       relationship_seed: 'review_required',
       boundary_profile: 'policy_restricted',
     });
+  });
+
+  it('can carry compile and validation artifacts alongside the shared bootstrap object', () => {
+    const bundle: ControlPlaneArtifactBundle = createControlPlaneArtifactBundle({
+      bootstrap_source: createBootstrapSource({
+        package_source: createResolvedPackageSource({
+          source_id: 'workspace:char-a',
+          workspace_path: '/tmp/ws',
+          tenant_id: 'tenant-a',
+          character_id: 'char-a',
+          package_class: 'standard_character',
+          runtime_domain_profile: 'companion_safe',
+        }),
+        policy_resolution: createPolicyResolutionOutput({
+          runtime_domain_profile: 'companion_safe',
+          relationship_seed: 'safe_default',
+          boundary_profile: 'safe_default',
+        }),
+        activation_inputs: createActivationInputSource({
+          relationship_seed: 'safe_default',
+          boundary_profile: 'safe_default',
+        }),
+      }),
+      compile_artifacts: createCompileArtifactSurface({
+        import_recipe_version: 'alan_control_plane_v1',
+        compile_report: {
+          lifecycle_state: 'activation_ready',
+          commissioning_state: 'public_ready',
+          blockers: [],
+          warnings: [],
+        },
+        validation_profile: {
+          relationship_seed: 'safe_default',
+          boundary_profile: 'safe_default',
+          runtime_domain_profile: 'companion_safe',
+          blocker_count: 0,
+          warning_count: 0,
+        },
+        recommended_calibration_patches: [],
+      }),
+      activation_readiness: {
+        lifecycle_state: 'activation_ready',
+        commissioning_state: 'public_ready',
+        private_activation_ready: true,
+        public_activation_ready: true,
+        blockers: [],
+        warnings: [],
+      },
+    });
+
+    expect(bundle.compile_artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+    expect(bundle.activation_readiness.commissioning_state).toBe('public_ready');
   });
 });

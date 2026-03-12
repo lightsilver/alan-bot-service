@@ -5,7 +5,7 @@
  *
  * Steps:
  *   1. Import test card into workspace
- *   2. Start engine on port 7088
+ *   2. Start single-app server on port 7188
  *   3. Ready to receive messages at POST /v1/messages
  */
 
@@ -20,7 +20,8 @@ const cardPath = path.join(__dirname, 'test-card.json');
 // Set env vars before importing config
 // Use dedicated test-only ports to avoid conflicting with dashboard/backend dev servers.
 process.env.ALAN_PORT = '7188';
-process.env.ALAN_WORKSPACE = workspacePath;
+process.env.ALAN_WORKSPACE_ROOT = workspacePath;
+process.env.ALAN_SERVICE_KEY = 'test-workspace-key';
 process.env.ALAN_S1_BASE_URL = 'https://coding.dashscope.aliyuncs.com/apps/anthropic';
 process.env.ALAN_S2_BASE_URL = 'https://coding.dashscope.aliyuncs.com/apps/anthropic';
 process.env.ALAN_S1_MODEL = 'qwen3-coder-plus';
@@ -48,34 +49,17 @@ async function main() {
 
   // Step 2: Start engine (dynamic import to pick up env vars)
   const { loadConfig } = await import('../src/server/config.js');
-  const { AlanEngine } = await import('../src/server/engine.js');
-  const { Hono } = await import('hono');
+  const { createServerAppRuntime } = await import('../src/server/app.js');
   const { serve } = await import('@hono/node-server');
-  const { healthRoutes } = await import('../src/server/routes/health.js');
-  const { anthropicRoutes } = await import('../src/server/routes/anthropic.js');
-  const { debugRoutes } = await import('../src/server/routes/debug.js');
-  const { adminRoutes } = await import('../src/server/routes/admin.js');
 
   const config = loadConfig();
-  const engine = new AlanEngine(config);
+  const runtime = createServerAppRuntime({ config });
 
-  const publicApp = new Hono();
-  publicApp.route('/', healthRoutes(config));
-  publicApp.route('/', anthropicRoutes(engine));
-
-  const internalApp = new Hono();
-  internalApp.route('/', debugRoutes(engine));
-  internalApp.route('/', adminRoutes(engine));
-
-  const internalPort = config.port + 1;
-
-  serve({ fetch: publicApp.fetch, hostname: '0.0.0.0', port: config.port }, () => {
-    console.log(`[alan] public server on 0.0.0.0:${config.port}`);
+  serve({ fetch: runtime.app.fetch, hostname: '0.0.0.0', port: config.port }, () => {
+    console.log(`[alan] single app on 0.0.0.0:${config.port}`);
     console.log(`[alan] Send messages: POST http://localhost:${config.port}/v1/messages`);
-  });
-
-  serve({ fetch: internalApp.fetch, hostname: '127.0.0.1', port: internalPort }, () => {
-    console.log(`[alan] internal server on 127.0.0.1:${internalPort}`);
+    console.log(`[alan] API v1 health: GET http://localhost:${config.port}/api/v1/health`);
+    console.log(`[alan] API key for /api/v1/*: ${process.env.ALAN_SERVICE_KEY}`);
     console.log('[alan] Ready for testing!');
   });
 }

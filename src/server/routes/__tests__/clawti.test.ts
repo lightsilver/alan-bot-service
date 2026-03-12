@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 const clawtiQueryOneMock = vi.fn();
+const clawtiQueryMock = vi.fn();
 vi.mock('../../../storage/pg/clawti-pool.js', () => ({
+  clawtiQuery: (...args: unknown[]) => clawtiQueryMock(...args),
   clawtiQueryOne: (...args: unknown[]) => clawtiQueryOneMock(...args),
 }));
 
@@ -16,7 +18,9 @@ function createApp(runImpl: (...args: unknown[]) => Promise<unknown>) {
 
 beforeEach(() => {
   process.env.CLAWTI_SERVICE_KEY = 'test-clawti-key';
+  clawtiQueryMock.mockReset();
   clawtiQueryOneMock.mockReset();
+  clawtiQueryMock.mockResolvedValue([]);
   clawtiQueryOneMock.mockResolvedValue({ workspace_key: 'ws-1' });
 });
 
@@ -29,6 +33,7 @@ describe('clawti routes contract', () => {
     const app = createApp(async () => ({ reply: '', decision: 'hesitate' }));
     const res = await app.request('http://local/clawti/health');
     expect(res.status).toBe(200);
+    expect(res.headers.get('x-deprecated')).toBe('Use /soulvai2/* instead');
     await expect(res.json()).resolves.toEqual({ status: 'ok', mode: 'clawti-pg' });
   });
 
@@ -39,6 +44,21 @@ describe('clawti routes contract', () => {
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
+      kernel_entry: {
+        accepted: true,
+        entry_mode: 'limited',
+        reject_reasons: [],
+        capabilities: {
+          state_update_allowed: true,
+          planner_allowed: true,
+          s2_execution_allowed: true,
+          public_life_side_effects_allowed: false,
+          tool_side_effects_allowed: false,
+          media_side_effects_allowed: false,
+        },
+        limited_reply_enforcement: 'safe_fallback',
+        limited_reply_validation_errors: ['SEMANTIC_RISK_BLOCKED'],
+      },
       merged_messages: 2,
       segments: [{ text: 'hello', delay_ms: 0 }],
       delivery_mode: 'single',
@@ -61,12 +81,15 @@ describe('clawti routes contract', () => {
 
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(200);
+    expect(res.headers.get('x-deprecated')).toBe('Use /soulvai2/* instead');
     expect(body.reply).toBe('hello');
     expect(body.trace_id).toBe('trace-1');
     expect(body.decision).toBe('reply');
     expect(body.merged_messages).toBe(2);
     expect(body.delivery_mode).toBe('single');
     expect(body.segments).toBeTruthy();
+    expect(body.kernel_entry).toBeTruthy();
+    expect((body.kernel_entry as Record<string, unknown>).entry_mode).toBe('limited');
     expect(body.metrics).toBeTruthy();
   });
 
@@ -77,6 +100,19 @@ describe('clawti routes contract', () => {
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
+      kernel_entry: {
+        accepted: true,
+        entry_mode: 'limited',
+        reject_reasons: [],
+        capabilities: {
+          state_update_allowed: true,
+          planner_allowed: true,
+          s2_execution_allowed: true,
+          public_life_side_effects_allowed: false,
+          tool_side_effects_allowed: false,
+          media_side_effects_allowed: false,
+        },
+      },
       merged_messages: 1,
       segments: [{ text: 'hello world', delay_ms: 0 }],
       delivery_mode: 'single',
@@ -107,5 +143,7 @@ describe('clawti routes contract', () => {
     expect(text).toContain('event: message_stop');
     expect(text).toContain('"trace_id":"trace-1"');
     expect(text).toContain('"delivery_mode":"single"');
+    expect(text).toContain('"kernel_entry"');
+    expect(text).toContain('"entry_mode":"limited"');
   });
 });

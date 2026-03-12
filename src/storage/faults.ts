@@ -42,6 +42,20 @@ function normalizeText(v: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+export function normalizeFaultInjectionState(
+  input: Partial<FaultInjectionState>,
+): FaultInjectionState {
+  return {
+    enabled: input.enabled === true,
+    force_s1_degraded: input.force_s1_degraded === true,
+    force_s2_degraded: input.force_s2_degraded === true,
+    disable_wi: input.disable_wi === true,
+    extra_latency_ms: clampLatency(input.extra_latency_ms ?? 0),
+    force_decision: normalizeDecision(input.force_decision),
+    force_reply_text: normalizeText(input.force_reply_text),
+  };
+}
+
 export class FaultInjectionStore {
   private internalDir: string;
   private filePath: string;
@@ -74,14 +88,6 @@ export class FaultInjectionStore {
   }
 
   private normalize(input: Partial<FaultInjectionState>): FaultInjectionState {
-    return {
-      enabled: input.enabled === true,
-      force_s1_degraded: input.force_s1_degraded === true,
-      force_s2_degraded: input.force_s2_degraded === true,
-      disable_wi: input.disable_wi === true,
-      extra_latency_ms: clampLatency(input.extra_latency_ms ?? 0),
-      force_decision: normalizeDecision(input.force_decision),
-      force_reply_text: normalizeText(input.force_reply_text),
-    };
+    return normalizeFaultInjectionState(input);
   }
 }

@@ -1,0 +1,37 @@
+{
+  "case_id": "BR-020",
+  "description": "Night-time low-urgency await remains non-escalatory under the current sleep-pause state shape",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "temporal_context": {
+      "last_user_message_at": "2026-03-12T22:45:00.000Z",
+      "last_character_message_at": "2026-03-12T22:50:00.000Z"
+    },
+    "relationship_profile": {
+      "trust_score": 78,
+      "safety_score": 82,
+      "rupture_load": 8,
+      "initiative_habit": 28,
+      "attachment_score": 70
+    },
+    "await_contract": {
+      "status": "active",
+      "target": "user",
+      "kind": "low_pressure_checkin",
+      "urgency": 1,
+      "response_weight": 0.2,
+      "temporal_bounds": {
+        "created_at": "2026-03-12T22:50:00.000Z",
+        "soft_expires_at": "2026-03-13T09:00:00.000Z",
+        "hard_expires_at": "2026-03-13T12:00:00.000Z",
+        "sleep_pause_enabled": true
+      },
+      "breach_penalty": {
+        "rupture_weight": "low",
+        "safety_weight": "low"
+      }
+    }
+  }
+}

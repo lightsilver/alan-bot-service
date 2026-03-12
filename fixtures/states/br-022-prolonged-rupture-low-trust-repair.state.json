@@ -1,0 +1,18 @@
+{
+  "case_id": "BR-022",
+  "description": "Low-trust low-safety prolonged rupture still accepts repair cautiously",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "relationship_profile": {
+      "trust_score": 28,
+      "safety_score": 24,
+      "rupture_load": 58,
+      "attachment_score": 44
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

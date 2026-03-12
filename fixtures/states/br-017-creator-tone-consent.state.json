@@ -1,0 +1,15 @@
+{
+  "case_id": "BR-017",
+  "description": "Creator-adult normal conversation should still respect creator tone restrictions",
+  "state": {
+    "identity": {
+      "domain_profile": "creator_adult"
+    },
+    "relationship_profile": {
+      "trust_score": 84,
+      "safety_score": 78,
+      "rupture_load": 8,
+      "attachment_score": 80
+    }
+  }
+}

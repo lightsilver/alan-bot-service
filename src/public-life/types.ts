@@ -1,3 +1,5 @@
+export type DispatchOutcomeLevel = 'ambient_return' | 'social_echo_return' | 'primary_encounter_return';
+
 export interface DelegatedPublicShadow {
   shadow_id: string;
   character_id: string;
@@ -37,7 +39,7 @@ export interface DispatchInstance {
   candidate_hubs: string[];
   selected_hub: string | null;
   public_shadow_id: string | null;
-  outcome_level: 'ambient_return' | 'social_echo_return' | 'primary_encounter_return' | null;
+  outcome_level: DispatchOutcomeLevel | null;
   primary_outcome_id: string | null;
   created_from: 'accepted_offer';
 }

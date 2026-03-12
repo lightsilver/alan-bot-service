@@ -177,6 +177,17 @@ export function createSqlitePublicLifeStore(input: {
       `).run(hookId);
     },
 
+    async hasPendingOffer(characterId, userId) {
+      const row = db.prepare(`
+        SELECT 1 AS present
+        FROM public_life_offers
+        WHERE character_id = ? AND user_id = ? AND status = 'pending_consent'
+        LIMIT 1
+      `).get(characterId, userId) as { present: number } | undefined;
+
+      return row !== undefined;
+    },
+
     async loadForScope(characterId, userId) {
       const offers = db.prepare(`
         SELECT * FROM public_life_offers

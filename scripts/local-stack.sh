@@ -21,7 +21,7 @@ Usage:
 Services:
   mock-llm   (port 18080)
   social     (port 8099)
-  alan       (port 7088/7089)
+  alan       (port 7088)
   dashboard  (port 3000)
 USAGE
 }
@@ -68,7 +68,7 @@ service_ports() {
   case "${name}" in
     mock-llm) echo "18080" ;;
     social) echo "8099" ;;
-    alan) echo "7088 7089" ;;
+    alan) echo "7088" ;;
     dashboard) echo "3000" ;;
     *) echo "" ;;
   esac
@@ -195,7 +195,7 @@ show_status_one() {
         port_line="$(ss -ltn 2>/dev/null | grep -E ':8099\\b' || true)"
         ;;
       alan)
-        port_line="$(ss -ltn 2>/dev/null | grep -E ':7088\\b|:7089\\b' || true)"
+        port_line="$(ss -ltn 2>/dev/null | grep -E ':7088\\b' || true)"
         ;;
       dashboard)
         port_line="$(ss -ltn 2>/dev/null | grep -E ':3000\\b' || true)"
@@ -213,7 +213,7 @@ show_status_one() {
         port_line="$(netstat -ltn 2>/dev/null | grep -E '[:.]8099[[:space:]]' || true)"
         ;;
       alan)
-        port_line="$(netstat -ltn 2>/dev/null | grep -E '[:.]7088[[:space:]]|[:.]7089[[:space:]]' || true)"
+        port_line="$(netstat -ltn 2>/dev/null | grep -E '[:.]7088[[:space:]]' || true)"
         ;;
       dashboard)
         port_line="$(netstat -ltn 2>/dev/null | grep -E '[:.]3000[[:space:]]' || true)"
@@ -239,10 +239,10 @@ start_all() {
 
   start_service "mock-llm" "${ROOT_DIR}" "node test-workspace/mock-llm-server.js" "18080"
   start_service "social" "${ROOT_DIR}" "node --import tsx src/social/main.ts" "8099"
-  start_service "alan" "${ROOT_DIR}" "ALAN_WORKSPACE='${ROOT_DIR}/test-workspace/manual-run' ALAN_EVENT_BUS_URL='http://127.0.0.1:8099' node --import tsx src/server/index.ts" "7089"
+  start_service "alan" "${ROOT_DIR}" "ALAN_WORKSPACE_ROOT='${ROOT_DIR}/test-workspace/manual-run' ALAN_EVENT_BUS_URL='http://127.0.0.1:8099' ALAN_SERVICE_KEY='dev-local-key' node --import tsx src/server/index.ts" "7088"
 
   if [[ "${with_dashboard}" == "1" ]]; then
-    start_service "dashboard" "${ROOT_DIR}/dashboard" "npm run dev" "3000"
+    start_service "dashboard" "${ROOT_DIR}/dashboard" "ALAN_API_BASE_URL='http://127.0.0.1:7088' ALAN_API_SERVICE_KEY='dev-local-key' npm run dev" "3000"
   else
     echo "[skip] dashboard disabled by --no-dashboard"
   fi
@@ -251,6 +251,7 @@ start_all() {
   echo "Stack started."
   echo "Dashboard: http://127.0.0.1:3000"
   echo "Alan API : http://127.0.0.1:7088"
+  echo "Alan Key : dev-local-key"
 }
 
 stop_all() {

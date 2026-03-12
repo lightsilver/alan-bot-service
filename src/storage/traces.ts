@@ -5,8 +5,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Action, BehaviorDecision, CoordinatorMetrics, TriggerType } from '../types/actions.js';
+import type { DebugCapabilityLevel, DebugRunKind, TraceStageEnvelope } from '../types/debug.js';
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
 import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
+import type { GoalAuditEntry, GoalStack } from '../goals/runtime.js';
+import type { BehaviorPublicLifeBridgeResult } from '../server/behavior-public-life-bridge.js';
 
 export interface TraceWIScore {
   id: string;
@@ -51,6 +54,10 @@ export interface TracePromptMessages {
 export interface PipelineTraceRecord {
   trace_id: string;
   timestamp: string;
+  trace_version?: number;
+  run_kind?: DebugRunKind;
+  debug_capability_level?: DebugCapabilityLevel;
+  stage_envelope?: TraceStageEnvelope;
   event: {
     trigger: TriggerType;
     content: string;
@@ -82,6 +89,15 @@ export interface PipelineTraceRecord {
   metrics: CoordinatorMetrics;
   reply: string | null;
   kernel_entry?: BehaviorKernelEntryAudit;
+  goal_runtime?: {
+    user_id: string;
+    before: GoalStack;
+    after: GoalStack;
+    switched_to_baseline: boolean;
+    secondary_disabled: boolean;
+    transition?: GoalAuditEntry;
+  };
+  public_life_bridge?: BehaviorPublicLifeBridgeResult;
 }
 
 export class TraceWriter {

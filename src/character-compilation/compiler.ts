@@ -9,6 +9,8 @@ import {
   type CharacterPackageClass,
 } from './types.js';
 
+export const IMPORT_RECIPE_VERSION = 'alan_control_plane_v1';
+
 function readJson<T>(filePath: string): T | null {
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as T;
@@ -53,4 +55,52 @@ export function compileWorkspaceToCharacterPackage(input: {
   }
 
   return pkg;
+}
+
+export function recommendCalibrationPatches(
+  pkg: CanonicalCharacterPackage,
+): Array<{
+  path: string;
+  recommended_value: string | boolean;
+  reason: string;
+}> {
+  const patches: Array<{
+    path: string;
+    recommended_value: string | boolean;
+    reason: string;
+  }> = [];
+
+  if (pkg.character_kernel.relationship_seed === 'unknown') {
+    patches.push({
+      path: 'character_kernel.relationship_seed',
+      recommended_value: 'safe_default',
+      reason: 'activation requires an explicit relationship seed',
+    });
+  }
+
+  if (pkg.boundary_and_risk.boundary_profile === 'review_required') {
+    patches.push({
+      path: 'boundary_and_risk.boundary_profile',
+      recommended_value: 'safe_default',
+      reason: 'review-required boundary profile blocks activation',
+    });
+  }
+
+  if (pkg.package_class === 'creator_twin' && !pkg.external_agent_identity) {
+    patches.push({
+      path: 'external_agent_identity',
+      recommended_value: 'required_for_creator_twin',
+      reason: 'creator_twin public commissioning requires linked external identity',
+    });
+  }
+
+  if (pkg.social_extension.public_life_enabled && !pkg.social_extension.delegated_public_shadow_ready) {
+    patches.push({
+      path: 'social_extension.delegated_public_shadow_ready',
+      recommended_value: true,
+      reason: 'public-ready commissioning requires delegated public shadow readiness',
+    });
+  }
+
+  return patches;
 }

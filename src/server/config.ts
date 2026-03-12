@@ -37,7 +37,8 @@ function envS2DegradeStyle(): 'legacy' | 'kaomoji' {
 }
 
 function resolveWorkspacePath(): string {
-  const fromEnv = process.env.ALAN_WORKSPACE?.trim();
+  const fromEnv = process.env.ALAN_WORKSPACE_ROOT?.trim()
+    || process.env.ALAN_WORKSPACE?.trim();
   if (fromEnv) return fromEnv;
 
   const dockerDefault = '/home/node/.openclaw/workspace';
@@ -99,9 +100,20 @@ export function loadConfig(): AlanConfig {
     parse_llm_base_url: env('ALAN_PARSE_LLM_BASE_URL', 'https://api.siliconflow.cn'),
     parse_llm_api_key: process.env.ALAN_PARSE_LLM_API_KEY || undefined,
     parse_llm_model: env('ALAN_PARSE_LLM_MODEL', 'Pro/moonshotai/Kimi-K2.5'),
-    debug_mode: env('ALAN_DEBUG_MODE', 'false') === 'true',
+    debug_mode: (() => {
+      const raw = env('ALAN_DEBUG_MODE', 'false').trim();
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+      const parsed = Number.parseInt(raw, 10);
+      return parsed === 0 || parsed === 1 || parsed === 2 || parsed === 3
+        ? parsed
+        : false;
+    })(),
     behavior_kernel_entry_mode: (process.env.ALAN_BEHAVIOR_KERNEL_ENTRY_MODE as 'off' | 'canary' | 'primary' | undefined)
       ?? 'off',
+    behavior_public_life_side_effects_mode: (
+      process.env.ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE as 'inherit' | 'off' | 'on' | undefined
+    ) ?? 'inherit',
     proactive_cooldown_emotion_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_EMOTION_HOURS'),
     proactive_cooldown_idle_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_IDLE_HOURS'),
     proactive_cooldown_night_checkin_hours: envOptionalFloat('ALAN_PROACTIVE_COOLDOWN_NIGHT_CHECKIN_HOURS'),
