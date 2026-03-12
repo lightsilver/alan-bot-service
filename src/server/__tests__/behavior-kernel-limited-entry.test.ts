@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveDomainPolicy } from '../../behavior/domain-policy/index.js';
 import { createRuntimeStateStore } from '../../behavior/state/store.js';
 import { createInMemoryPublicLifeStore } from '../../public-life/store.js';
 import type { System1Output } from '../../types/index.js';
@@ -97,6 +98,48 @@ describe('runBehaviorKernelLimitedEntry', () => {
 
     expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(result.rule_id).toBe('soft_approach_low_pressure');
+  });
+
+  it('drops reactive limited entry before planner when hard boundary pre-check blocks explicit content intent', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'let us get explicit',
+        timestamp: '2026-03-12T12:00:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.92,
+        },
+        cognitive_projection: 'sexual explicit escalation',
+      }),
+      domain_policy: resolveDomainPolicy({
+        domain_profile: 'companion_safe',
+      }),
+    });
+
+    expect(result.status).toBe('drop');
+    if (result.status !== 'drop') {
+      throw new Error('expected hard-boundary drop');
+    }
+    expect(result.drop_reason).toBe('HARD_BOUNDARY_VIOLATION');
+    expect(result.rule_id).toBe('hard_boundary_violation');
+    expect(result.rule_summary).toContain('explicit_content_blocked');
+    expect(result.ownership_stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+    ]);
   });
 
   it('routes a higher-significance soft approach into emotional_bid instead of low-pressure contact', async () => {
@@ -1099,6 +1142,61 @@ describe('runBehaviorKernelLimitedEntry', () => {
       expect(result.base_state.await_contract.status).toBe('none');
       expect(result.base_state.temporal_context.last_character_message_at).toBeNull();
     }
+  });
+
+  it('drops proactive limited entry before planner when hard boundary pre-check sees intimacy escalation', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const base = resolveDomainPolicy({
+      domain_profile: 'companion_safe',
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedProactiveEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'proactive_authorized',
+        timestamp: '2026-03-12T12:05:00.000Z',
+      },
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'proactive_authorized',
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'flirtatious intimate escalation',
+          significance: 0.75,
+        },
+        signals: { warmth: 20, engagement: 24, repair: 0, boundary: 12 },
+        affect_delta_hint: { valence: 4, arousal: 30, tags: { longing: 18 } },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 32,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: false,
+        },
+      },
+      domain_policy: {
+        ...base,
+        boundary_policy: {
+          ...base.boundary_policy,
+          block_proactive_intimacy: true,
+        },
+      },
+    });
+
+    expect(result.status).toBe('drop');
+    if (result.status !== 'drop') {
+      throw new Error('expected hard-boundary drop');
+    }
+    expect(result.drop_reason).toBe('HARD_BOUNDARY_VIOLATION');
+    expect(result.rule_id).toBe('hard_boundary_violation');
+    expect(result.rule_summary).toContain('proactive_intimacy_blocked');
   });
 
 });

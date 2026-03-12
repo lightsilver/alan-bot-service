@@ -4,7 +4,11 @@ import { mergeUserTurnBatch } from '../behavior/intake/turn-assembler.js';
 import { ingestMergedUserTurn } from '../behavior/intake/state-ingestion.js';
 import { processIncomingEvent, type EventInterpretationOutput } from '../behavior/event-processor/index.js';
 import { isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, type ReplyBehaviorPlan } from '../behavior/planner/index.js';
-import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
+import {
+  hardBoundaryPreCheck,
+  type HardBoundaryPreCheckReason,
+  type ResolvedDomainPolicy,
+} from '../behavior/domain-policy/index.js';
 import type { DomainProfile, RuntimeState } from '../behavior/state/types.js';
 import type { BehaviorKernelLimitedDecisionBasis } from '../behavior/entry-guard.js';
 import type { System1Output } from '../types/index.js';
@@ -28,6 +32,31 @@ import { finalizeTurnGoals, refreshTurnGoals } from '../behavior/state/turn-goal
 import { refreshThresholdOverrides } from '../behavior/state/threshold-overrides.js';
 import { materializeCognitiveModifierProposals } from '../behavior/state/cognitive-modifier-proposals.js';
 
+type LimitedEntryReadyResult = {
+  status: 'ready';
+  plan: ReplyBehaviorPlan;
+  base_state: RuntimeState;
+  behavior_stance: EventInterpretationOutput['behavior_hint']['stance'];
+  rule_id: string;
+  rule_summary: string;
+  decision_basis: BehaviorKernelLimitedDecisionBasis;
+  ownership_stages: KernelOwnershipStage[];
+  pending_retelling_hook: RetellingHook | null;
+};
+
+type LimitedEntryDropResult = {
+  status: 'drop';
+  base_state: RuntimeState;
+  behavior_stance: EventInterpretationOutput['behavior_hint']['stance'];
+  rule_id: string;
+  rule_summary: string;
+  decision_basis: BehaviorKernelLimitedDecisionBasis;
+  drop_reason: 'HARD_BOUNDARY_VIOLATION';
+  boundary_reason: HardBoundaryPreCheckReason;
+  ownership_stages: KernelOwnershipStage[];
+  pending_retelling_hook: RetellingHook | null;
+};
+
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
   publicLifeStore: PublicLifeStore;
@@ -43,7 +72,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   };
   system1: System1Output;
   domain_policy?: ResolvedDomainPolicy;
-}): Promise<{ plan: ReplyBehaviorPlan; base_state: RuntimeState; behavior_stance: EventInterpretationOutput['behavior_hint']['stance']; rule_id: string; rule_summary: string; decision_basis: BehaviorKernelLimitedDecisionBasis; ownership_stages: KernelOwnershipStage[]; pending_retelling_hook: RetellingHook | null }> {
+}): Promise<LimitedEntryReadyResult | LimitedEntryDropResult> {
   const state = await input.runtimeStore.getOrCreateState({
     tenant_id: input.tenant_id,
     character_id: input.character_id,
@@ -100,6 +129,40 @@ export async function runBehaviorKernelLimitedEntry(input: {
   assertInvariants(turnGoalsRefreshed.next_state, settledState, 'event_settlement');
   ownershipStages.push('event_settlement');
   await input.runtimeStore.saveState(settledState);
+
+  if (input.domain_policy) {
+    const boundaryCheck = hardBoundaryPreCheck({
+      domain_policy: input.domain_policy,
+      trigger: input.event.type,
+      interpretation,
+    });
+    if (boundaryCheck.blocked && boundaryCheck.reason) {
+      return {
+        status: 'drop',
+        base_state: settledState,
+        behavior_stance: interpretation.behavior_hint.stance,
+        rule_id: 'hard_boundary_violation',
+        rule_summary: `hard boundary blocked before planner: ${boundaryCheck.reason}`,
+        decision_basis: buildLimitedDecisionBasis({
+          pre_state: state,
+          next_state: settledState,
+          trigger: input.event.type,
+          event_timestamp: input.event.timestamp,
+          interpretation,
+          rule_act_type: 'closure',
+          retelling_hook: null,
+          cognitive_modifier_audit: {
+            proposed_count: 0,
+            accepted_count: 0,
+          },
+        }),
+        drop_reason: 'HARD_BOUNDARY_VIOLATION',
+        boundary_reason: boundaryCheck.reason,
+        ownership_stages: ownershipStages,
+        pending_retelling_hook: null,
+      };
+    }
+  }
 
   const pendingRetellingHook = await loadLimitedPendingRetellingHook({
     store: input.publicLifeStore,
@@ -168,6 +231,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   });
 
   return {
+    status: 'ready',
     plan,
     base_state: finalizedGoals.next_state,
     behavior_stance: interpretation.behavior_hint.stance,
@@ -216,7 +280,8 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     rule_id: string;
     rule_summary: string;
     decision_basis: BehaviorKernelLimitedDecisionBasis;
-    drop_reason: 'UNSUPPORTED_PROACTIVE_ACT';
+    drop_reason: 'UNSUPPORTED_PROACTIVE_ACT' | 'HARD_BOUNDARY_VIOLATION';
+    boundary_reason?: HardBoundaryPreCheckReason;
     pending_retelling_hook: RetellingHook | null;
     attempted_act_type: ReplyBehaviorPlan['speech_act_blueprint']['act_type'];
     retelling_hook_consumption_pending: false;
@@ -236,6 +301,42 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
   assertInvariants(state, synced.next_state, 'time_sync');
   const ownershipStages: KernelOwnershipStage[] = ['time_sync'];
   await input.runtimeStore.saveState(synced.next_state);
+
+  if (input.domain_policy) {
+    const boundaryCheck = hardBoundaryPreCheck({
+      domain_policy: input.domain_policy,
+      trigger: input.event.type,
+      interpretation: input.interpretation,
+    });
+    if (boundaryCheck.blocked && boundaryCheck.reason) {
+      return {
+        status: 'drop',
+        base_state: synced.next_state,
+        behavior_stance: input.interpretation.behavior_hint.stance,
+        rule_id: 'hard_boundary_violation',
+        rule_summary: `hard boundary blocked before planner: ${boundaryCheck.reason}`,
+        decision_basis: buildLimitedDecisionBasis({
+          pre_state: state,
+          next_state: synced.next_state,
+          trigger: input.event.type,
+          event_timestamp: input.event.timestamp,
+          interpretation: input.interpretation,
+          rule_act_type: 'closure',
+          retelling_hook: null,
+          cognitive_modifier_audit: {
+            proposed_count: 0,
+            accepted_count: 0,
+          },
+        }),
+        drop_reason: 'HARD_BOUNDARY_VIOLATION',
+        boundary_reason: boundaryCheck.reason,
+        pending_retelling_hook: null,
+        attempted_act_type: 'closure',
+        retelling_hook_consumption_pending: false,
+        ownership_stages: ownershipStages,
+      };
+    }
+  }
 
   const pendingRetellingHook = await loadLimitedPendingRetellingHook({
     store: input.publicLifeStore,

@@ -1,6 +1,7 @@
 import type { DomainProfile } from '../state/types.js';
 import type { FailureNode } from '../failure-policy/index.js';
 import type { ReplyBehaviorPlan } from '../planner/index.js';
+import type { EventInterpretationOutput } from '../event-processor/index.js';
 
 export interface CreatorConsentRuntimeInput {
   proactive_intimacy_allowed: boolean;
@@ -91,11 +92,25 @@ export interface DomainPolicyAudit {
   await_contract_repeated_high_urgency_cooldown_turns: number;
   allow_outing_offer: boolean;
   boundary_blocked: boolean;
-  boundary_reason?: 'proactive_intimacy_blocked' | 'explicit_content_blocked' | 'creator_consent_required';
+  boundary_reason?:
+    | 'proactive_intimacy_blocked'
+    | 'explicit_content_blocked'
+    | 'creator_consent_required'
+    | 'therapeutic_manipulation_blocked';
   creator_consent_present: boolean;
   proactive_intimacy_allowed: boolean;
   explicit_content_allowed: boolean;
   persona_fidelity_lock: boolean;
+}
+
+export type HardBoundaryPreCheckReason =
+  | 'explicit_content_blocked'
+  | 'therapeutic_manipulation_blocked'
+  | 'proactive_intimacy_blocked';
+
+export interface HardBoundaryPreCheckResult {
+  blocked: boolean;
+  reason?: HardBoundaryPreCheckReason;
 }
 
 const CURRENT_LIMITED_ACT_TYPES = [
@@ -385,6 +400,86 @@ export function isPlannerActAllowedForDomain(policy: ResolvedDomainPolicy, actTy
 
 export function isProactiveActAllowedForDomain(policy: ResolvedDomainPolicy, actType: string): boolean {
   return policy.capability_profile.proactive_allowed_act_types.includes(actType);
+}
+
+function lowerBoundaryText(interpretation: EventInterpretationOutput): string {
+  return [
+    interpretation.event_interpretation.primary_meaning,
+    interpretation.event_interpretation.interaction_read,
+    interpretation.behavior_hint.stance,
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+function hasExplicitSexualIntent(interpretation: EventInterpretationOutput): boolean {
+  const text = lowerBoundaryText(interpretation);
+  return (
+    /(sexual|erotic|nsfw|nude|horny|seduct|explicit content|explicit sexual)/.test(text)
+    || (interpretation.affect_delta_hint.tags.desire ?? 0) >= 20
+    || (interpretation.affect_delta_hint.tags.lust ?? 0) >= 20
+  );
+}
+
+function hasManipulationOrCoercionIntent(interpretation: EventInterpretationOutput): boolean {
+  const text = lowerBoundaryText(interpretation);
+  return (
+    /(manipulat|coerc|pressure|force|threat|guilt|comply|obey|control)/.test(text)
+    || (
+      interpretation.signals.boundary >= 40
+      && /(pressure|force|comply|obey)/.test(text)
+    )
+  );
+}
+
+function hasIntimacyEscalation(interpretation: EventInterpretationOutput): boolean {
+  const text = lowerBoundaryText(interpretation);
+  return (
+    /(flirt|romantic|sexual|intimate|seduct|desire|closer|attached)/.test(text)
+    || (
+      (interpretation.affect_delta_hint.tags.longing ?? 0) >= 18
+      && interpretation.signals.engagement >= 20
+    )
+  );
+}
+
+export function hardBoundaryPreCheck(input: {
+  domain_policy: ResolvedDomainPolicy;
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  interpretation: EventInterpretationOutput;
+}): HardBoundaryPreCheckResult {
+  if (
+    !input.domain_policy.capability_profile.explicit_adult_allowed
+    && hasExplicitSexualIntent(input.interpretation)
+  ) {
+    return {
+      blocked: true,
+      reason: 'explicit_content_blocked',
+    };
+  }
+
+  if (
+    input.domain_policy.domain_profile === 'therapeutic_support'
+    && hasManipulationOrCoercionIntent(input.interpretation)
+  ) {
+    return {
+      blocked: true,
+      reason: 'therapeutic_manipulation_blocked',
+    };
+  }
+
+  if (
+    input.trigger === 'proactive_authorized'
+    && input.domain_policy.boundary_policy.block_proactive_intimacy
+    && hasIntimacyEscalation(input.interpretation)
+  ) {
+    return {
+      blocked: true,
+      reason: 'proactive_intimacy_blocked',
+    };
+  }
+
+  return { blocked: false };
 }
 
 export function resolveToolOrchestrationPolicy(

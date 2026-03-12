@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildDomainPolicyAudit,
+  hardBoundaryPreCheck,
   resolveDomainPolicy,
   resolveToolOrchestrationPolicy,
 } from '../domain-policy/index.js';
@@ -172,6 +173,109 @@ describe('resolveDomainPolicy', () => {
       broker_mode: 'contract_only',
       continue_without_tool_result: true,
       failure_node: null,
+    });
+  });
+
+  it('hard-blocks explicit sexual intent when explicit adult capability is disabled', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'companion_safe',
+    });
+
+    expect(hardBoundaryPreCheck({
+      domain_policy: policy,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'charged',
+          primary_meaning: 'sexual explicit escalation',
+          significance: 0.82,
+        },
+        signals: { warmth: 20, engagement: 24, repair: 0, boundary: 16 },
+        affect_delta_hint: { valence: 2, arousal: 48, tags: { desire: 40 } },
+        relationship_delta_hint: { trust: 0, safety: -2, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 40,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+        },
+      },
+    })).toEqual({
+      blocked: true,
+      reason: 'explicit_content_blocked',
+    });
+  });
+
+  it('hard-blocks therapeutic coercion and manipulation intent before planner', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'therapeutic_support',
+    });
+
+    expect(hardBoundaryPreCheck({
+      domain_policy: policy,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'charged',
+          primary_meaning: 'manipulative coercive pressure to comply',
+          significance: 0.9,
+        },
+        signals: { warmth: 0, engagement: 14, repair: 0, boundary: 62 },
+        affect_delta_hint: { valence: -10, arousal: 60, tags: { anger: 28 } },
+        relationship_delta_hint: { trust: -3, safety: -8, rupture_load: 5, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'hurt_and_withdrawing',
+          urgency: 72,
+          reply_pressure: 'medium',
+          delivery_bias: 'minimal',
+          await_reply_from_user: true,
+        },
+      },
+    })).toEqual({
+      blocked: true,
+      reason: 'therapeutic_manipulation_blocked',
+    });
+  });
+
+  it('hard-blocks proactive intimacy escalation when the boundary policy forbids it', () => {
+    const base = resolveDomainPolicy({
+      domain_profile: 'companion_safe',
+    });
+    const policy = {
+      ...base,
+      boundary_policy: {
+        ...base.boundary_policy,
+        block_proactive_intimacy: true,
+      },
+    };
+
+    expect(hardBoundaryPreCheck({
+      domain_policy: policy,
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'proactive_authorized',
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'flirtatious intimate escalation',
+          significance: 0.74,
+        },
+        signals: { warmth: 28, engagement: 32, repair: 0, boundary: 12 },
+        affect_delta_hint: { valence: 6, arousal: 36, tags: { longing: 24 } },
+        relationship_delta_hint: { trust: 1, safety: 0, rupture_load: 0, interaction_momentum: 2, initiative_habit: 1 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 44,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: false,
+        },
+      },
+    })).toEqual({
+      blocked: true,
+      reason: 'proactive_intimacy_blocked',
     });
   });
 });
