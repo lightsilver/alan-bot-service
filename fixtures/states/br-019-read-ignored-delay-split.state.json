@@ -1,0 +1,15 @@
+{
+  "case_id": "BR-019",
+  "description": "Read-but-ignored delay should hold a stronger withdrawal shape than a soft unread delay",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "relationship_profile": {
+      "trust_score": 48,
+      "safety_score": 42,
+      "rupture_load": 34,
+      "attachment_score": 76
+    }
+  }
+}

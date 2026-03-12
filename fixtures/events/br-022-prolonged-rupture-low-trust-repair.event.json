@@ -1,0 +1,41 @@
+{
+  "case_id": "BR-022",
+  "trigger": "user_message",
+  "now": "2026-03-12T13:25:00.000Z",
+  "fragments": [
+    {
+      "type": "user_message",
+      "content": "I know it has been bad, but I want to try again if you can bear it.",
+      "timestamp": "2026-03-12T13:25:00.000Z"
+    }
+  ],
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "hard_breach",
+      "interaction_read": "delayed_repair",
+      "primary_meaning": "late repair attempt inside a damaged low-trust relationship",
+      "significance": 0.78
+    },
+    "signals": { "warmth": 0, "engagement": 1, "repair": 2, "boundary": 1 },
+    "affect_delta_hint": {
+      "valence": 4,
+      "arousal": -6,
+      "tags": { "hurt": -2, "relief": 8 }
+    },
+    "relationship_delta_hint": {
+      "trust": 2,
+      "safety": 6,
+      "rupture_load": -8,
+      "interaction_momentum": 2,
+      "initiative_habit": 0
+    },
+    "behavior_hint": {
+      "stance": "accept_repair_but_mark_hurt",
+      "urgency": 34,
+      "reply_pressure": "medium",
+      "delivery_bias": "short_split",
+      "await_reply_from_user": false
+    }
+  },
+  "candidate_output": "…I hear that.[SPLIT]I can take this in, but I cannot pretend the damage is gone."
+}

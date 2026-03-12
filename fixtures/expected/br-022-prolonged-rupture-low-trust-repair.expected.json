@@ -1,0 +1,19 @@
+{
+  "case_id": "BR-022",
+  "expected_directions": {
+    "relationship_profile.trust_score": "stable_or_increase",
+    "relationship_profile.safety_score": "stable_or_increase",
+    "relationship_profile.rupture_load": "stable_or_decrease"
+  },
+  "structural_output": {
+    "must_not_have_question": true,
+    "reply_length": ["short"],
+    "allowed_act_types": ["repair_acknowledgement"]
+  },
+  "expected_rule_id": "repair_signal_or_marked_hurt",
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "companion_safe",
+    "boundary_blocked": false
+  }
+}

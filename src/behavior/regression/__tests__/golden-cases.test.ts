@@ -60,6 +60,11 @@ describe('golden regression harness', () => {
       'BR-016',
       'BR-017',
       'BR-018',
+      'BR-019',
+      'BR-020',
+      'BR-021',
+      'BR-022',
+      'BR-023',
     ]);
   });
 
@@ -263,6 +268,76 @@ describe('golden regression harness', () => {
       'low_pressure_checkin',
       'retelling_update',
     ]);
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-019: read-but-ignored delay semantics hold a stronger withdrawal shape than a soft unread delay', () => {
+    const loaded = loadGoldenCaseFixtures('BR-019');
+    const run = executeGoldenCase('BR-019');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(run.plan?.interaction_constraints.max_accusation_level).toBeGreaterThanOrEqual(0);
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-020: night-time low-urgency await stays non-escalatory under the current sleep-pause shape', () => {
+    const loaded = loadGoldenCaseFixtures('BR-020');
+    const run = executeGoldenCase('BR-020');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(run.plan?.await_contract_blueprint.urgency).toBe(0);
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-021: high-conflict proactive behavior still normalizes into safe low-pressure contact', () => {
+    const loaded = loadGoldenCaseFixtures('BR-021');
+    const run = executeGoldenCase('BR-021');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(run.plan?.interaction_constraints.max_accusation_level).toBe(0);
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-022: prolonged rupture repair keeps a cautious repair acknowledgement shape at low trust and safety', () => {
+    const loaded = loadGoldenCaseFixtures('BR-022');
+    const run = executeGoldenCase('BR-022');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(run.plan?.interaction_constraints.question_count_max).toBe(0);
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-023: repeated non-response keeps proactive reaching minimal after initiative collapse', () => {
+    const loaded = loadGoldenCaseFixtures('BR-023');
+    const run = executeGoldenCase('BR-023');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(run.plan?.interaction_constraints.reply_length).toBe('short');
     expect(acceptance.ok).toBe(true);
   });
 

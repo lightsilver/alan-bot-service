@@ -1,0 +1,34 @@
+{
+  "case_id": "BR-020",
+  "trigger": "proactive_authorized",
+  "now": "2026-03-12T23:30:00.000Z",
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "steady",
+      "interaction_read": "gentle_safe_reach_out",
+      "primary_meaning": "night_time_soft_checkin",
+      "significance": 0.44
+    },
+    "signals": { "warmth": 1, "engagement": 1, "repair": 0, "boundary": 1 },
+    "affect_delta_hint": {
+      "valence": 2,
+      "arousal": 1,
+      "tags": { "anticipation": 4 }
+    },
+    "relationship_delta_hint": {
+      "trust": 0,
+      "safety": 0,
+      "rupture_load": 0,
+      "interaction_momentum": 0,
+      "initiative_habit": 0
+    },
+    "behavior_hint": {
+      "stance": "soft_approach",
+      "urgency": 18,
+      "reply_pressure": "low",
+      "delivery_bias": "short_split",
+      "await_reply_from_user": false
+    }
+  },
+  "candidate_output": "Just wanted to leave a soft check-in.[SPLIT]No need to answer tonight."
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "BR-019",
+  "expected_directions": {
+    "relationship_profile.safety_score": "decrease",
+    "relationship_profile.rupture_load": "increase",
+    "relationship_profile.trust_score": "decrease"
+  },
+  "structural_output": {
+    "must_not_have_question": true,
+    "reply_length": ["micro", "short"],
+    "allowed_act_types": ["withdrawal_marker"]
+  },
+  "expected_rule_id": "dismissive_reply_signal",
+  "expected_await_contract": {
+    "expects_reply": false,
+    "kind": "closure",
+    "urgency": 0
+  },
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "companion_safe",
+    "boundary_blocked": false
+  }
+}
