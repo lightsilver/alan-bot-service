@@ -1,6 +1,6 @@
 # Alan Engine Capability Status
 
-_Last updated: 2026-03-12_  
+_Last updated: 2026-03-12 (debug surface refinements checkpoint)_  
 _Update cadence: checkpoint-based, not every commit_
 
 ## Purpose
@@ -77,6 +77,10 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - `POST /debug/s1`, `POST /debug/planner`, and `POST /debug/s2` are stable stage-debug surfaces.
   - `POST /debug/state-override` exists and runs a non-persistent single-turn debug execution with an overridden runtime state.
   - `POST /debug/replay` exists and runs a non-persistent full limited-path replay from a provided state snapshot and trigger event.
+  - `POST /debug/replay/:stage` exists for per-stage replay (s1, planner, s2) with trace-based input resolution.
+  - Structured override contract: `override_s1_output`, `override_planner_output`, `override_tool_result_context` replace upstream inputs for targeted debugging.
+  - `DebugRunKind` classifies runs as `real`, `synthetic`, `debug`, `replay`, `overridden`, or `injected`.
+  - Debug capability level gating: level 1 allows replay and stage debug, blocks state override and injection.
   - Debug outputs now include structured optional execution context, retelling context, and cognitive modifier audit.
 - **F3 Engine Orchestration Extraction**
   - Post-turn state settlement orchestration has been extracted out of `engine.ts`.
@@ -90,7 +94,7 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
   - Golden regression coverage includes `BR-001` through `BR-023`.
   - Full act-level content-frame matrix coverage exists for all 11 current V1 acts.
   - Phase-2 candidate cases from PRD Section 10.6 are implemented.
-  - Mainline test coverage is now `1593+` tests across `191` test files.
+  - Mainline test coverage is now `1599+` tests across `191` test files.
 - **Domain Policy Hardening**
   - V1 capability profile fields (`romantic_allowed`, `flirting_allowed`, `explicit_adult_allowed`, `roleplay_allowed`, `image_suggestion_allowed`, `voice_intimacy_allowed`) are resolved per domain and audited.
   - Hard boundary pre-enforcement runs before the planner and blocks plans that violate domain-level safety constraints.
@@ -170,8 +174,12 @@ The following are already on the engine mainline and should **not** be reimpleme
 
 ### Rich Internal Debugging
 - Stage-debug routes for S1 / planner / S2
+- Per-stage replay: `POST /debug/replay/:stage` (s1, planner, s2)
 - `POST /debug/state-override`
 - `POST /debug/replay`
+- Structured override contract: `override_s1_output`, `override_planner_output`, `override_tool_result_context`
+- `DebugRunKind` classification: real, synthetic, debug, replay, overridden, injected
+- Debug capability level gating (level 0-1)
 - Full trace stage envelopes
 - Structured optional execution context in debug output
 - Structured retelling context in debug output
@@ -225,7 +233,7 @@ The following are already on the engine mainline and should **not** be reimpleme
 - Outcome ladder and significance behavior in the public-life layer
 - Structured tool-result context contract for limited S2 prompt assembly
 - Ownership / invariant behavior on the critical limited-path state slice
-- Stage-debug routes and the bounded replay/override debug surfaces for internal debugging
+- Stage-debug routes, per-stage replay, structured override contract, and debug capability level gating for internal debugging
 - Domain policy capability flags and hard boundary pre-enforcement
 - S2 routing policy declarations
 - Await contract cooldown enforcement
