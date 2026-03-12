@@ -244,6 +244,11 @@ describe('runBehaviorKernelLimitedEntry', () => {
 
     expect(result.plan.outing_offer_blueprint.enabled).toBe(true);
     expect(loaded?.goal_stack.turn_goals).toEqual([]);
+    expect(result.decision_basis.turn_goal_lifecycle_stage).toBe('consumed');
+    expect(result.decision_basis.threshold_override_active).toBe(false);
+    expect(result.decision_basis.threshold_override_keys).toEqual([]);
+    expect(result.decision_basis.cognitive_modifier_proposed_count).toBe(0);
+    expect(result.decision_basis.cognitive_modifier_accepted_count).toBe(0);
   });
 
   it('refreshes sparse threshold overrides into the saved limited-path state', async () => {
@@ -259,6 +264,9 @@ describe('runBehaviorKernelLimitedEntry', () => {
     state.relationship_profile.safety_score = 34;
     state.relationship_profile.rupture_load = 48;
     state.temporal_context.interaction_momentum = 12;
+    state.temporal_context.last_character_message_at = '2026-03-09T10:00:00.000Z';
+    state.temporal_context.last_user_message_at = '2026-03-09T08:00:00.000Z';
+    state.temporal_context.cadence_baseline_hours = 4;
     state.current_emotion_state.sparse_tags.anxiety = 42;
     await store.saveState(state);
 
@@ -296,6 +304,11 @@ describe('runBehaviorKernelLimitedEntry', () => {
 
     expect(result.base_state.threshold_overrides.trigger_initiative).toBeGreaterThan(0);
     expect(loaded?.threshold_overrides.trigger_initiative).toBeGreaterThan(0);
+    expect(result.decision_basis.threshold_override_active).toBe(true);
+    expect(result.decision_basis.threshold_override_keys).toContain('trigger_initiative');
+    expect(result.decision_basis.cadence_gap_hours).toBe(6);
+    expect(result.decision_basis.cadence_deviation_hours).toBe(1.4);
+    expect(typeof result.decision_basis.cadence_rhythm_state).toBe('string');
   });
 
   it('routes a reassurance-seeking soft approach into reassurance_request', async () => {

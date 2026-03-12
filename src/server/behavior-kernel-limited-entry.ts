@@ -26,6 +26,7 @@ import type { KernelOwnershipStage } from './behavior-kernel-audit-helpers.js';
 import { learnCadenceBaseline } from '../behavior/state/cadence-learner.js';
 import { finalizeTurnGoals, refreshTurnGoals } from '../behavior/state/turn-goals.js';
 import { refreshThresholdOverrides } from '../behavior/state/threshold-overrides.js';
+import { materializeCognitiveModifierProposals } from '../behavior/state/cognitive-modifier-proposals.js';
 
 export async function runBehaviorKernelLimitedEntry(input: {
   runtimeStore: RuntimeStateStore;
@@ -120,13 +121,21 @@ export async function runBehaviorKernelLimitedEntry(input: {
     preResolvedActType: rule.act_type,
     domain_policy: input.domain_policy,
   });
+  const cognitiveModifierAudit = materializeCognitiveModifierProposals(
+    basePlan.cognitive_modifier_proposals,
+  );
   const decisionBasis = buildLimitedDecisionBasis({
     pre_state: state,
     next_state: settledState,
     trigger: input.event.type,
+    event_timestamp: input.event.timestamp,
     interpretation,
     rule_act_type: rule.act_type,
     retelling_hook: pendingRetellingHook,
+    cognitive_modifier_audit: {
+      proposed_count: cognitiveModifierAudit.accepted.length + cognitiveModifierAudit.rejected.length,
+      accepted_count: cognitiveModifierAudit.accepted.length,
+    },
   });
   const plan = applyReciprocityGuardToLowPressureWarmth({
     plan: applyRetellingUserReturnAdjustments({
@@ -143,6 +152,14 @@ export async function runBehaviorKernelLimitedEntry(input: {
   assertOwnership(settledState, finalizedGoals.next_state, 'goal_manager');
   assertInvariants(settledState, finalizedGoals.next_state, 'goal_manager');
   await input.runtimeStore.saveState(finalizedGoals.next_state);
+
+  decisionBasis.turn_goal_lifecycle_stage = finalizedGoals.debug.consumed.length > 0
+    ? 'consumed'
+    : turnGoalsRefreshed.debug.created.length > 0
+      ? 'created'
+      : (turnGoalsRefreshed.debug.expired.length > 0 || finalizedGoals.debug.expired.length > 0)
+        ? 'expired'
+        : 'none';
 
   await recordLimitedRetellingHookConsumption({
     store: input.publicLifeStore,
@@ -250,9 +267,14 @@ export async function runBehaviorKernelLimitedProactiveEntry(input: {
     pre_state: state,
     next_state: synced.next_state,
     trigger: input.event.type,
+    event_timestamp: input.event.timestamp,
     interpretation: input.interpretation,
     rule_act_type: rule.act_type,
     retelling_hook: pendingRetellingHook,
+    cognitive_modifier_audit: {
+      proposed_count: plan.cognitive_modifier_proposals.length,
+      accepted_count: materializeCognitiveModifierProposals(plan.cognitive_modifier_proposals).accepted.length,
+    },
   });
   if (!isProactiveActTypeAllowed(rule.act_type) || (input.domain_policy && !input.domain_policy.capability_profile.proactive_allowed_act_types.includes(rule.act_type))) {
     return {

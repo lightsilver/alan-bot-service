@@ -57,6 +57,14 @@ export interface BehaviorKernelLimitedDecisionBasis {
   signal_engagement: number;
   signal_repair: number;
   signal_boundary: number;
+  cadence_gap_hours: number | null;
+  cadence_deviation_hours: number | null;
+  cadence_rhythm_state: 'compressed' | 'aligned' | 'stretched' | 'unknown';
+  threshold_override_active: boolean;
+  threshold_override_keys: string[];
+  turn_goal_lifecycle_stage: 'none' | 'created' | 'consumed' | 'expired';
+  cognitive_modifier_proposed_count: number;
+  cognitive_modifier_accepted_count: number;
   delta_safety: number;
   delta_rupture_load: number;
   state_rupture_load: number;

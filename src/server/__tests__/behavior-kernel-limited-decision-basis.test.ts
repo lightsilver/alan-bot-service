@@ -109,6 +109,7 @@ describe('buildLimitedDecisionBasis', () => {
       pre_state: pre,
       next_state: post,
       trigger: 'user_message',
+      event_timestamp: '2026-03-09T10:40:00.000Z',
       interpretation: makeInterpretation(),
       rule_act_type: 'repair_acknowledgement',
       retelling_hook: null,
@@ -152,6 +153,7 @@ describe('buildLimitedDecisionBasis', () => {
       pre_state: pre,
       next_state: post,
       trigger: 'user_message',
+      event_timestamp: '2026-03-09T10:40:00.000Z',
       interpretation: makeInterpretation({
         behavior_hint: {
           stance: 'soft_approach',
@@ -207,6 +209,7 @@ describe('buildLimitedDecisionBasis', () => {
       pre_state: pre,
       next_state: post,
       trigger: 'user_message',
+      event_timestamp: '2026-03-09T10:40:00.000Z',
       interpretation: makeInterpretation({
         event_interpretation: {
           timing_read: 'steady',
@@ -242,5 +245,48 @@ describe('buildLimitedDecisionBasis', () => {
     expect(basis.high_rupture_state).toBe(true);
     expect(basis.high_boundary_pressure).toBe(false);
     expect(basis.relationship_fatigue_withdrawal).toBe(true);
+  });
+
+  it('projects cadence deviation, threshold override summary, turn-goal lifecycle, and cognitive modifier audit metadata', () => {
+    const pre = makeBaseState();
+    const post = {
+      ...makeBaseState(),
+      threshold_overrides: {
+        trigger_initiative: 10,
+        trigger_protest: -4,
+      },
+    };
+
+    const basis = buildLimitedDecisionBasis({
+      pre_state: pre,
+      next_state: post,
+      trigger: 'user_message',
+      event_timestamp: '2026-03-09T12:20:00.000Z',
+      interpretation: makeInterpretation({
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 18,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+        },
+      }),
+      rule_act_type: 'low_pressure_checkin',
+      retelling_hook: null,
+      turn_goal_lifecycle_stage: 'consumed',
+      cognitive_modifier_audit: {
+        proposed_count: 2,
+        accepted_count: 1,
+      },
+    });
+
+    expect(basis.cadence_gap_hours).toBe(2);
+    expect(basis.cadence_deviation_hours).toBe(-2);
+    expect(basis.cadence_rhythm_state).toBe('compressed');
+    expect(basis.threshold_override_active).toBe(true);
+    expect(basis.threshold_override_keys).toEqual(['trigger_initiative', 'trigger_protest']);
+    expect(basis.turn_goal_lifecycle_stage).toBe('consumed');
+    expect(basis.cognitive_modifier_proposed_count).toBe(2);
+    expect(basis.cognitive_modifier_accepted_count).toBe(1);
   });
 });
