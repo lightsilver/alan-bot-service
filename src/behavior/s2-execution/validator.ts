@@ -43,7 +43,7 @@ function matchesAny(text: string, patterns: RegExp[]): boolean {
 }
 
 function warmReachPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/想起你/u, /小小的念头/u, /留给你/u];
+  if (language === 'zh') return [/想起你/u, /想你/u, /念着你/u, /小小的念头/u, /留给你/u];
   if (language === 'ja') return [/思い出してた/u, /小さな気持ち/u];
   return [/crossed my mind/u, /leave you a small thought/u, /thinking of you/u];
 }
@@ -55,7 +55,7 @@ function withdrawalPatterns(language: S2ValidationLanguage): RegExp[] {
 }
 
 function repairPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/还是会有点难受/u, /慢慢缓下来/u];
+  if (language === 'zh') return [/还是会有点难受/u, /有点难受/u, /慢慢缓下来/u];
   if (language === 'ja') return [/しんどかった/u, /落ち着いてる/u];
   return [/still hurt a little/u, /i hear you/u];
 }
@@ -67,43 +67,43 @@ function openQuestionPatterns(language: S2ValidationLanguage): RegExp[] {
 }
 
 function reassurancePatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/安稳感/u, /安心一点/u, /一点点安心/u];
+  if (language === 'zh') return [/安稳感/u, /安心一点/u, /一点点安心/u, /安心些/u];
   if (language === 'ja') return [/安心したかった/u, /少しだけ.*安心/u];
   return [/little steadiness/u, /needed a little steadiness/u, /needed a little reassurance/u];
 }
 
 function closurePatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/这样就可以了/u, /先这样吧/u, /现在这样就好/u];
+  if (language === 'zh') return [/这样就可以了/u, /先这样吧/u, /先到这里吧/u, /现在这样就好/u];
   if (language === 'ja') return [/今はこれでいい/u, /ここでいい/u];
   return [/that is enough for now/u, /enough for now/u, /that is enough/u];
 }
 
 function emotionalBidPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/有点在意/u, /落到了心里/u, /让我有点在意/u];
+  if (language === 'zh') return [/有点在意/u, /落到了心里/u, /让我有点在意/u, /触到我了/u];
   if (language === 'ja') return [/心に触れた/u, /伝えたかった/u];
   return [/reached me/u, /landed with me/u, /wanted you to know that reached me/u];
 }
 
 function repairBidPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/重新放软/u, /慢一点/u, /修好/u];
+  if (language === 'zh') return [/重新放软/u, /慢一点/u, /慢慢来/u, /修好/u];
   if (language === 'ja') return [/やわらかくしていこう/u, /少しずつ/u];
   return [/ease back into this/u, /make this gentler/u, /soften this together/u];
 }
 
 function protestBidPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/不舒服/u, /不太对劲/u, /不太好受/u];
+  if (language === 'zh') return [/不舒服/u, /不太对劲/u, /不太好受/u, /不太对/u];
   if (language === 'ja') return [/引っかかった/u, /少し/u];
   return [/did not sit right/u, /didn't sit right/u, /did not feel good/u];
 }
 
 function retellingPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/小见闻/u, /带回来/u, /小事/u];
+  if (language === 'zh') return [/小见闻/u, /带回来/u, /小事/u, /说给你听/u];
   if (language === 'ja') return [/持ち帰って/u, /小さなこと/u];
   return [/bring back/u, /small thing/i, /noticed/u];
 }
 
 function taskConfirmationPatterns(language: S2ValidationLanguage): RegExp[] {
-  if (language === 'zh') return [/就这样做/u, /可以这样/u, /那就这样/u];
+  if (language === 'zh') return [/就这样做/u, /可以这样/u, /那就这样/u, /就按这个来/u, /^好[，,。]?/u, /^嗯[，,。]?/u];
   if (language === 'ja') return [/それで進めよう/u, /それでいい/u];
   return [/we can do that/u, /let'?s do that/u, /that works/u, /sounds good/u];
 }
@@ -125,6 +125,38 @@ function extractTaskReferenceTokens(plan: ReplyBehaviorPlan): string[] {
     .filter((token, index, values) => values.indexOf(token) === index);
 
   return tokens;
+}
+
+function cjkReferenceSubtokens(token: string): string[] {
+  const cjkToken = token.replace(/[^\u4e00-\u9fff\u3040-\u30ff]/gu, '');
+  if (cjkToken.length < 2) return [];
+  const subtokens = new Set<string>();
+  for (let size = 2; size <= Math.min(4, cjkToken.length); size++) {
+    for (let i = 0; i <= cjkToken.length - size; i++) {
+      subtokens.add(cjkToken.slice(i, i + size));
+    }
+  }
+  return [...subtokens];
+}
+
+function hasTaskReferenceMatch(plan: ReplyBehaviorPlan, reply: string): boolean {
+  const normalized = normalizeText(reply);
+  const tokens = extractTaskReferenceTokens(plan);
+  if (tokens.length === 0) return true;
+
+  for (const token of tokens) {
+    if (normalized.includes(token)) {
+      return true;
+    }
+  }
+
+  const cjkTokens = tokens.filter((token) => /[\u4e00-\u9fff\u3040-\u30ff]/u.test(token));
+  return cjkTokens.some((token) => {
+    const subtokens = cjkReferenceSubtokens(token);
+    if (subtokens.length === 0) return false;
+    const matchedCount = subtokens.filter((subtoken) => normalized.includes(subtoken)).length;
+    return matchedCount >= Math.min(2, subtokens.length);
+  });
 }
 
 function validateContentFrame(plan: ReplyBehaviorPlan, output: string, language: S2ValidationLanguage, errors: string[]): void {
@@ -182,7 +214,7 @@ function validateContentFrame(plan: ReplyBehaviorPlan, output: string, language:
   } else if (plan.content_strategy.core_message === 'briefly_confirm_the_concrete_next_step') {
     const taskReferenceTokens = extractTaskReferenceTokens(plan);
     const missingTaskReference = taskReferenceTokens.length > 0
-      && !taskReferenceTokens.some((token) => normalized.includes(token));
+      && !hasTaskReferenceMatch(plan, normalized);
     mismatch = hasQuestion || !hasTaskConfirmation || missingTaskReference;
     if (missingTaskReference) {
       errors.push('TASK_CONFIRMATION_REFERENCE_MISSING');
@@ -226,9 +258,13 @@ function validateBudget(plan: ReplyBehaviorPlan, output: string, errors: string[
   const sentences = sentenceCount(output);
   const clauses = clauseCount(output);
   const replyLength = plan.interaction_constraints.reply_length;
+  const compactCjkMicro = /[\u4e00-\u9fff\u3040-\u30ff]/u.test(output)
+    && sentences === 1
+    && clauses <= 2
+    && output.length <= 16;
 
   if (replyLength === 'micro') {
-    if (sentences > 1 || clauses > 1) {
+    if ((sentences > 1 || clauses > 1) && !compactCjkMicro) {
       errors.push('INFORMATION_BUDGET_EXCEEDED');
     }
     return;

@@ -654,4 +654,17 @@ describe('buildS2SystemPrompt', () => {
       expect(prompt).toContain('You MUST NOT drift into a different act frame than the target content frame.');
     }
   });
+
+  it('adds explicit Chinese reply guidance when the latest user message is Chinese', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan(),
+      situation_summary: 'Latest user message: 你今天在忙什么？',
+    });
+
+    expect(prompt).toContain('Output Language Guidance:');
+    expect(prompt).toContain('"preferred_reply_language":"zh"');
+    expect(prompt).toContain('If the latest user message is in Chinese, you MUST reply in Chinese.');
+    expect(prompt).toContain('Do NOT switch to English unless the user explicitly switches language.');
+  });
 });

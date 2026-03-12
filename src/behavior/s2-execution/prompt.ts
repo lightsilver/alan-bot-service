@@ -190,6 +190,68 @@ function alternativeContentFrames(actType: ReplyBehaviorPlan['speech_act_bluepri
   return allFrames.filter((frame) => frame !== targetFrame);
 }
 
+function inferPreferredReplyLanguage(text: string): 'zh' | 'ja' | 'en' | 'follow_user' {
+  if (/[\u3040-\u30ff]/u.test(text)) return 'ja';
+  if (/[\u4e00-\u9fff]/u.test(text)) return 'zh';
+  if (/[a-z]/iu.test(text)) return 'en';
+  return 'follow_user';
+}
+
+function languageGuidanceBlock(situationSummary: string): string[] {
+  const preferredReplyLanguage = inferPreferredReplyLanguage(situationSummary);
+  const commonRules = [
+    'You MUST match the user\'s latest message language when it is clear from context.',
+    'You MUST NOT translate the reply into a different language unless the user explicitly switches or asks for translation.',
+  ];
+
+  if (preferredReplyLanguage === 'zh') {
+    return [
+      'Output Language Guidance:',
+      compactJson({
+        preferred_reply_language: 'zh',
+        mirror_latest_user_language: true,
+      }),
+      'If the latest user message is in Chinese, you MUST reply in Chinese.',
+      'Do NOT switch to English unless the user explicitly switches language.',
+      ...commonRules,
+    ];
+  }
+
+  if (preferredReplyLanguage === 'ja') {
+    return [
+      'Output Language Guidance:',
+      compactJson({
+        preferred_reply_language: 'ja',
+        mirror_latest_user_language: true,
+      }),
+      'If the latest user message is in Japanese, you MUST reply in Japanese.',
+      'Do NOT switch to another language unless the user explicitly switches language.',
+      ...commonRules,
+    ];
+  }
+
+  if (preferredReplyLanguage === 'en') {
+    return [
+      'Output Language Guidance:',
+      compactJson({
+        preferred_reply_language: 'en',
+        mirror_latest_user_language: true,
+      }),
+      'If the latest user message is in English, you MUST reply in English.',
+      ...commonRules,
+    ];
+  }
+
+  return [
+    'Output Language Guidance:',
+    compactJson({
+      preferred_reply_language: 'follow_user',
+      mirror_latest_user_language: true,
+    }),
+    ...commonRules,
+  ];
+}
+
 export function buildS2SystemPrompt(input: {
   state: RuntimeState;
   plan: ReplyBehaviorPlan;
@@ -268,6 +330,8 @@ export function buildS2SystemPrompt(input: {
     '',
     'Situation:',
     input.situation_summary,
+    '',
+    ...languageGuidanceBlock(input.situation_summary),
     '',
     domainConstraintSummary ? 'Domain Constraint Summary:' : '',
     domainConstraintSummary ?? '',
