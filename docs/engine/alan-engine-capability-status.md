@@ -1,6 +1,6 @@
 # Alan Engine Capability Status
 
-_Last updated: 2026-03-10_  
+_Last updated: 2026-03-11_  
 _Update cadence: checkpoint-based, not every commit_
 
 ## Purpose
@@ -23,6 +23,9 @@ This document exists to help other Alan-based implementation partners answer fou
 - `docs/plans/2026-03-09-behavior-kernel-limited-entry-design.md`
 - `docs/plans/2026-03-09-behavior-kernel-limited-validator-design.md`
 - `docs/plans/2026-03-10-alan-engine-capability-status-design.md`
+- `docs/plans/2026-03-11-retelling-user-return-design.md`
+- `docs/plans/2026-03-11-retelling-social-return-design.md`
+- `docs/plans/2026-03-11-repair-user-return-design.md`
 
 ### Conflict rule
 If old product code, older frontend assumptions, or legacy Alan behavior conflicts with the new engine spec, the **new engine spec wins**.
@@ -62,6 +65,9 @@ If old product code, older frontend assumptions, or legacy Alan behavior conflic
     - strong boundary + low safety withdrawal cues
     - high accumulated rupture (`relationship_profile.rupture_load`)
     - recovery deltas (`rupture_load` decreasing while safety rises)
+    - user-return windows that distinguish:
+      - returned reply into an explicitly open rhythm
+      - user-initiated return after the character last spoke
 
 ### Planned
 - **Full Private-Chat Kernel Takeover**
@@ -103,6 +109,34 @@ Current limited path can already distinguish and audit:
 - `withdrawal_marker`
 - `retelling_update` routing on the planner side
 - relationship-driven withdrawal and recovery transitions based on accumulated rupture
+- low-pressure contact that distinguishes:
+  - reciprocal reply windows
+  - user-initiated return after the character last spoke
+  - reciprocity-wait and cooling cases
+- retelling that distinguishes:
+  - default retelling
+  - ambient return
+  - user-return ambient retelling
+  - social-echo user-return retelling
+  - brighter primary/high-pressure retelling
+  - cooled retelling guards
+- repair that distinguishes:
+  - fragile recovery
+  - settled recovery
+  - ordinary warm repair
+  - user-return warm repair
+  - residual-hurt / cooldown / cooling guards
+
+### Implemented Explainability / Audit Enrichment
+Current limited audit surface now includes:
+- richer `limited_decision_basis` state/relationship windows
+- `limited_decision_summary`
+- `limited_reason_family`
+- `limited_stability_band`
+- warmth / cooling provenance fields such as:
+  - `warmth_buffer_kind`
+  - `buffer_origin`
+  - `cooling_guard_kind`
 
 ### Public Life / Public Profile / Control Plane
 - Public-life bridge and SQLite persistence
@@ -125,6 +159,15 @@ These items are actively being developed on the mainline. Other branches should 
 - stance / act / rule audit fields
 - limited content-frame audit
 - limited decision-basis audit
+- relationship-return aware explainability for:
+  - low-pressure contact
+  - retelling
+  - repair
+- retelling fallback variants that now distinguish:
+  - understated observational return
+  - warmer user-return retelling
+  - social-echo middle-layer return
+  - brighter primary/high return
 
 **Next expected direction:**
 - gradually let more real decision and recovery signals shape planner act selection
@@ -159,6 +202,7 @@ These items are actively being developed on the mainline. Other branches should 
 - proactive-authorized path on the new kernel after private-chat path stabilizes
 - continued extraction of limited orchestration from `engine.ts`
 - language parity improvements for non-English candidate variants where needed
+- further relationship-aware enrichment of existing implemented act types before adding new act coverage
 
 ### Out Of Scope For Now
 - changing engine architecture to preserve old frontend habits
