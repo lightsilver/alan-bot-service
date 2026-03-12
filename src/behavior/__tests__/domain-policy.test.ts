@@ -25,6 +25,7 @@ describe('resolveDomainPolicy', () => {
     expect(policy.goal_policy.allowed_turn_goal_tags).not.toContain('propose_public_dispatch');
     expect(policy.await_contract_policy.high_urgency_threshold).toBeTypeOf('number');
     expect(policy.await_contract_policy.repeated_high_urgency_cooldown_turns).toBeTypeOf('number');
+    expect(policy.s2_route_policy.route_family).toBe('sfw');
     expect(policy.capability_profile.romantic_allowed).toBe(false);
     expect(policy.capability_profile.flirting_allowed).toBe(false);
     expect(policy.capability_profile.explicit_adult_allowed).toBe(false);
@@ -44,6 +45,7 @@ describe('resolveDomainPolicy', () => {
     expect(policy.await_contract_policy.max_urgency).toBe(1);
     expect(policy.goal_policy.domain_goals).toContain('stabilize_user_affect');
     expect(policy.s1_policy.semantic_frame).toBe('supportive_guarded');
+    expect(policy.s2_route_policy.route_family).toBe('therapeutic');
   });
 
   it('returns creator_adult defaults and binds explicit creator consent runtime input', () => {
@@ -72,6 +74,7 @@ describe('resolveDomainPolicy', () => {
     expect(policy.capability_profile.voice_intimacy_allowed).toBe(true);
     expect(policy.boundary_policy.forbidden_tones).toEqual(['coercive']);
     expect(policy.boundary_policy.persona_fidelity_lock).toBe(true);
+    expect(policy.s2_route_policy.route_family).toBe('adult');
     expect(policy.creator_consent).toEqual({
       proactive_intimacy_allowed: true,
       explicit_content_allowed: false,
@@ -130,6 +133,10 @@ describe('resolveDomainPolicy', () => {
       roleplay_allowed: true,
       image_suggestion_allowed: true,
       voice_intimacy_allowed: true,
+      s2_route_policy: {
+        route_family: 'adult',
+        model_family_hint: 'adult_creator',
+      },
     });
   });
 

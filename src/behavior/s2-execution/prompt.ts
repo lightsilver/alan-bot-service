@@ -289,6 +289,7 @@ export function buildS2SystemPrompt(input: {
         roleplay_allowed: input.domain_policy.capability_profile.roleplay_allowed,
         image_suggestion_allowed: input.domain_policy.capability_profile.image_suggestion_allowed,
         voice_intimacy_allowed: input.domain_policy.capability_profile.voice_intimacy_allowed,
+        s2_route_policy: input.domain_policy.s2_route_policy,
         await_contract_max_urgency: input.domain_policy.await_contract_policy.max_urgency,
         proactive_intimacy_blocked: input.domain_policy.boundary_policy.block_proactive_intimacy,
         blocked_tone_tags: input.domain_policy.capability_profile.blocked_tone_tags,

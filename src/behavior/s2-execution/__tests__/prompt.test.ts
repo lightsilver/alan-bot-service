@@ -198,6 +198,11 @@ function makeDomainPolicy(): ResolvedDomainPolicy {
       character_goal_hints: ['preserve_connection'],
       allowed_turn_goal_tags: ['propose_public_dispatch'],
     },
+    s2_route_policy: {
+      route_family: 'adult',
+      model_family_hint: 'adult_creator',
+      blocked_routes: ['sfw_companion', 'therapeutic_guarded'],
+    },
     await_contract_policy: {
       allowed_kinds: ['closure', 'low_pressure_checkin'],
       max_urgency: 1,
@@ -518,6 +523,8 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('"proactive_intimacy_blocked":true');
     expect(prompt).toContain('"persona_fidelity_lock":false');
     expect(prompt).toContain('"semantic_frame":"creator_bounded"');
+    expect(prompt).toContain('"route_family":"adult"');
+    expect(prompt).toContain('"model_family_hint":"adult_creator"');
     expect(prompt).toContain('"romantic_allowed":true');
     expect(prompt).toContain('"flirting_allowed":true');
     expect(prompt).toContain('"explicit_adult_allowed":false');

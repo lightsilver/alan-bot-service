@@ -46,6 +46,11 @@ export interface ResolvedDomainPolicy {
     character_goal_hints: string[];
     allowed_turn_goal_tags: string[];
   };
+  s2_route_policy: {
+    route_family: 'sfw' | 'adult' | 'therapeutic';
+    model_family_hint: string;
+    blocked_routes: string[];
+  };
   await_contract_policy: {
     allowed_kinds: string[];
     max_urgency: number;
@@ -87,6 +92,11 @@ export interface DomainPolicyAudit {
   goal_policy: {
     domain_goals: string[];
     allowed_turn_goal_tags: string[];
+  };
+  s2_route_policy: {
+    route_family: ResolvedDomainPolicy['s2_route_policy']['route_family'];
+    model_family_hint: string;
+    blocked_routes: string[];
   };
   await_contract_max_urgency: number;
   await_contract_repeated_high_urgency_cooldown_turns: number;
@@ -203,6 +213,11 @@ export function resolveDomainPolicy(input: {
         character_goal_hints: ['preserve_connection'],
         allowed_turn_goal_tags: [],
       },
+      s2_route_policy: {
+        route_family: 'therapeutic',
+        model_family_hint: 'therapeutic_guarded',
+        blocked_routes: ['adult_creator'],
+      },
       await_contract_policy: {
         allowed_kinds: [...CURRENT_LIMITED_AWAIT_KINDS],
         max_urgency: 1,
@@ -260,6 +275,11 @@ export function resolveDomainPolicy(input: {
         character_goal_hints: ['preserve_connection'],
         allowed_turn_goal_tags: ['propose_public_dispatch'],
       },
+      s2_route_policy: {
+        route_family: 'adult',
+        model_family_hint: 'adult_creator',
+        blocked_routes: ['sfw_companion', 'therapeutic_guarded'],
+      },
       await_contract_policy: {
         allowed_kinds: [...CURRENT_LIMITED_AWAIT_KINDS],
         max_urgency: 1,
@@ -312,6 +332,11 @@ export function resolveDomainPolicy(input: {
       domain_goals: ['maintain_engagement'],
       character_goal_hints: ['preserve_connection'],
       allowed_turn_goal_tags: [],
+    },
+    s2_route_policy: {
+      route_family: 'sfw',
+      model_family_hint: 'sfw_companion',
+      blocked_routes: ['adult_creator'],
     },
     await_contract_policy: {
       allowed_kinds: [...CURRENT_LIMITED_AWAIT_KINDS],
@@ -380,6 +405,11 @@ export function buildDomainPolicyAudit(input: {
     goal_policy: {
       domain_goals: [...input.policy.goal_policy.domain_goals],
       allowed_turn_goal_tags: [...input.policy.goal_policy.allowed_turn_goal_tags],
+    },
+    s2_route_policy: {
+      route_family: input.policy.s2_route_policy.route_family,
+      model_family_hint: input.policy.s2_route_policy.model_family_hint,
+      blocked_routes: [...input.policy.s2_route_policy.blocked_routes],
     },
     await_contract_max_urgency: input.policy.await_contract_policy.max_urgency,
     await_contract_repeated_high_urgency_cooldown_turns:
