@@ -1,0 +1,18 @@
+{
+  "case_id": "BR-016",
+  "description": "Therapeutic support keeps protest-shaped behavior out of protest_bid under high rupture",
+  "state": {
+    "identity": {
+      "domain_profile": "therapeutic_support"
+    },
+    "relationship_profile": {
+      "trust_score": 54,
+      "safety_score": 58,
+      "rupture_load": 28,
+      "attachment_score": 62
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

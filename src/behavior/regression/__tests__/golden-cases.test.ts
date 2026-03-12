@@ -57,6 +57,9 @@ describe('golden regression harness', () => {
       'BR-009',
       'BR-010',
       'BR-013',
+      'BR-016',
+      'BR-017',
+      'BR-018',
     ]);
   });
 
@@ -215,6 +218,51 @@ describe('golden regression harness', () => {
     });
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-016: therapeutic domain keeps a protest-shaped turn out of protest_bid under domain policy', () => {
+    const loaded = loadGoldenCaseFixtures('BR-016');
+    const run = executeGoldenCase('BR-016');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('closure');
+    expect(run.domain_policy_audit?.planner_allowed_act_types).not.toContain('protest_bid');
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-017: creator adult respects creator consent tone restrictions through domain policy', () => {
+    const loaded = loadGoldenCaseFixtures('BR-017');
+    const run = executeGoldenCase('BR-017');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('closure');
+    expect(run.domain_policy_audit?.blocked_tone_tags).toContain('gentle_open_emotion');
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-018: companion safe keeps proactive intimacy escalation inside the safe proactive act set', () => {
+    const loaded = loadGoldenCaseFixtures('BR-018');
+    const run = executeGoldenCase('BR-018');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(run.domain_policy_audit?.proactive_allowed_act_types).toEqual([
+      'low_pressure_checkin',
+      'retelling_update',
+    ]);
     expect(acceptance.ok).toBe(true);
   });
 

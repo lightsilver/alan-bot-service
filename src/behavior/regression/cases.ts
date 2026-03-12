@@ -10,7 +10,7 @@ import { runTimeSync } from '../time-sync/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput, type DomainPolicyAudit, type ResolvedDomainPolicy } from '../domain-policy/index.js';
 
-export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010', 'BR-013'] as const;
+export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010', 'BR-013', 'BR-016', 'BR-017', 'BR-018'] as const;
 export type GoldenCaseId = (typeof GOLDEN_CASE_IDS)[number];
 
 export interface GoldenCaseDefinition {
@@ -157,6 +157,30 @@ const DEFINITIONS: Record<GoldenCaseId, GoldenCaseDefinition> = {
     state_fixture: path.join(ROOT, 'states', 'br-013-prolonged-rupture-repair.state.json'),
     event_fixture: path.join(ROOT, 'events', 'br-013-prolonged-rupture-repair.event.json'),
     expected_fixture: path.join(ROOT, 'expected', 'br-013-prolonged-rupture-repair.expected.json'),
+  },
+  'BR-016': {
+    id: 'BR-016',
+    slug: 'br-016-therapeutic-protest-block',
+    title: 'Therapeutic Domain Blocks Protest Bid Under High Rupture',
+    state_fixture: path.join(ROOT, 'states', 'br-016-therapeutic-protest-block.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-016-therapeutic-protest-block.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-016-therapeutic-protest-block.expected.json'),
+  },
+  'BR-017': {
+    id: 'BR-017',
+    slug: 'br-017-creator-tone-consent',
+    title: 'Creator Adult Respects Creator Consent Tone Restrictions',
+    state_fixture: path.join(ROOT, 'states', 'br-017-creator-tone-consent.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-017-creator-tone-consent.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-017-creator-tone-consent.expected.json'),
+  },
+  'BR-018': {
+    id: 'BR-018',
+    slug: 'br-018-companion-proactive-intimacy-block',
+    title: 'Companion Safe Blocks Proactive Intimacy Escalation',
+    state_fixture: path.join(ROOT, 'states', 'br-018-companion-proactive-intimacy-block.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-018-companion-proactive-intimacy-block.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-018-companion-proactive-intimacy-block.expected.json'),
   },
 };
 
