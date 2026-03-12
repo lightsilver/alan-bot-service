@@ -5085,6 +5085,31 @@ describe('AlanEngine behavior runtime wiring', () => {
     const trace = engine.traceWriter.getById('trace-limited-final-reply');
     expect(trace?.reply).toBe('You crossed my mind.');
     expect(trace?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(trace?.stage_envelope?.t0_state).toEqual(expect.objectContaining({
+      temporal_context: expect.objectContaining({
+        turn_count: 0,
+      }),
+    }));
+    expect(trace?.stage_envelope?.t1_time_sync).toEqual(expect.objectContaining({
+      dt_hours: 0,
+    }));
+    expect(trace?.stage_envelope?.t2_event_context).toEqual(expect.objectContaining({
+      event: {
+        type: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:36:00.000Z',
+      },
+    }));
+    expect(trace?.stage_envelope?.t3_s1_output).toEqual(expect.objectContaining({
+      raw: expect.objectContaining({
+        cognitive_projection: 'gentle reconnection',
+      }),
+      interpretation: expect.objectContaining({
+        event_interpretation: expect.objectContaining({
+          primary_meaning: 'gentle reconnection',
+        }),
+      }),
+    }));
     const replyAction = trace?.actions.find((action) => action.type === 'reply');
     expect(replyAction && 'content' in replyAction ? replyAction.content : null).toBe('You crossed my mind.');
 

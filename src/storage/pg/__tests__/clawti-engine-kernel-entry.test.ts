@@ -798,6 +798,29 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
       traceRecord?: {
         reply?: string | null;
+        stage_envelope?: {
+          t0_state?: RuntimeState;
+          t1_time_sync?: {
+            dt_hours?: number;
+          };
+          t2_event_context?: {
+            event?: {
+              type?: string;
+              content?: string;
+              timestamp?: string;
+            };
+          };
+          t3_s1_output?: {
+            raw?: {
+              cognitive_projection?: string;
+            };
+            interpretation?: {
+              event_interpretation?: {
+                primary_meaning?: string;
+              };
+            };
+          };
+        };
         kernel_entry?: {
           entry_mode: string;
           limited_reply_enforcement?: string;
@@ -828,6 +851,15 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       } | null;
     };
     expect(persisted.traceRecord?.reply).toBe(result.reply);
+    expect(persisted.traceRecord?.stage_envelope?.t0_state?.temporal_context.turn_count).toBe(0);
+    expect(persisted.traceRecord?.stage_envelope?.t1_time_sync?.dt_hours).toBe(0);
+    expect(persisted.traceRecord?.stage_envelope?.t2_event_context?.event).toEqual({
+      type: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-10T10:00:00.000Z',
+    });
+    expect(persisted.traceRecord?.stage_envelope?.t3_s1_output?.raw?.cognitive_projection).toBe('gentle reconnection');
+    expect(persisted.traceRecord?.stage_envelope?.t3_s1_output?.interpretation?.event_interpretation?.primary_meaning).toBe('gentle reconnection');
     expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('limited');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');

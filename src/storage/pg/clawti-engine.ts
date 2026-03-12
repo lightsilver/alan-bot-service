@@ -130,6 +130,7 @@ import {
 import { materializeCognitiveModifierProposals } from '../../behavior/state/cognitive-modifier-proposals.js';
 import { buildRetellingContextSummary } from '../../server/behavior-kernel-retelling-context.js';
 import { recordLimitedRetellingHookConsumption } from '../../server/behavior-kernel-limited-retelling-hook-flow.js';
+import { buildBehaviorTraceStageEnvelope } from '../../server/behavior-trace-stage-envelope.js';
 import {
   enqueueClawtiProactiveMessage,
   evaluateClawtiProactiveNow,
@@ -1293,6 +1294,30 @@ export class AlanBotEngine {
         kernel_entry: kernelEntry,
       },
     };
+    let tracePreEventState: RuntimeState | null = null;
+    if (
+      kernelEntry.accepted
+      && kernelEntry.capabilities?.state_update_allowed === true
+      && runContext.userId
+      && runContext.characterId
+    ) {
+      try {
+        const traceRuntimeStore = this.createBehaviorRuntimeStore({
+          workspaceKey,
+          workspacePath,
+          characterId: runContext.characterId,
+        });
+        tracePreEventState = structuredClone(await traceRuntimeStore.getOrCreateState({
+          tenant_id: workspaceKey,
+          character_id: runContext.characterId,
+          user_id: runContext.userId,
+          session_id: sessionIdForKernel,
+          domain_profile: effectiveDomainProfile,
+        }));
+      } catch {
+        tracePreEventState = null;
+      }
+    }
     const collectiveSnapshot = await loadCollectiveSnapshot(workspaceKey);
 
     // 6. Create Pipeline with PG stores (duck typing via `as any`)
@@ -2105,39 +2130,18 @@ export class AlanBotEngine {
 
     if (result.trace_id) {
       const traceWriter = new TraceWriter(workspacePath);
-      const stageEnvelope = {
-        stage: 'full' as const,
-        t4_planner_output: result.kernel_entry?.limited_rule_id
-          ? {
-              rule_id: result.kernel_entry.limited_rule_id,
-              rule_summary: result.kernel_entry.limited_rule_summary ?? null,
-              act_type: result.kernel_entry.limited_act_type ?? null,
-            }
-          : undefined,
-        t6_s2_execution: result.kernel_entry
-          ? {
-              attempted: result.kernel_entry.limited_s2_attempted ?? false,
-              eligible: result.kernel_entry.limited_s2_act_eligible ?? false,
-              source: result.kernel_entry.limited_s2_source ?? null,
-              validation_errors: result.kernel_entry.limited_reply_validation_errors ?? [],
-            }
-          : undefined,
-        t7_delivery: {
-          delivery_audit: result.kernel_entry?.delivery_audit ?? null,
-          delivery_mode: result.delivery_mode ?? null,
-          segment_count: result.segments?.length ?? 0,
-          artifact_bundle: result.artifact_bundle ?? null,
-        },
-        t8_final_state: {
-          decision: result.decision,
-          reply: result.reply ?? null,
-        },
-      };
       traceWriter.patchById(result.trace_id, {
         trace_version: 2,
         run_kind: runKind,
         debug_capability_level: debugCapabilityLevel,
-        stage_envelope: stageEnvelope,
+        stage_envelope: buildBehaviorTraceStageEnvelope({
+          result,
+          enrichedEvent,
+          limitedPlan: null,
+          traceContext: {
+            pre_event_state: tracePreEventState,
+          },
+        }),
         actions: result.actions,
         action_types: result.actions.map((action) => action.type),
         reply: result.reply ?? null,

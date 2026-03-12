@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RuntimeState } from '../types.js';
 import {
+  assertEmotionStateRanges,
   assertInvariants,
   assertOwnership,
   type StateOwner,
@@ -213,6 +214,58 @@ describe('runtime state ownership assertions', () => {
       },
       /relationship_profile\.trust_score/,
     );
+  });
+
+  it('rejects interaction_momentum outside 0..100', () => {
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.temporal_context.interaction_momentum = 101;
+      },
+      /temporal_context\.interaction_momentum/,
+    );
+  });
+
+  it('rejects emotion valence outside -100..100', () => {
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.current_emotion_state.valence = 101;
+      },
+      /current_emotion_state\.valence/,
+    );
+  });
+
+  it('rejects emotion arousal outside 0..100', () => {
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.current_emotion_state.arousal = -1;
+      },
+      /current_emotion_state\.arousal/,
+    );
+  });
+
+  it('rejects sparse emotion tags outside 0..100', () => {
+    expectInvalidProtectedTransition(
+      'event_processor',
+      (next) => {
+        next.current_emotion_state.sparse_tags.hurt = 101;
+      },
+      /current_emotion_state\.sparse_tags\.hurt/,
+    );
+  });
+
+  it('accepts valid bounded emotion state values', () => {
+    const state = makeState();
+    state.current_emotion_state.valence = -100;
+    state.current_emotion_state.arousal = 100;
+    state.current_emotion_state.sparse_tags = {
+      calm: 0,
+      longing: 100,
+    };
+
+    expect(() => assertEmotionStateRanges(state)).not.toThrow();
   });
 
   it('allows last_state_settled_at changes only for time_sync and event_settlement', () => {

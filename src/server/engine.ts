@@ -71,6 +71,7 @@ import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
 import { applyBehaviorKernelDeliveryPolicies, runBehaviorKernelDeliveryOrchestration } from './behavior-kernel-delivery-orchestration.js';
 import { finalizeBehaviorTurnStateSettlement } from './behavior-kernel-state-settlement.js';
+import type { BehaviorTraceStageContext } from './behavior-trace-stage-envelope.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../behavior/domain-policy/index.js';
 import { resolveFailurePolicy } from '../behavior/failure-policy/index.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
@@ -809,6 +810,20 @@ export class AlanEngine {
         kernel_entry: kernelEntry,
       },
     };
+    const traceContext: BehaviorTraceStageContext = {};
+    if (kernelEntry.accepted && kernelEntry.capabilities?.state_update_allowed === true && goalUserId.trim().length > 0) {
+      try {
+        traceContext.pre_event_state = structuredClone(await this.behaviorRuntimeStore.getOrCreateState({
+          tenant_id: this.config.agent_id,
+          character_id: this.getBehaviorCharacterId(),
+          user_id: goalUserId,
+          session_id: sessionIdForKernel,
+          domain_profile: domainProfileForKernel,
+        }));
+      } catch {
+        traceContext.pre_event_state = null;
+      }
+    }
 
     // Cold start detection
     if (!this.coldStartDone) {
@@ -1482,6 +1497,7 @@ export class AlanEngine {
       runKind,
       debugCapabilityLevel,
       limitedPlan: limitedPlan && limitedPlan.status === 'ready' ? limitedPlan : null,
+      traceContext,
       traceWriter: this.traceWriter,
       chatHistory: this.chatHistory,
       goalRuntimeStore: this.goalRuntimeStore,

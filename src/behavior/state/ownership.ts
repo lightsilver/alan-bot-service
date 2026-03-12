@@ -134,6 +134,26 @@ function assertRelationshipRanges(state: RuntimeState): void {
   }
 }
 
+export function assertEmotionStateRanges(state: RuntimeState): void {
+  const bounded: Array<[path: string, value: number, min: number, max: number]> = [
+    ['current_emotion_state.valence', state.current_emotion_state.valence, -100, 100],
+    ['current_emotion_state.arousal', state.current_emotion_state.arousal, 0, 100],
+    ['temporal_context.interaction_momentum', state.temporal_context.interaction_momentum, 0, 100],
+  ];
+
+  for (const [path, value, min, max] of bounded) {
+    if (!Number.isFinite(value) || value < min || value > max) {
+      throw new Error(`Invariant violation: ${path} out of range (${value})`);
+    }
+  }
+
+  for (const [tag, value] of Object.entries(state.current_emotion_state.sparse_tags)) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new Error(`Invariant violation: current_emotion_state.sparse_tags.${tag} out of range (${value})`);
+    }
+  }
+}
+
 export function assertOwnership(
   before: RuntimeState,
   after: RuntimeState,
@@ -239,4 +259,5 @@ export function assertInvariants(
   }
 
   assertRelationshipRanges(after);
+  assertEmotionStateRanges(after);
 }
