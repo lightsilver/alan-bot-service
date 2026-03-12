@@ -312,6 +312,43 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('admits monetization_event tip_received with constrained single-message delivery scope when execution guarantees are present', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'monetization_event',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        monetization_event: {
+          subtype: 'tip_received',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      monetization_event_subtype: 'tip_received',
+      monetization_event_audit: {
+        acknowledgement_eligible: true,
+        delivery_scope: 'single',
+      },
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
   it('rejects monetization_event tip_received when governed visible execution guarantees are missing', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',
@@ -337,6 +374,43 @@ describe('decideBehaviorKernelEntry', () => {
       monetization_event_audit: {
         acknowledgement_eligible: true,
         delivery_scope: 'single',
+      },
+    });
+  });
+
+  it('keeps monetization_event purchase_completed internal with no delivery scope', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'canary',
+      trigger: 'monetization_event',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      trigger_details: {
+        monetization_event: {
+          subtype: 'purchase_completed',
+        },
+      },
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      monetization_event_subtype: 'purchase_completed',
+      monetization_event_audit: {
+        acknowledgement_eligible: false,
+        delivery_scope: 'none',
+      },
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: false,
+        s2_execution_allowed: false,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
       },
     });
   });
