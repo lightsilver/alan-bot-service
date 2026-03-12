@@ -325,6 +325,29 @@ function applyRetellingHookAdjustments(plan: ReplyBehaviorPlan, state: RuntimeSt
   return plan;
 }
 
+function applyCognitiveModifierProposalAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState): ReplyBehaviorPlan {
+  if (plan.speech_act_blueprint.act_type !== 'repair_acknowledgement') return plan;
+  if ((state.current_emotion_state.sparse_tags.hurt ?? 0) < 40) return plan;
+  if (state.relationship_profile.rupture_load < 10) return plan;
+  return {
+    ...plan,
+    cognitive_modifier_proposals: [
+      {
+        tag: 'feeling_ignored',
+        intensity: 62,
+        ttl_hours: 24,
+        rationale: 'Recent silence is still carrying weight.',
+      },
+      {
+        tag: '',
+        intensity: 40,
+        ttl_hours: 12,
+        rationale: 'invalid should reject',
+      },
+    ],
+  };
+}
+
 function normalizeDelivery(
   replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length'],
   deliveryStyle: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'],
@@ -1039,6 +1062,10 @@ function initiativeThresholdOverride(state: RuntimeState): number {
   return state.threshold_overrides.trigger_initiative ?? 0;
 }
 
+function repairThresholdOverride(state: RuntimeState): number {
+  return state.threshold_overrides.trigger_repair ?? 0;
+}
+
 function isReactiveUserFacingTrigger(trigger: ActRuleInput['trigger']): boolean {
   return trigger === 'user_message' || trigger === 'direct_message';
 }
@@ -1079,6 +1106,19 @@ export const ACT_TYPE_RULES = [
         && input.interpretation.relationship_delta_hint.rupture_load < 0
       )
     ),
+  },
+  {
+    id: 'threshold_override_repair_acknowledgement',
+    act_type: 'repair_acknowledgement' as const,
+    summary: 'Prefer repair acknowledgement when a strong repair override is active against high rupture and a credible repair signal is present.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && repairThresholdOverride(input.state) <= -6
+      && input.state.relationship_profile.rupture_load >= 25
+      && input.interpretation.signals.repair >= 1
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.relationship_delta_hint.safety >= 1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0,
   },
   {
     id: 'dismissive_reply_signal',
@@ -1429,6 +1469,7 @@ export function planReplyBehavior(input: {
   plan = applyRepairToneAdjustments(plan, input.state, input.interpretation);
   plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
   plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
+  plan = applyCognitiveModifierProposalAdjustments(plan, input.state);
 
   return normalizeOptionalExecutionBlueprints({
     ...plan,

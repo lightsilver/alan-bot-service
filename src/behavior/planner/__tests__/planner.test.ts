@@ -1773,6 +1773,7 @@ describe('resolveActType', () => {
     expect(ACT_TYPE_RULES.map((rule) => rule.id)).toEqual([
       'unconsumed_retelling_hook',
       'repair_signal_or_marked_hurt',
+      'threshold_override_repair_acknowledgement',
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
       'high_rupture_withdrawal',
