@@ -241,6 +241,69 @@ describe('AlanEngine behavior runtime wiring', () => {
     engineB.destroy();
   });
 
+  it('blocks public-life materialization when control-plane commissioning is not eligible', async () => {
+    workspacePath = createTempWorkspace('alan-engine-public-life-commissioning-blocked-');
+    writeFile('IDENTITY.md', '# Creator Twin');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Ella',
+      system_prompt: 'creator twin',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+      } as any),
+    });
+
+    const state = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.goal_stack.turn_goals = ['propose_public_dispatch'];
+    state.relationship_profile.safety_score = 84;
+    state.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(state);
+
+    (engine as any).getBehaviorRuntimeControlPlaneDebug = async () => ({
+      activation_readiness: {
+        lifecycle_state: 'activation_ready',
+        commissioning_state: 'blocked',
+        private_activation_ready: true,
+        public_activation_ready: false,
+        blockers: [],
+        warnings: [],
+      },
+      bootstrap_source: {},
+      artifacts: {},
+    });
+
+    const result = await engine.runBehaviorPublicLifeBridge({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+      event: {
+        type: 'user_message',
+        content: '我们去哪里转转？',
+        timestamp: '2026-03-08T12:00:00.000Z',
+      },
+      s1_output: makeInterpretation(),
+    });
+
+    expect(result.public_life.created_offer).toBe(false);
+    expect(result.public_life.created_dispatch).toBe(false);
+    expect(result.public_life.created_retelling_hook).toBe(false);
+
+    const profile = await engine.getPublicProfile({ user_id: 'user-a' });
+    expect(profile.public_presence_summary.status).toBe('inactive');
+
+    engine.destroy();
+  });
+
 
 
   it('surfaces a pending retelling hook in limited decision basis and routes to retelling_update', async () => {

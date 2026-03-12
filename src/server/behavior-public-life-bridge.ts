@@ -18,6 +18,7 @@ export interface BehaviorPublicLifeBridgeInput {
   user_id: string;
   session_id: string;
   domain_profile: DomainProfile;
+  commissioning_state?: string | null;
   event: {
     type: 'user_message' | 'direct_message';
     content: string;
@@ -68,6 +69,27 @@ function expiresAtFrom(timestamp: string): string {
   return new Date(base + 6 * 60 * 60 * 1000).toISOString();
 }
 
+function canMaterializePublicLife(commissioningState: string | null | undefined): boolean {
+  return commissioningState === 'validated_active'
+    || commissioningState === 'provisional_active'
+    || commissioningState === 'public_ready';
+}
+
+function emptyPublicLifeResult(input: {
+  consumed_pending_hook: boolean;
+}): BehaviorPublicLifeBridgeResult {
+  return {
+    public_life: {
+      created_offer: false,
+      created_dispatch: false,
+      created_retelling_hook: false,
+    },
+    retelling: {
+      consumed_pending_hook: input.consumed_pending_hook,
+    },
+  };
+}
+
 export async function runBehaviorPublicLifeBridge(input: {
   runtimeStore: RuntimeStateStore;
   publicLifeStore: PublicLifeStore;
@@ -112,6 +134,12 @@ export async function runBehaviorPublicLifeBridge(input: {
   assertInvariants(processed.next_state, settledState, 'event_settlement');
   await input.runtimeStore.saveState(settledState);
 
+  if (!canMaterializePublicLife(input.payload.commissioning_state)) {
+    return emptyPublicLifeResult({
+      consumed_pending_hook: false,
+    });
+  }
+
   const planned = await planWithPendingRetellingHook({
     store: input.publicLifeStore,
     state: settledState,
@@ -128,6 +156,15 @@ export async function runBehaviorPublicLifeBridge(input: {
   let outcomeLadderAudit: BehaviorPublicLifeBridgeResult['public_life']['outcome_ladder'];
   let significanceAudit: BehaviorPublicLifeBridgeResult['public_life']['significance'];
   let retellingHookAudit: BehaviorPublicLifeBridgeResult['public_life']['retelling_hook'];
+
+  if (await input.publicLifeStore.hasPendingOffer(
+    settledState.identity.character_id,
+    settledState.identity.user_id,
+  )) {
+    return emptyPublicLifeResult({
+      consumed_pending_hook: planned.consumed_hook !== null,
+    });
+  }
 
   const offer = materializeOutingOffer({
     character_id: settledState.identity.character_id,

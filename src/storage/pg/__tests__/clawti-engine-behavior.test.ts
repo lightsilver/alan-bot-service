@@ -389,6 +389,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
       user_id: 'user-a',
       session_id: 'session-1',
       domain_profile: 'creator_adult',
+      commissioning_state: 'validated_active',
       event: {
         type: 'user_message',
         content: '我们去哪里转转？',

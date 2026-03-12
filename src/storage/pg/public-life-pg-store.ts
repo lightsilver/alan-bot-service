@@ -413,6 +413,18 @@ export function createPgPublicLifeStore(input: {
       );
     },
 
+    async hasPendingOffer(characterId, userId) {
+      await ready();
+      const row = await clawtiQueryOne<{ present: number }>(
+        `SELECT 1 AS present
+         FROM clawti.public_life_offers
+         WHERE workspace_key = $1 AND character_id = $2 AND user_id = $3 AND status = 'pending_consent'
+         LIMIT 1`,
+        [scope.workspaceKey, characterId, userId],
+      );
+      return row !== null;
+    },
+
     async loadForScope(characterId, userId) {
       await ready();
       const offers = await clawtiQuery<OfferRow>(

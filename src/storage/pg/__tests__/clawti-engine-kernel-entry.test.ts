@@ -1439,6 +1439,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
         user_id: 'user-a',
         session_id: 'session-chat-history',
         domain_profile: 'creator_adult',
+        commissioning_state: 'provisional_active',
         event: {
           type: 'user_message',
           content: 'hello public life',

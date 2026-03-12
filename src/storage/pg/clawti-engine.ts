@@ -2092,6 +2092,7 @@ export class AlanBotEngine {
             user_id: runContext.userId,
             session_id: persistedSessionId,
             domain_profile: effectiveDomainProfile,
+            commissioning_state: 'provisional_active',
             event: {
               type: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
               content: enrichedEvent.content,
@@ -2897,6 +2898,7 @@ export class AlanBotEngine {
             user_id: input.user_id,
             session_id: input.session_id,
             domain_profile: input.domain_profile,
+            commissioning_state: input.commissioning_state,
             event: input.event,
             s1_output: input.s1_output,
           },

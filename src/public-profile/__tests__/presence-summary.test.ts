@@ -281,6 +281,62 @@ it('enriches the summary with latest intent, derived significance, and presence 
   });
 });
 
+it('keeps consumed retelling hooks visible through the presence summary query path', async () => {
+  const store = createPublicLifeStore();
+  await store.saveDispatchInstance({
+    dispatch_instance_id: 'dispatch:char-a:user-a:consumed',
+    character_id: 'char-a',
+    user_id: 'user-a',
+    source_offer_id: 'offer:char-a:user-a:consumed',
+    dispatch_type: 'public_dispatch',
+    status: 'completed',
+    created_at: '2026-03-08T12:00:00.000Z',
+    started_at: '2026-03-08T12:02:00.000Z',
+    completed_at: '2026-03-08T12:10:00.000Z',
+    dispatch_intent: 'gentle_public_presence',
+    intent_summary: 'left a visible update in the plaza',
+    candidate_hubs: ['the_midnight_convenience_store'],
+    selected_hub: 'the_midnight_convenience_store',
+    public_shadow_id: 'shadow:char-a',
+    outcome_level: 'social_echo_return',
+    primary_outcome_id: 'outcome:consumed',
+    created_from: 'accepted_offer',
+  });
+  await store.savePlazaPlacement({
+    placement_id: 'placement:consumed',
+    dispatch_instance_id: 'dispatch:char-a:user-a:consumed',
+    plaza_id: 'the_midnight_convenience_store',
+    visibility_state: 'live',
+  });
+  await store.saveRetellingHook({
+    hook_id: 'retelling:consumed',
+    dispatch_instance_id: 'dispatch:char-a:user-a:consumed',
+    character_id: 'char-a',
+    user_id: 'user-a',
+    created_at: '2026-03-08T12:10:00.000Z',
+    source_type: 'social_echo_return',
+    event_anchor_summary: 'dispatch completed in the_midnight_convenience_store',
+    tellable_summary: 'left a visible update in the plaza',
+    retelling_pressure: 'medium',
+    consumed: false,
+  });
+  await store.markRetellingHookConsumed('retelling:consumed');
+
+  const summary = await buildPublicPresenceSummaryFromStore({
+    store,
+    character_id: 'char-a',
+    user_id: 'user-a',
+  });
+
+  expect(summary.latest_outcome).toEqual({
+    outcome_level: 'social_echo_return',
+    primary_outcome_eligible: true,
+    source_type: 'ai_audience',
+    retelling_pressure: 'medium',
+  });
+  expect(summary.latest_presence?.has_retelling_hook).toBe(true);
+});
+
 it('accepts Date-backed timestamps from PG-backed public-life stores', async () => {
   const store = {
     loadForScope: async () => ({

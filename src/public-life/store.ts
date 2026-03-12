@@ -7,6 +7,7 @@ export interface PublicLifeStore {
   savePlazaPlacement(placement: PlazaPlacement): Promise<void>;
   saveRetellingHook(hook: RetellingHook): Promise<void>;
   markRetellingHookConsumed(hookId: string): Promise<void>;
+  hasPendingOffer(characterId: string, userId: string): Promise<boolean>;
   loadForScope(characterId: string, userId: string): Promise<{
     offers: OutingOffer[];
     instances: DispatchInstance[];
@@ -47,6 +48,13 @@ export function createInMemoryPublicLifeStore(): PublicLifeStore {
       const existing = hooks.get(hookId);
       if (!existing) return;
       hooks.set(hookId, { ...existing, consumed: true });
+    },
+    async hasPendingOffer(characterId, userId) {
+      return [...offers.values()].some(
+        (item) => item.character_id === characterId
+          && item.user_id === userId
+          && item.status === 'pending_consent',
+      );
     },
     async loadForScope(characterId, userId) {
       const scopedInstances = sortByCreatedAt(

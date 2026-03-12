@@ -700,6 +700,12 @@ export class AlanEngine {
   async runBehaviorPublicLifeBridge(
     input: Omit<BehaviorPublicLifeBridgeInput, 'tenant_id' | 'character_id'>,
   ) {
+    const controlPlane = await this.getBehaviorRuntimeControlPlaneDebug({
+      user_id: input.user_id,
+      session_id: input.session_id,
+      domain_profile: input.domain_profile,
+    });
+
     return runBehaviorPublicLifeBridgeImpl({
       runtimeStore: this.behaviorRuntimeStore,
       publicLifeStore: this.publicLifeStore,
@@ -707,6 +713,7 @@ export class AlanEngine {
         ...input,
         tenant_id: this.config.agent_id,
         character_id: this.getBehaviorCharacterId(),
+        commissioning_state: controlPlane.activation_readiness.commissioning_state,
       },
     });
   }

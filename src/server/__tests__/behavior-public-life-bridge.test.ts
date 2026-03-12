@@ -104,6 +104,7 @@ describe('runBehaviorPublicLifeBridge', () => {
         user_id: 'user-a',
         session_id: 'session-1',
         domain_profile: 'creator_adult',
+        commissioning_state: 'public_ready',
         event: {
           type: 'user_message',
           content: '我们去哪里转转？',
@@ -153,5 +154,94 @@ describe('runBehaviorPublicLifeBridge', () => {
       retelling_pressure: 'medium',
       tellable_summary: '想去广场转转，回来讲给你听',
     });
+  });
+
+  it('fails closed when commissioning state is missing or ineligible', async () => {
+    const runtimeStore = createRuntimeStateStore({
+      driver: 'memory',
+      bootstrap: (identity) => makeState(identity),
+    });
+    const publicLifeStore = createPublicLifeStore();
+
+    const result = await runBehaviorPublicLifeBridge({
+      runtimeStore,
+      publicLifeStore,
+      payload: {
+        tenant_id: 'tenant-a',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+        event: {
+          type: 'user_message',
+          content: '我们去哪里转转？',
+          timestamp: '2026-03-08T12:00:00.000Z',
+        },
+        s1_output: makeInterpretation(),
+        commissioning_state: 'blocked',
+      } as any,
+    });
+
+    expect(result.public_life.created_offer).toBe(false);
+    expect(result.public_life.created_dispatch).toBe(false);
+    expect(result.public_life.created_retelling_hook).toBe(false);
+
+    const loaded = await publicLifeStore.loadForScope('char-a', 'user-a');
+    expect(loaded.offers).toHaveLength(0);
+    expect(loaded.instances).toHaveLength(0);
+    expect(loaded.retelling_hooks).toHaveLength(0);
+  });
+
+  it('rejects a new public-life offer when the scope already has a pending offer', async () => {
+    const runtimeStore = createRuntimeStateStore({
+      driver: 'memory',
+      bootstrap: (identity) => makeState(identity),
+    });
+    const publicLifeStore = createPublicLifeStore();
+
+    await publicLifeStore.saveOutingOffer({
+      offer_id: 'offer:char-a:user-a:existing',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      offer_type: 'public_dispatch',
+      status: 'pending_consent',
+      created_at: '2026-03-08T11:00:00.000Z',
+      expires_at: '2026-03-08T17:00:00.000Z',
+      dispatch_intent: 'gentle_public_presence',
+      intent_summary: 'existing pending offer',
+      candidate_hubs: ['the_midnight_convenience_store'],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: 'existing pending offer',
+      shadow_ref: 'shadow:char-a',
+      public_identity_handle: null,
+    });
+
+    const result = await runBehaviorPublicLifeBridge({
+      runtimeStore,
+      publicLifeStore,
+      payload: {
+        tenant_id: 'tenant-a',
+        character_id: 'char-a',
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'creator_adult',
+        event: {
+          type: 'user_message',
+          content: '我们去哪里转转？',
+          timestamp: '2026-03-08T12:00:00.000Z',
+        },
+        s1_output: makeInterpretation(),
+        commissioning_state: 'public_ready',
+      } as any,
+    });
+
+    expect(result.public_life.created_offer).toBe(false);
+    expect(result.public_life.created_dispatch).toBe(false);
+    expect(result.public_life.created_retelling_hook).toBe(false);
+
+    const loaded = await publicLifeStore.loadForScope('char-a', 'user-a');
+    expect(loaded.offers).toHaveLength(1);
+    expect(loaded.offers[0]?.offer_id).toBe('offer:char-a:user-a:existing');
+    expect(loaded.instances).toHaveLength(0);
   });
 });
