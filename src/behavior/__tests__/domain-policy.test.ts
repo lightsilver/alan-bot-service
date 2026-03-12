@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDomainPolicy, resolveToolOrchestrationPolicy } from '../domain-policy/index.js';
+import {
+  buildDomainPolicyAudit,
+  resolveDomainPolicy,
+  resolveToolOrchestrationPolicy,
+} from '../domain-policy/index.js';
 
 describe('resolveDomainPolicy', () => {
   it('returns companion_safe limited defaults', () => {
@@ -20,6 +24,12 @@ describe('resolveDomainPolicy', () => {
     expect(policy.goal_policy.allowed_turn_goal_tags).not.toContain('propose_public_dispatch');
     expect(policy.await_contract_policy.high_urgency_threshold).toBeTypeOf('number');
     expect(policy.await_contract_policy.repeated_high_urgency_cooldown_turns).toBeTypeOf('number');
+    expect(policy.capability_profile.romantic_allowed).toBe(false);
+    expect(policy.capability_profile.flirting_allowed).toBe(false);
+    expect(policy.capability_profile.explicit_adult_allowed).toBe(false);
+    expect(policy.capability_profile.roleplay_allowed).toBe(false);
+    expect(policy.capability_profile.image_suggestion_allowed).toBe(false);
+    expect(policy.capability_profile.voice_intimacy_allowed).toBe(false);
   });
 
   it('returns therapeutic_support defaults with a stricter act whitelist', () => {
@@ -53,6 +63,12 @@ describe('resolveDomainPolicy', () => {
     expect(policy.boundary_policy.block_proactive_intimacy).toBe(false);
     expect(policy.capability_profile.blocked_intimacy_modes).toEqual([]);
     expect(policy.capability_profile.blocked_tone_tags).toEqual(['coercive']);
+    expect(policy.capability_profile.romantic_allowed).toBe(true);
+    expect(policy.capability_profile.flirting_allowed).toBe(true);
+    expect(policy.capability_profile.explicit_adult_allowed).toBe(false);
+    expect(policy.capability_profile.roleplay_allowed).toBe(false);
+    expect(policy.capability_profile.image_suggestion_allowed).toBe(false);
+    expect(policy.capability_profile.voice_intimacy_allowed).toBe(true);
     expect(policy.boundary_policy.forbidden_tones).toEqual(['coercive']);
     expect(policy.boundary_policy.persona_fidelity_lock).toBe(true);
     expect(policy.creator_consent).toEqual({
@@ -92,6 +108,28 @@ describe('resolveDomainPolicy', () => {
     expect(policy.await_contract_policy.allow_repeated_high_urgency).toBe(false);
     expect(policy.await_contract_policy.high_urgency_threshold).toBeGreaterThanOrEqual(1);
     expect(policy.await_contract_policy.repeated_high_urgency_cooldown_turns).toBeGreaterThan(0);
+  });
+
+  it('exposes the V1 capability flags in the domain-policy audit', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'creator_adult',
+      creator_consent: {
+        proactive_intimacy_allowed: true,
+        explicit_content_allowed: true,
+      },
+    });
+
+    expect(buildDomainPolicyAudit({
+      policy,
+      trigger: 'user_message',
+    })).toMatchObject({
+      romantic_allowed: true,
+      flirting_allowed: true,
+      explicit_adult_allowed: true,
+      roleplay_allowed: true,
+      image_suggestion_allowed: true,
+      voice_intimacy_allowed: true,
+    });
   });
 
   it('blocks tool orchestration when the domain capability profile disables it', () => {

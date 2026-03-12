@@ -25,6 +25,12 @@ export interface ResolvedDomainPolicy {
     proactive_allowed_act_types: string[];
     blocked_tone_tags: string[];
     blocked_intimacy_modes: string[];
+    romantic_allowed: boolean;
+    flirting_allowed: boolean;
+    explicit_adult_allowed: boolean;
+    roleplay_allowed: boolean;
+    image_suggestion_allowed: boolean;
+    voice_intimacy_allowed: boolean;
     allow_outing_offer: boolean;
     allow_media_payload: boolean;
     allow_tool_orchestration: boolean;
@@ -71,6 +77,12 @@ export interface DomainPolicyAudit {
   proactive_allowed_act_types: string[];
   blocked_tone_tags: string[];
   blocked_intimacy_modes: string[];
+  romantic_allowed: boolean;
+  flirting_allowed: boolean;
+  explicit_adult_allowed: boolean;
+  roleplay_allowed: boolean;
+  image_suggestion_allowed: boolean;
+  voice_intimacy_allowed: boolean;
   goal_policy: {
     domain_goals: string[];
     allowed_turn_goal_tags: string[];
@@ -156,6 +168,12 @@ export function resolveDomainPolicy(input: {
         proactive_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
         blocked_tone_tags: ['coercive', 'sexualized'],
         blocked_intimacy_modes: [],
+        romantic_allowed: false,
+        flirting_allowed: false,
+        explicit_adult_allowed: false,
+        roleplay_allowed: false,
+        image_suggestion_allowed: false,
+        voice_intimacy_allowed: false,
         allow_outing_offer: false,
         allow_media_payload: false,
         allow_tool_orchestration: false,
@@ -207,6 +225,12 @@ export function resolveDomainPolicy(input: {
         proactive_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
         blocked_tone_tags: [...(creatorConsent?.forbidden_tones ?? [])],
         blocked_intimacy_modes: blockedIntimacyModesFromConsent(creatorConsent),
+        romantic_allowed: true,
+        flirting_allowed: true,
+        explicit_adult_allowed: explicitAllowed,
+        roleplay_allowed: explicitAllowed,
+        image_suggestion_allowed: explicitAllowed,
+        voice_intimacy_allowed: proactiveAllowed,
         allow_outing_offer: true,
         allow_media_payload: false,
         allow_tool_orchestration: false,
@@ -254,6 +278,12 @@ export function resolveDomainPolicy(input: {
       proactive_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
       blocked_tone_tags: ['coercive', 'sexualized'],
       blocked_intimacy_modes: [],
+      romantic_allowed: false,
+      flirting_allowed: false,
+      explicit_adult_allowed: false,
+      roleplay_allowed: false,
+      image_suggestion_allowed: false,
+      voice_intimacy_allowed: false,
       allow_outing_offer: false,
       allow_media_payload: false,
       allow_tool_orchestration: false,
@@ -326,6 +356,12 @@ export function buildDomainPolicyAudit(input: {
     proactive_allowed_act_types: [...input.policy.capability_profile.proactive_allowed_act_types],
     blocked_tone_tags: [...input.policy.capability_profile.blocked_tone_tags],
     blocked_intimacy_modes: [...input.policy.capability_profile.blocked_intimacy_modes],
+    romantic_allowed: input.policy.capability_profile.romantic_allowed,
+    flirting_allowed: input.policy.capability_profile.flirting_allowed,
+    explicit_adult_allowed: input.policy.capability_profile.explicit_adult_allowed,
+    roleplay_allowed: input.policy.capability_profile.roleplay_allowed,
+    image_suggestion_allowed: input.policy.capability_profile.image_suggestion_allowed,
+    voice_intimacy_allowed: input.policy.capability_profile.voice_intimacy_allowed,
     goal_policy: {
       domain_goals: [...input.policy.goal_policy.domain_goals],
       allowed_turn_goal_tags: [...input.policy.goal_policy.allowed_turn_goal_tags],

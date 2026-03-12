@@ -178,6 +178,12 @@ function makeDomainPolicy(): ResolvedDomainPolicy {
       proactive_allowed_act_types: ['low_pressure_checkin', 'retelling_update'],
       blocked_tone_tags: [],
       blocked_intimacy_modes: [],
+      romantic_allowed: true,
+      flirting_allowed: true,
+      explicit_adult_allowed: false,
+      roleplay_allowed: false,
+      image_suggestion_allowed: false,
+      voice_intimacy_allowed: true,
       allow_outing_offer: true,
       allow_media_payload: false,
       allow_tool_orchestration: false,
@@ -512,6 +518,10 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('"proactive_intimacy_blocked":true');
     expect(prompt).toContain('"persona_fidelity_lock":false');
     expect(prompt).toContain('"semantic_frame":"creator_bounded"');
+    expect(prompt).toContain('"romantic_allowed":true');
+    expect(prompt).toContain('"flirting_allowed":true');
+    expect(prompt).toContain('"explicit_adult_allowed":false');
+    expect(prompt).toContain('"voice_intimacy_allowed":true');
   });
 
   it('renders relationship trajectory and recent interaction pattern summaries', () => {
