@@ -1,8 +1,13 @@
 import type { RuntimeState } from '../behavior/state/types.js';
+import type { EventInterpretationOutput } from '../behavior/event-processor/index.js';
+import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import type { OptionalExecutionContext, StructuredToolResultContext } from '../behavior/s2-execution/tool-result-context.js';
+import type { RetellingContextSummary } from '../server/behavior-kernel-retelling-context.js';
+import type { System1Output } from './index.js';
 
-export type DebugRunKind = 'real' | 'synthetic' | 'debug';
+export type DebugRunKind = 'real' | 'synthetic' | 'replay' | 'injected' | 'overridden';
 
-export type DebugCapabilityLevel = 0 | 1;
+export type DebugCapabilityLevel = 0 | 1 | 2 | 3;
 
 export type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends Array<infer U>
@@ -32,8 +37,49 @@ export interface DebugReplayRequest {
   trigger_event: DebugTriggerEventInput;
 }
 
+export type DebugReplayStage = 's1' | 'planner' | 's2';
+
+export interface DebugStageReplayRequest {
+  trace_id?: string;
+  content?: string;
+  trigger?: 'user_message' | 'direct_message' | 'proactive_authorized';
+  timestamp?: string;
+  user_id?: string;
+  session_id?: string;
+  domain_profile?: string;
+  state?: RuntimeState;
+  system1_output?: System1Output;
+  override_s1_output?: System1Output;
+  plan?: ReplyBehaviorPlan;
+  override_planner_output?: ReplyBehaviorPlan;
+  override_tool_result_context?: StructuredToolResultContext | null;
+  situation_summary?: string;
+  interpretation?: EventInterpretationOutput;
+  optional_execution_context?: OptionalExecutionContext;
+  retelling_context?: RetellingContextSummary | null;
+}
+
+export interface DebugPlannerRequest {
+  state?: RuntimeState;
+  trigger?: 'user_message' | 'direct_message' | 'proactive_authorized';
+  system1_output?: System1Output;
+  override_s1_output?: System1Output;
+}
+
+export interface DebugS2Request {
+  state?: RuntimeState;
+  plan?: ReplyBehaviorPlan;
+  override_planner_output?: ReplyBehaviorPlan;
+  override_tool_result_context?: StructuredToolResultContext | null;
+  situation_summary?: string;
+  interpretation?: EventInterpretationOutput;
+  optional_execution_context?: OptionalExecutionContext;
+  retelling_context?: RetellingContextSummary | null;
+}
+
 export interface TraceStageEnvelope {
   stage: 'full' | 's1' | 'planner' | 's2';
+  replay_source?: 'trace_id' | 'explicit_inputs';
   t0_state?: unknown;
   t1_time_sync?: unknown;
   t2_event_context?: unknown;
@@ -45,11 +91,23 @@ export interface TraceStageEnvelope {
   t8_final_state?: unknown;
 }
 
-export function resolveDebugCapabilityLevel(debugMode: boolean | undefined): DebugCapabilityLevel {
-  return debugMode === true ? 1 : 0;
+export function resolveDebugCapabilityLevel(
+  debugMode: boolean | DebugCapabilityLevel | undefined,
+): DebugCapabilityLevel {
+  if (debugMode === true) return 2;
+  if (debugMode === false || debugMode === undefined) return 0;
+  if (debugMode === 0 || debugMode === 1 || debugMode === 2 || debugMode === 3) {
+    return debugMode;
+  }
+  return 0;
 }
 
 export function resolveDebugRunKind(metadata: Record<string, unknown> | undefined): DebugRunKind {
   const value = metadata?.__debug_run_kind;
-  return value === 'synthetic' || value === 'debug' ? value : 'real';
+  return value === 'synthetic'
+    || value === 'replay'
+    || value === 'injected'
+    || value === 'overridden'
+    ? value
+    : 'real';
 }

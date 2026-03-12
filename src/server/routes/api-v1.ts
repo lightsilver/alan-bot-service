@@ -2417,6 +2417,12 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.post('/api/v1/debug/replay/:stage', async (c) => {
+    const stage = c.req.param('stage');
+    const res = await forward(debugApp, `/debug/replay/${stage}`, c, 'POST');
+    return wrapForward(c, res);
+  });
+
   app.post('/api/v1/debug/behavior/public-life/simulate', async (c) => {
     const body = await readJsonBody<BehaviorPublicLifeSimulateBody>(c.req.raw);
 

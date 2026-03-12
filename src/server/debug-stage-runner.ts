@@ -20,9 +20,13 @@ import { buildOptionalExecutionContext, type OptionalExecutionContext } from '..
 import { materializeCognitiveModifierProposals } from '../behavior/state/cognitive-modifier-proposals.js';
 import { buildKernelCognitiveModifierAudit } from './behavior-kernel-audit-helpers.js';
 import { enforceLimitedReply } from './behavior-kernel-limited-reply.js';
+import type { PipelineTraceRecord } from '../storage/traces.js';
 import type {
   DebugCapabilityLevel,
+  DebugRunKind,
+  DebugReplayStage,
   DebugReplayRequest,
+  DebugStageReplayRequest,
   DebugStateOverrideRequest,
   DebugTriggerEventInput,
   DeepPartial,
@@ -34,7 +38,7 @@ interface DebugEnvelope<TStage extends TraceStageEnvelope['stage']> {
   stage: TStage;
   business_output: unknown;
   debug: {
-    run_kind: 'debug';
+    run_kind: DebugRunKind;
     debug_capability_level: DebugCapabilityLevel;
     trace_version: 2;
     synthetic_reason: 'stage_debug';
@@ -165,6 +169,107 @@ function buildSystem1CallParams(engine: AlanEngine, input: {
   } as const;
 }
 
+function resolveStageDebugRunKind(input: {
+  overrideUsed?: boolean;
+}): DebugRunKind {
+  return input.overrideUsed === true ? 'overridden' : 'synthetic';
+}
+
+class DebugReplayResolutionError extends Error {}
+
+function markReplayEnvelope<TStage extends TraceStageEnvelope['stage']>(
+  envelope: DebugEnvelope<TStage>,
+  replaySource: TraceStageEnvelope['replay_source'],
+): DebugEnvelope<TStage> {
+  return {
+    ...envelope,
+    debug: {
+      ...envelope.debug,
+      run_kind: 'replay',
+      stage_envelope: {
+        ...envelope.debug.stage_envelope,
+        replay_source: replaySource,
+      },
+    },
+  };
+}
+
+function requireReplayTrace(engine: AlanEngine, traceId: string | undefined): PipelineTraceRecord {
+  if (!traceId?.trim()) {
+    throw new DebugReplayResolutionError('trace_id is required when replay inputs are omitted');
+  }
+  const trace = engine.traceWriter.getById(traceId.trim());
+  if (!trace) {
+    throw new DebugReplayResolutionError(`trace not found: ${traceId}`);
+  }
+  return trace;
+}
+
+function requireReplayState(
+  explicitState: RuntimeState | undefined,
+  trace: PipelineTraceRecord | null,
+): RuntimeState {
+  const candidate = explicitState ?? trace?.stage_envelope?.t0_state;
+  if (!candidate || typeof candidate !== 'object') {
+    throw new DebugReplayResolutionError('state is required for this replay stage');
+  }
+  return structuredClone(candidate as RuntimeState);
+}
+
+function requireReplayTrigger(
+  explicitTrigger: DebugStageReplayRequest['trigger'] | undefined,
+  trace: PipelineTraceRecord | null,
+): 'user_message' | 'direct_message' | 'proactive_authorized' {
+  const candidate = explicitTrigger ?? trace?.event.trigger;
+  if (candidate === 'user_message' || candidate === 'direct_message' || candidate === 'proactive_authorized') {
+    return candidate;
+  }
+  throw new DebugReplayResolutionError('trigger is required for this replay stage');
+}
+
+function requireReplaySystem1Output(
+  input: DebugStageReplayRequest,
+  trace: PipelineTraceRecord | null,
+): {
+  system1_output: System1Output;
+  override_s1_output_used: boolean;
+} {
+  const system1Output = input.override_s1_output
+    ?? input.system1_output
+    ?? (trace?.stage_envelope?.t3_s1_output && typeof trace.stage_envelope.t3_s1_output === 'object'
+      ? (trace.stage_envelope.t3_s1_output as { raw?: System1Output }).raw
+      : undefined)
+    ?? trace?.system1_output_raw;
+  if (!system1Output) {
+    throw new DebugReplayResolutionError('system1_output or override_s1_output is required for planner replay');
+  }
+  return {
+    system1_output: system1Output,
+    override_s1_output_used: input.override_s1_output !== undefined,
+  };
+}
+
+function requireReplayPlan(
+  input: DebugStageReplayRequest,
+  trace: PipelineTraceRecord | null,
+): {
+  plan: ReplyBehaviorPlan;
+  override_planner_output_used: boolean;
+} {
+  const plan = input.override_planner_output
+    ?? input.plan
+    ?? (trace?.stage_envelope?.t4_planner_output && typeof trace.stage_envelope.t4_planner_output === 'object'
+      ? (trace.stage_envelope.t4_planner_output as { plan?: ReplyBehaviorPlan }).plan
+      : undefined);
+  if (!plan) {
+    throw new DebugReplayResolutionError('plan or override_planner_output is required for s2 replay');
+  }
+  return {
+    plan,
+    override_planner_output_used: input.override_planner_output !== undefined,
+  };
+}
+
 export async function runDebugS1Stage(
   engine: AlanEngine,
   input: {
@@ -220,7 +325,7 @@ export async function runDebugS1Stage(
       next_state: processed.next_state,
     },
     debug: {
-      run_kind: 'debug',
+      run_kind: 'synthetic',
       debug_capability_level: debugCapabilityLevel,
       trace_version: 2,
       synthetic_reason: 'stage_debug',
@@ -248,6 +353,7 @@ export async function runDebugPlannerStage(
     trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
     system1_output: System1Output;
     domain_policy?: ResolvedDomainPolicy;
+    override_s1_output_used?: boolean;
   },
   debugCapabilityLevel: DebugCapabilityLevel,
 ): Promise<DebugEnvelope<'planner'>> {
@@ -282,7 +388,9 @@ export async function runDebugPlannerStage(
       plan,
     },
     debug: {
-      run_kind: 'debug',
+      run_kind: resolveStageDebugRunKind({
+        overrideUsed: input.override_s1_output_used,
+      }),
       debug_capability_level: debugCapabilityLevel,
       trace_version: 2,
       synthetic_reason: 'stage_debug',
@@ -290,6 +398,7 @@ export async function runDebugPlannerStage(
         stage: 'planner',
         t0_state: input.state,
         t3_s1_output: {
+          source: input.override_s1_output_used === true ? 'override_s1_output' : 'system1_output',
           raw: input.system1_output,
           interpretation,
         },
@@ -312,6 +421,8 @@ export async function runDebugS2Stage(
     interpretation?: EventInterpretationOutput;
     domain_policy?: ResolvedDomainPolicy;
     optional_execution_context?: OptionalExecutionContext;
+    override_tool_result_context?: OptionalExecutionContext['tool_result_context'];
+    override_planner_output_used?: boolean;
     retelling_context?: RetellingContextSummary | null;
   },
   debugCapabilityLevel: DebugCapabilityLevel,
@@ -320,9 +431,15 @@ export async function runDebugS2Stage(
     domain_profile: input.state.identity.domain_profile,
   });
   const normalized = normalizeCognitiveModifierPlan(input.plan);
-  const optionalExecutionContext = input.optional_execution_context ?? buildOptionalExecutionContext({
-    plan: normalized.plan,
-  });
+  const optionalExecutionContext = input.optional_execution_context
+    ? {
+        ...input.optional_execution_context,
+        tool_result_context: input.override_tool_result_context ?? input.optional_execution_context.tool_result_context,
+      }
+    : buildOptionalExecutionContext({
+        plan: normalized.plan,
+        tool_result_context: input.override_tool_result_context ?? undefined,
+      });
   const prompt = buildS2SystemPrompt({
     state: input.state,
     plan: normalized.plan,
@@ -353,7 +470,9 @@ export async function runDebugS2Stage(
       cognitive_modifier_audit: normalized.audit,
     },
     debug: {
-      run_kind: 'debug',
+      run_kind: resolveStageDebugRunKind({
+        overrideUsed: input.override_planner_output_used === true || input.override_tool_result_context !== undefined,
+      }),
       debug_capability_level: debugCapabilityLevel,
       trace_version: 2,
       synthetic_reason: 'stage_debug',
@@ -361,6 +480,7 @@ export async function runDebugS2Stage(
         stage: 's2',
         t0_state: input.state,
         t4_planner_output: {
+          source: input.override_planner_output_used === true ? 'override_planner_output' : 'plan',
           plan: normalized.plan,
           cognitive_modifier_audit: normalized.audit,
         },
@@ -383,6 +503,7 @@ async function runDebugFullStage(
     state: RuntimeState;
     trigger_event: DebugTriggerEventInput;
     workspace_id?: string;
+    run_kind?: DebugRunKind;
   },
   debugCapabilityLevel: DebugCapabilityLevel,
 ): Promise<DebugEnvelope<'full'>> {
@@ -516,7 +637,7 @@ async function runDebugFullStage(
       },
     },
     debug: {
-      run_kind: 'debug',
+      run_kind: input.run_kind ?? 'synthetic',
       debug_capability_level: debugCapabilityLevel,
       trace_version: 2,
       synthetic_reason: 'stage_debug',
@@ -583,7 +704,65 @@ export async function runDebugStateOverride(
   return runDebugFullStage(engine, {
     state: overriddenState,
     trigger_event: input.trigger_event,
+    run_kind: 'injected',
   }, debugCapabilityLevel);
+}
+
+export async function runDebugReplayStage(
+  engine: AlanEngine,
+  stage: DebugReplayStage,
+  input: DebugStageReplayRequest,
+  debugCapabilityLevel: DebugCapabilityLevel,
+): Promise<DebugEnvelope<'s1'> | DebugEnvelope<'planner'> | DebugEnvelope<'s2'>> {
+  const trace = input.trace_id ? requireReplayTrace(engine, input.trace_id) : null;
+  const replaySource: TraceStageEnvelope['replay_source'] = trace ? 'trace_id' : 'explicit_inputs';
+  const traceState = trace?.stage_envelope?.t0_state as RuntimeState | undefined;
+
+  if (stage === 's1') {
+    const content = input.content ?? trace?.event.content;
+    const trigger = input.trigger ?? trace?.event.trigger;
+    if (!content?.trim()) {
+      throw new DebugReplayResolutionError('content is required for s1 replay');
+    }
+    if (trigger !== 'user_message' && trigger !== 'direct_message') {
+      throw new DebugReplayResolutionError('trigger must be user_message or direct_message for s1 replay');
+    }
+    return markReplayEnvelope(await runDebugS1Stage(engine, {
+      content,
+      trigger,
+      timestamp: input.timestamp ?? trace?.timestamp,
+      user_id: input.user_id ?? traceState?.identity.user_id,
+      session_id: input.session_id ?? traceState?.identity.session_id,
+      domain_profile: input.domain_profile ?? traceState?.identity.domain_profile,
+    }, debugCapabilityLevel), replaySource);
+  }
+
+  if (stage === 'planner') {
+    return markReplayEnvelope(await runDebugPlannerStage({
+      state: requireReplayState(input.state, trace),
+      trigger: requireReplayTrigger(input.trigger, trace),
+      ...requireReplaySystem1Output(input, trace),
+    }, debugCapabilityLevel), replaySource);
+  }
+
+  return markReplayEnvelope(await runDebugS2Stage(engine, {
+    state: requireReplayState(input.state, trace),
+    ...requireReplayPlan(input, trace),
+    situation_summary: input.situation_summary ?? `Replay S2 execution from ${trace ? `trace ${trace.trace_id}` : 'explicit inputs'}.`,
+    interpretation: input.interpretation
+      ?? (trace?.stage_envelope?.t3_s1_output && typeof trace.stage_envelope.t3_s1_output === 'object'
+        ? (trace.stage_envelope.t3_s1_output as { interpretation?: EventInterpretationOutput }).interpretation
+        : undefined),
+    optional_execution_context: input.optional_execution_context
+      ?? (trace?.stage_envelope?.t6_s2_execution && typeof trace.stage_envelope.t6_s2_execution === 'object'
+        ? (trace.stage_envelope.t6_s2_execution as { optional_execution_context?: OptionalExecutionContext }).optional_execution_context
+        : undefined),
+    override_tool_result_context: input.override_tool_result_context,
+    retelling_context: input.retelling_context
+      ?? (trace?.stage_envelope?.t6_s2_execution && typeof trace.stage_envelope.t6_s2_execution === 'object'
+        ? (trace.stage_envelope.t6_s2_execution as { retelling_context?: RetellingContextSummary | null }).retelling_context
+        : undefined),
+  }, debugCapabilityLevel), replaySource);
 }
 
 export async function runDebugReplay(
@@ -595,5 +774,6 @@ export async function runDebugReplay(
     state: structuredClone(input.state_snapshot),
     trigger_event: input.trigger_event,
     workspace_id: input.workspace_id,
+    run_kind: 'replay',
   }, debugCapabilityLevel);
 }
