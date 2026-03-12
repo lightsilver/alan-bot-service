@@ -2044,6 +2044,134 @@ describe('proactive limited planner guards', () => {
     expect(plan.await_contract_blueprint.urgency).toBe(0);
   });
 
+  it('tracks a previously resolved high-urgency await contract and cools down the next one when the repetition budget is exceeded', () => {
+    const base = resolveDomainPolicy({ domain_profile: 'creator_adult' });
+    const policy = {
+      ...base,
+      await_contract_policy: {
+        ...base.await_contract_policy,
+        max_urgency: 1,
+        allow_repeated_high_urgency: false,
+        high_urgency_threshold: 1,
+        repeated_high_urgency_cooldown_turns: 1,
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      await_contract: {
+        status: 'resolved' as const,
+        target: 'user' as const,
+        kind: 'open_question',
+        urgency: 1,
+        response_weight: 0.3,
+        temporal_bounds: {
+          created_at: '2026-03-07T10:00:00.000Z',
+          soft_expires_at: '2026-03-07T12:00:00.000Z',
+          hard_expires_at: '2026-03-07T14:00:00.000Z',
+          sleep_pause_enabled: true,
+        },
+        breach_penalty: {
+          rupture_weight: 'medium' as const,
+          safety_weight: 'medium' as const,
+        },
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'still waiting on a concrete next step',
+          significance: 0.6,
+        },
+        signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 18,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          task_confirmation_intent: true,
+        } as any,
+      },
+      preResolvedActType: 'open_question',
+      domain_policy: policy,
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.await_contract_blueprint.kind).toBe('closure');
+    expect(plan.await_contract_blueprint.urgency).toBe(0);
+  });
+
+  it('does not cool down a new high-urgency await contract when the resolved-history repetition budget is not exceeded', () => {
+    const base = resolveDomainPolicy({ domain_profile: 'creator_adult' });
+    const policy = {
+      ...base,
+      await_contract_policy: {
+        ...base.await_contract_policy,
+        max_urgency: 1,
+        allow_repeated_high_urgency: false,
+        high_urgency_threshold: 1,
+        repeated_high_urgency_cooldown_turns: 2,
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      await_contract: {
+        status: 'resolved' as const,
+        target: 'user' as const,
+        kind: 'open_question',
+        urgency: 1,
+        response_weight: 0.3,
+        temporal_bounds: {
+          created_at: '2026-03-07T10:00:00.000Z',
+          soft_expires_at: '2026-03-07T12:00:00.000Z',
+          hard_expires_at: '2026-03-07T14:00:00.000Z',
+          sleep_pause_enabled: true,
+        },
+        breach_penalty: {
+          rupture_weight: 'medium' as const,
+          safety_weight: 'medium' as const,
+        },
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'still waiting on a concrete next step',
+          significance: 0.6,
+        },
+        signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 18,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          task_confirmation_intent: true,
+        } as any,
+      },
+      preResolvedActType: 'open_question',
+      domain_policy: policy,
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(true);
+    expect(plan.await_contract_blueprint.kind).toBe('open_question');
+    expect(plan.await_contract_blueprint.urgency).toBe(1);
+  });
+
   it('normalizes creator-adult acts away from blocked intimacy modes and forbidden tones', () => {
     const policy = resolveDomainPolicy({
       domain_profile: 'creator_adult',

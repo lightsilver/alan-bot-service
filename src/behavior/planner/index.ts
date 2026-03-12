@@ -427,6 +427,26 @@ function enforceConsentActConstraints(
   };
 }
 
+function cooledAwaitContractBlueprint(
+  plan: ReplyBehaviorPlan,
+  threshold: number,
+): ReplyBehaviorPlan['await_contract_blueprint'] {
+  const cooledUrgency = Math.max(0, threshold - 1);
+  if (cooledUrgency === 0) {
+    return {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    };
+  }
+  return {
+    ...plan.await_contract_blueprint,
+    urgency: cooledUrgency,
+    response_weight: Math.min(plan.await_contract_blueprint.response_weight, 0.2),
+  };
+}
+
 
 function buildRepairAcknowledgementPlan(): ReplyBehaviorPlan {
   const normalized = normalizeDelivery('short', 'short_split');
@@ -1463,6 +1483,28 @@ export function planReplyBehavior(input: {
           response_weight: 0,
         },
       };
+    } else {
+      const previousAwait = input.state.await_contract;
+      const previousResolvedHighUrgency =
+        (previousAwait.status === 'resolved' || previousAwait.status === 'expired')
+        && previousAwait.urgency >= input.domain_policy.await_contract_policy.high_urgency_threshold;
+      const nextHighUrgency =
+        plan.await_contract_blueprint.urgency >= input.domain_policy.await_contract_policy.high_urgency_threshold;
+      const consecutiveHighUrgencyCount = previousResolvedHighUrgency && nextHighUrgency ? 2 : 1;
+      if (
+        !input.domain_policy.await_contract_policy.allow_repeated_high_urgency
+        && previousResolvedHighUrgency
+        && nextHighUrgency
+        && consecutiveHighUrgencyCount > input.domain_policy.await_contract_policy.repeated_high_urgency_cooldown_turns
+      ) {
+        plan = {
+          ...plan,
+          await_contract_blueprint: cooledAwaitContractBlueprint(
+            plan,
+            input.domain_policy.await_contract_policy.high_urgency_threshold,
+          ),
+        };
+      }
     }
   }
 
