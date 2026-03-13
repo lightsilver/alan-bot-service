@@ -553,6 +553,9 @@ export function apiV1Routes(
     'proactive_min_minutes', 'proactive_max_minutes',
     'proactive_cooldown_emotion_hours', 'proactive_cooldown_idle_hours',
     'proactive_cooldown_night_checkin_hours', 'proactive_cooldown_commitment_due_hours',
+    'proactive_trigger_emotion_min_longing', 'proactive_trigger_emotion_min_gap_hours',
+    'proactive_trigger_emotion_message_min_longing',
+    'proactive_trigger_idle_min_gap_hours', 'proactive_trigger_idle_message_min_gap_hours',
     'proactive_quiet_hours_start', 'proactive_quiet_hours_end',
     'proactive_quiet_hours_urgent_confidence',
   ] as const);

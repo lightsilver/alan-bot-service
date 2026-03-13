@@ -29,6 +29,49 @@ function makeEmotion(overrides?: Partial<EmotionSnapshot['current']>): EmotionSn
 }
 
 describe('evaluateTriggers', () => {
+  it('fires emotion sooner after a short gap when thresholds are configured for QA', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.66, trust: 0.7 }),
+      hoursSinceLastInteraction: 0.004,
+      localHour: 14,
+      dueCommitments: [],
+      thresholds: {
+        emotionMinLonging: 0.65,
+        emotionMinGapHours: 0.003,
+        emotionMessageMinLonging: 0.7,
+      },
+    });
+
+    expect(result.winner.type).toBe('emotion');
+    expect(result.winner.fired).toBe(true);
+    expect(result.winner.reason).toContain('gap=0.0h');
+  });
+
+  it('uses the default production thresholds when no override is provided', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.66, trust: 0.7 }),
+      hoursSinceLastInteraction: 0.004,
+      localHour: 14,
+      dueCommitments: [],
+    });
+
+    expect(result.winner.type).toBe('none');
+    expect(result.winner.fired).toBe(false);
+  });
+
+  it('starts surfacing idle as a real trigger before a full workday passes', () => {
+    const result = evaluateTriggers({
+      emotion: makeEmotion({ longing: 0.2, trust: 0.5 }),
+      hoursSinceLastInteraction: 2,
+      localHour: 14,
+      dueCommitments: [],
+    });
+
+    expect(result.winner.type).toBe('idle');
+    expect(result.winner.fired).toBe(true);
+    expect(result.winner.suggestedAction).toBe('wait');
+  });
+
   it('prefers commitment_due over emotional triggers when both fire', () => {
     const result = evaluateTriggers({
       emotion: makeEmotion({ longing: 0.9, trust: 0.8 }),
@@ -61,7 +104,7 @@ describe('evaluateTriggers', () => {
     const nowIso = '2026-03-04T10:00:00.000Z';
     const result = evaluateTriggers({
       emotion: makeEmotion({ longing: 0.9 }),
-      hoursSinceLastInteraction: 3,
+      hoursSinceLastInteraction: 1,
       localHour: 14,
       dueCommitments: [],
       nowIso,

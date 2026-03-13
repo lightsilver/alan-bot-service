@@ -1250,6 +1250,13 @@ export class AlanEngine {
       quietHours: this.getQuietHoursPolicy(),
       priorityBiasByType: goalInfluence.priority_bias_by_type,
       suppressedTypes: goalInfluence.suppress_types,
+      thresholds: {
+        emotionMinLonging: this.config.proactive_trigger_emotion_min_longing,
+        emotionMinGapHours: this.config.proactive_trigger_emotion_min_gap_hours,
+        emotionMessageMinLonging: this.config.proactive_trigger_emotion_message_min_longing,
+        idleMinGapHours: this.config.proactive_trigger_idle_min_gap_hours,
+        idleMessageMinGapHours: this.config.proactive_trigger_idle_message_min_gap_hours,
+      },
     });
     const suppressionSummary = this.buildSuppressionSummary(
       triggerEval.candidates,

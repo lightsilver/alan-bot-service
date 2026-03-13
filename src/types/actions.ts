@@ -263,6 +263,16 @@ export interface AlanConfig {
   proactive_cooldown_night_checkin_hours?: number;
   /** Trigger cooldown override: commitment_due trigger cooldown hours */
   proactive_cooldown_commitment_due_hours?: number;
+  /** Minimum longing required for emotion proactive trigger */
+  proactive_trigger_emotion_min_longing?: number;
+  /** Minimum gap in hours before emotion proactive can trigger */
+  proactive_trigger_emotion_min_gap_hours?: number;
+  /** Minimum longing required for emotion proactive to send a message */
+  proactive_trigger_emotion_message_min_longing?: number;
+  /** Minimum gap in hours before idle proactive can trigger */
+  proactive_trigger_idle_min_gap_hours?: number;
+  /** Minimum gap in hours before idle proactive can send a message */
+  proactive_trigger_idle_message_min_gap_hours?: number;
   /** Quiet hours policy start (0-23, default 23) */
   proactive_quiet_hours_start?: number;
   /** Quiet hours policy end (0-23, default 7) */

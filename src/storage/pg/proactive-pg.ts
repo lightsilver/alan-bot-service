@@ -840,6 +840,13 @@ export function evaluateClawtiProactiveNow(input: {
     },
     priorityBiasByType: input.goalInfluence.priority_bias_by_type,
     suppressedTypes: input.goalInfluence.suppress_types,
+    thresholds: {
+      emotionMinLonging: input.config.proactive_trigger_emotion_min_longing,
+      emotionMinGapHours: input.config.proactive_trigger_emotion_min_gap_hours,
+      emotionMessageMinLonging: input.config.proactive_trigger_emotion_message_min_longing,
+      idleMinGapHours: input.config.proactive_trigger_idle_min_gap_hours,
+      idleMessageMinGapHours: input.config.proactive_trigger_idle_message_min_gap_hours,
+    },
   });
   return {
     now_iso: nowIso,

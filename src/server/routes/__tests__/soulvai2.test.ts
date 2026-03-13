@@ -119,7 +119,11 @@ describe('soulvai2 routes contract', () => {
   });
 
   it('returns Anthropic-style SSE events for streaming chat', async () => {
-    const runImpl = vi.fn(async () => ({
+    const runImpl = vi.fn(async (_workspaceKey, _event, _context, hooks: any) => {
+      await hooks?.onSystem2Chunk?.({ type: 'reasoning_delta', text: 'thinking' } as any);
+      await hooks?.onSystem2Chunk?.({ type: 'text_delta', text: 'hello ' } as any);
+      await hooks?.onSystem2Chunk?.({ type: 'text_delta', text: 'world' } as any);
+      return {
       reply: 'hello world',
       trace_id: 'trace-1',
       decision: 'reply',
@@ -145,7 +149,8 @@ describe('soulvai2 routes contract', () => {
         public_life: { created_offer: true },
       },
       metrics: { token_usage: { s2_out: 11 } },
-    }));
+      };
+    });
     const app = createApp(runImpl);
 
     const res = await app.request('http://local/soulvai2/chat/stream', {
@@ -171,6 +176,9 @@ describe('soulvai2 routes contract', () => {
     expect(text).toContain('event: content_block_stop');
     expect(text).toContain('event: message_delta');
     expect(text).toContain('event: message_stop');
+    expect(text).toContain('"text":"hello "');
+    expect(text).toContain('"text":"world"');
+    expect(text).not.toContain('"text":{"type":"text_delta"');
     expect(text).toContain('"trace_id":"trace-1"');
     expect(text).toContain('"delivery_mode":"single"');
     expect(text).toContain('"effective_domain_profile":"creator_adult"');

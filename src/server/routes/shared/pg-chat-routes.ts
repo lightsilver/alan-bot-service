@@ -497,6 +497,9 @@ export function createPgChatRoutes(input: {
         metadata: responseLanguage ? { response_locale: responseLanguage } : undefined,
       }, {
         onSystem2Chunk(chunk) {
+          if (chunk.type !== 'text_delta' || !chunk.text) {
+            return Promise.resolve();
+          }
           if (firstTokenAt === null) {
             firstTokenAt = Date.now();
             console.info(
@@ -508,7 +511,7 @@ export function createPgChatRoutes(input: {
             data: JSON.stringify({
               type: 'content_block_delta',
               index: contentBlockIndex,
-              delta: { type: 'text_delta', text: chunk },
+              delta: { type: 'text_delta', text: chunk.text },
             }),
           });
         },

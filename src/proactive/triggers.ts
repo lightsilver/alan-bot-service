@@ -53,6 +53,13 @@ export interface TriggerInput {
   quietHours?: QuietHoursPolicy;
   priorityBiasByType?: Partial<Record<ActiveTriggerType, number>>;
   suppressedTypes?: ActiveTriggerType[];
+  thresholds?: {
+    emotionMinLonging?: number;
+    emotionMinGapHours?: number;
+    emotionMessageMinLonging?: number;
+    idleMinGapHours?: number;
+    idleMessageMinGapHours?: number;
+  };
 }
 
 const DEFAULT_COOLDOWN_HOURS: Record<ActiveTriggerType, number> = {
@@ -61,6 +68,12 @@ const DEFAULT_COOLDOWN_HOURS: Record<ActiveTriggerType, number> = {
   night_checkin: 12,
   commitment_due: 2,
 };
+
+const DEFAULT_EMOTION_TRIGGER_MIN_LONGING = 0.65;
+const DEFAULT_EMOTION_MESSAGE_MIN_LONGING = 0.7;
+const DEFAULT_EMOTION_TRIGGER_MIN_GAP_HOURS = 0.5;
+const DEFAULT_IDLE_TRIGGER_MIN_GAP_HOURS = 2;
+const DEFAULT_IDLE_MESSAGE_MIN_GAP_HOURS = 3;
 
 const TRIGGER_PRIORITY: Record<TriggerType, number> = {
   commitment_due: 4,
@@ -247,23 +260,46 @@ export function evaluateTriggers(input: TriggerInput): TriggerEvaluation {
   const hours = Math.max(0, input.hoursSinceLastInteraction);
   const localHour = normalizedHour(input.localHour);
   const dueCommitments = input.dueCommitments ?? [];
+  const emotionMinLonging = clamp01(
+    input.thresholds?.emotionMinLonging ?? DEFAULT_EMOTION_TRIGGER_MIN_LONGING,
+  );
+  const emotionMinGapHours = Math.max(
+    0,
+    input.thresholds?.emotionMinGapHours ?? DEFAULT_EMOTION_TRIGGER_MIN_GAP_HOURS,
+  );
+  const emotionMessageMinLonging = clamp01(
+    input.thresholds?.emotionMessageMinLonging ?? DEFAULT_EMOTION_MESSAGE_MIN_LONGING,
+  );
+  const idleMinGapHours = Math.max(
+    0,
+    input.thresholds?.idleMinGapHours ?? DEFAULT_IDLE_TRIGGER_MIN_GAP_HOURS,
+  );
+  const idleMessageMinGapHours = Math.max(
+    idleMinGapHours,
+    input.thresholds?.idleMessageMinGapHours ?? DEFAULT_IDLE_MESSAGE_MIN_GAP_HOURS,
+  );
 
-  const emotionConfidence = clamp01((longing - 0.6) / 0.4 + (hours - 2) / 8);
+  const emotionConfidence = clamp01(
+    ((longing - emotionMinLonging) / Math.max(0.05, 1 - emotionMinLonging)) * 0.55
+    + ((hours - emotionMinGapHours) / 8) * 0.45,
+  );
   candidates.push({
     type: 'emotion',
-    fired: longing >= 0.7 && hours >= 2,
+    fired: longing >= emotionMinLonging && hours >= emotionMinGapHours,
     confidence: emotionConfidence,
     reason: `longing=${longing.toFixed(2)}, gap=${hours.toFixed(1)}h`,
-    suggestedAction: longing >= 0.8 ? 'message' : 'wait',
+    suggestedAction: longing >= emotionMessageMinLonging ? 'message' : 'wait',
   });
 
-  const idleConfidence = clamp01((hours - 4) / 10);
+  const idleConfidence = clamp01(
+    (hours - (idleMinGapHours - 1)) / 6,
+  );
   candidates.push({
     type: 'idle',
-    fired: hours >= 6,
+    fired: hours >= idleMinGapHours,
     confidence: idleConfidence,
     reason: `idle gap=${hours.toFixed(1)}h`,
-    suggestedAction: hours >= 8 ? 'message' : 'wait',
+    suggestedAction: hours >= idleMessageMinGapHours ? 'message' : 'wait',
   });
 
   const isNight = localHour >= 0 && localHour <= 5;
