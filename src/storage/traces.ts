@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Action, BehaviorDecision, CoordinatorMetrics, TriggerType } from '../types/actions.js';
+import type { DebugCapabilityLevel, DebugRunKind, TraceStageEnvelope } from '../types/debug.js';
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
 import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
 import type { GoalAuditEntry, GoalStack } from '../goals/runtime.js';
@@ -53,6 +54,10 @@ export interface TracePromptMessages {
 export interface PipelineTraceRecord {
   trace_id: string;
   timestamp: string;
+  trace_version?: number;
+  run_kind?: DebugRunKind;
+  debug_capability_level?: DebugCapabilityLevel;
+  stage_envelope?: TraceStageEnvelope;
   event: {
     trigger: TriggerType;
     content: string;

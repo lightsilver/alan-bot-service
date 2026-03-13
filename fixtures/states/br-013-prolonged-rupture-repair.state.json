@@ -1,0 +1,26 @@
+{
+  "case_id": "BR-013",
+  "description": "Repair arrives after prolonged rupture with low trust and low safety",
+  "state": {
+    "relationship_profile": {
+      "trust_score": 34,
+      "safety_score": 28,
+      "rupture_load": 46,
+      "initiative_habit": 12,
+      "attachment_score": 42,
+      "familiarity_score": 36
+    },
+    "current_emotion_state": {
+      "valence": -34,
+      "arousal": 74,
+      "sparse_tags": {
+        "anxiety": 58,
+        "hurt": 49
+      }
+    },
+    "await_contract": {
+      "status": "active",
+      "kind": "emotional_bid"
+    }
+  }
+}

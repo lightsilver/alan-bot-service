@@ -13,8 +13,10 @@ describe('evaluateActivationReadiness', () => {
     const result = evaluateActivationReadiness(pkg);
 
     expect(result.lifecycle_state).toBe('compiled_draft');
+    expect(result.commissioning_state).toBe('compiled_draft');
     expect(result.private_activation_ready).toBe(false);
     expect(result.public_activation_ready).toBe(false);
+    expect(result.blockers).toContain('relationship_seed_unknown');
   });
 
   it('blocks activation when high-risk fields remain unresolved', () => {
@@ -29,8 +31,13 @@ describe('evaluateActivationReadiness', () => {
     const result = evaluateActivationReadiness(pkg);
 
     expect(result.lifecycle_state).toBe('blocked');
+    expect(result.commissioning_state).toBe('blocked');
     expect(result.private_activation_ready).toBe(false);
     expect(result.public_activation_ready).toBe(false);
+    expect(result.blockers).toEqual([
+      'relationship_seed_review_required',
+      'boundary_profile_review_required',
+    ]);
   });
 
 
@@ -48,6 +55,7 @@ describe('evaluateActivationReadiness', () => {
     expect(updated.policy_resolution.activation_ready).toBe(true);
     expect(updated.activation_state.private_activation_ready).toBe(true);
     expect(updated.activation_state.lifecycle_state).toBe('activation_ready');
+    expect(updated.activation_state.commissioning_state).toBe('public_ready');
   });
 
   it('keeps private activation separate from public publication readiness', () => {
@@ -66,5 +74,7 @@ describe('evaluateActivationReadiness', () => {
     expect(result.private_activation_ready).toBe(true);
     expect(result.public_activation_ready).toBe(false);
     expect(result.lifecycle_state).toBe('activation_ready');
+    expect(result.commissioning_state).toBe('activation_ready');
+    expect(result.warnings).toContain('delegated_public_shadow_pending');
   });
 });

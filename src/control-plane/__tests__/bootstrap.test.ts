@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolvePolicyOutput } from '../policy-resolution.js';
-import { resolveRuntimeBootstrapSource } from '../bootstrap.js';
+import { buildControlPlaneArtifactBundle, resolveRuntimeBootstrapSource } from '../bootstrap.js';
 import { createPackageSourceRequest } from '../types.js';
 
 describe('resolveRuntimeBootstrapSource', () => {
@@ -85,5 +85,41 @@ describe('resolveRuntimeBootstrapSource', () => {
       relationship_seed: 'unknown',
       boundary_profile: 'review_required',
     });
+  });
+
+  it('builds a converged control-plane artifact bundle from bootstrap plus compiled package state', () => {
+    const request = createPackageSourceRequest({
+      workspace_path: '/tmp/ws',
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      requested_domain_profile: 'companion_safe',
+      package_class: 'standard_character',
+    });
+    const bootstrap = resolveRuntimeBootstrapSource({
+      request,
+      resolvePolicyOutput: ({ package_source }) => resolvePolicyOutput({
+        runtime_domain_profile: package_source.runtime_domain_profile,
+        relationship_seed: 'unknown',
+        boundary_profile: 'safe_default',
+        warnings: ['policy_defaulted_relationship_seed'],
+      }),
+    });
+
+    const bundle = buildControlPlaneArtifactBundle({
+      bootstrap_source: bootstrap,
+      pkg_input: {
+        workspace_path: '/tmp/ws',
+        tenant_id: 'tenant-a',
+        character_id: 'char-a',
+        source_id: 'workspace:char-a',
+        package_class: 'standard_character',
+        policy_runtime_domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(bundle.compile_artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+    expect(bundle.compile_artifacts.compile_report.blockers).toContain('relationship_seed_unknown');
+    expect(bundle.compile_artifacts.validation_profile.warning_count).toBe(1);
+    expect(bundle.activation_readiness.commissioning_state).toBe('compiled_draft');
   });
 });

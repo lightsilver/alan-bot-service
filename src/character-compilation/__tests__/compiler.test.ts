@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createTempWorkspace, removeTempWorkspace } from '../../testkit/tmp-workspace.js';
-import { compileWorkspaceToCharacterPackage } from '../compiler.js';
+import { compileWorkspaceToCharacterPackage, recommendCalibrationPatches } from '../compiler.js';
 
 let workspacePath = '';
 
@@ -82,5 +82,43 @@ describe('compileWorkspaceToCharacterPackage', () => {
     });
 
     expect(pkg.boundary_and_risk.runtime_domain_profile).toBe('creator_adult');
+  });
+
+  it('derives deterministic calibration patches from unresolved compile-time fields', () => {
+    workspacePath = createTempWorkspace('alan-compiler-');
+    writeFile('IDENTITY.md', '# Test');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test',
+      system_prompt: '普通角色',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const pkg = compileWorkspaceToCharacterPackage({
+      workspace_path: workspacePath,
+      tenant_id: 'tenant-a',
+      character_id: 'test',
+      source_id: 'import-004',
+      package_class: 'creator_twin',
+    });
+    pkg.boundary_and_risk.boundary_profile = 'review_required';
+
+    expect(recommendCalibrationPatches(pkg)).toEqual([
+      {
+        path: 'character_kernel.relationship_seed',
+        recommended_value: 'safe_default',
+        reason: 'activation requires an explicit relationship seed',
+      },
+      {
+        path: 'boundary_and_risk.boundary_profile',
+        recommended_value: 'safe_default',
+        reason: 'review-required boundary profile blocks activation',
+      },
+      {
+        path: 'external_agent_identity',
+        recommended_value: 'required_for_creator_twin',
+        reason: 'creator_twin public commissioning requires linked external identity',
+      },
+    ]);
   });
 });

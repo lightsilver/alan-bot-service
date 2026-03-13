@@ -389,6 +389,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
       user_id: 'user-a',
       session_id: 'session-1',
       domain_profile: 'creator_adult',
+      commissioning_state: 'validated_active',
       event: {
         type: 'user_message',
         content: '我们去哪里转转？',
@@ -413,7 +414,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
       user_id: 'user-a',
     });
 
-    expect(profileA.public_presence_summary).toEqual({
+    expect(profileA.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -422,7 +423,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
     expect(plazaA.plazas).toHaveLength(1);
     expect(plazaA.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
 

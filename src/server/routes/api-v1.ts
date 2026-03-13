@@ -2402,8 +2402,12 @@ export function apiV1Routes(
           ? {
               ...(metadata ?? {}),
               response_locale: responseLocale,
+              __debug_run_kind: 'synthetic',
             }
-          : metadata;
+          : {
+              ...(metadata ?? {}),
+              __debug_run_kind: 'synthetic',
+            };
         const result = await pgEngines.clawti!.run(
           clawtiScope.workspaceKey,
           {
@@ -2452,6 +2456,37 @@ export function apiV1Routes(
       body: JSON.stringify(body),
     });
     const res = await adminApp.request(req);
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/s1', async (c) => {
+    const res = await forward(debugApp, '/debug/s1', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/planner', async (c) => {
+    const res = await forward(debugApp, '/debug/planner', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/s2', async (c) => {
+    const res = await forward(debugApp, '/debug/s2', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/state-override', async (c) => {
+    const res = await forward(debugApp, '/debug/state-override', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/replay', async (c) => {
+    const res = await forward(debugApp, '/debug/replay', c, 'POST');
+    return wrapForward(c, res);
+  });
+
+  app.post('/api/v1/debug/replay/:stage', async (c) => {
+    const stage = c.req.param('stage');
+    const res = await forward(debugApp, `/debug/replay/${stage}`, c, 'POST');
     return wrapForward(c, res);
   });
 

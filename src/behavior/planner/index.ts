@@ -85,6 +85,42 @@ export interface ReplyBehaviorPlan {
     response_weight: number;
   };
   retelling_hook_consumed: boolean;
+  cognitive_modifier_proposals: Array<{
+    tag: string;
+    intensity: number;
+    ttl_hours: number;
+    rationale: string;
+  }>;
+}
+
+export function normalizeOptionalExecutionBlueprints(plan: ReplyBehaviorPlan): ReplyBehaviorPlan {
+  return {
+    ...plan,
+    tool_orchestration_blueprint: plan.tool_orchestration_blueprint.tool_needed
+      ? {
+          ...plan.tool_orchestration_blueprint,
+          tool_family: plan.tool_orchestration_blueprint.tool_family?.trim() || null,
+          goal_alignment: plan.tool_orchestration_blueprint.goal_alignment?.trim() || null,
+        }
+      : {
+          tool_needed: false,
+          tool_family: null,
+          goal_alignment: null,
+          user_visible: false,
+          blocking: false,
+        },
+    media_payload_blueprint: plan.media_payload_blueprint.enabled
+      ? {
+          ...plan.media_payload_blueprint,
+          artifact_intent: plan.media_payload_blueprint.artifact_intent.trim() || 'none',
+        }
+      : {
+          ...plan.media_payload_blueprint,
+          source_mode: 'asset_library',
+          artifact_intent: 'none',
+          caption_required: false,
+        },
+  };
 }
 
 const PROACTIVE_ALLOWED_ACT_TYPES = new Set<ImplementedActType>([
@@ -113,15 +149,27 @@ function buildDisabledOutingOfferBlueprint(): ReplyBehaviorPlan['outing_offer_bl
 
 function maybeBuildOutingOfferBlueprint(
   state: RuntimeState,
+  interpretation: EventInterpretationOutput,
   domainPolicy?: ResolvedDomainPolicy,
 ): ReplyBehaviorPlan['outing_offer_blueprint'] {
+  const initiativeOverride = state.threshold_overrides.trigger_initiative ?? 0;
+  const requiredSafety = Math.max(55, Math.min(90, 70 + Math.round(initiativeOverride / 2)));
   if (domainPolicy && !domainPolicy.capability_profile.allow_outing_offer) {
     return buildDisabledOutingOfferBlueprint();
   }
   if (state.identity.domain_profile !== 'creator_adult') return buildDisabledOutingOfferBlueprint();
   if (!state.goal_stack.turn_goals.includes('propose_public_dispatch')) return buildDisabledOutingOfferBlueprint();
-  if (state.relationship_profile.safety_score < 70) return buildDisabledOutingOfferBlueprint();
+  if (domainPolicy && !domainPolicy.goal_policy.allowed_turn_goal_tags.includes('propose_public_dispatch')) {
+    return buildDisabledOutingOfferBlueprint();
+  }
+  if (state.relationship_profile.safety_score < requiredSafety) return buildDisabledOutingOfferBlueprint();
   if (state.relationship_profile.rupture_load > 20) return buildDisabledOutingOfferBlueprint();
+  if (
+    interpretation.signals.boundary >= 3
+    && interpretation.relationship_delta_hint.safety <= -2
+  ) {
+    return buildDisabledOutingOfferBlueprint();
+  }
 
   return {
     enabled: true,
@@ -188,6 +236,7 @@ function buildRetellingPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: true,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -276,6 +325,29 @@ function applyRetellingHookAdjustments(plan: ReplyBehaviorPlan, state: RuntimeSt
   return plan;
 }
 
+function applyCognitiveModifierProposalAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState): ReplyBehaviorPlan {
+  if (plan.speech_act_blueprint.act_type !== 'repair_acknowledgement') return plan;
+  if ((state.current_emotion_state.sparse_tags.hurt ?? 0) < 40) return plan;
+  if (state.relationship_profile.rupture_load < 10) return plan;
+  return {
+    ...plan,
+    cognitive_modifier_proposals: [
+      {
+        tag: 'feeling_ignored',
+        intensity: 62,
+        ttl_hours: 24,
+        rationale: 'Recent silence is still carrying weight.',
+      },
+      {
+        tag: '',
+        intensity: 40,
+        ttl_hours: 12,
+        rationale: 'invalid should reject',
+      },
+    ],
+  };
+}
+
 function normalizeDelivery(
   replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length'],
   deliveryStyle: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style'],
@@ -304,6 +376,75 @@ function normalizeActTypeForDomain(
   if (isPlannerActAllowedForDomain(domainPolicy, 'closure')) return 'closure';
   const fallback = domainPolicy.capability_profile.planner_allowed_act_types[0];
   return (fallback as ImplementedActType | undefined) ?? actType;
+}
+
+function intimacyModeForActType(actType: ImplementedActType): string {
+  switch (actType) {
+    case 'low_pressure_checkin':
+      return 'low_pressure';
+    case 'retelling_update':
+      return 'retelling';
+    case 'emotional_bid':
+      return 'emotional_presence';
+    case 'repair_acknowledgement':
+    case 'repair_bid':
+      return 'repair';
+    case 'reassurance_request':
+      return 'reassurance';
+    case 'open_question':
+      return 'question';
+    case 'task_confirmation':
+      return 'task';
+    case 'closure':
+      return 'closure';
+    case 'protest_bid':
+      return 'protest';
+    case 'withdrawal_marker':
+      return 'withdrawal';
+  }
+}
+
+function enforceConsentActConstraints(
+  actType: ImplementedActType,
+  plan: ReplyBehaviorPlan,
+  interpretation: EventInterpretationOutput,
+  domainPolicy?: ResolvedDomainPolicy,
+): { actType: ImplementedActType; plan: ReplyBehaviorPlan } {
+  if (!domainPolicy) return { actType, plan };
+  const intimacyMode = intimacyModeForActType(actType);
+  const toneBlocked = domainPolicy.capability_profile.blocked_tone_tags.includes(plan.content_strategy.emotional_tone)
+    || domainPolicy.boundary_policy.forbidden_tones.includes(plan.content_strategy.emotional_tone);
+  const intimacyBlocked = domainPolicy.capability_profile.blocked_intimacy_modes.includes(intimacyMode);
+  if (!toneBlocked && !intimacyBlocked) {
+    return { actType, plan };
+  }
+
+  const fallbackAct = normalizeActTypeForDomain('closure', domainPolicy);
+  const fallbackPlan = ACT_PLAN_BUILDERS[fallbackAct](interpretation);
+  return {
+    actType: fallbackAct,
+    plan: fallbackPlan,
+  };
+}
+
+function cooledAwaitContractBlueprint(
+  plan: ReplyBehaviorPlan,
+  threshold: number,
+): ReplyBehaviorPlan['await_contract_blueprint'] {
+  const cooledUrgency = Math.max(0, threshold - 1);
+  if (cooledUrgency === 0) {
+    return {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    };
+  }
+  return {
+    ...plan.await_contract_blueprint,
+    urgency: cooledUrgency,
+    response_weight: Math.min(plan.await_contract_blueprint.response_weight, 0.2),
+  };
 }
 
 
@@ -366,6 +507,7 @@ function buildRepairAcknowledgementPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -420,6 +562,7 @@ function buildDismissiveWithdrawalPlan(interpretation: EventInterpretationOutput
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -474,6 +617,7 @@ function buildSafeProactivePlan(): ReplyBehaviorPlan {
       response_weight: 0.25,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -528,6 +672,7 @@ function buildEmotionalBidPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -582,6 +727,7 @@ function buildProtestBidPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -636,6 +782,7 @@ function buildRepairBidPlan(): ReplyBehaviorPlan {
       response_weight: 0.2,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -690,6 +837,7 @@ function buildOpenQuestionPlan(): ReplyBehaviorPlan {
       response_weight: 0.3,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -744,6 +892,7 @@ function buildTaskConfirmationPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -798,6 +947,7 @@ function buildReassuranceRequestPlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -852,6 +1002,7 @@ function buildClosurePlan(): ReplyBehaviorPlan {
       response_weight: 0,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
   };
 }
 
@@ -912,6 +1063,29 @@ function hasRepairBidWindow(input: ActRuleInput): boolean {
   );
 }
 
+function hasWarmRelationshipDepth(state: RuntimeState): boolean {
+  return state.relationship_profile.trust_score >= 85
+    && state.relationship_profile.familiarity_score >= 80
+    && state.relationship_profile.safety_score >= 80
+    && state.relationship_profile.attachment_score >= 80;
+}
+
+function hasCadenceRhythmDeviation(input: ActRuleInput): boolean {
+  return input.state.temporal_context.cadence_baseline_hours <= 6
+    && (
+      input.interpretation.event_interpretation.timing_read === 'hard_breach'
+      || input.interpretation.relationship_delta_hint.interaction_momentum <= -6
+    );
+}
+
+function initiativeThresholdOverride(state: RuntimeState): number {
+  return state.threshold_overrides.trigger_initiative ?? 0;
+}
+
+function repairThresholdOverride(state: RuntimeState): number {
+  return state.threshold_overrides.trigger_repair ?? 0;
+}
+
 function isReactiveUserFacingTrigger(trigger: ActRuleInput['trigger']): boolean {
   return trigger === 'user_message' || trigger === 'direct_message';
 }
@@ -952,6 +1126,19 @@ export const ACT_TYPE_RULES = [
         && input.interpretation.relationship_delta_hint.rupture_load < 0
       )
     ),
+  },
+  {
+    id: 'threshold_override_repair_acknowledgement',
+    act_type: 'repair_acknowledgement' as const,
+    summary: 'Prefer repair acknowledgement when a strong repair override is active against high rupture and a credible repair signal is present.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && repairThresholdOverride(input.state) <= -6
+      && input.state.relationship_profile.rupture_load >= 25
+      && input.interpretation.signals.repair >= 1
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.relationship_delta_hint.safety >= 1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0,
   },
   {
     id: 'dismissive_reply_signal',
@@ -1005,6 +1192,24 @@ export const ACT_TYPE_RULES = [
       && hasRepairBidWindow(input),
   },
   {
+    id: 'warm_depth_momentum_emotional_bid',
+    act_type: 'emotional_bid' as const,
+    summary: 'Prefer emotional bid for ambiguous warm reconnection when relationship depth and momentum are both already strong.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.5
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.warmth >= 2
+      && input.interpretation.signals.engagement >= 2
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) < 12
+      && hasWarmRelationshipDepth(input.state)
+      && input.state.temporal_context.interaction_momentum >= 40
+      && input.interpretation.relationship_delta_hint.interaction_momentum >= 2,
+  },
+  {
     id: 'emotional_presence_bid',
     act_type: 'emotional_bid' as const,
     summary: 'Prefer emotional bid when the turn carries clear emotional presence without repair or withdrawal pressure.',
@@ -1023,6 +1228,21 @@ export const ACT_TYPE_RULES = [
           && input.interpretation.affect_delta_hint.arousal >= 18
         )
       ),
+  },
+  {
+    id: 'cadence_anomaly_reassurance_request',
+    act_type: 'reassurance_request' as const,
+    summary: 'Prefer reassurance request when an unusually off-rhythm turn lands against a normally fast relationship cadence.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.5
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.engagement >= 2
+      && input.interpretation.relationship_delta_hint.safety >= -1
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+      && (input.interpretation.affect_delta_hint.tags.anxiety ?? 0) >= 10
+      && hasCadenceRhythmDeviation(input),
   },
   {
     id: 'reassurance_seeking_signal',
@@ -1050,6 +1270,21 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.relationship_delta_hint.rupture_load <= 1
       && hasTaskConfirmationIntent(input.interpretation)
       && !hasCuriousFollowUpIntent(input.interpretation),
+  },
+  {
+    id: 'initiative_override_open_question',
+    act_type: 'open_question' as const,
+    summary: 'Prefer open question for ambiguous curious mid-band turns when trigger initiative is explicitly raised.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance >= 0.35
+      && input.interpretation.signals.boundary <= 1
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.engagement >= 1
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 1
+      && hasCuriousFollowUpIntent(input.interpretation)
+      && initiativeThresholdOverride(input.state) >= 8,
   },
   {
     id: 'curious_open_question',
@@ -1155,10 +1390,11 @@ export function planReplyBehavior(input: {
     interpretation,
     retelling_hook: input.retelling_hook,
   });
-  const actType = normalizeActTypeForDomain(resolvedActType, input.domain_policy);
+  let actType = normalizeActTypeForDomain(resolvedActType, input.domain_policy);
 
   const buildPlan = ACT_PLAN_BUILDERS[actType];
   let plan = buildPlan(interpretation);
+  ({ actType, plan } = enforceConsentActConstraints(actType, plan, interpretation, input.domain_policy));
 
   if (override?.interaction_constraints) {
     plan = {
@@ -1232,14 +1468,60 @@ export function planReplyBehavior(input: {
             response_weight: 0,
           },
     };
+
+    const activeAwait = input.state.await_contract.status === 'active';
+    const repeatedHighUrgencyBlocked = activeAwait
+      && !input.domain_policy.await_contract_policy.allow_repeated_high_urgency
+      && plan.await_contract_blueprint.urgency >= input.domain_policy.await_contract_policy.high_urgency_threshold;
+    if (repeatedHighUrgencyBlocked) {
+      plan = {
+        ...plan,
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'closure',
+          urgency: 0,
+          response_weight: 0,
+        },
+      };
+    } else {
+      const previousAwait = input.state.await_contract;
+      const previousResolvedHighUrgency =
+        (previousAwait.status === 'resolved' || previousAwait.status === 'expired')
+        && previousAwait.urgency >= input.domain_policy.await_contract_policy.high_urgency_threshold;
+      const nextHighUrgency =
+        plan.await_contract_blueprint.urgency >= input.domain_policy.await_contract_policy.high_urgency_threshold;
+      const consecutiveHighUrgencyCount = previousResolvedHighUrgency && nextHighUrgency ? 2 : 1;
+      if (
+        !input.domain_policy.await_contract_policy.allow_repeated_high_urgency
+        && previousResolvedHighUrgency
+        && nextHighUrgency
+        && consecutiveHighUrgencyCount > input.domain_policy.await_contract_policy.repeated_high_urgency_cooldown_turns
+      ) {
+        plan = {
+          ...plan,
+          await_contract_blueprint: cooledAwaitContractBlueprint(
+            plan,
+            input.domain_policy.await_contract_policy.high_urgency_threshold,
+          ),
+        };
+      }
+    }
   }
 
   plan = applyRepairToneAdjustments(plan, input.state, input.interpretation);
   plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
   plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
+  plan = applyCognitiveModifierProposalAdjustments(plan, input.state);
 
-  return {
+  return normalizeOptionalExecutionBlueprints({
     ...plan,
-    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.domain_policy),
-  };
+    retelling_hook_consumed: Boolean(
+      input.retelling_hook
+      && !input.retelling_hook.consumed
+      && plan.speech_act_blueprint.act_type === 'retelling_update'
+      && plan.retelling_hook_consumed,
+    ),
+    cognitive_modifier_proposals: plan.cognitive_modifier_proposals ?? [],
+    outing_offer_blueprint: maybeBuildOutingOfferBlueprint(input.state, input.interpretation, input.domain_policy),
+  });
 }

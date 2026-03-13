@@ -1,5 +1,6 @@
 import type { RuntimeBootstrapSource } from './types.js';
 import type { PolicyResolutionOutput, ResolvedPackageSource } from './types.js';
+import type { CompileArtifactSurface } from './types.js';
 
 export function buildControlPlaneDebugSummary(input: {
   package_source: ResolvedPackageSource;
@@ -8,8 +9,27 @@ export function buildControlPlaneDebugSummary(input: {
     private_activation_ready: boolean;
     public_activation_ready: boolean;
     lifecycle_state: string;
+    commissioning_state?: string;
+    blockers?: string[];
+    warnings?: string[];
   };
+  artifacts?: CompileArtifactSurface;
 }) {
+  const activation_readiness = {
+    private_activation_ready: input.activation_readiness.private_activation_ready,
+    public_activation_ready: input.activation_readiness.public_activation_ready,
+    lifecycle_state: input.activation_readiness.lifecycle_state,
+    ...(input.activation_readiness.commissioning_state !== undefined
+      ? { commissioning_state: input.activation_readiness.commissioning_state }
+      : {}),
+    ...(input.activation_readiness.blockers !== undefined
+      ? { blockers: [...input.activation_readiness.blockers] }
+      : {}),
+    ...(input.activation_readiness.warnings !== undefined
+      ? { warnings: [...input.activation_readiness.warnings] }
+      : {}),
+  };
+
   return {
     package_source: {
       source_id: input.package_source.source_id,
@@ -25,11 +45,8 @@ export function buildControlPlaneDebugSummary(input: {
       boundary_profile: input.policy_resolution.boundary_profile,
       warnings: [...input.policy_resolution.warnings],
     },
-    activation_readiness: {
-      private_activation_ready: input.activation_readiness.private_activation_ready,
-      public_activation_ready: input.activation_readiness.public_activation_ready,
-      lifecycle_state: input.activation_readiness.lifecycle_state,
-    },
+    activation_readiness,
+    ...(input.artifacts ? { artifacts: input.artifacts } : {}),
   };
 }
 
@@ -39,12 +56,17 @@ export function buildControlPlaneDebugSummaryFromBootstrap(input: {
     private_activation_ready: boolean;
     public_activation_ready: boolean;
     lifecycle_state: string;
+    commissioning_state?: string;
+    blockers?: string[];
+    warnings?: string[];
   };
+  artifacts?: CompileArtifactSurface;
 }) {
   return buildControlPlaneDebugSummary({
     package_source: input.bootstrap_source.package_source,
     policy_resolution: input.bootstrap_source.policy_resolution,
     activation_readiness: input.activation_readiness,
+    artifacts: input.artifacts,
   });
 }
 

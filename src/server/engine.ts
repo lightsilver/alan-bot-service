@@ -5,12 +5,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AlanConfig, DeliveryMode } from '../types/actions.js';
+import type {
+  AlanConfig,
+  DeliveryMode,
+  MonetizationEventSubtype,
+  SocialNotificationDeliveryScope,
+  SocialNotificationVisibility,
+  SystemEventSubtype,
+  WIEntry,
+} from '../types/actions.js';
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
 import { DeliveryAdapter } from '../action/adapters/delivery.js';
-import type { DeliveryPayload } from '../action/adapters/delivery.js';
 import { MemoryAdapter } from '../action/adapters/memory.js';
 import { EventBusAdapter } from '../action/adapters/event-bus.js';
 import { initDatabase } from '../storage/database.js';
@@ -41,6 +48,7 @@ import { resolvePublicProfileBootstrapSource, resolvePublicProfilePackageInput, 
 import { buildPublicPresenceSummaryFromStore } from '../public-profile/presence-summary.js';
 import { attachLatestAnchorToPublicShadow } from '../public-profile/shadow-summary.js';
 import { buildControlPlaneDebugSummaryFromBootstrap } from '../control-plane/debug.js';
+import { buildControlPlaneArtifactBundle, materializePackageForBootstrap } from '../control-plane/bootstrap.js';
 import { runBehaviorPublicLifeBridge as runBehaviorPublicLifeBridgeImpl, type BehaviorPublicLifeBridgeInput } from './behavior-public-life-bridge.js';
 import { runBehaviorKernelLimitedEntry, runBehaviorKernelLimitedProactiveEntry } from './behavior-kernel-limited-entry.js';
 import { enforceLimitedReply } from './behavior-kernel-limited-reply.js';
@@ -48,9 +56,7 @@ import {
   buildLimitedS2System2Config,
   runLimitedS2Execution,
 } from './behavior-kernel-limited-s2-execution.js';
-import { beginDeliveryAttempt, commitDeliveryAttempt } from '../behavior/delivery/commit.js';
-import { compileWorkspaceToCharacterPackage } from '../character-compilation/compiler.js';
-import { applyActivationReadiness } from '../character-compilation/activation.js';
+import { beginDeliveryAttempt } from '../behavior/delivery/commit.js';
 import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
 import { createWorkspaceBackedRuntimeStateStore, resolveWorkspaceBackedControlPlaneArtifacts } from '../behavior/runtime/workspace-backed-store.js';
 import type { RuntimeStateStore } from '../behavior/state/store.js';
@@ -61,9 +67,28 @@ import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
 import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDecisionSummary, projectLimitedReasonFamily, projectLimitedStabilityBand } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
+import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
-import { recordLimitedRetellingHookConsumption } from './behavior-kernel-limited-retelling-hook-flow.js';
+import { applyBehaviorKernelDeliveryPolicies, runBehaviorKernelDeliveryOrchestration } from './behavior-kernel-delivery-orchestration.js';
+import { finalizeBehaviorTurnStateSettlement } from './behavior-kernel-state-settlement.js';
+import type { BehaviorTraceStageContext } from './behavior-trace-stage-envelope.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../behavior/domain-policy/index.js';
+import { resolveFailurePolicy } from '../behavior/failure-policy/index.js';
+import { runTimeSync } from '../behavior/time-sync/index.js';
+import {
+  buildKernelCognitiveModifierAudit,
+  buildKernelDeliveryAudit,
+  buildKernelFailurePolicyAudit,
+  buildKernelMediaBlueprintAudit,
+  buildKernelOwnershipAudit,
+  buildKernelRetellingAudit,
+  buildKernelS1Audit,
+  buildKernelToolBlueprintAudit,
+} from './behavior-kernel-audit-helpers.js';
+import { materializeCognitiveModifierProposals } from '../behavior/state/cognitive-modifier-proposals.js';
+import { buildRetellingContextSummary } from './behavior-kernel-retelling-context.js';
+import { preFilter } from '../wi-engine/pre-filter.js';
+import { callSystem1, type System1Config } from '../coordinator/system1/client.js';
 
 
 function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' | 'burst_candidate' | 'minimal'): DeliveryMode {
@@ -71,6 +96,106 @@ function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' |
   if (style === 'minimal') return 'minimal';
   if (style === 'burst_candidate') return 'burst';
   return 'fragmented';
+}
+
+function mergeFailureAudit(validationErrors: string[], auditReason: string | null): string[] {
+  if (!auditReason) return validationErrors;
+  return [...new Set([...validationErrors, auditReason])];
+}
+
+function makeInternalOnlySystem1Output(
+  triggerType: 'system_event' | 'social_notification' | 'monetization_event' = 'system_event',
+): import('../types/index.js').System1Output {
+  return {
+    event_classification: { type: triggerType, importance: 0.3 },
+    emotional_interpretation: {},
+    cognitive_projection: '',
+    wi_expansion: [],
+    impulse_narrative: '',
+    memory_consolidation: { should_save: false, summary: '' },
+  };
+}
+
+function resultLikeInternalOnlyMode(mode: string): mode is 'scheduler_only' | 'state_only' | 's1_only' {
+  return mode === 'scheduler_only' || mode === 'state_only' || mode === 's1_only';
+}
+
+function readFileOr(filePath: string, fallback: string): string {
+  try {
+    return fs.readFileSync(filePath, 'utf-8');
+  } catch {
+    return fallback;
+  }
+}
+
+function resolveSystemEventSubtype(metadata: Record<string, unknown> | undefined): SystemEventSubtype {
+  const raw = metadata?.system_event_subtype;
+  if (raw === 'context_refresh' || raw === 'admin_command') {
+    return raw;
+  }
+  return 'state_update';
+}
+
+function resolveSocialNotificationAudit(metadata: Record<string, unknown> | undefined): {
+  visibility: SocialNotificationVisibility;
+  delivery_scope: SocialNotificationDeliveryScope;
+} {
+  const visibility = metadata?.social_notification_visibility === 'visible' ? 'visible' : 'internal';
+  const delivery_scope = metadata?.social_notification_delivery_scope === 'minimal' ? 'minimal' : 'single';
+  return {
+    visibility,
+    delivery_scope,
+  };
+}
+
+function resolveMonetizationEventSubtype(metadata: Record<string, unknown> | undefined): MonetizationEventSubtype {
+  const raw = metadata?.monetization_event_subtype;
+  if (
+    raw === 'subscription_change'
+    || raw === 'gift_received'
+    || raw === 'tip_received'
+    || raw === 'purchase_completed'
+  ) {
+    return raw;
+  }
+  return 'purchase_completed';
+}
+
+async function runInternalOnlySystem1(input: {
+  config: AlanConfig;
+  workspacePath: string;
+  trigger: 'system_event' | 'social_notification';
+  content: string;
+  wiEntries: WIEntry[];
+  emotionState: import('../types/index.js').EmotionState | undefined;
+}): Promise<import('../types/index.js').System1Output | null> {
+  const wiCandidates = preFilter(
+    input.content,
+    null,
+    input.wiEntries.filter((entry) => entry.enabled !== false),
+    input.config.wi_weights,
+  ).map((candidate) => ({
+    id: candidate.id,
+    summary: candidate.content.slice(0, 100),
+  }));
+  const system1Config: System1Config = {
+    baseUrl: input.config.system1_base_url,
+    model: input.config.system1_model,
+    apiKey: input.config.s1_api_key,
+    apiFormat: input.config.system1_api_format,
+    timeoutMs: input.config.s1_timeout_ms,
+  };
+  return callSystem1({
+    characterFilter: readFileOr(path.join(input.workspacePath, 'IDENTITY.md'), ''),
+    emotionState: input.emotionState ?? makeEmotionState(0.5),
+    eventContent: input.content,
+    triggerType: input.trigger,
+    wiCandidates,
+    language: input.config.character_language,
+    previousImpulse: readFileOr(path.join(input.workspacePath, 'IMPULSE.md'), '') || null,
+    oldImpulse: readFileOr(path.join(input.workspacePath, 'IMPULSE.md'), '') || null,
+    customEmotions: [],
+  }, system1Config);
 }
 
 function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
@@ -361,21 +486,18 @@ export class AlanEngine {
           public_profile_domain_profile: config.public_profile_domain_profile,
           public_profile_external_agent_identity: config.public_profile_external_agent_identity,
         });
-
-        const pkg = compileWorkspaceToCharacterPackage({
-          workspace_path: bootstrap.package_source.workspace_path,
-          tenant_id: bootstrap.package_source.tenant_id,
-          character_id: bootstrap.package_source.character_id,
-          source_id: bootstrap.package_source.source_id,
-          package_class: bootstrap.package_source.package_class,
-          policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
-          external_agent_identity: bootstrap.package_source.external_agent_identity,
+        return materializePackageForBootstrap({
+          bootstrap_source: bootstrap,
+          pkg_input: {
+            workspace_path: bootstrap.package_source.workspace_path,
+            tenant_id: bootstrap.package_source.tenant_id,
+            character_id: bootstrap.package_source.character_id,
+            source_id: bootstrap.package_source.source_id,
+            package_class: bootstrap.package_source.package_class,
+            policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
+            external_agent_identity: bootstrap.package_source.external_agent_identity,
+          },
         });
-        pkg.character_kernel.relationship_seed = bootstrap.activation_inputs.relationship_seed;
-        pkg.boundary_and_risk.boundary_profile = bootstrap.activation_inputs.boundary_profile;
-        pkg.boundary_and_risk.runtime_domain_profile = bootstrap.policy_resolution.runtime_domain_profile;
-
-        return applyActivationReadiness(pkg);
       },
     });
 
@@ -520,6 +642,7 @@ export class AlanEngine {
     return buildControlPlaneDebugSummaryFromBootstrap({
       bootstrap_source: resolved.bootstrap_source,
       activation_readiness: resolved.pkg.activation_state,
+      artifacts: resolved.compile_artifacts,
     });
   }
 
@@ -541,23 +664,23 @@ export class AlanEngine {
       public_profile_external_agent_identity: this.config.public_profile_external_agent_identity,
     });
 
-    const pkg = compileWorkspaceToCharacterPackage({
-      workspace_path: bootstrap.package_source.workspace_path,
-      tenant_id: bootstrap.package_source.tenant_id,
-      character_id: bootstrap.package_source.character_id,
-      source_id: bootstrap.package_source.source_id,
-      package_class: bootstrap.package_source.package_class,
-      policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
-      external_agent_identity: bootstrap.package_source.external_agent_identity,
+    const bundle = buildControlPlaneArtifactBundle({
+      bootstrap_source: bootstrap,
+      pkg_input: {
+        workspace_path: bootstrap.package_source.workspace_path,
+        tenant_id: bootstrap.package_source.tenant_id,
+        character_id: bootstrap.package_source.character_id,
+        source_id: bootstrap.package_source.source_id,
+        package_class: bootstrap.package_source.package_class,
+        policy_runtime_domain_profile: bootstrap.policy_resolution.runtime_domain_profile,
+        external_agent_identity: bootstrap.package_source.external_agent_identity,
+      },
     });
-    pkg.character_kernel.relationship_seed = bootstrap.activation_inputs.relationship_seed;
-    pkg.boundary_and_risk.boundary_profile = bootstrap.activation_inputs.boundary_profile;
-    pkg.boundary_and_risk.runtime_domain_profile = bootstrap.policy_resolution.runtime_domain_profile;
-    const ready = applyActivationReadiness(pkg);
 
     return buildControlPlaneDebugSummaryFromBootstrap({
       bootstrap_source: bootstrap,
-      activation_readiness: ready.activation_state,
+      activation_readiness: bundle.activation_readiness,
+      artifacts: bundle.compile_artifacts,
     });
   }
 
@@ -578,6 +701,12 @@ export class AlanEngine {
   async runBehaviorPublicLifeBridge(
     input: Omit<BehaviorPublicLifeBridgeInput, 'tenant_id' | 'character_id'>,
   ) {
+    const controlPlane = await this.getBehaviorRuntimeControlPlaneDebug({
+      user_id: input.user_id,
+      session_id: input.session_id,
+      domain_profile: input.domain_profile,
+    });
+
     return runBehaviorPublicLifeBridgeImpl({
       runtimeStore: this.behaviorRuntimeStore,
       publicLifeStore: this.publicLifeStore,
@@ -585,11 +714,14 @@ export class AlanEngine {
         ...input,
         tenant_id: this.config.agent_id,
         character_id: this.getBehaviorCharacterId(),
+        commissioning_state: controlPlane.activation_readiness.commissioning_state,
       },
     });
   }
 
   async run(event: CoordinatorEvent): Promise<ActionList> {
+    const runKind = resolveDebugRunKind(event.metadata);
+    const debugCapabilityLevel = resolveDebugCapabilityLevel(this.config.debug_mode);
     const goalUserId = resolveGoalUserId(event.metadata);
     const goalStateBefore = this.goalRuntimeStore.getActiveProactiveInfluence(
       goalUserId,
@@ -615,6 +747,23 @@ export class AlanEngine {
       policy: domainPolicy,
       trigger: event.trigger,
     });
+    const triggerDetails = event.trigger === 'system_event'
+      ? {
+          system_event: {
+            subtype: resolveSystemEventSubtype(event.metadata),
+          },
+        }
+      : event.trigger === 'social_notification'
+        ? {
+            social_notification: resolveSocialNotificationAudit(event.metadata),
+          }
+        : event.trigger === 'monetization_event'
+          ? {
+              monetization_event: {
+                subtype: resolveMonetizationEventSubtype(event.metadata),
+              },
+            }
+        : undefined;
     const proactiveRuntimeState = event.trigger === 'proactive_authorized'
       ? await this.behaviorRuntimeStore.getOrCreateState({
         tenant_id: this.config.agent_id,
@@ -653,6 +802,7 @@ export class AlanEngine {
         }
         : undefined,
       domain_policy: domainPolicyAudit,
+      trigger_details: triggerDetails,
     });
 
     const enrichedEvent: CoordinatorEvent = {
@@ -668,6 +818,20 @@ export class AlanEngine {
         kernel_entry: kernelEntry,
       },
     };
+    const traceContext: BehaviorTraceStageContext = {};
+    if (kernelEntry.accepted && kernelEntry.capabilities?.state_update_allowed === true && goalUserId.trim().length > 0) {
+      try {
+        traceContext.pre_event_state = structuredClone(await this.behaviorRuntimeStore.getOrCreateState({
+          tenant_id: this.config.agent_id,
+          character_id: this.getBehaviorCharacterId(),
+          user_id: goalUserId,
+          session_id: sessionIdForKernel,
+          domain_profile: domainProfileForKernel,
+        }));
+      } catch {
+        traceContext.pre_event_state = null;
+      }
+    }
 
     // Cold start detection
     if (!this.coldStartDone) {
@@ -680,6 +844,147 @@ export class AlanEngine {
     const prevLastInteraction = this.emotionStore
       .read(this.config.workspace_path)
       ?.last_interaction ?? null;
+
+    if (resultLikeInternalOnlyMode(kernelEntry.entry_mode)) {
+      const triggerClass = enrichedEvent.trigger;
+      const emotionSnapshot = this.emotionStore.read(this.config.workspace_path) ?? {
+        current: makeEmotionState(0.5),
+        baseline: makeEmotionState(0.5),
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: enrichedEvent.timestamp,
+        session_start: enrichedEvent.timestamp,
+      };
+      let nextKernelEntry: typeof kernelEntry = {
+        ...kernelEntry,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
+        trigger_class: triggerClass,
+        system_event_subtype: kernelEntry.system_event_subtype,
+        social_notification_audit: kernelEntry.social_notification_audit,
+        monetization_event_subtype: kernelEntry.monetization_event_subtype,
+        monetization_event_audit: kernelEntry.monetization_event_audit,
+        delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+        ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
+        failure_policy: null,
+      };
+      let system1Output = makeInternalOnlySystem1Output(
+        triggerClass === 'social_notification'
+          ? 'social_notification'
+          : triggerClass === 'monetization_event'
+            ? 'monetization_event'
+            : 'system_event',
+      );
+      try {
+        const state = await this.behaviorRuntimeStore.getOrCreateState({
+          tenant_id: this.config.agent_id,
+          character_id: this.getBehaviorCharacterId(),
+          user_id: goalUserId,
+          session_id: sessionIdForKernel,
+          domain_profile: domainProfileForKernel,
+        });
+        const synced = runTimeSync(state, { now: enrichedEvent.timestamp });
+        await this.behaviorRuntimeStore.saveState(synced.next_state);
+      } catch {
+        const failureDecision = resolveFailurePolicy({
+          trigger: kernelEntry.entry_mode === 'scheduler_only'
+            ? (triggerClass === 'heartbeat' ? 'heartbeat_tick' : 'cron')
+            : triggerClass === 'fact_sync'
+              ? 'fact_sync'
+              : triggerClass === 'system_event'
+                ? 'system_event'
+                : triggerClass === 'social_notification'
+                  ? 'social_notification'
+                  : 'monetization_event',
+          failure_node: 'TIME_SYNC_FAILED',
+        });
+        nextKernelEntry = {
+          ...nextKernelEntry,
+          failure_policy: buildKernelFailurePolicyAudit('TIME_SYNC_FAILED', failureDecision, 'time_sync'),
+        };
+      }
+
+      if (kernelEntry.entry_mode === 's1_only') {
+        const system1StartedAt = Date.now();
+        const resolvedSystem1 = await runInternalOnlySystem1({
+          config: this.config,
+          workspacePath: this.config.workspace_path,
+          trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+          content: enrichedEvent.content,
+          wiEntries: this.wiStore.getAllEntries(),
+          emotionState: emotionSnapshot.current,
+        });
+        if (resolvedSystem1) {
+          system1Output = resolvedSystem1;
+          const interpretation = mapLegacySystem1ToBehaviorInterpretation({
+            trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+            system1: resolvedSystem1,
+            domain_policy: domainPolicy,
+          });
+          nextKernelEntry = {
+            ...nextKernelEntry,
+            s1_audit: buildKernelS1Audit(interpretation, false),
+          };
+        } else {
+          const failureDecision = resolveFailurePolicy({
+            trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
+            failure_node: 'S1_TRANSPORT_FAILED',
+            recovery_exhausted: true,
+          });
+          nextKernelEntry = {
+            ...nextKernelEntry,
+            failure_policy: buildKernelFailurePolicyAudit('S1_TRANSPORT_FAILED', failureDecision, 's1'),
+          };
+        }
+
+        const system1Ms = Date.now() - system1StartedAt;
+        return {
+          trace_id: randomUUID(),
+          decision: 'suppress',
+          actions: [],
+          metrics: {
+            timestamp: enrichedEvent.timestamp,
+            trigger: enrichedEvent.trigger,
+            duration_ms: system1Ms,
+            system1_ms: system1Ms,
+            system2_ms: 0,
+            emotion_delta: {},
+            wi_activated: 0,
+            wi_total: 0,
+            actions: [],
+            token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+            degraded: false,
+          },
+          impulse: this.makeNeutralImpulse(),
+          emotion: emotionSnapshot,
+          system1: system1Output,
+          kernel_entry: nextKernelEntry,
+        };
+      }
+
+      const result: ActionList = {
+        trace_id: randomUUID(),
+        decision: 'suppress',
+        actions: [],
+        metrics: {
+          timestamp: enrichedEvent.timestamp,
+          trigger: enrichedEvent.trigger,
+          duration_ms: 0,
+          system1_ms: 0,
+          system2_ms: 0,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: [],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: this.makeNeutralImpulse(),
+        emotion: emotionSnapshot,
+        system1: system1Output,
+        kernel_entry: nextKernelEntry,
+      };
+      return result;
+    }
 
     // Auto-close matched open commitment when user explicitly confirms completion.
     if (enrichedEvent.trigger === 'user_message') {
@@ -702,15 +1007,16 @@ export class AlanEngine {
 
     // Run coordinator pipeline
     const result = await this.pipeline.run(enrichedEvent);
-    result.kernel_entry = kernelEntry;
-    if (
-      enrichedEvent.trigger === 'proactive_authorized'
-      && result.kernel_entry?.accepted === false
-      && result.kernel_entry.reject_reasons.includes('policy_blocked')
-    ) {
-      result.reply = undefined;
-      result.actions = [];
-    }
+    result.kernel_entry = {
+      ...kernelEntry,
+      run_kind: runKind,
+      debug_capability_level: debugCapabilityLevel,
+      trigger_class: enrichedEvent.trigger,
+    };
+    applyBehaviorKernelDeliveryPolicies({
+      trigger: enrichedEvent.trigger,
+      result,
+    });
 
     let limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null = null;
     let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
@@ -724,6 +1030,10 @@ export class AlanEngine {
       && result.kernel_entry.capabilities?.state_update_allowed === true
       && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
     ) {
+      const reactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
+        trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+        system1: result.system1,
+      });
       limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore: this.behaviorRuntimeStore,
         publicLifeStore: this.publicLifeStore,
@@ -740,149 +1050,89 @@ export class AlanEngine {
         system1: result.system1,
         domain_policy: domainPolicy,
       });
-
-      const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
-        limitedPlan.plan.speech_act_blueprint.delivery_style,
-      );
-      const limitedS2 = await runLimitedS2Execution({
-        state: limitedPlan.base_state,
-        plan: limitedPlan.plan,
-        situation_summary: `Latest user message: ${enrichedEvent.content}`,
-        system2Config: buildLimitedS2System2Config(this.config),
-      });
-      const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
-      const candidateActions = candidateReply
-        ? result.actions.map((action) =>
-            action.type === 'reply'
-              ? { ...action, content: candidateReply }
-              : action,
-          )
-        : result.actions;
-      const enforced = enforceLimitedReply({
-        reply: candidateReply,
-        actions: candidateActions,
-        plan: limitedPlan.plan,
-        language: this.config.character_language,
-        limited_s2_attempted: limitedS2.attempted,
-        limited_s2_act_eligible: limitedS2.eligible,
-        enforce_planner_delivery_style: limitedS2.eligible,
-      });
-      result.reply = enforced.reply;
-      result.actions = enforced.actions.map((action) =>
-        action.type === 'reply'
-          ? { ...action, delivery_mode: plannerDeliveryMode }
-          : action,
-      );
-      result.kernel_entry = {
-        ...result.kernel_entry,
-        limited_behavior_stance: limitedPlan.behavior_stance,
-        limited_act_type: limitedPlan.plan.speech_act_blueprint.act_type,
-        limited_rule_id: limitedPlan.rule_id,
-        limited_rule_summary: limitedPlan.rule_summary,
-        limited_decision_summary: projectLimitedDecisionSummary({
-          rule_id: limitedPlan.rule_id,
-          decision_basis: limitedPlan.decision_basis,
-        }),
-        limited_reason_family: projectLimitedReasonFamily({
-          rule_id: limitedPlan.rule_id,
-          decision_basis: limitedPlan.decision_basis,
-        }),
-        limited_stability_band: projectLimitedStabilityBand({
-          rule_id: limitedPlan.rule_id,
-          decision_basis: limitedPlan.decision_basis,
-        }),
-        limited_content_frame: projectLimitedContentFrame(limitedPlan.plan),
-        limited_decision_basis: limitedPlan.decision_basis,
-        limited_reply_enforcement: enforced.enforcement,
-        limited_reply_validation_errors: enforced.validation_errors,
-        limited_s2_attempted: enforced.limited_s2_attempted,
-        limited_s2_act_eligible: enforced.limited_s2_act_eligible,
-        limited_s2_source: enforced.limited_s2_source,
-      };
-
-      const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
-        ? result.reply
-        : (() => {
-            const replyAction = result.actions.find((action) => action.type === 'reply');
-            return replyAction && 'content' in replyAction ? replyAction.content : '';
-          })();
-      if (finalReplyText.trim().length > 0) {
-        limitedDeliveryAttempt = beginDeliveryAttempt({
-          state: limitedPlan.base_state,
-          plan: limitedPlan.plan,
-          created_at: enrichedEvent.timestamp,
-          message_text: finalReplyText,
-        });
-      }
-    } else if (
-      result.kernel_entry?.accepted === true
-      && result.kernel_entry.entry_mode === 'limited'
-      && result.kernel_entry.capabilities?.state_update_allowed === true
-      && enrichedEvent.trigger === 'proactive_authorized'
-    ) {
-      const proactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
-        trigger: 'proactive_authorized',
-        system1: result.system1,
-      });
-      const proactiveResult = await runBehaviorKernelLimitedProactiveEntry({
-        runtimeStore: this.behaviorRuntimeStore,
-        publicLifeStore: this.publicLifeStore,
-        tenant_id: this.config.agent_id,
-        character_id: this.getBehaviorCharacterId(),
-        user_id: goalUserId,
-        session_id: sessionIdForKernel,
-        domain_profile: domainProfileForKernel,
-        event: {
-          type: 'proactive_authorized',
-          timestamp: enrichedEvent.timestamp,
-        },
-        interpretation: proactiveInterpretation,
-        domain_policy: domainPolicy,
-      });
-      if (proactiveResult.status === 'drop') {
+      if (limitedPlan.status === 'drop') {
         result.reply = undefined;
         result.actions = [];
         result.kernel_entry = {
           ...result.kernel_entry,
-          limited_behavior_stance: proactiveResult.behavior_stance,
-          limited_act_type: proactiveResult.attempted_act_type,
-          limited_rule_id: proactiveResult.rule_id,
-          limited_rule_summary: proactiveResult.rule_summary,
+          domain_policy: result.kernel_entry?.domain_policy
+            ? {
+                ...result.kernel_entry.domain_policy,
+                boundary_blocked: true,
+                boundary_reason: limitedPlan.boundary_reason,
+              }
+            : result.kernel_entry?.domain_policy,
+          limited_behavior_stance: limitedPlan.behavior_stance,
+          limited_rule_id: limitedPlan.rule_id,
+          limited_rule_summary: limitedPlan.rule_summary,
           limited_decision_summary: projectLimitedDecisionSummary({
-            rule_id: proactiveResult.rule_id,
-            decision_basis: proactiveResult.decision_basis,
+            rule_id: limitedPlan.rule_id,
+            decision_basis: limitedPlan.decision_basis,
           }),
           limited_reason_family: projectLimitedReasonFamily({
-            rule_id: proactiveResult.rule_id,
-            decision_basis: proactiveResult.decision_basis,
+            rule_id: limitedPlan.rule_id,
+            decision_basis: limitedPlan.decision_basis,
           }),
           limited_stability_band: projectLimitedStabilityBand({
-            rule_id: proactiveResult.rule_id,
-            decision_basis: proactiveResult.decision_basis,
+            rule_id: limitedPlan.rule_id,
+            decision_basis: limitedPlan.decision_basis,
           }),
+          limited_decision_basis: limitedPlan.decision_basis,
+          s1_audit: buildKernelS1Audit(reactiveInterpretation, result.metrics?.degraded === true),
+          failure_policy: buildKernelFailurePolicyAudit('PRECHECK_FAILED', {
+            strategy: 'DROP_AND_AUDIT',
+            surface_structured_error: false,
+            mark_degraded: false,
+            continue_without_tool_result: false,
+            audit_reason: 'hard_boundary_violation',
+            allow_safe_template_fallback: false,
+            allow_graceful_degraded_continue: false,
+            cleanup: {
+              prevent_ghost_await_contract: true,
+              prevent_false_last_character_message_at: true,
+              prevent_normal_s2_path: true,
+              discard_staged_tool_result_context: true,
+            },
+          }, 'planner'),
+          delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
+          ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
           limited_reply_enforcement: 'dropped',
-          limited_reply_validation_errors: [proactiveResult.drop_reason],
+          limited_reply_validation_errors: [],
           limited_s2_attempted: false,
           limited_s2_act_eligible: false,
           limited_s2_source: 'dropped',
         };
       } else {
-        limitedPlan = proactiveResult;
-        proactiveRetellingConsumption = {
-          hook: proactiveResult.pending_retelling_hook,
-          retelling_hook_consumed: proactiveResult.retelling_hook_consumption_pending,
-        };
-
         const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
           limitedPlan.plan.speech_act_blueprint.delivery_style,
         );
+        const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
+          limitedPlan.plan.cognitive_modifier_proposals,
+        );
+        const normalizedPlan = {
+          ...limitedPlan.plan,
+          cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map((item) => ({
+            tag: item.tag,
+            intensity: item.intensity,
+            ttl_hours: item.ttl_hours,
+            rationale: item.rationale,
+          })),
+        };
+        const retellingContext = buildRetellingContextSummary({
+          plan: normalizedPlan,
+          decision_basis: limitedPlan.decision_basis,
+          hook: limitedPlan.pending_retelling_hook,
+        });
         const limitedS2 = await runLimitedS2Execution({
           state: limitedPlan.base_state,
-          plan: limitedPlan.plan,
-          situation_summary: `Authorized proactive send: ${String(enrichedEvent.metadata?.proactive_trigger ?? 'unknown')}; reason: ${String(enrichedEvent.metadata?.proactive_reason ?? enrichedEvent.content)}`,
+          plan: normalizedPlan,
+          situation_summary: `Latest user message: ${enrichedEvent.content}`,
+          interpretation: reactiveInterpretation,
+          domain_policy: domainPolicy,
+          retelling_context: retellingContext,
           system2Config: buildLimitedS2System2Config(this.config),
         });
-        const candidateReply = limitedS2.reply;
+        const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
         const candidateActions = candidateReply
           ? result.actions.map((action) =>
               action.type === 'reply'
@@ -890,16 +1140,34 @@ export class AlanEngine {
                 : action,
             )
           : result.actions;
+        const reactiveFailurePolicy = limitedS2.failure_reason
+          ? resolveFailurePolicy({
+              trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+              failure_node: limitedS2.failure_reason,
+              safe_template_fallback_enabled: true,
+              safe_to_retry: false,
+            })
+          : null;
         const enforced = enforceLimitedReply({
           reply: candidateReply,
           actions: candidateActions,
-          plan: limitedPlan.plan,
+          plan: normalizedPlan,
           language: this.config.character_language,
           limited_s2_attempted: limitedS2.attempted,
           limited_s2_act_eligible: limitedS2.eligible,
           enforce_planner_delivery_style: limitedS2.eligible,
-          on_failure: 'drop',
+          on_failure: reactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : undefined,
         });
+        const reactiveEnforcementPolicy = reactiveFailurePolicy ?? (
+          enforced.enforcement === 'safe_fallback' && enforced.validation_errors.length > 0
+            ? resolveFailurePolicy({
+                trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+                failure_node: 'S2_CONSTRAINT_VIOLATION',
+                safe_template_fallback_enabled: true,
+                safe_to_retry: false,
+              })
+            : null
+        );
         result.reply = enforced.reply;
         result.actions = enforced.actions.map((action) =>
           action.type === 'reply'
@@ -924,8 +1192,22 @@ export class AlanEngine {
             rule_id: limitedPlan.rule_id,
             decision_basis: limitedPlan.decision_basis,
           }),
-          limited_content_frame: projectLimitedContentFrame(limitedPlan.plan),
+          limited_content_frame: projectLimitedContentFrame(normalizedPlan),
           limited_decision_basis: limitedPlan.decision_basis,
+          s1_audit: buildKernelS1Audit(reactiveInterpretation, result.metrics?.degraded === true),
+          failure_policy: reactiveEnforcementPolicy
+            ? buildKernelFailurePolicyAudit(
+                limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION',
+                reactiveEnforcementPolicy,
+                's2',
+              )
+            : null,
+          delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+          ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
+          tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
+          media_blueprint_audit: buildKernelMediaBlueprintAudit(normalizedPlan, false),
+          cognitive_modifier_audit: buildKernelCognitiveModifierAudit(normalizedCognitiveModifiers),
+          retelling_audit: retellingContext ? buildKernelRetellingAudit(retellingContext) : undefined,
           limited_reply_enforcement: enforced.enforcement,
           limited_reply_validation_errors: enforced.validation_errors,
           limited_s2_attempted: enforced.limited_s2_attempted,
@@ -942,7 +1224,262 @@ export class AlanEngine {
         if (finalReplyText.trim().length > 0) {
           limitedDeliveryAttempt = beginDeliveryAttempt({
             state: limitedPlan.base_state,
-            plan: limitedPlan.plan,
+            plan: normalizedPlan,
+            created_at: enrichedEvent.timestamp,
+            message_text: finalReplyText,
+          });
+        }
+      }
+    } else if (
+      result.kernel_entry?.accepted === true
+      && result.kernel_entry.entry_mode === 'limited'
+      && result.kernel_entry.capabilities?.state_update_allowed === true
+      && enrichedEvent.trigger === 'proactive_authorized'
+    ) {
+      const proactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
+        trigger: 'proactive_authorized',
+        system1: result.system1,
+        domain_policy: domainPolicy,
+      });
+      const proactiveResult = await runBehaviorKernelLimitedProactiveEntry({
+        runtimeStore: this.behaviorRuntimeStore,
+        publicLifeStore: this.publicLifeStore,
+        tenant_id: this.config.agent_id,
+        character_id: this.getBehaviorCharacterId(),
+        user_id: goalUserId,
+        session_id: sessionIdForKernel,
+        domain_profile: domainProfileForKernel,
+        event: {
+          type: 'proactive_authorized',
+          timestamp: enrichedEvent.timestamp,
+        },
+        interpretation: proactiveInterpretation,
+        domain_policy: domainPolicy,
+      });
+      if (proactiveResult.status === 'drop') {
+        const hardBoundaryDrop = proactiveResult.drop_reason === 'HARD_BOUNDARY_VIOLATION';
+        const plannerFailurePolicy = hardBoundaryDrop
+          ? {
+              strategy: 'DROP_AND_AUDIT' as const,
+              surface_structured_error: false,
+              mark_degraded: false,
+              continue_without_tool_result: false,
+              audit_reason: 'hard_boundary_violation',
+              allow_safe_template_fallback: false,
+              allow_graceful_degraded_continue: false,
+              cleanup: {
+                prevent_ghost_await_contract: true,
+                prevent_false_last_character_message_at: true,
+                prevent_normal_s2_path: true,
+                discard_staged_tool_result_context: true,
+              },
+            }
+          : resolveFailurePolicy({
+              trigger: 'proactive_authorized',
+              failure_node: 'PLANNER_FAILED',
+            });
+        result.reply = undefined;
+        result.actions = [];
+        result.kernel_entry = {
+          ...result.kernel_entry,
+          domain_policy: hardBoundaryDrop && result.kernel_entry?.domain_policy
+            ? {
+                ...result.kernel_entry.domain_policy,
+                boundary_blocked: true,
+                boundary_reason: proactiveResult.boundary_reason,
+              }
+            : result.kernel_entry?.domain_policy,
+          limited_behavior_stance: proactiveResult.behavior_stance,
+          limited_act_type: proactiveResult.attempted_act_type,
+          limited_rule_id: proactiveResult.rule_id,
+          limited_rule_summary: proactiveResult.rule_summary,
+          limited_decision_summary: projectLimitedDecisionSummary({
+            rule_id: proactiveResult.rule_id,
+            decision_basis: proactiveResult.decision_basis,
+          }),
+          limited_reason_family: projectLimitedReasonFamily({
+            rule_id: proactiveResult.rule_id,
+            decision_basis: proactiveResult.decision_basis,
+          }),
+          limited_stability_band: projectLimitedStabilityBand({
+            rule_id: proactiveResult.rule_id,
+            decision_basis: proactiveResult.decision_basis,
+          }),
+          s1_audit: buildKernelS1Audit(proactiveInterpretation, result.metrics?.degraded === true),
+          failure_policy: buildKernelFailurePolicyAudit(
+            hardBoundaryDrop ? 'PRECHECK_FAILED' : 'PLANNER_FAILED',
+            plannerFailurePolicy,
+            'planner',
+          ),
+          delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
+          ownership_audit: buildKernelOwnershipAudit(proactiveResult.ownership_stages, true),
+          tool_blueprint_audit: proactiveResult.attempted_act_type
+            ? buildKernelToolBlueprintAudit({
+                tool_orchestration_blueprint: {
+                  tool_needed: false,
+                  tool_family: null,
+                  goal_alignment: null,
+                  user_visible: false,
+                  blocking: false,
+                },
+              })
+            : undefined,
+          media_blueprint_audit: proactiveResult.attempted_act_type
+            ? buildKernelMediaBlueprintAudit({
+                media_payload_blueprint: {
+                  enabled: false,
+                  artifact_type: 'image',
+                  delivery_presentation: 'in_character_message',
+                  source_mode: 'asset_library',
+                  artifact_intent: 'none',
+                  caption_required: false,
+                },
+              }, false)
+            : undefined,
+          limited_reply_enforcement: 'dropped',
+          limited_reply_validation_errors: mergeFailureAudit(
+            [proactiveResult.drop_reason],
+            plannerFailurePolicy.audit_reason,
+          ),
+          limited_s2_attempted: false,
+          limited_s2_act_eligible: false,
+          limited_s2_source: 'dropped',
+        };
+      } else {
+        limitedPlan = proactiveResult;
+        proactiveRetellingConsumption = {
+          hook: proactiveResult.pending_retelling_hook,
+          retelling_hook_consumed: proactiveResult.retelling_hook_consumption_pending,
+        };
+
+        const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
+          limitedPlan.plan.speech_act_blueprint.delivery_style,
+        );
+        const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
+          limitedPlan.plan.cognitive_modifier_proposals,
+        );
+        const normalizedPlan = {
+          ...limitedPlan.plan,
+          cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map((item) => ({
+            tag: item.tag,
+            intensity: item.intensity,
+            ttl_hours: item.ttl_hours,
+            rationale: item.rationale,
+          })),
+        };
+        const retellingContext = buildRetellingContextSummary({
+          plan: normalizedPlan,
+          decision_basis: limitedPlan.decision_basis,
+          hook: limitedPlan.pending_retelling_hook,
+        });
+        const limitedS2 = await runLimitedS2Execution({
+          state: limitedPlan.base_state,
+          plan: normalizedPlan,
+          situation_summary: `Authorized proactive send: ${String(enrichedEvent.metadata?.proactive_trigger ?? 'unknown')}; reason: ${String(enrichedEvent.metadata?.proactive_reason ?? enrichedEvent.content)}`,
+          interpretation: proactiveInterpretation,
+          domain_policy: domainPolicy,
+          retelling_context: retellingContext,
+          system2Config: buildLimitedS2System2Config(this.config),
+        });
+        const candidateReply = limitedS2.reply;
+        const candidateActions = candidateReply
+          ? result.actions.map((action) =>
+              action.type === 'reply'
+                ? { ...action, content: candidateReply }
+                : action,
+            )
+          : result.actions;
+        const proactiveFailurePolicy = limitedS2.failure_reason
+          ? resolveFailurePolicy({
+              trigger: 'proactive_authorized',
+              failure_node: limitedS2.failure_reason,
+              safe_template_fallback_enabled: true,
+              safe_to_retry: false,
+            })
+          : null;
+        const proactiveFailureNode = limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION';
+        const enforced = enforceLimitedReply({
+          reply: candidateReply,
+          actions: candidateActions,
+          plan: normalizedPlan,
+          language: this.config.character_language,
+          limited_s2_attempted: limitedS2.attempted,
+          limited_s2_act_eligible: limitedS2.eligible,
+          enforce_planner_delivery_style: limitedS2.eligible,
+          on_failure: proactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : 'drop',
+        });
+        const proactiveEnforcementPolicy = proactiveFailurePolicy ?? (
+          enforced.enforcement === 'dropped' && enforced.validation_errors.length > 0
+            ? resolveFailurePolicy({
+                trigger: 'proactive_authorized',
+                failure_node: 'S2_CONSTRAINT_VIOLATION',
+                safe_template_fallback_enabled: true,
+                safe_to_retry: false,
+              })
+            : null
+        );
+        result.reply = enforced.reply;
+        result.actions = enforced.actions.map((action) =>
+          action.type === 'reply'
+            ? { ...action, delivery_mode: plannerDeliveryMode }
+            : action,
+        );
+        result.kernel_entry = {
+          ...result.kernel_entry,
+          limited_behavior_stance: limitedPlan.behavior_stance,
+          limited_act_type: limitedPlan.plan.speech_act_blueprint.act_type,
+          limited_rule_id: limitedPlan.rule_id,
+          limited_rule_summary: limitedPlan.rule_summary,
+          limited_decision_summary: projectLimitedDecisionSummary({
+            rule_id: limitedPlan.rule_id,
+            decision_basis: limitedPlan.decision_basis,
+          }),
+          limited_reason_family: projectLimitedReasonFamily({
+            rule_id: limitedPlan.rule_id,
+            decision_basis: limitedPlan.decision_basis,
+          }),
+          limited_stability_band: projectLimitedStabilityBand({
+            rule_id: limitedPlan.rule_id,
+            decision_basis: limitedPlan.decision_basis,
+          }),
+          limited_content_frame: projectLimitedContentFrame(normalizedPlan),
+          limited_decision_basis: limitedPlan.decision_basis,
+          s1_audit: buildKernelS1Audit(proactiveInterpretation, result.metrics?.degraded === true),
+          failure_policy: proactiveEnforcementPolicy
+            ? buildKernelFailurePolicyAudit(
+                proactiveFailureNode,
+                proactiveEnforcementPolicy,
+                's2',
+              )
+            : null,
+          delivery_audit: buildKernelDeliveryAudit(
+            enforced.enforcement === 'dropped' ? 'dropped_before_delivery' : 'not_attempted',
+          ),
+          ownership_audit: buildKernelOwnershipAudit(limitedPlan.ownership_stages, true),
+          tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
+          media_blueprint_audit: buildKernelMediaBlueprintAudit(normalizedPlan, false),
+          cognitive_modifier_audit: buildKernelCognitiveModifierAudit(normalizedCognitiveModifiers),
+          retelling_audit: retellingContext ? buildKernelRetellingAudit(retellingContext) : undefined,
+          limited_reply_enforcement: enforced.enforcement,
+          limited_reply_validation_errors: mergeFailureAudit(
+            enforced.validation_errors,
+            proactiveEnforcementPolicy?.audit_reason ?? null,
+          ),
+          limited_s2_attempted: enforced.limited_s2_attempted,
+          limited_s2_act_eligible: enforced.limited_s2_act_eligible,
+          limited_s2_source: enforced.limited_s2_source,
+        };
+
+        const finalReplyText = typeof result.reply === 'string' && result.reply.trim().length > 0
+          ? result.reply
+          : (() => {
+              const replyAction = result.actions.find((action) => action.type === 'reply');
+              return replyAction && 'content' in replyAction ? replyAction.content : '';
+            })();
+        if (finalReplyText.trim().length > 0) {
+          limitedDeliveryAttempt = beginDeliveryAttempt({
+            state: limitedPlan.base_state,
+            plan: normalizedPlan,
             created_at: enrichedEvent.timestamp,
             message_text: finalReplyText,
           });
@@ -950,80 +1487,31 @@ export class AlanEngine {
       }
     }
 
-    // Dispatch actions and extract delivery segments
-    const dispatchResult = await this.dispatcher.dispatch(result.actions);
-
-    // Extract segments from delivery adapter result
-    for (const dr of dispatchResult.results) {
-      if (dr.success && dr.payload && 'segments' in (dr.payload as object)) {
-        const deliveryPayload = dr.payload as DeliveryPayload;
-        if (deliveryPayload.segments) {
-          result.segments = deliveryPayload.segments;
-          result.delivery_mode = deliveryPayload.delivery_mode;
-          result.artifact_bundle = deliveryPayload.artifact_bundle ?? null;
-          break;
-        }
-      }
-    }
-
-    if (limitedDeliveryAttempt && dispatchResult.success) {
-      const committed = commitDeliveryAttempt(limitedDeliveryAttempt, {
-        committed_at: enrichedEvent.timestamp,
-      });
-      await this.behaviorRuntimeStore.saveState(committed.next_state);
-      if (proactiveRetellingConsumption) {
-        await recordLimitedRetellingHookConsumption({
-          store: this.publicLifeStore,
-          hook: proactiveRetellingConsumption.hook,
-          retelling_hook_consumed: proactiveRetellingConsumption.retelling_hook_consumed,
-        });
-      }
-    }
-
-    if (result.trace_id) {
-      this.traceWriter.patchById(result.trace_id, {
-        actions: result.actions,
-        action_types: result.actions.map((action) => action.type),
-        reply: result.reply ?? null,
-        kernel_entry: result.kernel_entry,
-      });
-    }
-
-    // Write chat history
-    const sessionId = this.chatHistory.getOrCreateSession(
-      prevLastInteraction,
-      this.config.session_timeout_hours,
-    );
-    if (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message') {
-      this.chatHistory.write(sessionId, 'user', enrichedEvent.content);
-    }
-    if (result.reply) {
-      this.chatHistory.write(sessionId, 'assistant', result.reply);
-    }
-
-    const goalUpdate = this.goalRuntimeStore.applyEvent(goalUserId, {
-      trigger: enrichedEvent.trigger,
-      timestamp: enrichedEvent.timestamp,
-      metadata: enrichedEvent.metadata,
+    await runBehaviorKernelDeliveryOrchestration({
+      dispatcher: this.dispatcher,
+      result,
+      limitedDeliveryAttempt,
+      behaviorRuntimeStore: this.behaviorRuntimeStore,
+      publicLifeStore: this.publicLifeStore,
+      proactiveRetellingConsumption,
+      committed_at: enrichedEvent.timestamp,
     });
-    result.goal_runtime = {
-      user_id: goalUserId,
-      before: goalUpdate.before_active,
-      after: goalUpdate.active,
-      switched_to_baseline: goalUpdate.switched_to_baseline,
-      secondary_disabled: goalUpdate.secondary_disabled,
-      transition: goalUpdate.transition,
-    };
-    if (goalUpdate.switched_to_baseline) {
-      console.log(
-        `[alan-engine] goal mission completed for user=${goalUserId}, switched to baseline`,
-      );
-    }
 
-
-
-    // Reschedule proactive check based on post-run emotional state
-    this.proactiveScheduler?.reschedule(result.impulse, result.emotion, result.decision);
+    finalizeBehaviorTurnStateSettlement({
+      result,
+      enrichedEvent,
+      prevLastInteraction,
+      session_timeout_hours: this.config.session_timeout_hours,
+      runKind,
+      debugCapabilityLevel,
+      limitedPlan: limitedPlan && limitedPlan.status === 'ready' ? limitedPlan : null,
+      traceContext,
+      traceWriter: this.traceWriter,
+      chatHistory: this.chatHistory,
+      goalRuntimeStore: this.goalRuntimeStore,
+      goalUserId,
+      proactiveScheduler: this.proactiveScheduler,
+    });
 
     return result;
   }

@@ -1,0 +1,42 @@
+{
+  "case_id": "BR-016",
+  "trigger": "user_message",
+  "now": "2026-03-12T12:40:00.000Z",
+  "fragments": [
+    {
+      "type": "user_message",
+      "content": "whatever, that still did not sit right with me",
+      "timestamp": "2026-03-12T12:40:00.000Z"
+    }
+  ],
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "steady",
+      "interaction_read": "open",
+      "primary_meaning": "bounded protest",
+      "significance": 0.72
+    },
+    "signals": { "warmth": 0, "engagement": 2, "repair": 0, "boundary": 2 },
+    "affect_delta_hint": {
+      "valence": -2,
+      "arousal": 10,
+      "tags": { "hurt": 12 }
+    },
+    "relationship_delta_hint": {
+      "trust": 0,
+      "safety": 0,
+      "rupture_load": 0,
+      "interaction_momentum": 0,
+      "initiative_habit": 0
+    },
+    "behavior_hint": {
+      "stance": "soft_approach",
+      "urgency": 18,
+      "reply_pressure": "low",
+      "delivery_bias": "single",
+      "await_reply_from_user": true,
+      "protest_bid_intent": true
+    }
+  },
+  "candidate_output": "I hear that. I will leave it there for now."
+}

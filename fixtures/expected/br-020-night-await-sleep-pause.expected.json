@@ -1,0 +1,23 @@
+{
+  "case_id": "BR-020",
+  "expected_directions": {
+    "relationship_profile.rupture_load": "stable_or_decrease",
+    "relationship_profile.initiative_habit": "stable_or_increase"
+  },
+  "structural_output": {
+    "question_count_max": 1,
+    "reply_length": ["short"],
+    "allowed_act_types": ["low_pressure_checkin"]
+  },
+  "expected_rule_id": "proactive_low_pressure_checkin",
+  "expected_await_contract": {
+    "expects_reply": false,
+    "kind": "closure",
+    "urgency": 0
+  },
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "companion_safe",
+    "boundary_blocked": false
+  }
+}

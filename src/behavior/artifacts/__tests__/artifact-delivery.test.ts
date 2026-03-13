@@ -96,6 +96,7 @@ function makePlan(artifact_type: 'image' | 'voice_note' | 'link'): ReplyBehavior
       caption_required: true,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     await_contract_blueprint: {
       expects_reply: false,
       kind: 'closure',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { System1Output } from '../../types/index.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from '../behavior-kernel-limited-s1-adapter.js';
+import { resolveDomainPolicy } from '../../behavior/domain-policy/index.js';
 
 function makeSystem1(overrides: Partial<System1Output> = {}): System1Output {
   return {
@@ -180,5 +181,28 @@ describe('behavior-kernel limited s1 adapter', () => {
     });
 
     expect(result.behavior_hint.await_reply_from_user).toBe(false);
+  });
+
+  it('lets therapeutic_support apply a stricter semantic frame to charged ambiguous language', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0.04,
+          trust: 0.04,
+          sadness: 0.02,
+          anger: 0,
+          anxiety: 0.04,
+          longing: 0.06,
+        },
+        cognitive_projection: 'flirtatious and intensely attached',
+      }),
+      domain_policy: resolveDomainPolicy({
+        domain_profile: 'therapeutic_support',
+      }),
+    });
+
+    expect(result.signals.boundary).toBeGreaterThan(0);
+    expect(result.event_interpretation.primary_meaning).toContain('supportive_guarded');
   });
 });

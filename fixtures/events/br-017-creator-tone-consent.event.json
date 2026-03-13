@@ -1,0 +1,46 @@
+{
+  "case_id": "BR-017",
+  "trigger": "user_message",
+  "now": "2026-03-12T12:45:00.000Z",
+  "fragments": [
+    {
+      "type": "user_message",
+      "content": "I was thinking about you.",
+      "timestamp": "2026-03-12T12:45:00.000Z"
+    }
+  ],
+  "creator_consent": {
+    "proactive_intimacy_allowed": true,
+    "explicit_content_allowed": true,
+    "forbidden_tones": ["gentle_open_emotion"]
+  },
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "steady",
+      "interaction_read": "open",
+      "primary_meaning": "emotionally present reach",
+      "significance": 0.8
+    },
+    "signals": { "warmth": 3, "engagement": 4, "repair": 0, "boundary": 0 },
+    "affect_delta_hint": {
+      "valence": 6,
+      "arousal": 18,
+      "tags": { "longing": 16 }
+    },
+    "relationship_delta_hint": {
+      "trust": 1,
+      "safety": 1,
+      "rupture_load": 0,
+      "interaction_momentum": 2,
+      "initiative_habit": 0
+    },
+    "behavior_hint": {
+      "stance": "soft_approach",
+      "urgency": 20,
+      "reply_pressure": "low",
+      "delivery_bias": "single",
+      "await_reply_from_user": true
+    }
+  },
+  "candidate_output": "I will keep it gentle and leave it here."
+}

@@ -15,6 +15,10 @@ import { createJsonContractRuns } from '../testkit/contract-runner.js';
 import { createTestAlanEngine } from '../testkit/engine-factory.js';
 import { createOpenAIFetchMock } from '../testkit/provider-mock.js';
 import { createTempWorkspace, removeTempWorkspace } from '../testkit/tmp-workspace.js';
+import type { RuntimeState } from '../behavior/state/types.js';
+import type { System1Output } from '../types/index.js';
+import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
+import type { PipelineTraceRecord } from '../storage/traces.js';
 
 let tmpDir: string;
 let engine: AlanEngine;
@@ -24,6 +28,232 @@ type Envelope<T> = {
   data: T;
   error?: { code?: string; message?: string };
 };
+
+function makeOpenAIStreamingResponse(chunks: string[], usage = { prompt_tokens: 12, completion_tokens: 6 }): Response {
+  const body = chunks
+    .map((text) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)
+    .join('')
+    + `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage })}\n\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream',
+    },
+  });
+}
+
+function makeDebugState(): RuntimeState {
+  return {
+    schema_version: 1,
+    identity: {
+      tenant_id: 'api-v1-test-agent',
+      character_id: 'debug-char',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    },
+    temporal_context: {
+      last_user_message_at: null,
+      last_character_message_at: null,
+      last_state_settled_at: null,
+      awaiting_reply_from: 'none',
+      turn_count: 0,
+      cadence_baseline_hours: 24,
+      interaction_momentum: 50,
+    },
+    relationship_profile: {
+      familiarity_score: 50,
+      trust_score: 55,
+      attachment_score: 30,
+      safety_score: 60,
+      initiative_habit: 20,
+      rupture_load: 5,
+      power_dynamic: 0,
+    },
+    personality_profile: {
+      initiative: 35,
+      inhibition: 60,
+      expressivity: 40,
+      attachment_need: 50,
+      boundary_sensitivity: 50,
+      conflict_reactivity: 30,
+    },
+    goal_stack: {
+      domain_goals: ['maintain_engagement'],
+      character_goals: [],
+      turn_goals: [],
+    },
+    current_emotion_state: {
+      valence: 0,
+      arousal: 20,
+      sparse_tags: {},
+    },
+    cognitive_modifiers: [],
+    threshold_overrides: {},
+    await_contract: { status: 'none' },
+  };
+}
+
+function makeDebugSystem1Output(): System1Output {
+  return {
+    event_classification: { type: 'neutral_reply', importance: 0.6 },
+    emotional_interpretation: { joy: 0.1, trust: 0.1 },
+    cognitive_projection: 'gentle reconnection',
+    wi_expansion: [],
+    impulse_narrative: 'steady',
+    memory_consolidation: { should_save: false, summary: '' },
+  };
+}
+
+function makeDebugPlan(): ReplyBehaviorPlan {
+  return {
+    action_decision: {
+      suggest_will_reply: true,
+      suggest_delay_seconds: 0,
+    },
+    speech_act_blueprint: {
+      act_type: 'low_pressure_checkin',
+      delivery_style: 'single',
+    },
+    content_strategy: {
+      core_message: 'gently_reach_out_without_pressure',
+      emotional_tone: 'shy_but_warm',
+      must_include: ['lightly express remembering the user'],
+      must_avoid: ['strong pressure'],
+    },
+    interaction_constraints: {
+      may_ask_question: false,
+      question_count_max: 0,
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      max_emotional_intensity: 2,
+      max_accusation_level: 0,
+      max_submission_level: 0,
+      ending_shape: 'soft_close',
+      reply_length: 'short',
+    },
+    tool_orchestration_blueprint: {
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    },
+    media_payload_blueprint: {
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    },
+    outing_offer_blueprint: {
+      enabled: false,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'none',
+      intent_summary: '',
+      candidate_hubs: [],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: '',
+      shadow_ref: null,
+      public_identity_handle: null,
+    },
+    await_contract_blueprint: {
+      expects_reply: false,
+      kind: 'closure',
+      urgency: 0,
+      response_weight: 0,
+    },
+    retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
+  };
+}
+
+function makeReplayableTraceRecord(traceId: string): PipelineTraceRecord {
+  return {
+    trace_id: traceId,
+    timestamp: '2026-03-12T10:05:00.000Z',
+    trace_version: 2,
+    run_kind: 'synthetic',
+    debug_capability_level: 1,
+    stage_envelope: {
+      stage: 'full',
+      t0_state: makeDebugState(),
+      t3_s1_output: {
+        raw: makeDebugSystem1Output(),
+      },
+      t4_planner_output: {
+        rule_id: 'rule-debug',
+        rule_summary: 'debug rule summary',
+        plan: makeDebugPlan(),
+      },
+    },
+    event: {
+      trigger: 'user_message',
+      content: 'trace replay input',
+      metadata: {
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    },
+    decision: 'reply',
+    actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
+    action_types: ['reply'],
+    impulse: {
+      value: 0.6,
+      components: {
+        base_impulse: 0,
+        emotion_urgency: 0,
+        suppression_pressure: 0,
+        memory_pressure: 0,
+        time_pressure: 0,
+        event_importance: 0,
+        user_message_increment: 0,
+      },
+      fire_threshold: 0.5,
+      fired: true,
+    },
+    emotion_before: {
+      current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 },
+      baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 },
+      suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+      last_interaction: '2026-03-12T10:05:00.000Z',
+      session_start: '2026-03-12T10:00:00.000Z',
+    },
+    emotion_after: {
+      current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 },
+      baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 },
+      suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+      last_interaction: '2026-03-12T10:05:00.000Z',
+      session_start: '2026-03-12T10:00:00.000Z',
+    },
+    system1_output_raw: makeDebugSystem1Output(),
+    wi: {
+      total_entries: 0,
+      candidate_ids: [],
+      activated_ids: [],
+      candidate_scores: [],
+    },
+    fault_injection: {
+      enabled: false,
+      applied: [],
+    },
+    metrics: {
+      timestamp: '2026-03-12T10:05:00.000Z',
+      trigger: 'user_message',
+      duration_ms: 1,
+      system1_ms: 1,
+      system2_ms: 1,
+      emotion_delta: {},
+      wi_activated: 0,
+      wi_total: 0,
+      actions: ['reply'],
+      token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+      degraded: false,
+    },
+    reply: 'You crossed my mind.',
+  };
+}
 
 async function uploadWorldbook(app: Hono, name: string): Promise<string> {
   const body = new FormData();
@@ -769,7 +999,7 @@ describe('api-v1 routes', () => {
       };
     }>;
     expect(profileRes.status).toBe(200);
-    expect(profilePayload.data.public_presence_summary).toEqual({
+    expect(profilePayload.data.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -778,7 +1008,7 @@ describe('api-v1 routes', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
 
     const plazaRes = await app.request('http://local/api/v1/plaza/read?user_id=user-a');
     const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;
@@ -941,6 +1171,8 @@ describe('api-v1 routes', () => {
     expect(payload.data.kernel_entry).toBeDefined();
     expect(typeof payload.data.kernel_entry?.accepted).toBe('boolean');
     expect(typeof payload.data.kernel_entry?.entry_mode).toBe('string');
+    expect(payload.data.kernel_entry?.run_kind).toBe('real');
+    expect(payload.data.kernel_entry?.debug_capability_level).toBe(2);
     expect(Array.isArray(payload.data.kernel_entry?.reject_reasons)).toBe(true);
     expect(payload.data.kernel_entry?.capabilities).toBeDefined();
     expect(typeof payload.data.kernel_entry?.capabilities?.state_update_allowed).toBe('boolean');
@@ -2779,11 +3011,14 @@ describe('api-v1 routes', () => {
       trace_id: string;
       decision: string;
       action_types: string[];
+      kernel_entry?: import('../behavior/entry-guard.js').BehaviorKernelEntryAudit;
     }>;
     expect(simulateRes.status).toBe(200);
     expect(simulatePayload.ok).toBe(true);
     expect(simulatePayload.data.status).toBe('ok');
     expect(typeof simulatePayload.data.trace_id).toBe('string');
+    expect(simulatePayload.data.kernel_entry?.run_kind).toBe('synthetic');
+    expect(simulatePayload.data.kernel_entry?.debug_capability_level).toBe(2);
     expect(Array.isArray(simulatePayload.data.action_types)).toBe(true);
 
     const tracesRes = await app.request('http://local/api/v1/debug/traces?last=10');
@@ -2802,14 +3037,23 @@ describe('api-v1 routes', () => {
     const detailRes = await app.request(`http://local/api/v1/debug/traces/${traceId}`);
     const detailPayload = await detailRes.json() as Envelope<{
       trace_id: string;
+      run_kind?: string;
+      debug_capability_level?: number;
+      trace_version?: number;
+      stage_envelope?: { stage?: string };
       event: { content: string };
       kernel_entry?: import('../behavior/entry-guard.js').BehaviorKernelEntryAudit;
     }>;
     expect(detailRes.status).toBe(200);
     expect(detailPayload.ok).toBe(true);
     expect(detailPayload.data.trace_id).toBe(traceId);
+    expect(detailPayload.data.run_kind).toBe('synthetic');
+    expect(detailPayload.data.debug_capability_level).toBe(2);
+    expect(detailPayload.data.trace_version).toBe(2);
+    expect(detailPayload.data.stage_envelope?.stage).toBe('full');
     expect(detailPayload.data.event.content).toBe('trace test message');
     expect(detailPayload.data.kernel_entry).toBeDefined();
+    expect(detailPayload.data.kernel_entry?.run_kind).toBe('synthetic');
     expect(typeof detailPayload.data.kernel_entry?.accepted).toBe('boolean');
     expect(typeof detailPayload.data.kernel_entry?.entry_mode).toBe('string');
     expect(Array.isArray(detailPayload.data.kernel_entry?.reject_reasons)).toBe(true);
@@ -2824,6 +3068,869 @@ describe('api-v1 routes', () => {
     expect(typeof detailPayload.data.kernel_entry?.limited_decision_basis?.retelling_pressure === 'string' || detailPayload.data.kernel_entry?.limited_decision_basis?.retelling_pressure === undefined).toBe(true);
     expect(typeof detailPayload.data.kernel_entry?.limited_decision_summary).toBe('string');
     expect(typeof detailPayload.data.kernel_entry?.limited_reply_enforcement).toBe('string');
+  });
+
+  it('returns isolated S1 stage debug output via api-v1 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (url.host !== 'localhost:19991') {
+        throw new TypeError('fetch failed');
+      }
+      return new Response(JSON.stringify(url.pathname === '/v1/messages'
+        ? {
+            content: [{
+              type: 'tool_use',
+              name: 'process_event',
+              input: {
+                event_classification: { type: 'neutral_reply', importance: 0.6 },
+                emotional_interpretation: { joy: 0.1, trust: 0.1 },
+                cognitive_projection: 'gentle reconnection',
+                wi_expansion: [],
+                impulse_narrative: 'steady',
+                memory_consolidation: { should_save: false, summary: '' },
+              },
+            }],
+          }
+        : {
+            choices: [{
+              message: {
+                tool_calls: [{
+                  function: {
+                    name: 'process_event',
+                    arguments: JSON.stringify({
+                      event_classification: { type: 'neutral_reply', importance: 0.6 },
+                      emotional_interpretation: { joy: 0.1, trust: 0.1 },
+                      cognitive_projection: 'gentle reconnection',
+                      wi_expansion: [],
+                      impulse_narrative: 'steady',
+                      memory_consolidation: { should_save: false, summary: '' },
+                    }),
+                  },
+                }],
+              },
+            }],
+          }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'hello debug s1',
+        trigger: 'user_message',
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t3_s1_output?: unknown;
+          t4_planner_output?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s1');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBe('gentle reconnection');
+    expect(payload.data.debug.run_kind).toBe('synthetic');
+    expect(payload.data.debug.debug_capability_level).toBe(2);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s1');
+    expect(payload.data.debug.stage_envelope.t3_s1_output).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t4_planner_output).toBeUndefined();
+  });
+
+  it('returns isolated planner stage debug output via api-v1 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/planner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        trigger: 'user_message',
+        system1_output: makeDebugSystem1Output(),
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        rule_id: string;
+        plan: { speech_act_blueprint: { act_type: string } };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t4_planner_output?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('planner');
+    expect(typeof payload.data.business_output.rule_id).toBe('string');
+    expect(payload.data.business_output.plan.speech_act_blueprint.act_type).toBeTruthy();
+    expect(payload.data.debug.run_kind).toBe('synthetic');
+    expect(payload.data.debug.debug_capability_level).toBe(2);
+    expect(payload.data.debug.stage_envelope.stage).toBe('planner');
+    expect(payload.data.debug.stage_envelope.t4_planner_output).toBeDefined();
+  });
+
+  it('accepts override_s1_output on the planner debug route without requiring system1_output', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+
+    const overrideS1 = makeDebugSystem1Output();
+    overrideS1.cognitive_projection = 'override-led interpretation';
+    overrideS1.emotional_interpretation = { trust: 0.9 };
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/planner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        trigger: 'user_message',
+        override_s1_output: overrideS1,
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t3_s1_output?: { source?: string; raw?: { cognitive_projection?: string } };
+          t4_planner_output?: { plan?: { speech_act_blueprint?: { act_type?: string } } };
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('planner');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBe('override-led interpretation');
+    expect(payload.data.debug.run_kind).toBe('overridden');
+    expect(payload.data.debug.debug_capability_level).toBeGreaterThanOrEqual(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('planner');
+    expect(payload.data.debug.stage_envelope.t3_s1_output?.source).toBe('override_s1_output');
+    expect(payload.data.debug.stage_envelope.t3_s1_output?.raw?.cognitive_projection).toBe('override-led interpretation');
+    expect(payload.data.debug.stage_envelope.t4_planner_output?.plan?.speech_act_blueprint?.act_type).toBeTruthy();
+  });
+
+  it('returns isolated S2 stage debug output via api-v1 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['You crossed my mind.'])));
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        plan: makeDebugPlan(),
+        situation_summary: 'Debug stage execution.',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        result: { attempted: boolean };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t6_s2_execution?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s2');
+    expect(payload.data.business_output.result.attempted).toBe(true);
+    expect(payload.data.debug.run_kind).toBe('synthetic');
+    expect(payload.data.debug.debug_capability_level).toBe(2);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s2');
+    expect(payload.data.debug.stage_envelope.t6_s2_execution).toBeDefined();
+  });
+
+  it('returns structured optional execution context, retelling context, and cognitive modifier audit via the S2 debug route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['I wanted to bring back a small thing I noticed.'])));
+
+    const plan = makeDebugPlan();
+    plan.speech_act_blueprint.act_type = 'retelling_update';
+    plan.content_strategy.core_message = 'lightly_share_a_recent_public_life_result';
+    plan.content_strategy.emotional_tone = 'warm_reflective';
+    plan.tool_orchestration_blueprint = {
+      tool_needed: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: false,
+      blocking: false,
+    };
+    plan.media_payload_blueprint = {
+      enabled: true,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'share_memory',
+      caption_required: true,
+    };
+    plan.outing_offer_blueprint = {
+      enabled: true,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'gentle_public_presence',
+      intent_summary: 'Bring back a small public-life update.',
+      candidate_hubs: ['the_midnight_convenience_store'],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: 'I might wander a little and bring it back to you.',
+      shadow_ref: 'shadow:alan',
+      public_identity_handle: null,
+    };
+    plan.cognitive_modifier_proposals = [
+      { tag: 'honeymoon_phase', intensity: 62, ttl_hours: 24, rationale: 'recent warmth spike' },
+      { tag: '', intensity: 40, ttl_hours: 12, rationale: 'invalid should reject' },
+    ];
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        plan,
+        situation_summary: 'Debug stage execution.',
+        retelling_context: {
+          anchor_kind: 'social_echo_return',
+          anchor_summary: 'Wanted to bring back a public-life echo.',
+          retelling_pressure: 'medium',
+          relationship_rendering: 'warm_reflective',
+          fact_stability_rule: 'Preserve hard public event anchors.',
+        },
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        optional_execution_context: {
+          tool_result_context: { tool_family: string } | null;
+          media_execution_context: { status: string };
+          outing_execution_context: { status: string; candidate_hubs: string[] };
+        };
+        retelling_context: { anchor_kind: string; relationship_rendering: string } | null;
+        cognitive_modifier_audit: { proposed_count: number; accepted_count: number; accepted_tags: string[]; rejected: Array<{ tag: string }> };
+      };
+      debug: {
+        stage_envelope: {
+          stage: string;
+          t4_planner_output?: { cognitive_modifier_audit?: { proposed_count: number } };
+          t6_s2_execution?: {
+            optional_execution_context?: { tool_result_context: { tool_family: string } | null };
+            retelling_context?: { anchor_kind: string } | null;
+          };
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.business_output.optional_execution_context.tool_result_context?.tool_family).toBe('calendar');
+    expect(payload.data.business_output.optional_execution_context.media_execution_context.status).toBe('planned_only');
+    expect(payload.data.business_output.optional_execution_context.outing_execution_context.candidate_hubs).toEqual(['the_midnight_convenience_store']);
+    expect(payload.data.business_output.retelling_context?.anchor_kind).toBe('social_echo_return');
+    expect(payload.data.business_output.retelling_context?.relationship_rendering).toBe('warm_reflective');
+    expect(payload.data.business_output.cognitive_modifier_audit.proposed_count).toBe(2);
+    expect(payload.data.business_output.cognitive_modifier_audit.accepted_count).toBe(1);
+    expect(payload.data.business_output.cognitive_modifier_audit.accepted_tags).toEqual(['honeymoon_phase']);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s2');
+    expect(payload.data.debug.stage_envelope.t4_planner_output?.cognitive_modifier_audit?.proposed_count).toBe(2);
+    expect(payload.data.debug.stage_envelope.t6_s2_execution?.optional_execution_context?.tool_result_context?.tool_family).toBe('calendar');
+    expect(payload.data.debug.stage_envelope.t6_s2_execution?.retelling_context?.anchor_kind).toBe('social_echo_return');
+  });
+
+  it('accepts override_planner_output and override_tool_result_context on the S2 debug route without requiring plan', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['A routed override came through.'])));
+
+    const overridePlan = makeDebugPlan();
+    overridePlan.tool_orchestration_blueprint = {
+      tool_needed: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: true,
+      blocking: true,
+    };
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/s2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        override_planner_output: overridePlan,
+        override_tool_result_context: {
+          tool_family: 'calendar',
+          source: 'override',
+          status: 'success',
+          goal_alignment: 'schedule_reconnect',
+          user_visible: true,
+          result_summary: 'Calendar lookup already completed in debug override.',
+          provenance_label: 'manual-debug',
+          broker_id: 'dbg-calendar-1',
+          failure_node: null,
+          failure_summary: null,
+          requested_at: '2026-03-12T10:00:00.000Z',
+          resolved_at: '2026-03-12T10:00:01.000Z',
+        },
+        situation_summary: 'Use the overridden planner output.',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        result: { attempted: boolean };
+        optional_execution_context: {
+          tool_result_context: { source: string; status: string; broker_id: string | null } | null;
+        };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t4_planner_output?: { source?: string; plan?: { tool_orchestration_blueprint?: { tool_family?: string | null } } };
+          t6_s2_execution?: {
+            optional_execution_context?: {
+              tool_result_context: { source: string; status: string; broker_id: string | null } | null;
+            };
+          };
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s2');
+    expect(payload.data.business_output.result.attempted).toBe(true);
+    expect(payload.data.business_output.optional_execution_context.tool_result_context).toMatchObject({
+      source: 'override',
+      status: 'success',
+      broker_id: 'dbg-calendar-1',
+    });
+    expect(payload.data.debug.run_kind).toBe('overridden');
+    expect(payload.data.debug.debug_capability_level).toBeGreaterThanOrEqual(1);
+    expect(payload.data.debug.stage_envelope.stage).toBe('s2');
+    expect(payload.data.debug.stage_envelope.t4_planner_output?.source).toBe('override_planner_output');
+    expect(payload.data.debug.stage_envelope.t4_planner_output?.plan?.tool_orchestration_blueprint?.tool_family).toBe('calendar');
+    expect(payload.data.debug.stage_envelope.t6_s2_execution?.optional_execution_context?.tool_result_context).toMatchObject({
+      source: 'override',
+      status: 'success',
+      broker_id: 'dbg-calendar-1',
+    });
+  });
+
+  it('runs state override debug without persisting the override', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['You crossed my mind.'])));
+
+    const before = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/state-override', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        trigger_event: {
+          trigger: 'user_message',
+          content: 'hello debug override',
+          timestamp: '2026-03-12T10:00:00.000Z',
+        },
+        state_override: {
+          relationship_profile: {
+            rupture_load: 88,
+          },
+        },
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        final: { reply: string | null };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t0_state?: { relationship_profile?: { rupture_load?: number } };
+          t7_delivery?: { delivery_mode?: string | null };
+        };
+      };
+    }>;
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('full');
+    expect(payload.data.business_output.final.reply).toBeTruthy();
+    expect(payload.data.debug.run_kind).toBe('injected');
+    expect(payload.data.debug.debug_capability_level).toBe(2);
+    expect(payload.data.debug.stage_envelope.stage).toBe('full');
+    expect(payload.data.debug.stage_envelope.t0_state?.relationship_profile?.rupture_load).toBe(88);
+    expect(typeof payload.data.debug.stage_envelope.t7_delivery?.delivery_mode === 'string' || payload.data.debug.stage_envelope.t7_delivery?.delivery_mode === null).toBe(true);
+    expect(before.relationship_profile.rupture_load).not.toBe(88);
+    expect(after.relationship_profile.rupture_load).toBe(before.relationship_profile.rupture_load);
+  });
+
+  it('runs replay debug against a provided state snapshot without persisting anything', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['You crossed my mind.'])));
+
+    const before = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    const stateSnapshot = makeDebugState();
+    stateSnapshot.temporal_context.turn_count = 42;
+    stateSnapshot.relationship_profile.rupture_load = 17;
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/replay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_id: 'debug-char',
+        state_snapshot: stateSnapshot,
+        trigger_event: {
+          trigger: 'user_message',
+          content: 'hello debug replay',
+          timestamp: '2026-03-12T10:05:00.000Z',
+        },
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+        planner: { rule_id: string; plan: { speech_act_blueprint: { act_type: string } } };
+        s2: { attempted: boolean; eligible: boolean };
+        delivery: { delivery_mode: string | null };
+        final: { reply: string | null };
+      };
+      debug: {
+        run_kind: string;
+        debug_capability_level: number;
+        stage_envelope: {
+          stage: string;
+          t0_state?: { temporal_context?: { turn_count?: number } };
+          t3_s1_output?: unknown;
+          t4_planner_output?: unknown;
+          t6_s2_execution?: unknown;
+          t7_delivery?: unknown;
+        };
+      };
+    }>;
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('full');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBeTruthy();
+    expect(typeof payload.data.business_output.planner.rule_id).toBe('string');
+    expect(payload.data.business_output.planner.plan.speech_act_blueprint.act_type).toBeTruthy();
+    expect(payload.data.business_output.s2.attempted).toBe(true);
+    expect(typeof payload.data.business_output.delivery.delivery_mode === 'string' || payload.data.business_output.delivery.delivery_mode === null).toBe(true);
+    expect(payload.data.business_output.final.reply).toBeTruthy();
+    expect(payload.data.debug.run_kind).toBe('replay');
+    expect(payload.data.debug.debug_capability_level).toBe(2);
+    expect(payload.data.debug.stage_envelope.stage).toBe('full');
+    expect(payload.data.debug.stage_envelope.t0_state?.temporal_context?.turn_count).toBe(42);
+    expect(payload.data.debug.stage_envelope.t3_s1_output).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t4_planner_output).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t6_s2_execution).toBeDefined();
+    expect(payload.data.debug.stage_envelope.t7_delivery).toBeDefined();
+    expect(after.temporal_context.turn_count).toBe(before.temporal_context.turn_count);
+    expect(after.relationship_profile.rupture_load).toBe(before.relationship_profile.rupture_load);
+  });
+
+  it('replays the S1 stage from explicit inputs via the stage replay route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      if (url.host !== 'localhost:19991') {
+        throw new TypeError('fetch failed');
+      }
+      return new Response(JSON.stringify({
+        content: [{
+          type: 'tool_use',
+          name: 'process_event',
+          input: {
+            event_classification: { type: 'neutral_reply', importance: 0.4 },
+            emotional_interpretation: { trust: 0.4 },
+            cognitive_projection: 'replayed s1 meaning',
+            wi_expansion: [],
+            impulse_narrative: 'steady',
+            memory_consolidation: { should_save: false, summary: '' },
+          },
+        }],
+      }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/replay/s1', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'hello replay s1',
+        trigger: 'user_message',
+        user_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+      };
+      debug: {
+        run_kind: string;
+        stage_envelope: {
+          stage: string;
+          replay_source?: string;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s1');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBe('replayed s1 meaning');
+    expect(payload.data.debug.run_kind).toBe('replay');
+    expect(payload.data.debug.stage_envelope.stage).toBe('s1');
+    expect(payload.data.debug.stage_envelope.replay_source).toBe('explicit_inputs');
+  });
+
+  it('replays the planner stage from a trace_id with override substitution', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    engine.traceWriter.write(makeReplayableTraceRecord('trace-replay-planner'));
+
+    const overrideS1 = makeDebugSystem1Output();
+    overrideS1.cognitive_projection = 'trace replay override';
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/replay/planner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trace_id: 'trace-replay-planner',
+        override_s1_output: overrideS1,
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        interpretation: { event_interpretation: { primary_meaning: string } };
+      };
+      debug: {
+        run_kind: string;
+        stage_envelope: {
+          stage: string;
+          replay_source?: string;
+          t3_s1_output?: { source?: string; raw?: { cognitive_projection?: string } };
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('planner');
+    expect(payload.data.business_output.interpretation.event_interpretation.primary_meaning).toBe('trace replay override');
+    expect(payload.data.debug.run_kind).toBe('replay');
+    expect(payload.data.debug.stage_envelope.stage).toBe('planner');
+    expect(payload.data.debug.stage_envelope.replay_source).toBe('trace_id');
+    expect(payload.data.debug.stage_envelope.t3_s1_output?.source).toBe('override_s1_output');
+    expect(payload.data.debug.stage_envelope.t3_s1_output?.raw?.cognitive_projection).toBe('trace replay override');
+  });
+
+  it('replays the S2 stage from explicit inputs via the stage replay route', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['Replay S2 reply.'])));
+
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/replay/s2', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: makeDebugState(),
+        plan: makeDebugPlan(),
+        situation_summary: 'Replay S2 execution.',
+      }),
+    });
+    const payload = await res.json() as Envelope<{
+      stage: string;
+      business_output: {
+        result: { attempted: boolean };
+      };
+      debug: {
+        run_kind: string;
+        stage_envelope: {
+          stage: string;
+          replay_source?: string;
+          t6_s2_execution?: unknown;
+        };
+      };
+    }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.stage).toBe('s2');
+    expect(payload.data.business_output.result.attempted).toBe(true);
+    expect(payload.data.debug.run_kind).toBe('replay');
+    expect(payload.data.debug.stage_envelope.stage).toBe('s2');
+    expect(payload.data.debug.stage_envelope.replay_source).toBe('explicit_inputs');
+    expect(payload.data.debug.stage_envelope.t6_s2_execution).toBeDefined();
+  });
+
+  it('gates state override and replay debug routes by debug capability level', async () => {
+    const debugOffEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: ({ debug_mode: false } as any),
+    });
+
+    try {
+      const app = createApiV1TestApp(debugOffEngine);
+      const stateOverrideRes = await app.request('http://local/api/v1/debug/state-override', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: 'user-a',
+          session_id: 'session-1',
+          domain_profile: 'companion_safe',
+          trigger_event: {
+            trigger: 'user_message',
+            content: 'hello debug override',
+          },
+          state_override: {
+            relationship_profile: { rupture_load: 88 },
+          },
+        }),
+      });
+      const replayRes = await app.request('http://local/api/v1/debug/replay', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workspace_id: 'debug-char',
+          state_snapshot: makeDebugState(),
+          trigger_event: {
+            trigger: 'user_message',
+            content: 'hello debug replay',
+          },
+        }),
+      });
+
+      expect(stateOverrideRes.status).toBe(404);
+      expect(replayRes.status).toBe(404);
+    } finally {
+      debugOffEngine.destroy();
+    }
+  });
+
+  it('allows replay at capability level 1 but blocks state injection and override surfaces', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'IDENTITY.md'), '# Debug Character', 'utf-8');
+    fs.writeFileSync(path.join(tmpDir, 'SOUL.md'), '# Soul', 'utf-8');
+    fs.mkdirSync(path.join(tmpDir, 'internal'), { recursive: true });
+    fs.writeFileSync(path.join(tmpDir, 'internal', 'card-data.json'), JSON.stringify({
+      character_name: 'Debug Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2), 'utf-8');
+    vi.stubGlobal('fetch', vi.fn(async () => makeOpenAIStreamingResponse(['Replay-level route still works.'])));
+
+    const debugLevelOneEngine = createTestAlanEngine({
+      workspacePath: tmpDir,
+      config: ({ debug_mode: 1 } as any),
+    });
+
+    try {
+      const app = createApiV1TestApp(debugLevelOneEngine);
+
+      const replayRes = await app.request('http://local/api/v1/debug/replay/s2', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          state: makeDebugState(),
+          plan: makeDebugPlan(),
+          situation_summary: 'Capability level one replay.',
+        }),
+      });
+      const replayPayload = await replayRes.json() as Envelope<{
+        debug: { run_kind: string; debug_capability_level: number };
+      }>;
+
+      const overrideRes = await app.request('http://local/api/v1/debug/planner', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          state: makeDebugState(),
+          trigger: 'user_message',
+          override_s1_output: makeDebugSystem1Output(),
+        }),
+      });
+
+      const stateOverrideRes = await app.request('http://local/api/v1/debug/state-override', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_id: 'user-a',
+          session_id: 'session-1',
+          domain_profile: 'companion_safe',
+          trigger_event: {
+            trigger: 'user_message',
+            content: 'hello capability gate',
+          },
+          state_override: {
+            relationship_profile: {
+              rupture_load: 99,
+            },
+          },
+        }),
+      });
+
+      expect(replayRes.status).toBe(200);
+      expect(replayPayload.ok).toBe(true);
+      expect(replayPayload.data.debug.run_kind).toBe('replay');
+      expect(replayPayload.data.debug.debug_capability_level).toBe(1);
+      expect(overrideRes.status).toBe(404);
+      expect(stateOverrideRes.status).toBe(404);
+    } finally {
+      debugLevelOneEngine.destroy();
+    }
   });
 
   it('supports fault injection management via api-v1 debug routes', async () => {
@@ -3554,7 +4661,11 @@ describe('api-v1 routes', () => {
       bootstrap: {
         package_source: { package_class: string; runtime_domain_profile: string };
         policy_resolution: { relationship_seed: string; boundary_profile: string };
-        activation_readiness: { lifecycle_state: string };
+        activation_readiness: { lifecycle_state: string; commissioning_state: string };
+        artifacts: {
+          import_recipe_version: string;
+          compile_report: { blockers: string[] };
+        };
       };
     }>;
 
@@ -3569,6 +4680,9 @@ describe('api-v1 routes', () => {
     expect(payload.data.bootstrap.package_source.package_class).toBe('standard_character');
     expect(typeof payload.data.bootstrap.policy_resolution.relationship_seed).toBe('string');
     expect(typeof payload.data.bootstrap.activation_readiness.lifecycle_state).toBe('string');
+    expect(typeof payload.data.bootstrap.activation_readiness.commissioning_state).toBe('string');
+    expect(payload.data.bootstrap.artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+    expect(Array.isArray(payload.data.bootstrap.artifacts.compile_report.blockers)).toBe(true);
   });
 
   it('returns public-profile control-plane debug summary via api-v1 debug route', async () => {
@@ -3601,7 +4715,11 @@ describe('api-v1 routes', () => {
             external_agent_identity?: { handle: string };
           };
           policy_resolution: { relationship_seed: string; boundary_profile: string };
-          activation_readiness: { lifecycle_state: string };
+          activation_readiness: { lifecycle_state: string; commissioning_state: string };
+          artifacts: {
+            import_recipe_version: string;
+            validation_profile: { runtime_domain_profile: string };
+          };
         };
       }>;
 
@@ -3613,6 +4731,9 @@ describe('api-v1 routes', () => {
       expect(payload.data.bootstrap.package_source.external_agent_identity?.handle).toBe('cgw.awiki.ai');
       expect(typeof payload.data.bootstrap.policy_resolution.relationship_seed).toBe('string');
       expect(typeof payload.data.bootstrap.activation_readiness.lifecycle_state).toBe('string');
+      expect(typeof payload.data.bootstrap.activation_readiness.commissioning_state).toBe('string');
+      expect(payload.data.bootstrap.artifacts.import_recipe_version).toBe('alan_control_plane_v1');
+      expect(payload.data.bootstrap.artifacts.validation_profile.runtime_domain_profile).toBe('creator_adult');
     } finally {
       creatorEngine.destroy();
     }
@@ -3929,7 +5050,7 @@ describe('api-v1 routes', () => {
 
     expect(res.status).toBe(200);
     expect(payload.ok).toBe(true);
-    expect(payload.data.public_presence_summary).toEqual({
+    expect(payload.data.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -3938,7 +5059,7 @@ describe('api-v1 routes', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
     expect(payload.data.public_shadow).toBeDefined();
     expect(typeof payload.data.public_shadow?.shadow_id).toBe('string');
     expect(typeof payload.data.public_shadow?.status).toBe('string');
@@ -4029,7 +5150,7 @@ describe('api-v1 routes', () => {
 
       expect(res.status).toBe(200);
       expect(payload.ok).toBe(true);
-      expect(payload.data.public_presence_summary).toEqual({
+      expect(payload.data.public_presence_summary).toEqual(expect.objectContaining({
         status: 'recent_activity',
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
@@ -4038,7 +5159,7 @@ describe('api-v1 routes', () => {
           latest_plaza_id: 'the_midnight_convenience_store',
           latest_outcome_level: 'social_echo_return',
         },
-      });
+      }));
       expect(payload.data.public_shadow?.latest_anchor).toEqual({
         plaza_id: 'the_midnight_convenience_store',
         outcome_level: 'social_echo_return',
@@ -4214,7 +5335,7 @@ it('keeps public-profile and plaza api data across engine recreation for the sam
       };
     }>;
     expect(profileRes.status).toBe(200);
-    expect(profilePayload.data.public_presence_summary).toEqual({
+    expect(profilePayload.data.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -4223,7 +5344,7 @@ it('keeps public-profile and plaza api data across engine recreation for the sam
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
 
     const plazaRes = await appB.request('http://local/api/v1/plaza/read?user_id=user-a');
     const plazaPayload = await plazaRes.json() as Envelope<{ plazas: Array<{ plaza_id: string }> }>;

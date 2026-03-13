@@ -156,4 +156,29 @@ describe('sqlite public-life store', () => {
       'retelling:dispatch:ella:002',
     ]);
   });
+
+  it('reports whether a scoped pending offer already exists', async () => {
+    workspacePath = createTempWorkspace('alan-public-life-sqlite-');
+    const store = createSqlitePublicLifeStore({ workspacePath });
+    const offerStore = store as typeof store & {
+      hasPendingOffer(characterId: string, userId: string): Promise<boolean>;
+    };
+
+    await store.saveOutingOffer(makeOffer('user-a', 'offer:ella:user-a:pending'));
+    await store.saveOutingOffer({
+      ...makeOffer('user-a', 'offer:ella:user-a:accepted'),
+      status: 'accepted',
+    });
+    await store.saveOutingOffer(makeOffer('user-b', 'offer:ella:user-b:pending'));
+
+    await expect(
+      offerStore.hasPendingOffer('creator_twin_ella', 'user-a'),
+    ).resolves.toBe(true);
+    await expect(
+      offerStore.hasPendingOffer('creator_twin_ella', 'user-b'),
+    ).resolves.toBe(true);
+    await expect(
+      offerStore.hasPendingOffer('creator_twin_ella', 'user-c'),
+    ).resolves.toBe(false);
+  });
 });

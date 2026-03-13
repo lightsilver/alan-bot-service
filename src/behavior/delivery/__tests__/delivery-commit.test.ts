@@ -107,6 +107,7 @@ function makePlan(): ReplyBehaviorPlan {
       caption_required: false,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     await_contract_blueprint: {
       expects_reply: true,
       kind: 'low_pressure_checkin',
@@ -147,6 +148,24 @@ describe('delivery commit safety', () => {
     expect(committed.next_state.temporal_context.awaiting_reply_from).toBe('user');
     expect(committed.committed_delivery.message_text).toBe('今天有点安静。');
     expect(committed.committed_delivery.artifact_bundle).toBeNull();
+  });
+
+  it('learns cadence baseline hours on committed outgoing delivery', () => {
+    const state = makeState();
+    state.temporal_context.last_character_message_at = '2026-03-07T10:00:00.000Z';
+    state.temporal_context.cadence_baseline_hours = 4;
+
+    const attempt = beginDeliveryAttempt({
+      state,
+      plan: makePlan(),
+      created_at: '2026-03-07T21:00:00.000Z',
+      message_text: '今天有点安静。',
+    });
+    const committed = commitDeliveryAttempt(attempt, {
+      committed_at: '2026-03-07T22:00:00.000Z',
+    });
+
+    expect(committed.next_state.temporal_context.cadence_baseline_hours).toBeCloseTo(5.2, 3);
   });
 
   it('rolls back staged send artifacts when delivery fails', () => {

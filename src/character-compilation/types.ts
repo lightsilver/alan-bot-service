@@ -39,8 +39,11 @@ export interface PolicyResolution {
 
 export interface ActivationState {
   lifecycle_state: 'compiled_draft' | 'activation_ready' | 'activated' | 'blocked';
+  commissioning_state: 'compiled_draft' | 'activation_ready' | 'public_ready' | 'blocked';
   private_activation_ready: boolean;
   public_activation_ready: boolean;
+  blockers: string[];
+  warnings: string[];
 }
 
 export interface SocialExtension {
@@ -87,8 +90,11 @@ export function createEmptyCharacterPackage(input: CharacterPackageIdentity): Ca
     },
     activation_state: {
       lifecycle_state: 'compiled_draft',
+      commissioning_state: 'compiled_draft',
       private_activation_ready: false,
       public_activation_ready: false,
+      blockers: [],
+      warnings: [],
     },
     social_extension: {
       public_life_enabled: false,

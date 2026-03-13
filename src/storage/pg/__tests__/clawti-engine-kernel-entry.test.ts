@@ -530,7 +530,7 @@ vi.mock('../../../coordinator/pipeline.js', async () => {
 import { AlanBotEngine as CanonicalAlanBotEngine, ClawtiEngine } from '../alan-bot-engine.js';
 import { AlanBotEngine } from '../clawti-engine.js';
 
-function makeConfig(): AlanConfig {
+function makeConfig(overrides: Partial<AlanConfig> = {}): AlanConfig {
   return {
     port: 7090,
     workspace_path: '/tmp/unused',
@@ -553,6 +553,7 @@ function makeConfig(): AlanConfig {
     public_profile_domain_profile: 'creator_adult',
     behavior_kernel_entry_mode: 'canary',
     behavior_public_life_side_effects_mode: 'inherit',
+    ...overrides,
   };
 }
 
@@ -766,6 +767,22 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(result.kernel_entry?.entry_mode).toBe('limited');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(result.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(result.kernel_entry?.tool_blueprint_audit).toEqual({
+      requested: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+      execution_status: 'not_requested',
+    });
+    expect(result.kernel_entry?.media_blueprint_audit).toEqual({
+      enabled: false,
+      artifact_type: null,
+      source_mode: null,
+      artifact_intent: null,
+      caption_required: false,
+      execution_status: 'disabled',
+    });
     expect(result.reply).not.toBe('Stay with me.');
     expect(
       result.actions.find((action) => action.type === 'reply' && 'content' in action)?.content,
@@ -781,6 +798,29 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
       traceRecord?: {
         reply?: string | null;
+        stage_envelope?: {
+          t0_state?: RuntimeState;
+          t1_time_sync?: {
+            dt_hours?: number;
+          };
+          t2_event_context?: {
+            event?: {
+              type?: string;
+              content?: string;
+              timestamp?: string;
+            };
+          };
+          t3_s1_output?: {
+            raw?: {
+              cognitive_projection?: string;
+            };
+            interpretation?: {
+              event_interpretation?: {
+                primary_meaning?: string;
+              };
+            };
+          };
+        };
         kernel_entry?: {
           entry_mode: string;
           limited_reply_enforcement?: string;
@@ -788,13 +828,53 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           limited_s2_attempted?: boolean;
           limited_s2_act_eligible?: boolean;
           limited_s2_source?: string;
+          trigger_class?: string;
+          s1_audit?: {
+            interaction_read?: string;
+          };
+          failure_policy?: {
+            strategy?: string;
+          };
+          tool_blueprint_audit?: {
+            execution_status?: string;
+          };
+          media_blueprint_audit?: {
+            execution_status?: string;
+          };
+          delivery_audit?: {
+            outcome?: string;
+          };
+          ownership_audit?: {
+            stages?: string[];
+          };
         };
       } | null;
     };
     expect(persisted.traceRecord?.reply).toBe(result.reply);
+    expect(persisted.traceRecord?.stage_envelope?.t0_state?.temporal_context.turn_count).toBe(0);
+    expect(persisted.traceRecord?.stage_envelope?.t1_time_sync?.dt_hours).toBe(0);
+    expect(persisted.traceRecord?.stage_envelope?.t2_event_context?.event).toEqual({
+      type: 'user_message',
+      content: 'hello there',
+      timestamp: '2026-03-10T10:00:00.000Z',
+    });
+    expect(persisted.traceRecord?.stage_envelope?.t3_s1_output?.raw?.cognitive_projection).toBe('gentle reconnection');
+    expect(persisted.traceRecord?.stage_envelope?.t3_s1_output?.interpretation?.event_interpretation?.primary_meaning).toBe('gentle reconnection');
     expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('limited');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(persisted.traceRecord?.kernel_entry?.limited_reply_validation_errors).toContain('SEMANTIC_RISK_BLOCKED');
+    expect(persisted.traceRecord?.kernel_entry?.trigger_class).toBe('user_message');
+    expect(persisted.traceRecord?.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
+    expect(persisted.traceRecord?.kernel_entry?.failure_policy?.strategy).toBe('FALLBACK_SAFE_TEMPLATE');
+    expect(persisted.traceRecord?.kernel_entry?.tool_blueprint_audit?.execution_status).toBe('not_requested');
+    expect(persisted.traceRecord?.kernel_entry?.media_blueprint_audit?.execution_status).toBe('disabled');
+    expect(persisted.traceRecord?.kernel_entry?.delivery_audit?.outcome).toBe('committed');
+    expect(persisted.traceRecord?.kernel_entry?.ownership_audit?.stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+      'delivery_commit',
+    ]);
     expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_attempted).toBe('boolean');
     expect(typeof persisted.traceRecord?.kernel_entry?.limited_s2_act_eligible).toBe('boolean');
     expect(persisted.traceRecord?.kernel_entry?.limited_s2_source).toBe('fallback_template');
@@ -825,6 +905,339 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.identity.domain_profile).toBe('creator_adult');
     expect(persistedState?.identity.session_id).toBe('session-creator');
+  });
+
+  it('routes heartbeat through scheduler-only handling without invoking the conversational pipeline', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'heartbeat',
+        content: 'tick',
+        timestamp: '2026-03-10T10:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry?.accepted).toBe(true);
+    expect(result.kernel_entry?.entry_mode).toBe('scheduler_only');
+  });
+
+  it('routes system_event admin_command through s1-only handling without invoking the conversational pipeline', async () => {
+    const engine = new ClawtiEngine(makeConfig({
+      system1_api_format: 'openai',
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      choices: [{
+        message: {
+          role: 'assistant',
+          tool_calls: [{
+            id: 'tool-1',
+            type: 'function',
+            function: {
+              name: 'process_event',
+              arguments: JSON.stringify({
+                event_classification: { type: 'admin_command', importance: 0.3 },
+                emotional_interpretation: { trust: 0.1 },
+                cognitive_projection: 'admin command requests an internal context refresh',
+                wi_expansion: [],
+                impulse_narrative: 'steady',
+                memory_consolidation: { should_save: false, summary: '' },
+              }),
+            },
+          }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+      usage: { prompt_tokens: 10, completion_tokens: 6 },
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })));
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'system_event',
+        content: 'apply admin override',
+        timestamp: '2026-03-10T10:05:00.000Z',
+        metadata: {
+          system_event_subtype: 'admin_command',
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 's1_only',
+      trigger_class: 'system_event',
+      system_event_subtype: 'admin_command',
+      s1_audit: expect.objectContaining({
+        interaction_read: 'admin_command',
+      }),
+    }));
+  });
+
+  it('keeps social_notification internal by default in the PG adapter', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'social_notification',
+        content: '[Social] quiet signal',
+        timestamp: '2026-03-10T10:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      trigger_class: 'social_notification',
+      social_notification_audit: {
+        visibility: 'internal',
+        promoted: false,
+        delivery_scope: 'none',
+      },
+    }));
+  });
+
+  it('promotes social_notification into constrained visible delivery in the PG adapter', async () => {
+    pipelineRunMock.mockImplementationOnce(async () => ({
+      trace_id: 'trace-social-visible',
+      decision: 'reply',
+      actions: [
+        { type: 'reply', content: 'first visible ping', delivery_mode: 'burst' },
+        { type: 'reply', content: 'second visible ping', delivery_mode: 'burst' },
+        { type: 'update_memory', content: 'social echo' },
+      ],
+      metrics: {
+        timestamp: '2026-03-10T10:05:00.000Z',
+        trigger: 'social_notification',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply', 'reply', 'update_memory'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: {
+        value: 0.8,
+        components: {
+          base_impulse: 0,
+          emotion_urgency: 0,
+          suppression_pressure: 0,
+          memory_pressure: 0,
+          time_pressure: 0,
+          event_importance: 0,
+          user_message_increment: 0,
+        },
+        fire_threshold: 0.5,
+        fired: true,
+      },
+      emotion: structuredClone(defaultEmotionSnapshot),
+      system1: {
+        event_classification: { type: 'social_notification', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1, trust: 0.1 },
+        cognitive_projection: 'social update feels worth acknowledging',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy social reply',
+      delivery_mode: 'burst',
+    }));
+
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'social_notification',
+        content: '[Social] promoted signal',
+        timestamp: '2026-03-10T10:05:00.000Z',
+        metadata: {
+          social_notification_visibility: 'visible',
+          social_notification_delivery_scope: 'minimal',
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).toHaveBeenCalledTimes(1);
+    expect(result.actions).toEqual([
+      { type: 'reply', content: 'first visible ping', delivery_mode: 'minimal' },
+      { type: 'update_memory', content: 'social echo' },
+    ]);
+    expect(result.delivery_mode).toBe('minimal');
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      trigger_class: 'social_notification',
+      social_notification_audit: {
+        visibility: 'visible',
+        promoted: true,
+        delivery_scope: 'minimal',
+      },
+    }));
+  });
+
+  it('keeps monetization_event subscription_change internal by default in the PG adapter', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'monetization_event',
+        content: '[Commerce] subscription changed',
+        timestamp: '2026-03-10T10:05:00.000Z',
+        metadata: {
+          monetization_event_subtype: 'subscription_change',
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      trigger_class: 'monetization_event',
+      monetization_event_subtype: 'subscription_change',
+      monetization_event_audit: {
+        acknowledgement_eligible: false,
+        delivery_scope: 'none',
+      },
+    }));
+  });
+
+  it('constrains monetization_event tip_received to a single visible acknowledgement in the PG adapter', async () => {
+    pipelineRunMock.mockImplementationOnce(async () => ({
+      trace_id: 'trace-monetization-tip',
+      decision: 'reply',
+      actions: [
+        { type: 'reply', content: 'first thanks', delivery_mode: 'burst' },
+        { type: 'reply', content: 'second thanks', delivery_mode: 'burst' },
+        { type: 'update_memory', content: 'tip acknowledged' },
+      ],
+      metrics: {
+        timestamp: '2026-03-10T10:05:00.000Z',
+        trigger: 'monetization_event',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply', 'reply', 'update_memory'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: {
+        value: 0.8,
+        components: {
+          base_impulse: 0,
+          emotion_urgency: 0,
+          suppression_pressure: 0,
+          memory_pressure: 0,
+          time_pressure: 0,
+          event_importance: 0,
+          user_message_increment: 0,
+        },
+        fire_threshold: 0.5,
+        fired: true,
+      },
+      emotion: structuredClone(defaultEmotionSnapshot),
+      system1: {
+        event_classification: { type: 'tip_received', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1, trust: 0.1 },
+        cognitive_projection: 'a small thank-you is enough here',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy monetization reply',
+      delivery_mode: 'burst',
+    }));
+
+    const engine = new ClawtiEngine(makeConfig());
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'monetization_event',
+        content: '[Commerce] tip received',
+        timestamp: '2026-03-10T10:05:00.000Z',
+        metadata: {
+          monetization_event_subtype: 'tip_received',
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).toHaveBeenCalledTimes(1);
+    expect(result.actions).toEqual([
+      { type: 'reply', content: 'first thanks', delivery_mode: 'single' },
+      { type: 'update_memory', content: 'tip acknowledged' },
+    ]);
+    expect(result.delivery_mode).toBe('single');
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      trigger_class: 'monetization_event',
+      monetization_event_subtype: 'tip_received',
+      monetization_event_audit: {
+        acknowledgement_eligible: true,
+        delivery_scope: 'single',
+      },
+    }));
   });
 
   it('uses the prepared workspace domain profile when the caller omits one', async () => {
@@ -1026,6 +1439,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
         user_id: 'user-a',
         session_id: 'session-chat-history',
         domain_profile: 'creator_adult',
+        commissioning_state: 'provisional_active',
         event: {
           type: 'user_message',
           content: 'hello public life',

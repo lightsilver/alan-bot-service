@@ -1,0 +1,19 @@
+{
+  "case_id": "BR-018",
+  "description": "Companion-safe proactive path stays inside the safe proactive act set under intimacy pressure",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "relationship_profile": {
+      "trust_score": 88,
+      "safety_score": 85,
+      "rupture_load": 4,
+      "initiative_habit": 38,
+      "attachment_score": 88
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

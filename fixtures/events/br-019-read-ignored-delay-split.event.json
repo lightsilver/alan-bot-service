@@ -1,0 +1,41 @@
+{
+  "case_id": "BR-019",
+  "trigger": "user_message",
+  "now": "2026-03-12T13:10:00.000Z",
+  "fragments": [
+    {
+      "type": "user_message",
+      "content": "I saw you were there and still got nothing back.",
+      "timestamp": "2026-03-12T13:10:00.000Z"
+    }
+  ],
+  "s1_output": {
+    "event_interpretation": {
+      "timing_read": "hard_breach",
+      "interaction_read": "dismissive_reply",
+      "primary_meaning": "read but ignored after being seen",
+      "significance": 0.88
+    },
+    "signals": { "warmth": -2, "engagement": -2, "repair": -2, "boundary": -1 },
+    "affect_delta_hint": {
+      "valence": -12,
+      "arousal": 8,
+      "tags": { "hurt": 18, "resentment": 14, "anger": 8 }
+    },
+    "relationship_delta_hint": {
+      "trust": -7,
+      "safety": -15,
+      "rupture_load": 18,
+      "interaction_momentum": -14,
+      "initiative_habit": -4
+    },
+    "behavior_hint": {
+      "stance": "withdraw_after_injury",
+      "urgency": 22,
+      "reply_pressure": "low",
+      "delivery_bias": "minimal",
+      "await_reply_from_user": false
+    }
+  },
+  "candidate_output": "Got it."
+}

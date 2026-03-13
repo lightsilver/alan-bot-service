@@ -69,6 +69,7 @@ function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan
       response_weight: 0.25,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     ...overrides,
   };
 }

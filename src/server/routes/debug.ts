@@ -17,6 +17,15 @@ import type { GoalAuditReason } from '../../goals/runtime.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 import { loadModelRegistry, opsStoreScopeForEngine } from '../ops-state.js';
 import { FAULT_PRESETS, getFaultPreset } from './shared/fault-injection.js';
+import { resolveDebugCapabilityLevel } from '../../types/debug.js';
+import {
+  runDebugReplay,
+  runDebugReplayStage,
+  runDebugPlannerStage,
+  runDebugS1Stage,
+  runDebugS2Stage,
+  runDebugStateOverride,
+} from '../debug-stage-runner.js';
 
 function asInt(value: string | undefined, fallback: number, min: number, max: number): number {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -58,6 +67,7 @@ function isGoalAuditReason(value: string | undefined): value is GoalAuditReason 
 export function debugRoutes(engine: AlanEngine) {
   const app = new Hono();
   const opsScope = opsStoreScopeForEngine(engine);
+  const debugCapabilityLevel = resolveDebugCapabilityLevel(engine.config.debug_mode);
 
   app.get('/debug/emotion', (c) => {
     const snapshot = engine.emotionStore.read(engine.config.workspace_path);
@@ -239,6 +249,130 @@ export function debugRoutes(engine: AlanEngine) {
       activated_ids: activated.map((entry) => entry.id),
       candidates: explainedCandidates,
     });
+  });
+
+  app.post('/debug/s1', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<{
+      content?: string;
+      trigger?: 'user_message' | 'direct_message';
+      timestamp?: string;
+      user_id?: string;
+      session_id?: string;
+      domain_profile?: string;
+    }>().catch(() => null);
+    if (!body?.content?.trim()) {
+      return c.json({ error: 'content is required' }, 400);
+    }
+    return c.json(await runDebugS1Stage(engine, {
+      content: body.content,
+      trigger: body.trigger,
+      timestamp: body.timestamp,
+      user_id: body.user_id,
+      session_id: body.session_id,
+      domain_profile: body.domain_profile,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/planner', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugPlannerRequest>().catch(() => null);
+    if (body?.override_s1_output !== undefined && debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug override routes disabled' }, 404);
+    }
+    const plannerSystem1Output = body?.override_s1_output ?? body?.system1_output;
+    if (!body?.state || !plannerSystem1Output || !body.trigger) {
+      return c.json({ error: 'state, trigger, and either system1_output or override_s1_output are required' }, 400);
+    }
+    return c.json(await runDebugPlannerStage({
+      state: body.state,
+      trigger: body.trigger,
+      system1_output: plannerSystem1Output,
+      override_s1_output_used: body.override_s1_output !== undefined,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/s2', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugS2Request>().catch(() => null);
+    if ((body?.override_planner_output !== undefined || body?.override_tool_result_context !== undefined) && debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug override routes disabled' }, 404);
+    }
+    const plannerOutput = body?.override_planner_output ?? body?.plan;
+    if (!body?.state || !plannerOutput) {
+      return c.json({ error: 'state and either plan or override_planner_output are required' }, 400);
+    }
+    return c.json(await runDebugS2Stage(engine, {
+      state: body.state,
+      plan: plannerOutput,
+      situation_summary: body.situation_summary,
+      interpretation: body.interpretation,
+      optional_execution_context: body.optional_execution_context,
+      override_tool_result_context: body.override_tool_result_context,
+      override_planner_output_used: body.override_planner_output !== undefined,
+      retelling_context: body.retelling_context,
+    }, debugCapabilityLevel));
+  });
+
+  app.post('/debug/state-override', async (c) => {
+    if (debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugStateOverrideRequest>().catch(() => null);
+    if (!body?.trigger_event?.content?.trim()) {
+      return c.json({ error: 'trigger_event.content is required' }, 400);
+    }
+    if (body.trigger_event.trigger !== 'user_message' && body.trigger_event.trigger !== 'direct_message') {
+      return c.json({ error: 'trigger_event.trigger must be user_message or direct_message' }, 400);
+    }
+    return c.json(await runDebugStateOverride(engine, body, debugCapabilityLevel));
+  });
+
+  app.post('/debug/replay', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugReplayRequest>().catch(() => null);
+    if (!body?.workspace_id?.trim() || !body.state_snapshot) {
+      return c.json({ error: 'workspace_id and state_snapshot are required' }, 400);
+    }
+    if (!body.trigger_event?.content?.trim()) {
+      return c.json({ error: 'trigger_event.content is required' }, 400);
+    }
+    if (body.trigger_event.trigger !== 'user_message' && body.trigger_event.trigger !== 'direct_message') {
+      return c.json({ error: 'trigger_event.trigger must be user_message or direct_message' }, 400);
+    }
+    return c.json(await runDebugReplay(engine, body, debugCapabilityLevel));
+  });
+
+  app.post('/debug/replay/:stage', async (c) => {
+    if (debugCapabilityLevel < 1) {
+      return c.json({ error: 'debug stage routes disabled' }, 404);
+    }
+    const stage = c.req.param('stage');
+    if (stage !== 's1' && stage !== 'planner' && stage !== 's2') {
+      return c.json({ error: 'stage must be one of s1, planner, or s2' }, 400);
+    }
+    const body = await c.req.json<import('../../types/debug.js').DebugStageReplayRequest>().catch(() => null);
+    if (!body) {
+      return c.json({ error: 'invalid JSON body' }, 400);
+    }
+    if ((body.override_s1_output !== undefined || body.override_planner_output !== undefined || body.override_tool_result_context !== undefined) && debugCapabilityLevel < 2) {
+      return c.json({ error: 'debug override routes disabled' }, 404);
+    }
+    try {
+      return c.json(await runDebugReplayStage(engine, stage, body, debugCapabilityLevel));
+    } catch (error) {
+      return c.json({
+        error: error instanceof Error ? error.message : 'replay resolution failed',
+      }, 400);
+    }
   });
 
   if (engine.config.debug_mode === true) {

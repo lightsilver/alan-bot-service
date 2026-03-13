@@ -1,10 +1,19 @@
 import { deriveRetellingHook, type RetellingHook } from './retelling-hook.js';
+import { decideOutcomeLadder, type NarrativeEncounterType, type OutcomeLadderDecision } from './outcome-ladder.js';
+import {
+  inferNarrativeSourceType,
+  scoreNarrativeSignificance,
+  type NarrativeSignificanceResult,
+  type NarrativeSourceType,
+} from './significance.js';
 import type { DispatchInstance, EncounterOutcome, PlazaPlacement } from './types.js';
 
 export interface DispatchRunResult {
   instance: DispatchInstance;
   placements: PlazaPlacement[];
   primary_outcome: EncounterOutcome | null;
+  outcome_ladder: OutcomeLadderDecision;
+  significance: NarrativeSignificanceResult;
   retelling_hook: RetellingHook | null;
 }
 
@@ -12,6 +21,13 @@ export function runDispatchInstance(input: {
   instance: DispatchInstance;
   settled_at: string;
   placement_cap?: number;
+  encounter_type?: NarrativeEncounterType;
+  source_type?: NarrativeSourceType;
+  persona_modulation?: {
+    expressivity?: number;
+    inhibition?: number;
+    boundary_sensitivity?: number;
+  };
 }): DispatchRunResult {
   if (input.instance.status !== 'draft') {
     throw new Error('runDispatchInstance requires a draft dispatch instance');
@@ -25,33 +41,10 @@ export function runDispatchInstance(input: {
     completed_at: input.settled_at,
   };
 
-  if (input.instance.dispatch_type === 'private_outing') {
-    const outcome: EncounterOutcome = {
-      outcome_id: `outcome:${input.instance.dispatch_instance_id}`,
-      dispatch_instance_id: input.instance.dispatch_instance_id,
-      significance: 0.25,
-      summary: input.instance.intent_summary,
-    };
-
-    next.outcome_level = 'ambient_return';
-    next.primary_outcome_id = outcome.outcome_id;
-
-    const retelling_hook = deriveRetellingHook({
-      instance: next,
-      primary_outcome: outcome,
-      created_at: input.settled_at,
-    });
-
-    return {
-      instance: next,
-      placements: [],
-      primary_outcome: outcome,
-      retelling_hook,
-    };
-  }
-
-  const selectedHub = input.instance.candidate_hubs[0] ?? 'the_midnight_convenience_store';
-  const placements: PlazaPlacement[] = input.instance.candidate_hubs
+  const selectedHub = input.instance.dispatch_type === 'private_outing'
+    ? null
+    : input.instance.candidate_hubs[0] ?? 'the_midnight_convenience_store';
+  const placements: PlazaPlacement[] = (input.instance.dispatch_type === 'private_outing' ? [] : input.instance.candidate_hubs)
     .slice(0, placementCap)
     .map((hub, index) => ({
       placement_id: `placement:${input.instance.dispatch_instance_id}:${index}`,
@@ -60,15 +53,43 @@ export function runDispatchInstance(input: {
       visibility_state: 'queued',
     }));
 
+  const encounterType = input.encounter_type
+    ?? (input.instance.dispatch_type === 'private_outing' ? 'ambient_observation' : placements.length > 0 ? 'social_echo' : 'ambient_observation');
+  const sourceType = inferNarrativeSourceType({
+    dispatch_type: input.instance.dispatch_type,
+    encounter_type: encounterType,
+    placement_count: placements.length,
+    source_type: input.source_type,
+  });
+  const significance = scoreNarrativeSignificance({
+    dispatch_intent: input.instance.dispatch_intent,
+    outcome_summary: input.instance.intent_summary,
+    placement_activity: {
+      placement_count: placements.length,
+      live_count: placements.filter((placement) => placement.visibility_state === 'live').length,
+      visible_count: placements.filter((placement) => placement.visibility_state !== 'hidden').length,
+      selected_hub: selectedHub,
+    },
+    source_type: sourceType,
+    persona_modulation: input.persona_modulation,
+  });
+  const outcomeLadder = decideOutcomeLadder({
+    dispatch_type: input.instance.dispatch_type,
+    placement_count: placements.length,
+    selected_hub: selectedHub,
+    significance_score: significance.significance,
+    encounter_type: encounterType,
+  });
+
   const outcome: EncounterOutcome = {
     outcome_id: `outcome:${input.instance.dispatch_instance_id}`,
     dispatch_instance_id: input.instance.dispatch_instance_id,
-    significance: 0.4,
+    significance: significance.significance,
     summary: input.instance.intent_summary,
   };
 
   next.selected_hub = selectedHub;
-  next.outcome_level = placements.length > 0 ? 'social_echo_return' : 'ambient_return';
+  next.outcome_level = outcomeLadder.outcome_level;
   next.primary_outcome_id = outcome.outcome_id;
 
   const retelling_hook = deriveRetellingHook({
@@ -81,6 +102,8 @@ export function runDispatchInstance(input: {
     instance: next,
     placements,
     primary_outcome: outcome,
+    outcome_ladder: outcomeLadder,
+    significance,
     retelling_hook,
   };
 }

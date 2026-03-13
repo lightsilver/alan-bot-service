@@ -24,15 +24,54 @@ function hasCuriousFollowUpIntent(interpretation: EventInterpretationOutput): bo
   );
 }
 
+function resolveCadenceGapHours(preState: RuntimeState, eventTimestamp: string): number | null {
+  const eventAt = Date.parse(eventTimestamp);
+  if (!Number.isFinite(eventAt)) return null;
+  const anchors = [
+    preState.temporal_context.last_user_message_at,
+    preState.temporal_context.last_character_message_at,
+  ]
+    .map((value) => value ? Date.parse(value) : Number.NaN)
+    .filter((value) => Number.isFinite(value));
+  if (anchors.length === 0) return null;
+  const latestAnchor = Math.max(...anchors);
+  return Number(((eventAt - latestAnchor) / 3_600_000).toFixed(3));
+}
+
+function resolveCadenceRhythmState(gapHours: number | null, baselineHours: number): 'compressed' | 'aligned' | 'stretched' | 'unknown' {
+  if (gapHours === null || !Number.isFinite(baselineHours) || baselineHours <= 0) {
+    return 'unknown';
+  }
+  const deviation = gapHours - baselineHours;
+  if (Math.abs(deviation) <= Math.max(0.5, baselineHours * 0.25)) {
+    return 'aligned';
+  }
+  return deviation < 0 ? 'compressed' : 'stretched';
+}
+
 export function buildLimitedDecisionBasis(input: {
   pre_state: RuntimeState;
   next_state: RuntimeState;
   trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  event_timestamp: string;
   interpretation: EventInterpretationOutput;
   rule_act_type: ImplementedActType;
   retelling_hook: RetellingHook | null;
+  turn_goal_lifecycle_stage?: 'none' | 'created' | 'consumed' | 'expired';
+  cognitive_modifier_audit?: {
+    proposed_count: number;
+    accepted_count: number;
+  };
 }): BehaviorKernelLimitedDecisionBasis {
   const { pre_state, next_state, interpretation, trigger, retelling_hook, rule_act_type } = input;
+  const cadenceGapHours = resolveCadenceGapHours(pre_state, input.event_timestamp);
+  const cadenceDeviationHours = cadenceGapHours === null
+    ? null
+    : Number((cadenceGapHours - next_state.temporal_context.cadence_baseline_hours).toFixed(3));
+  const cadenceRhythmState = resolveCadenceRhythmState(
+    cadenceGapHours,
+    next_state.temporal_context.cadence_baseline_hours,
+  );
 
   const reciprocalResponseWindow = pre_state.temporal_context.awaiting_reply_from === 'user'
     && trigger === 'user_message';
@@ -264,6 +303,14 @@ export function buildLimitedDecisionBasis(input: {
     signal_engagement: interpretation.signals.engagement,
     signal_repair: interpretation.signals.repair,
     signal_boundary: interpretation.signals.boundary,
+    cadence_gap_hours: cadenceGapHours,
+    cadence_deviation_hours: cadenceDeviationHours,
+    cadence_rhythm_state: cadenceRhythmState,
+    threshold_override_active: Object.keys(next_state.threshold_overrides).length > 0,
+    threshold_override_keys: Object.keys(next_state.threshold_overrides),
+    turn_goal_lifecycle_stage: input.turn_goal_lifecycle_stage ?? 'none',
+    cognitive_modifier_proposed_count: input.cognitive_modifier_audit?.proposed_count ?? 0,
+    cognitive_modifier_accepted_count: input.cognitive_modifier_audit?.accepted_count ?? 0,
     delta_safety: interpretation.relationship_delta_hint.safety,
     delta_rupture_load: interpretation.relationship_delta_hint.rupture_load,
     state_rupture_load: next_state.relationship_profile.rupture_load,

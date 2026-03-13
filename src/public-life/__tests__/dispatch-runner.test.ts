@@ -58,7 +58,21 @@ describe('runDispatchInstance', () => {
     expect(result.placements).toEqual([]);
     expect(result.primary_outcome).not.toBeNull();
     expect(result.retelling_hook).not.toBeNull();
-    expect(result.instance.outcome_level).toBeDefined();
+    expect(result.instance.outcome_level).toBe('ambient_return');
+    expect(result.outcome_ladder).toEqual({
+      outcome_level: 'ambient_return',
+      primary_outcome_eligible: false,
+      encounter_type: 'ambient_observation',
+      reasoning: {
+        dispatch_type: 'private_outing',
+        selected_hub: null,
+        placement_count: 0,
+        significance_band: 'low',
+        dominant_signal: 'private_ambient',
+      },
+    });
+    expect(result.significance.significance).toBeGreaterThan(0);
+    expect(result.significance.breakdown.source_type).toBe('ambient_system');
   });
 
   it('settles a public dispatch into bounded plaza placements with at most one primary outcome', () => {
@@ -75,6 +89,31 @@ describe('runDispatchInstance', () => {
     expect(result.primary_outcome).not.toBeNull();
     expect(result.retelling_hook).not.toBeNull();
     expect(result.instance.primary_outcome_id).toBe(result.primary_outcome?.outcome_id ?? null);
+    expect(result.instance.outcome_level).toBe('social_echo_return');
+    expect(result.outcome_ladder.reasoning.placement_count).toBe(result.placements.length);
+    expect(result.significance.breakdown.source_type).toBe('ai_audience');
+    expect(result.significance.significance).toBeGreaterThan(0.4);
+  });
+
+  it('elevates an explicitly direct encounter into the primary outcome rung', () => {
+    const result = runDispatchInstance({
+      instance: makePublicDispatch(),
+      settled_at: '2026-03-08T10:20:00.000Z',
+      placement_cap: 1,
+      encounter_type: 'direct_encounter',
+      source_type: 'human_direct_engagement',
+      persona_modulation: {
+        expressivity: 74,
+        inhibition: 24,
+        boundary_sensitivity: 32,
+      },
+    });
+
+    expect(result.instance.outcome_level).toBe('primary_encounter_return');
+    expect(result.outcome_ladder.primary_outcome_eligible).toBe(true);
+    expect(result.outcome_ladder.reasoning.dominant_signal).toBe('direct_encounter');
+    expect(result.retelling_hook?.retelling_pressure).toBe('high');
+    expect(result.significance.significance).toBeGreaterThanOrEqual(0.7);
   });
 
   it('refuses to fabricate a result for a non-draft instance', () => {

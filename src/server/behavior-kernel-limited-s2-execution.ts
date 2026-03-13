@@ -5,6 +5,14 @@ import type { System2Config, System2Result } from '../coordinator/system2/types.
 import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
 import type { RuntimeState } from '../behavior/state/types.js';
 import type { AlanConfig } from '../types/actions.js';
+import type { EventInterpretationOutput } from '../behavior/event-processor/index.js';
+import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
+import type {
+  OptionalExecutionContext,
+  StructuredToolResultContext,
+} from '../behavior/s2-execution/tool-result-context.js';
+import { validateS2Output } from '../behavior/s2-execution/validator.js';
+import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
 const LIMITED_LIVE_S2_QUEUE = new S2Queue();
 const LIMITED_LIVE_S2_ACT_ALLOWLIST = new Set<ReplyBehaviorPlan['speech_act_blueprint']['act_type']>([
@@ -40,14 +48,19 @@ export interface LimitedS2ExecutionResult {
   eligible: boolean;
   attempted: boolean;
   reply?: string;
-  failure_reason?: 'S2_EXECUTION_FAILED';
+  failure_reason?: 'S2_TRANSPORT_FAILED' | 'S2_CONSTRAINT_VIOLATION';
 }
 
 export interface RunLimitedS2ExecutionInput {
   state: RuntimeState;
   plan: ReplyBehaviorPlan;
   situation_summary: string;
-  tool_result_context?: string;
+  language?: AlanConfig['character_language'];
+  tool_result_context?: StructuredToolResultContext;
+  optional_execution_context?: OptionalExecutionContext;
+  retelling_context?: RetellingContextSummary | null;
+  interpretation?: EventInterpretationOutput;
+  domain_policy?: ResolvedDomainPolicy;
   system2Config: System2Config;
   executePrompt?: (prompt: AssembledPrompt, config: System2Config) => Promise<Pick<System2Result, 'text'>>;
 }
@@ -100,6 +113,10 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       plan: input.plan,
       situation_summary: input.situation_summary,
       tool_result_context: input.tool_result_context,
+      optional_execution_context: input.optional_execution_context,
+      retelling_context: input.retelling_context,
+      interpretation: input.interpretation,
+      domain_policy: input.domain_policy,
     }),
     messages: [
       {
@@ -115,7 +132,26 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       return {
         eligible: true,
         attempted: true,
-        failure_reason: 'S2_EXECUTION_FAILED',
+        failure_reason: 'S2_CONSTRAINT_VIOLATION',
+      };
+    }
+    const plannerValidation = validateS2Output(input.plan, result.text, input.language);
+    const singleSurfaceValidation = plannerValidation.errors.length === 1
+      && plannerValidation.errors[0] === 'SPLIT_COUNT_MISMATCH'
+      ? validateS2Output({
+        ...input.plan,
+        speech_act_blueprint: {
+          ...input.plan.speech_act_blueprint,
+          delivery_style: 'single',
+        },
+      }, result.text, input.language)
+      : null;
+    const validation = singleSurfaceValidation?.ok ? singleSurfaceValidation : plannerValidation;
+    if (!validation.ok) {
+      return {
+        eligible: true,
+        attempted: true,
+        failure_reason: 'S2_CONSTRAINT_VIOLATION',
       };
     }
     return {
@@ -127,7 +163,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
     return {
       eligible: true,
       attempted: true,
-      failure_reason: 'S2_EXECUTION_FAILED',
+      failure_reason: 'S2_TRANSPORT_FAILED',
     };
   }
 }

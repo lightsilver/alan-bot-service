@@ -69,6 +69,7 @@ function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan
       ...(overrides.await_contract_blueprint ?? {}),
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     ...overrides,
   };
 }
@@ -248,6 +249,77 @@ describe('enforceLimitedReply', () => {
     expect(result.enforcement).toBe('safe_fallback');
     expect(result.reply).toBe('我知道了。');
     expect(result.reply).not.toContain('？');
+  });
+
+  it('keeps a valid Chinese generated low-pressure reply unchanged', () => {
+    const result = enforceLimitedReply({
+      reply: '刚刚想起你了。',
+      actions: [{ type: 'reply', content: '刚刚想起你了。', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'low_pressure_checkin',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['轻轻表达想起对方'],
+          must_avoid: ['强烈索求回应'],
+        },
+      }),
+      language: 'zh',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('刚刚想起你了。');
+    expect(result.validation_errors).toEqual([]);
+  });
+
+  it('keeps a valid Chinese task_confirmation reply unchanged when the concrete step is phrased naturally', () => {
+    const result = enforceLimitedReply({
+      reply: '好，那今晚我发日历邀请。',
+      actions: [{ type: 'reply', content: '好，那今晚我发日历邀请。', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'task_confirmation' as any,
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'briefly_confirm_the_concrete_next_step',
+          emotional_tone: 'grounded_practical',
+          must_include: ['今晚发日历邀请'],
+          must_avoid: ['强烈索求回应', '开启新话题'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'task_confirmation',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'zh',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('好，那今晚我发日历邀请。');
+    expect(result.validation_errors).toEqual([]);
   });
 
 
@@ -1743,6 +1815,51 @@ describe('enforceLimitedReply', () => {
     expect(result.limited_s2_attempted).toBe(true);
     expect(result.limited_s2_act_eligible).toBe(true);
     expect(result.validation_errors).toContain('QUESTION_BUDGET_EXCEEDED');
+  });
+
+  it('records a task-specific content-frame error when task_confirmation omits the concrete next step reference', () => {
+    const result = enforceLimitedReply({
+      reply: 'Okay, we can do that.',
+      actions: [{ type: 'reply', content: 'Okay, we can do that.', delivery_mode: 'single' }],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'task_confirmation',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'briefly_confirm_the_concrete_next_step',
+          emotional_tone: 'grounded_practical',
+          must_include: ['send the calendar invite tonight'],
+          must_avoid: ['opening a new topic'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 1,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'micro',
+        },
+        await_contract_blueprint: {
+          expects_reply: false,
+          kind: 'task_confirmation',
+          urgency: 0,
+          response_weight: 0,
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('safe_fallback');
+    expect(result.reply).toBe('Okay, we can do that.');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+    expect(result.validation_errors).toContain('TASK_CONFIRMATION_REFERENCE_MISSING');
   });
 
   it('records fallback observability when the act is not eligible for live limited S2', () => {

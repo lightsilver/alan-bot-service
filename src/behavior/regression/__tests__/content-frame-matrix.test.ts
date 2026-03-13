@@ -69,6 +69,7 @@ function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan
       ...(overrides.await_contract_blueprint ?? {}),
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     ...overrides,
   };
 }
@@ -275,12 +276,64 @@ const VALID_CASES: Array<{
       },
     }),
   },
+  {
+    id: 'AF-012',
+    reply: 'I wanted to bring back a small thing and tell you first.',
+    plan: makePlan({
+      speech_act_blueprint: { act_type: 'retelling_update', delivery_style: 'single' },
+      content_strategy: {
+        core_message: 'lightly_share_a_recent_public_life_result',
+        emotional_tone: 'warm_reflective',
+        must_include: ['bring back a recent small thing with medium warmth'],
+        must_avoid: ['strong pressure', 'fabrication'],
+      },
+    }),
+  },
+  {
+    id: 'AF-013',
+    reply: 'I wanted to bring back something a little closer and tell you first.',
+    plan: makePlan({
+      speech_act_blueprint: { act_type: 'retelling_update', delivery_style: 'single' },
+      content_strategy: {
+        core_message: 'lightly_share_a_recent_public_life_result',
+        emotional_tone: 'soft_personal_return',
+        must_include: ['bring back something slightly closer without pressure'],
+        must_avoid: ['strong pressure', 'fabrication'],
+      },
+    }),
+  },
+  {
+    id: 'AF-014',
+    reply: 'I wanted to bring back something that stayed with me.',
+    plan: makePlan({
+      speech_act_blueprint: { act_type: 'retelling_update', delivery_style: 'single' },
+      content_strategy: {
+        core_message: 'lightly_share_a_recent_public_life_result',
+        emotional_tone: 'bright_return',
+        must_include: ['bring back a vivid recent small thing'],
+        must_avoid: ['strong pressure', 'fabrication'],
+      },
+    }),
+  },
+  {
+    id: 'AF-015',
+    reply: 'Thank you for the gift. You crossed my mind.',
+    plan: makePlan({
+      content_strategy: {
+        core_message: 'gently_reach_out_without_pressure',
+        emotional_tone: 'shy_but_warm',
+        must_include: ['briefly acknowledge the gift without pressure'],
+        must_avoid: ['strong pressure', 'begging', 'accusation'],
+      },
+    }),
+  },
 ];
 
 const MISMATCH_CASES: Array<{
   id: string;
   reply: string;
   plan: ReplyBehaviorPlan;
+  expected_errors?: string[];
 }> = [
   { id: 'AF-101', reply: 'I saw it.', plan: VALID_CASES[0]!.plan },
   { id: 'AF-102', reply: 'I saw it.', plan: VALID_CASES[1]!.plan },
@@ -293,6 +346,38 @@ const MISMATCH_CASES: Array<{
   { id: 'AF-109', reply: 'I saw it.', plan: VALID_CASES[8]!.plan },
   { id: 'AF-110', reply: 'You crossed my mind.', plan: VALID_CASES[9]!.plan },
   { id: 'AF-111', reply: 'You crossed my mind.', plan: VALID_CASES[10]!.plan },
+  { id: 'AF-112', reply: 'We can ease back into this.', plan: VALID_CASES[7]!.plan },
+  {
+    id: 'AF-113',
+    reply: 'Okay, we can do that.',
+    plan: makePlan({
+      speech_act_blueprint: { act_type: 'task_confirmation', delivery_style: 'single' },
+      content_strategy: {
+        core_message: 'briefly_confirm_the_concrete_next_step',
+        emotional_tone: 'grounded_practical',
+        must_include: ['send the calendar invite tonight'],
+        must_avoid: ['strong pressure', 'begging', 'accusation'],
+      },
+      interaction_constraints: {
+        may_ask_question: false,
+        question_count_max: 0,
+        may_open_new_topic: false,
+        max_new_information_units: 1,
+        max_emotional_intensity: 1,
+        max_accusation_level: 0,
+        max_submission_level: 0,
+        ending_shape: 'soft_close',
+        reply_length: 'micro',
+      },
+      await_contract_blueprint: {
+        expects_reply: false,
+        kind: 'task_confirmation',
+        urgency: 0,
+        response_weight: 0,
+      },
+    }),
+    expected_errors: ['CONTENT_FRAME_MISMATCH', 'TASK_CONFIRMATION_REFERENCE_MISSING'],
+  },
 ];
 
 describe('content-frame regression matrix', () => {
@@ -328,6 +413,9 @@ describe('content-frame regression matrix', () => {
 
       expect(result.enforcement).toBe('safe_fallback');
       expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
+      for (const error of testCase.expected_errors ?? []) {
+        expect(result.validation_errors).toContain(error);
+      }
     });
   }
 });

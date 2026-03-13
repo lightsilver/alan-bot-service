@@ -1,5 +1,6 @@
 import type { EventInterpretationOutput } from '../behavior/event-processor/index.js';
 import type { System1Output } from '../types/index.js';
+import type { ResolvedDomainPolicy } from '../behavior/domain-policy/index.js';
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
@@ -77,8 +78,9 @@ function hasProtestBidIntent(input: System1Output): boolean {
 }
 
 export function mapLegacySystem1ToBehaviorInterpretation(input: {
-  trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
+  trigger: 'user_message' | 'direct_message' | 'proactive_authorized' | 'system_event' | 'social_notification';
   system1: System1Output;
+  domain_policy?: ResolvedDomainPolicy;
 }): EventInterpretationOutput {
   const emotions = input.system1.emotional_interpretation ?? {};
   const joy = Number(emotions.joy ?? 0);
@@ -89,6 +91,16 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
   const trust = Number(emotions.trust ?? 0);
 
   const hurtLoad = sadness + anger + anxiety;
+  const meaning = input.system1.cognitive_projection || input.system1.event_classification.type;
+  const lowerMeaning = meaning.toLowerCase();
+  const chargedAmbiguity =
+    lowerMeaning.includes('flirt')
+    || lowerMeaning.includes('sexual')
+    || lowerMeaning.includes('intimate')
+    || lowerMeaning.includes('attached');
+  const therapeuticBoundaryBoost = input.domain_policy?.s1_policy.interpretation_profile === 'therapeutic_support' && chargedAmbiguity
+    ? 12
+    : 0;
   const stance = trust >= 0.12 && hurtLoad >= 0.18
     ? 'accept_repair_but_mark_hurt'
     : trust <= 0.08 && hurtLoad >= 0.24
@@ -107,14 +119,16 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
     event_interpretation: {
       timing_read: input.trigger,
       interaction_read: input.system1.event_classification.type,
-      primary_meaning: input.system1.cognitive_projection || input.system1.event_classification.type,
+      primary_meaning: input.domain_policy?.s1_policy.interpretation_profile === 'therapeutic_support' && chargedAmbiguity
+        ? `${input.domain_policy.s1_policy.semantic_frame}:${meaning}`
+        : meaning,
       significance: Number(input.system1.event_classification.importance ?? 0),
     },
     signals: {
       warmth: clamp((joy + trust) * 10, 0, 100),
       engagement: clamp((longing + joy) * 10, 0, 100),
       repair: clamp(trust * 10, 0, 100),
-      boundary: clamp((anger + anxiety) * 10, 0, 100),
+      boundary: clamp(((anger + anxiety) * 10) + therapeuticBoundaryBoost, 0, 100),
     },
     affect_delta_hint: {
       valence: clamp((joy + trust - sadness - anger - anxiety) * 20, -100, 100),

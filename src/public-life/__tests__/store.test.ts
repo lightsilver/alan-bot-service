@@ -155,4 +155,28 @@ describe('public-life store', () => {
     expect(pendingB).toHaveLength(1);
     expect(pendingB[0].user_id).toBe('user-b');
   });
+
+  it('reports whether a scoped pending offer already exists', async () => {
+    const store = createPublicLifeStore();
+    const offerStore = store as typeof store & {
+      hasPendingOffer(characterId: string, userId: string): Promise<boolean>;
+    };
+
+    await store.saveOutingOffer(makeOffer('user-a', 'offer:ella:user-a:pending'));
+    await store.saveOutingOffer({
+      ...makeOffer('user-a', 'offer:ella:user-a:accepted'),
+      status: 'accepted',
+    });
+    await store.saveOutingOffer(makeOffer('user-b', 'offer:ella:user-b:pending'));
+
+    await expect(
+      offerStore.hasPendingOffer('creator_twin_ella', 'user-a'),
+    ).resolves.toBe(true);
+    await expect(
+      offerStore.hasPendingOffer('creator_twin_ella', 'user-b'),
+    ).resolves.toBe(true);
+    await expect(
+      offerStore.hasPendingOffer('creator_twin_ella', 'user-c'),
+    ).resolves.toBe(false);
+  });
 });

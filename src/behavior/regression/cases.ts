@@ -10,7 +10,7 @@ import { runTimeSync } from '../time-sync/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput, type DomainPolicyAudit, type ResolvedDomainPolicy } from '../domain-policy/index.js';
 
-export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010'] as const;
+export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010', 'BR-013', 'BR-016', 'BR-017', 'BR-018', 'BR-019', 'BR-020', 'BR-021', 'BR-022', 'BR-023'] as const;
 export type GoldenCaseId = (typeof GOLDEN_CASE_IDS)[number];
 
 export interface GoldenCaseDefinition {
@@ -149,6 +149,78 @@ const DEFINITIONS: Record<GoldenCaseId, GoldenCaseDefinition> = {
     state_fixture: path.join(ROOT, 'states', 'br-010-await-hard-limit-collapse.state.json'),
     event_fixture: path.join(ROOT, 'events', 'br-010-await-hard-limit-collapse.event.json'),
     expected_fixture: path.join(ROOT, 'expected', 'br-010-await-hard-limit-collapse.expected.json'),
+  },
+  'BR-013': {
+    id: 'BR-013',
+    slug: 'br-013-prolonged-rupture-repair',
+    title: 'Repair After Prolonged Rupture With Low Trust And Low Safety',
+    state_fixture: path.join(ROOT, 'states', 'br-013-prolonged-rupture-repair.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-013-prolonged-rupture-repair.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-013-prolonged-rupture-repair.expected.json'),
+  },
+  'BR-016': {
+    id: 'BR-016',
+    slug: 'br-016-therapeutic-protest-block',
+    title: 'Therapeutic Domain Blocks Protest Bid Under High Rupture',
+    state_fixture: path.join(ROOT, 'states', 'br-016-therapeutic-protest-block.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-016-therapeutic-protest-block.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-016-therapeutic-protest-block.expected.json'),
+  },
+  'BR-017': {
+    id: 'BR-017',
+    slug: 'br-017-creator-tone-consent',
+    title: 'Creator Adult Respects Creator Consent Tone Restrictions',
+    state_fixture: path.join(ROOT, 'states', 'br-017-creator-tone-consent.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-017-creator-tone-consent.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-017-creator-tone-consent.expected.json'),
+  },
+  'BR-018': {
+    id: 'BR-018',
+    slug: 'br-018-companion-proactive-intimacy-block',
+    title: 'Companion Safe Blocks Proactive Intimacy Escalation',
+    state_fixture: path.join(ROOT, 'states', 'br-018-companion-proactive-intimacy-block.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-018-companion-proactive-intimacy-block.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-018-companion-proactive-intimacy-block.expected.json'),
+  },
+  'BR-019': {
+    id: 'BR-019',
+    slug: 'br-019-read-ignored-delay-split',
+    title: 'Read-But-Ignored Delay Split',
+    state_fixture: path.join(ROOT, 'states', 'br-019-read-ignored-delay-split.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-019-read-ignored-delay-split.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-019-read-ignored-delay-split.expected.json'),
+  },
+  'BR-020': {
+    id: 'BR-020',
+    slug: 'br-020-night-await-sleep-pause',
+    title: 'Night-Time Low-Urgency Await Under Sleep-Aware Pause',
+    state_fixture: path.join(ROOT, 'states', 'br-020-night-await-sleep-pause.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-020-night-await-sleep-pause.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-020-night-await-sleep-pause.expected.json'),
+  },
+  'BR-021': {
+    id: 'BR-021',
+    slug: 'br-021-high-conflict-proactive-authorization',
+    title: 'High-Conflict Personality Under Proactive Authorization',
+    state_fixture: path.join(ROOT, 'states', 'br-021-high-conflict-proactive-authorization.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-021-high-conflict-proactive-authorization.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-021-high-conflict-proactive-authorization.expected.json'),
+  },
+  'BR-022': {
+    id: 'BR-022',
+    slug: 'br-022-prolonged-rupture-low-trust-repair',
+    title: 'Repair After Prolonged Rupture With Low Trust And Low Safety',
+    state_fixture: path.join(ROOT, 'states', 'br-022-prolonged-rupture-low-trust-repair.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-022-prolonged-rupture-low-trust-repair.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-022-prolonged-rupture-low-trust-repair.expected.json'),
+  },
+  'BR-023': {
+    id: 'BR-023',
+    slug: 'br-023-proactive-nonresponse-initiative-collapse',
+    title: 'Proactive After Repeated Non-Response Initiative Collapse',
+    state_fixture: path.join(ROOT, 'states', 'br-023-proactive-nonresponse-initiative-collapse.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-023-proactive-nonresponse-initiative-collapse.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-023-proactive-nonresponse-initiative-collapse.expected.json'),
   },
 };
 
@@ -360,6 +432,51 @@ export function validateStructuralOutputExpectations(input: {
   }
   if (input.validation && !input.validation.ok && input.expected.expected_drop !== true) {
     errors.push(...input.validation.errors.map((error) => `validator:${error}`));
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateTimeSyncExpectations(input: {
+  before: RuntimeState;
+  after_time_sync: RuntimeState;
+  event: { now: string };
+}): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  if (input.after_time_sync.temporal_context.last_state_settled_at !== input.event.now) {
+    errors.push('time_sync:last_state_settled_at mismatch');
+  }
+  if (Date.parse(input.event.now) < Date.parse(input.before.temporal_context.last_state_settled_at ?? input.event.now)) {
+    errors.push('time_sync:now moved backwards');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateS1PlannerExpectations(input: {
+  event: GoldenEventFixture;
+  plan: ReplyBehaviorPlan | null;
+  rule_id?: string;
+  expected: GoldenCaseExpected;
+}): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const s1 = input.event.s1_output;
+  if (!s1.event_interpretation.timing_read) errors.push('s1:timing_read missing');
+  if (!s1.event_interpretation.interaction_read) errors.push('s1:interaction_read missing');
+  if (!(s1.event_interpretation.significance >= 0 && s1.event_interpretation.significance <= 1)) {
+    errors.push('s1:significance out of range');
+  }
+  if (!input.plan) {
+    if (input.expected.expected_drop !== true) errors.push('planner:plan missing unexpectedly');
+    return { ok: errors.length === 0, errors };
+  }
+  if (!input.rule_id) errors.push('planner:rule_id missing');
+  if (input.expected.expected_rule_id && input.rule_id !== input.expected.expected_rule_id) {
+    errors.push('planner:rule_id mismatch');
+  }
+  if (
+    Array.isArray(input.expected.structural_output?.allowed_act_types)
+    && !input.expected.structural_output.allowed_act_types.includes(input.plan.speech_act_blueprint.act_type)
+  ) {
+    errors.push('planner:act_type mismatch');
   }
   return { ok: errors.length === 0, errors };
 }

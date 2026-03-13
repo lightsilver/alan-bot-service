@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { runLimitedS2Execution } from '../behavior-kernel-limited-s2-execution.js';
 import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
 import type { RuntimeState } from '../../behavior/state/types.js';
+import type { StructuredToolResultContext } from '../../behavior/s2-execution/tool-result-context.js';
+import { buildOptionalExecutionContext } from '../../behavior/s2-execution/tool-result-context.js';
 
 function makeState(): RuntimeState {
   return {
@@ -117,6 +119,24 @@ function makePlan(actType: ReplyBehaviorPlan['speech_act_blueprint']['act_type']
       response_weight: actType === 'task_confirmation' ? 0 : 0.25,
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
+  };
+}
+
+function makeStructuredToolResultContext(): StructuredToolResultContext {
+  return {
+    tool_family: 'calendar',
+    source: 'tool_result',
+    status: 'success',
+    goal_alignment: 'schedule_reconnect',
+    user_visible: false,
+    result_summary: 'Found one suitable evening slot next week.',
+    provenance_label: 'calendar.lookup',
+    broker_id: null,
+    failure_node: null,
+    failure_summary: null,
+    requested_at: null,
+    resolved_at: null,
   };
 }
 
@@ -166,6 +186,83 @@ describe('runLimitedS2Execution', () => {
 
     expect(result.eligible).toBe(true);
     expect(result.attempted).toBe(true);
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(executePrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes structured tool-result context into the assembled S2 prompt', async () => {
+    const executePrompt = vi.fn(async (prompt) => {
+      expect(prompt.system).toContain('Tool Result Lifecycle Context:');
+      expect(prompt.system).toContain('"tool_family":"calendar"');
+      return { text: 'You crossed my mind.' };
+    });
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('low_pressure_checkin'),
+      situation_summary: 'The user asked for a concrete next step.',
+      tool_result_context: makeStructuredToolResultContext(),
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(executePrompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the unified optional execution context bundle into the assembled S2 prompt', async () => {
+    const plan = makePlan('low_pressure_checkin');
+    plan.tool_orchestration_blueprint = {
+      tool_needed: true,
+      tool_family: 'calendar',
+      goal_alignment: 'schedule_reconnect',
+      user_visible: false,
+      blocking: false,
+    };
+    plan.media_payload_blueprint = {
+      enabled: true,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'share_memory',
+      caption_required: true,
+    };
+    plan.outing_offer_blueprint = {
+      enabled: true,
+      offer_type: 'public_dispatch',
+      dispatch_intent: 'gentle_public_presence',
+      intent_summary: 'Bring back a small public-life update.',
+      candidate_hubs: ['the_midnight_convenience_store'],
+      tone_profile: 'share_not_beg',
+      user_visible_pitch: 'I might wander a little and bring it back to you.',
+      shadow_ref: 'shadow:alan',
+      public_identity_handle: null,
+    };
+
+    const executePrompt = vi.fn(async (prompt) => {
+      expect(prompt.system).toContain('Optional Execution Context Bundle:');
+      expect(prompt.system).toContain('Media Execution Context Summary:');
+      expect(prompt.system).toContain('Outing Execution Context Summary:');
+      return { text: 'You crossed my mind.' };
+    });
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan,
+      situation_summary: 'The user asked for a concrete next step.',
+      optional_execution_context: buildOptionalExecutionContext({ plan }),
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
     expect(result.reply).toBe('You crossed my mind.');
     expect(executePrompt).toHaveBeenCalledTimes(1);
   });
@@ -312,7 +409,7 @@ describe('runLimitedS2Execution', () => {
     expect(result.eligible).toBe(true);
     expect(result.attempted).toBe(true);
     expect(result.reply).toBeUndefined();
-    expect(result.failure_reason).toBe('S2_EXECUTION_FAILED');
+    expect(result.failure_reason).toBe('S2_TRANSPORT_FAILED');
   });
 
   it('treats degraded placeholder output as an execution failure', async () => {
@@ -333,6 +430,58 @@ describe('runLimitedS2Execution', () => {
     expect(result.eligible).toBe(true);
     expect(result.attempted).toBe(true);
     expect(result.reply).toBeUndefined();
-    expect(result.failure_reason).toBe('S2_EXECUTION_FAILED');
+    expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
+  });
+
+  it('rejects a low-pressure live S2 reply that drifts into emotional_bid framing', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'I wanted you to know that reached me.' }));
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('low_pressure_checkin'),
+      situation_summary: 'The user sent a small reconnection message.',
+      language: 'en',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.eligible).toBe(true);
+    expect(result.attempted).toBe(true);
+    expect(result.reply).toBeUndefined();
+    expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
+  });
+
+  it('rejects a task_confirmation live S2 reply that omits the concrete next step reference', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'Okay, we can do that.' }));
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: {
+        ...makePlan('task_confirmation'),
+        content_strategy: {
+          core_message: 'briefly_confirm_the_concrete_next_step',
+          emotional_tone: 'grounded_practical',
+          must_include: ['send the calendar invite tonight'],
+          must_avoid: ['opening a new topic'],
+        },
+      },
+      situation_summary: 'The user confirmed that the invite should go out tonight.',
+      language: 'en',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.eligible).toBe(true);
+    expect(result.attempted).toBe(true);
+    expect(result.reply).toBeUndefined();
+    expect(result.failure_reason).toBe('S2_CONSTRAINT_VIOLATION');
   });
 });

@@ -73,6 +73,7 @@ function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan
       ...(overrides.await_contract_blueprint ?? {}),
     },
     retelling_hook_consumed: false,
+    cognitive_modifier_proposals: [],
     ...overrides,
   };
 }

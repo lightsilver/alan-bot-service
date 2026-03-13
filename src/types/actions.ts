@@ -16,7 +16,17 @@ export type TriggerType =
   | 'direct_message'
   | 'social_notification'
   | 'fact_sync'
-  | 'system_event';
+  | 'system_event'
+  | 'monetization_event';
+
+export type SystemEventSubtype = 'state_update' | 'context_refresh' | 'admin_command';
+export type SocialNotificationVisibility = 'internal' | 'visible';
+export type SocialNotificationDeliveryScope = 'single' | 'minimal';
+export type MonetizationEventSubtype =
+  | 'subscription_change'
+  | 'gift_received'
+  | 'tip_received'
+  | 'purchase_completed';
 
 // ============================================================
 // Delivery Modes
@@ -243,8 +253,8 @@ export interface AlanConfig {
   parse_llm_base_url?: string;
   parse_llm_api_key?: string;
   parse_llm_model?: string;
-  /** Enables debug-only endpoints like fault injection/export bundle */
-  debug_mode?: boolean;
+  /** Enables debug-only endpoints like fault injection/export bundle, or sets an explicit capability level */
+  debug_mode?: boolean | 0 | 1 | 2 | 3;
   /** Message merge window in ms for batching rapid-fire messages (default 2000) */
   merge_window_ms?: number;
   /** Proactive scheduler: base interval in minutes (default 5) */

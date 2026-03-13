@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACT_TYPE_RULES, hasActBuilder, isProactiveActTypeAllowed, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
+import { ACT_TYPE_RULES, hasActBuilder, isProactiveActTypeAllowed, normalizeOptionalExecutionBlueprints, planReplyBehavior, resolveActRule, resolveActRuleId, resolveActRuleSummary, resolveActType } from '../index.js';
 import { resolveDomainPolicy } from '../../domain-policy/index.js';
 import type { RuntimeState } from '../../state/types.js';
 import type { EventInterpretationOutput } from '../../event-processor/index.js';
@@ -57,6 +57,55 @@ function makeBaseState(): RuntimeState {
     cognitive_modifiers: [],
     threshold_overrides: {},
     await_contract: { status: 'none' },
+  };
+}
+
+function makeNeutralInterpretation(overrides: {
+  event_interpretation?: Partial<EventInterpretationOutput['event_interpretation']>;
+  signals?: Partial<EventInterpretationOutput['signals']>;
+  affect_delta_hint?: Partial<EventInterpretationOutput['affect_delta_hint']>;
+  relationship_delta_hint?: Partial<EventInterpretationOutput['relationship_delta_hint']>;
+  behavior_hint?: Partial<EventInterpretationOutput['behavior_hint']>;
+} = {}): EventInterpretationOutput {
+  return {
+    event_interpretation: {
+      timing_read: 'on_time',
+      interaction_read: 'neutral_reply',
+      primary_meaning: 'neutral_reply',
+      significance: 0.2,
+      ...overrides.event_interpretation,
+    },
+    signals: {
+      warmth: 0,
+      engagement: 0,
+      repair: 0,
+      boundary: 0,
+      ...overrides.signals,
+    },
+    affect_delta_hint: {
+      valence: 0,
+      arousal: 0,
+      ...overrides.affect_delta_hint,
+      tags: {
+        ...(overrides.affect_delta_hint?.tags ?? {}),
+      },
+    },
+    relationship_delta_hint: {
+      trust: 0,
+      safety: 0,
+      rupture_load: 0,
+      interaction_momentum: 0,
+      initiative_habit: 0,
+      ...overrides.relationship_delta_hint,
+    },
+    behavior_hint: {
+      stance: 'withdraw_after_injury',
+      urgency: 0,
+      reply_pressure: 'low',
+      delivery_bias: 'single',
+      await_reply_from_user: false,
+      ...overrides.behavior_hint,
+    },
   };
 }
 
@@ -549,6 +598,47 @@ describe('resolveActType', () => {
     expect(actType).toBe('low_pressure_checkin');
   });
 
+  it('promotes an ambiguous warm reconnection into emotional_bid when momentum and relationship depth are both high', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        interaction_momentum: 44,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 87,
+        familiarity_score: 84,
+        safety_score: 82,
+        attachment_score: 84,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'warm reconnection that lands a little deeper than ordinary contact',
+        significance: 0.56,
+      },
+      signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 6, arousal: 14, tags: { longing: 10 } },
+      relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 3, initiative_habit: 1 },
+      behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('emotional_bid');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('warm_depth_momentum_emotional_bid');
+  });
+
   it('returns emotional_bid for soft_approach user messages with stronger emotional presence than ordinary low-pressure contact', () => {
     const actType = resolveActType({
       state: {
@@ -711,6 +801,48 @@ describe('resolveActType', () => {
     expect(actType).toBe('reassurance_request');
   });
 
+  it('treats unusual timing against a fast cadence baseline as reassurance_request even in the mid-band anxiety range', () => {
+    const state = {
+      ...makeBaseState(),
+      temporal_context: {
+        ...makeBaseState().temporal_context,
+        cadence_baseline_hours: 3,
+        interaction_momentum: 26,
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        trust_score: 86,
+        safety_score: 80,
+        attachment_score: 80,
+        rupture_load: 8,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'hard_breach',
+        interaction_read: 'open',
+        primary_meaning: 'quietly seeking steadiness after an unusually long silence',
+        significance: 0.58,
+      },
+      signals: { warmth: 1, engagement: 2, repair: 1, boundary: 0 },
+      affect_delta_hint: { valence: 2, arousal: 10, tags: { anxiety: 10, trust: 12 } },
+      relationship_delta_hint: { trust: 1, safety: 0, rupture_load: 0, interaction_momentum: -7, initiative_habit: 0 },
+      behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('reassurance_request');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('cadence_anomaly_reassurance_request');
+  });
+
   it('returns open_question for soft_approach user messages with clear curiosity or follow-up intent', () => {
     const actType = resolveActType({
       state: {
@@ -739,6 +871,45 @@ describe('resolveActType', () => {
     });
 
     expect(actType).toBe('open_question');
+  });
+
+  it('lets trigger_initiative override pull an ambiguous curious mid-band turn into open_question', () => {
+    const state = {
+      ...makeBaseState(),
+      threshold_overrides: {
+        trigger_initiative: 10,
+      },
+    };
+    const interpretation: EventInterpretationOutput = {
+      event_interpretation: {
+        timing_read: 'steady',
+        interaction_read: 'open',
+        primary_meaning: 'a gentle curious follow-up that is not quite strong enough on default thresholds',
+        significance: 0.38,
+      },
+      signals: { warmth: 1, engagement: 1, repair: 0, boundary: 0 },
+      affect_delta_hint: { valence: 1, arousal: 4, tags: { curiosity: 12 } },
+      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 1, initiative_habit: 0 },
+      behavior_hint: {
+        stance: 'soft_approach',
+        urgency: 14,
+        reply_pressure: 'low',
+        delivery_bias: 'single',
+        await_reply_from_user: true,
+      },
+    };
+
+    expect(resolveActType({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('open_question');
+
+    expect(resolveActRuleId({
+      state,
+      trigger: 'user_message',
+      interpretation,
+    })).toBe('initiative_override_open_question');
   });
 
   it('returns open_question for soft_approach direct messages with clear curiosity or follow-up intent', () => {
@@ -1608,14 +1779,18 @@ describe('resolveActType', () => {
     expect(ACT_TYPE_RULES.map((rule) => rule.id)).toEqual([
       'unconsumed_retelling_hook',
       'repair_signal_or_marked_hurt',
+      'threshold_override_repair_acknowledgement',
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
       'high_rupture_withdrawal',
       'protest_bid_signal',
       'repair_bid_signal',
+      'warm_depth_momentum_emotional_bid',
       'emotional_presence_bid',
+      'cadence_anomaly_reassurance_request',
       'reassurance_seeking_signal',
       'task_confirmation_signal',
+      'initiative_override_open_question',
       'curious_open_question',
       'gentle_closure_signal',
       'proactive_low_pressure_checkin',
@@ -1784,6 +1959,8 @@ describe('proactive limited planner guards', () => {
         allowed_kinds: ['closure'],
         max_urgency: 0,
         allow_repeated_high_urgency: false,
+        high_urgency_threshold: 1,
+        repeated_high_urgency_cooldown_turns: 1,
       },
     };
     const plan = planReplyBehavior({
@@ -1809,6 +1986,232 @@ describe('proactive limited planner guards', () => {
     expect(plan.await_contract_blueprint.kind).toBe('closure');
     expect(plan.await_contract_blueprint.urgency).toBe(0);
     expect(plan.await_contract_blueprint.response_weight).toBe(0);
+  });
+
+  it('forces await cooldown when repeated high-urgency contracts are disallowed by policy', () => {
+    const policy = {
+      ...resolveDomainPolicy({ domain_profile: 'creator_adult' }),
+      await_contract_policy: {
+        ...resolveDomainPolicy({ domain_profile: 'creator_adult' }).await_contract_policy,
+        max_urgency: 3,
+        allow_repeated_high_urgency: false,
+        high_urgency_threshold: 1,
+        repeated_high_urgency_cooldown_turns: 2,
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      await_contract: {
+        status: 'active' as const,
+        target: 'user' as const,
+        kind: 'open_question',
+        urgency: 2,
+        response_weight: 0.4,
+        temporal_bounds: {
+          created_at: '2026-03-07T10:00:00.000Z',
+          soft_expires_at: '2026-03-07T12:00:00.000Z',
+          hard_expires_at: '2026-03-07T14:00:00.000Z',
+          sleep_pause_enabled: true,
+        },
+        breach_penalty: {
+          rupture_weight: 'medium' as const,
+          safety_weight: 'medium' as const,
+        },
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'still waiting on a concrete next step',
+          significance: 0.6,
+        },
+        signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 18,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          task_confirmation_intent: true,
+        } as any,
+      },
+      preResolvedActType: 'open_question',
+      domain_policy: policy,
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.await_contract_blueprint.urgency).toBe(0);
+  });
+
+  it('tracks a previously resolved high-urgency await contract and cools down the next one when the repetition budget is exceeded', () => {
+    const base = resolveDomainPolicy({ domain_profile: 'creator_adult' });
+    const policy = {
+      ...base,
+      await_contract_policy: {
+        ...base.await_contract_policy,
+        max_urgency: 1,
+        allow_repeated_high_urgency: false,
+        high_urgency_threshold: 1,
+        repeated_high_urgency_cooldown_turns: 1,
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      await_contract: {
+        status: 'resolved' as const,
+        target: 'user' as const,
+        kind: 'open_question',
+        urgency: 1,
+        response_weight: 0.3,
+        temporal_bounds: {
+          created_at: '2026-03-07T10:00:00.000Z',
+          soft_expires_at: '2026-03-07T12:00:00.000Z',
+          hard_expires_at: '2026-03-07T14:00:00.000Z',
+          sleep_pause_enabled: true,
+        },
+        breach_penalty: {
+          rupture_weight: 'medium' as const,
+          safety_weight: 'medium' as const,
+        },
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'still waiting on a concrete next step',
+          significance: 0.6,
+        },
+        signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 18,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          task_confirmation_intent: true,
+        } as any,
+      },
+      preResolvedActType: 'open_question',
+      domain_policy: policy,
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+    expect(plan.await_contract_blueprint.kind).toBe('closure');
+    expect(plan.await_contract_blueprint.urgency).toBe(0);
+  });
+
+  it('does not cool down a new high-urgency await contract when the resolved-history repetition budget is not exceeded', () => {
+    const base = resolveDomainPolicy({ domain_profile: 'creator_adult' });
+    const policy = {
+      ...base,
+      await_contract_policy: {
+        ...base.await_contract_policy,
+        max_urgency: 1,
+        allow_repeated_high_urgency: false,
+        high_urgency_threshold: 1,
+        repeated_high_urgency_cooldown_turns: 2,
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      await_contract: {
+        status: 'resolved' as const,
+        target: 'user' as const,
+        kind: 'open_question',
+        urgency: 1,
+        response_weight: 0.3,
+        temporal_bounds: {
+          created_at: '2026-03-07T10:00:00.000Z',
+          soft_expires_at: '2026-03-07T12:00:00.000Z',
+          hard_expires_at: '2026-03-07T14:00:00.000Z',
+          sleep_pause_enabled: true,
+        },
+        breach_penalty: {
+          rupture_weight: 'medium' as const,
+          safety_weight: 'medium' as const,
+        },
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'still waiting on a concrete next step',
+          significance: 0.6,
+        },
+        signals: { warmth: 2, engagement: 2, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 3, arousal: 2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 18,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: true,
+          task_confirmation_intent: true,
+        } as any,
+      },
+      preResolvedActType: 'open_question',
+      domain_policy: policy,
+    });
+
+    expect(plan.await_contract_blueprint.expects_reply).toBe(true);
+    expect(plan.await_contract_blueprint.kind).toBe('open_question');
+    expect(plan.await_contract_blueprint.urgency).toBe(1);
+  });
+
+  it('normalizes creator-adult acts away from blocked intimacy modes and forbidden tones', () => {
+    const policy = resolveDomainPolicy({
+      domain_profile: 'creator_adult',
+      creator_consent: {
+        proactive_intimacy_allowed: true,
+        explicit_content_allowed: true,
+        allowed_intimacy_modes: ['retelling'],
+        forbidden_tones: ['gentle_open_emotion'],
+        persona_fidelity_lock: true,
+      },
+    });
+    const plan = planReplyBehavior({
+      state: {
+        ...makeBaseState(),
+        identity: { ...makeBaseState().identity, domain_profile: 'creator_adult' },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'emotionally present reach',
+          significance: 0.8,
+        },
+        signals: { warmth: 3, engagement: 4, repair: 0, boundary: 0 },
+        affect_delta_hint: { valence: 6, arousal: 18, tags: { longing: 16 } },
+        relationship_delta_hint: { trust: 1, safety: 1, rupture_load: 0, interaction_momentum: 2, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 20, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+      preResolvedActType: 'emotional_bid',
+      domain_policy: policy,
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('closure');
   });
 
   it('lets domain policy disable outing offers even for creator_adult', () => {
@@ -1847,6 +2250,51 @@ describe('proactive limited planner guards', () => {
     };
 
     const plan = planReplyBehavior({ state, trigger: 'proactive_authorized', interpretation, domain_policy: policy });
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('does not emit outing offers when domain goal policy does not allow the turn-goal tag', () => {
+    const base = resolveDomainPolicy({ domain_profile: 'creator_adult' });
+    const policy = {
+      ...base,
+      goal_policy: {
+        ...base.goal_policy,
+        allowed_turn_goal_tags: [],
+      },
+    };
+    const state = {
+      ...makeBaseState(),
+      identity: { ...makeBaseState().identity, domain_profile: 'creator_adult' },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'proactive_authorized',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'on_time',
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'gentle_safe_reach_out',
+          significance: 0.58,
+        },
+        signals: { warmth: 2, engagement: 1, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: 4, arousal: 2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 2, rupture_load: 0, interaction_momentum: 5, initiative_habit: 1 },
+        behavior_hint: { stance: 'soft_approach', urgency: 28, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: true },
+      },
+      domain_policy: policy,
+    });
+
     expect(plan.outing_offer_blueprint.enabled).toBe(false);
   });
 });
@@ -1908,34 +2356,7 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
   it('always includes outing_offer_blueprint and defaults it to disabled', () => {
     const state = makeBaseState();
-    const interpretation: EventInterpretationOutput = {
-      event_interpretation: {
-        timing_read: 'on_time',
-        interaction_read: 'neutral_reply',
-        primary_meaning: 'neutral_reply',
-        significance: 0.2,
-      },
-      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
-      affect_delta_hint: {
-        valence: 0,
-        arousal: 0,
-        tags: {},
-      },
-      relationship_delta_hint: {
-        trust: 0,
-        safety: 0,
-        rupture_load: 0,
-        interaction_momentum: 0,
-        initiative_habit: 0,
-      },
-      behavior_hint: {
-        stance: 'withdraw_after_injury',
-        urgency: 0,
-        reply_pressure: 'low',
-        delivery_bias: 'single',
-        await_reply_from_user: false,
-      },
-    };
+    const interpretation = makeNeutralInterpretation();
 
     const plan = planReplyBehavior({
       state,
@@ -1945,6 +2366,38 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.outing_offer_blueprint).toBeDefined();
     expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
+  it('always includes cognitive_modifier_proposals and defaults them to an empty array for every current act builder', () => {
+    const actTypes = [
+      'retelling_update',
+      'low_pressure_checkin',
+      'emotional_bid',
+      'protest_bid',
+      'repair_bid',
+      'task_confirmation',
+      'open_question',
+      'reassurance_request',
+      'closure',
+      'repair_acknowledgement',
+      'withdrawal_marker',
+    ] as const;
+
+    for (const actType of actTypes) {
+      const plan = planReplyBehavior({
+        state: makeBaseState(),
+        trigger: 'user_message',
+        interpretation: makeNeutralInterpretation({
+          behavior_hint: {
+            stance: actType === 'withdrawal_marker' ? 'withdraw_after_injury' : 'soft_approach',
+          },
+        }),
+        preResolvedActType: actType,
+      });
+
+      expect(plan).toHaveProperty('cognitive_modifier_proposals');
+      expect(plan.cognitive_modifier_proposals).toEqual([]);
+    }
   });
 
   it('builds an emotional bid plan', () => {
@@ -2381,6 +2834,63 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
     expect(plan.outing_offer_blueprint.candidate_hubs.length).toBeGreaterThan(0);
   });
 
+  it('does not emit public dispatch proposal when boundary pressure is high even if domain and goals allow it', () => {
+    const state = {
+      ...makeBaseState(),
+      identity: {
+        ...makeBaseState().identity,
+        domain_profile: 'creator_adult',
+      },
+      relationship_profile: {
+        ...makeBaseState().relationship_profile,
+        safety_score: 84,
+        rupture_load: 6,
+      },
+      goal_stack: {
+        domain_goals: ['maintain_engagement'],
+        character_goals: ['preserve_connection'],
+        turn_goals: ['propose_public_dispatch'],
+      },
+    } satisfies RuntimeState;
+
+    const plan = planReplyBehavior({
+      state,
+      trigger: 'proactive_authorized',
+      interpretation: makeNeutralInterpretation({
+        event_interpretation: {
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'gentle_safe_reach_out',
+          significance: 0.58,
+        },
+        signals: {
+          warmth: 2,
+          engagement: 1,
+          repair: 0,
+          boundary: 4,
+        },
+        affect_delta_hint: {
+          valence: 4,
+          arousal: 2,
+          tags: { anticipation: 6 },
+        },
+        relationship_delta_hint: {
+          safety: -3,
+          interaction_momentum: 5,
+          initiative_habit: 1,
+        },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 28,
+          reply_pressure: 'low',
+          delivery_bias: 'short_split',
+          await_reply_from_user: true,
+        },
+      }),
+    });
+
+    expect(plan.outing_offer_blueprint.enabled).toBe(false);
+  });
+
 
   it('does not emit public dispatch proposal when no relevant goal is present', () => {
     const state = {
@@ -2476,18 +2986,24 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
   it('keeps behavior unchanged when no retelling hook is present', () => {
     const state = makeBaseState();
-    const interpretation: EventInterpretationOutput = {
-      event_interpretation: { timing_read: 'on_time', interaction_read: 'neutral_reply', primary_meaning: 'neutral_reply', significance: 0.2 },
-      signals: { warmth: 0, engagement: 0, repair: 0, boundary: 0 },
-      affect_delta_hint: { valence: 0, arousal: 0, tags: {} },
-      relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
-      behavior_hint: { stance: 'withdraw_after_injury', urgency: 0, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: false },
-    };
+    const interpretation = makeNeutralInterpretation();
 
     const plan = planReplyBehavior({ state, trigger: 'user_message', interpretation });
 
     expect(plan.retelling_hook_consumed).toBe(false);
     expect(plan.await_contract_blueprint.expects_reply).toBe(false);
+  });
+
+  it('does not mark retelling_hook_consumed true when retelling_update is forced without a pending hook', () => {
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: makeNeutralInterpretation(),
+      preResolvedActType: 'retelling_update',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('retelling_update');
+    expect(plan.retelling_hook_consumed).toBe(false);
   });
 
   it('can consume a medium retelling hook as a low-pressure retelling reply without creating a new await contract', () => {
@@ -2533,6 +3049,23 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.retelling_hook_consumed).toBe(false);
     expect(plan.speech_act_blueprint.act_type).not.toBe('retelling_update');
+  });
+
+  it('does not mark retelling_hook_consumed for a non-retelling act even when a pending hook exists', () => {
+    const plan = planReplyBehavior({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: makeNeutralInterpretation({
+        behavior_hint: {
+          stance: 'soft_approach',
+        },
+      }),
+      retelling_hook: makeRetellingHook(),
+      preResolvedActType: 'low_pressure_checkin',
+    });
+
+    expect(plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
+    expect(plan.retelling_hook_consumed).toBe(false);
   });
 
 
@@ -2778,6 +3311,86 @@ function makeRetellingHook(overrides: Partial<RetellingHook> = {}): RetellingHoo
 
     expect(plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
     expect(plan.interaction_constraints.ending_shape).toBe('hard_close');
+  });
+
+  it('normalizes inert tool and media optional blocks when they are disabled', () => {
+    const normalized = normalizeOptionalExecutionBlueprints({
+      action_decision: {
+        suggest_will_reply: true,
+        suggest_delay_seconds: 0,
+      },
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'single',
+      },
+      content_strategy: {
+        core_message: 'gently_reach_out_without_pressure',
+        emotional_tone: 'shy_but_warm',
+        must_include: [],
+        must_avoid: [],
+      },
+      interaction_constraints: {
+        may_ask_question: false,
+        question_count_max: 0,
+        may_open_new_topic: false,
+        max_new_information_units: 0,
+        max_emotional_intensity: 1,
+        max_accusation_level: 0,
+        max_submission_level: 0,
+        ending_shape: 'soft_close',
+        reply_length: 'micro',
+      },
+      tool_orchestration_blueprint: {
+        tool_needed: false,
+        tool_family: 'calendar',
+        goal_alignment: 'schedule_reconnect',
+        user_visible: true,
+        blocking: true,
+      },
+      media_payload_blueprint: {
+        enabled: false,
+        artifact_type: 'image',
+        delivery_presentation: 'in_character_message',
+        source_mode: 'tool_result',
+        artifact_intent: 'share_memory',
+        caption_required: true,
+      },
+      outing_offer_blueprint: {
+        enabled: false,
+        offer_type: 'public_dispatch',
+        dispatch_intent: 'none',
+        intent_summary: '',
+        candidate_hubs: [],
+        tone_profile: 'share_not_beg',
+        user_visible_pitch: '',
+        shadow_ref: null,
+        public_identity_handle: null,
+      },
+      await_contract_blueprint: {
+        expects_reply: false,
+        kind: 'closure',
+        urgency: 0,
+        response_weight: 0,
+      },
+      retelling_hook_consumed: false,
+      cognitive_modifier_proposals: [],
+    });
+
+    expect(normalized.tool_orchestration_blueprint).toEqual({
+      tool_needed: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+    });
+    expect(normalized.media_payload_blueprint).toEqual({
+      enabled: false,
+      artifact_type: 'image',
+      delivery_presentation: 'in_character_message',
+      source_mode: 'asset_library',
+      artifact_intent: 'none',
+      caption_required: false,
+    });
   });
 
 

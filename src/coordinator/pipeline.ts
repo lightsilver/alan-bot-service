@@ -42,6 +42,7 @@ import { EmotionStateStore } from '../storage/emotion-state.js';
 import { MetricsWriter } from '../storage/metrics.js';
 import { TraceWriter } from '../storage/traces.js';
 import type { TraceWIScore } from '../storage/traces.js';
+import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug.js';
 import type { FaultInjectionStore, FaultInjectionState } from '../storage/faults.js';
 import { DEFAULT_FAULTS } from '../storage/faults.js';
 import type { WIStore } from '../storage/wi-store.js';
@@ -781,6 +782,9 @@ export class Pipeline {
     this.traceWriter.write({
       trace_id: traceId,
       timestamp: event.timestamp,
+      trace_version: 2,
+      run_kind: resolveDebugRunKind(event.metadata),
+      debug_capability_level: resolveDebugCapabilityLevel(this.config.debug_mode),
       event: {
         trigger: event.trigger,
         content: event.content,

@@ -14,6 +14,14 @@ function makeDecisionBasis(overrides: Partial<BehaviorKernelLimitedDecisionBasis
     signal_engagement: 0,
     signal_repair: 0,
     signal_boundary: 0,
+    cadence_gap_hours: null,
+    cadence_deviation_hours: null,
+    cadence_rhythm_state: 'unknown',
+    threshold_override_active: false,
+    threshold_override_keys: [],
+    turn_goal_lifecycle_stage: 'none',
+    cognitive_modifier_proposed_count: 0,
+    cognitive_modifier_accepted_count: 0,
     delta_safety: 0,
     delta_rupture_load: 0,
     state_rupture_load: 0,
@@ -111,6 +119,7 @@ describe('entry-guard projectors', () => {
         response_weight: 0,
       },
       retelling_hook_consumed: true,
+      cognitive_modifier_proposals: [],
     };
 
     expect(projectLimitedContentFrame(plan)).toEqual({

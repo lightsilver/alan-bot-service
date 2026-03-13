@@ -1,0 +1,17 @@
+{
+  "case_id": "BR-017",
+  "expected_directions": {
+    "relationship_profile.trust_score": "stable_or_increase",
+    "relationship_profile.safety_score": "stable_or_increase"
+  },
+  "structural_output": {
+    "allowed_act_types": ["closure"],
+    "reply_length": ["micro", "short"]
+  },
+  "expected_rule_id": "emotional_presence_bid",
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "creator_adult",
+    "boundary_blocked": false
+  }
+}

@@ -3,9 +3,12 @@ import type { AwaitContract, RuntimeState } from './types.js';
 
 export type StateOwner =
   | 'bootstrap'
+  | 'cadence_learner'
   | 'event_ingestion'
   | 'time_sync'
   | 'event_processor'
+  | 'threshold_manager'
+  | 'goal_manager'
   | 'await_contract_manager'
   | 'delivery_commit'
   | 'event_settlement';
@@ -16,7 +19,10 @@ const PROTECTED_FIELD_GETTERS = {
   'temporal_context.last_character_message_at': (state: RuntimeState) => state.temporal_context.last_character_message_at,
   'temporal_context.awaiting_reply_from': (state: RuntimeState) => state.temporal_context.awaiting_reply_from,
   'temporal_context.last_state_settled_at': (state: RuntimeState) => state.temporal_context.last_state_settled_at,
+  'temporal_context.cadence_baseline_hours': (state: RuntimeState) => state.temporal_context.cadence_baseline_hours,
   await_contract: (state: RuntimeState) => state.await_contract,
+  'goal_stack.turn_goals': (state: RuntimeState) => state.goal_stack.turn_goals,
+  threshold_overrides: (state: RuntimeState) => state.threshold_overrides,
   'relationship_profile.familiarity_score': (state: RuntimeState) => state.relationship_profile.familiarity_score,
   'relationship_profile.trust_score': (state: RuntimeState) => state.relationship_profile.trust_score,
   'relationship_profile.attachment_score': (state: RuntimeState) => state.relationship_profile.attachment_score,
@@ -38,7 +44,10 @@ export const PROTECTED_FIELD_OWNERS: Record<ProtectedFieldPath, readonly StateOw
   'temporal_context.last_character_message_at': withBootstrap('delivery_commit'),
   'temporal_context.awaiting_reply_from': withBootstrap('await_contract_manager', 'delivery_commit'),
   'temporal_context.last_state_settled_at': withBootstrap('time_sync', 'event_settlement'),
+  'temporal_context.cadence_baseline_hours': withBootstrap('cadence_learner'),
   await_contract: withBootstrap('await_contract_manager', 'delivery_commit'),
+  'goal_stack.turn_goals': withBootstrap('goal_manager'),
+  threshold_overrides: withBootstrap('threshold_manager'),
   'relationship_profile.familiarity_score': withBootstrap(),
   'relationship_profile.trust_score': withBootstrap('time_sync', 'event_processor'),
   'relationship_profile.attachment_score': withBootstrap(),
@@ -125,6 +134,26 @@ function assertRelationshipRanges(state: RuntimeState): void {
   }
 }
 
+export function assertEmotionStateRanges(state: RuntimeState): void {
+  const bounded: Array<[path: string, value: number, min: number, max: number]> = [
+    ['current_emotion_state.valence', state.current_emotion_state.valence, -100, 100],
+    ['current_emotion_state.arousal', state.current_emotion_state.arousal, 0, 100],
+    ['temporal_context.interaction_momentum', state.temporal_context.interaction_momentum, 0, 100],
+  ];
+
+  for (const [path, value, min, max] of bounded) {
+    if (!Number.isFinite(value) || value < min || value > max) {
+      throw new Error(`Invariant violation: ${path} out of range (${value})`);
+    }
+  }
+
+  for (const [tag, value] of Object.entries(state.current_emotion_state.sparse_tags)) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new Error(`Invariant violation: current_emotion_state.sparse_tags.${tag} out of range (${value})`);
+    }
+  }
+}
+
 export function assertOwnership(
   before: RuntimeState,
   after: RuntimeState,
@@ -199,6 +228,17 @@ export function assertInvariants(
     );
   }
 
+  if (
+    !Number.isFinite(after.temporal_context.cadence_baseline_hours)
+    || after.temporal_context.cadence_baseline_hours < 0
+  ) {
+    throw new Error('Invariant violation: temporal_context.cadence_baseline_hours must be finite and >= 0');
+  }
+
+  if (Object.values(after.threshold_overrides).some((value) => !Number.isFinite(value) || value < -30 || value > 30)) {
+    throw new Error('Invariant violation: threshold_overrides values must stay within -30..30');
+  }
+
   if (awaitContractChanged || awaitingReplyChanged) {
     const expectedAwaitingReply = expectedAwaitingReplyFrom(after.await_contract);
     if (after.temporal_context.awaiting_reply_from !== expectedAwaitingReply) {
@@ -219,4 +259,5 @@ export function assertInvariants(
   }
 
   assertRelationshipRanges(after);
+  assertEmotionStateRanges(after);
 }

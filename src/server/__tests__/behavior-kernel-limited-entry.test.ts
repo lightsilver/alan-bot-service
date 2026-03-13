@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveDomainPolicy } from '../../behavior/domain-policy/index.js';
 import { createRuntimeStateStore } from '../../behavior/state/store.js';
 import { createInMemoryPublicLifeStore } from '../../public-life/store.js';
 import type { System1Output } from '../../types/index.js';
@@ -31,6 +32,15 @@ function makeSystem1(overrides: Partial<System1Output> = {}): System1Output {
   };
 }
 
+function assertReady(
+  result: Awaited<ReturnType<typeof import('../behavior-kernel-limited-entry.js').runBehaviorKernelLimitedEntry>>,
+): asserts result is Extract<Awaited<ReturnType<typeof import('../behavior-kernel-limited-entry.js').runBehaviorKernelLimitedEntry>>, { status: 'ready' }> {
+  expect(result.status).toBe('ready');
+  if (result.status !== 'ready') {
+    throw new Error(`expected ready limited entry, got ${result.status}`);
+  }
+}
+
 describe('runBehaviorKernelLimitedEntry', () => {
   it('returns a plan with limited-entry hard constraint overrides applied', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
@@ -60,6 +70,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.interaction_constraints.may_ask_question).toBe(false);
     expect(result.plan.interaction_constraints.question_count_max).toBe(0);
     expect(result.plan.interaction_constraints.may_open_new_topic).toBe(false);
@@ -95,8 +106,51 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(result.rule_id).toBe('soft_approach_low_pressure');
+  });
+
+  it('drops reactive limited entry before planner when hard boundary pre-check blocks explicit content intent', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'let us get explicit',
+        timestamp: '2026-03-12T12:00:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 1.0,
+        },
+        cognitive_projection: 'sexual explicit escalation',
+      }),
+      domain_policy: resolveDomainPolicy({
+        domain_profile: 'companion_safe',
+      }),
+    });
+
+    expect(result.status).toBe('drop');
+    if (result.status !== 'drop') {
+      throw new Error('expected hard-boundary drop');
+    }
+    expect(result.drop_reason).toBe('HARD_BOUNDARY_VIOLATION');
+    expect(result.rule_id).toBe('hard_boundary_violation');
+    expect(result.rule_summary).toContain('explicit_content_blocked');
+    expect(result.ownership_stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+    ]);
   });
 
   it('routes a higher-significance soft approach into emotional_bid instead of low-pressure contact', async () => {
@@ -145,9 +199,172 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('emotional_bid');
     expect(result.plan.content_strategy.emotional_tone).toBe('gentle_open_emotion');
     expect(result.rule_id).toBe('emotional_presence_bid');
+  });
+
+  it('learns cadence baseline hours across accepted user turns', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+
+    await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'first turn',
+        timestamp: '2026-03-09T10:00:00.000Z',
+      },
+      system1: makeSystem1(),
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'second turn',
+        timestamp: '2026-03-09T16:00:00.000Z',
+      },
+      system1: makeSystem1(),
+    });
+
+    expect(result.base_state.temporal_context.cadence_baseline_hours).toBeCloseTo(21.3, 3);
+  });
+
+  it('refreshes and then clears ephemeral turn goals after planner consumption', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const state = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.relationship_profile.safety_score = 82;
+    state.relationship_profile.rupture_load = 8;
+    state.goal_stack.domain_goals = ['maintain_engagement'];
+    state.goal_stack.character_goals = ['preserve_connection'];
+    state.goal_stack.turn_goals = ['propose_public_dispatch'];
+    await store.saveState(state);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+      event: {
+        type: 'user_message',
+        content: 'maybe go out later',
+        timestamp: '2026-03-09T16:00:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.2,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.2,
+        },
+        cognitive_projection: 'warmly reconnecting and open to sharing something small',
+      }),
+    });
+
+    const loaded = await store.loadState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+    });
+
+    assertReady(result);
+    expect(result.plan.outing_offer_blueprint.enabled).toBe(true);
+    expect(loaded?.goal_stack.turn_goals).toEqual([]);
+    expect(result.decision_basis.turn_goal_lifecycle_stage).toBe('consumed');
+    expect(result.decision_basis.threshold_override_active).toBe(false);
+    expect(result.decision_basis.threshold_override_keys).toEqual([]);
+    expect(result.decision_basis.cognitive_modifier_proposed_count).toBe(0);
+    expect(result.decision_basis.cognitive_modifier_accepted_count).toBe(0);
+  });
+
+  it('refreshes sparse threshold overrides into the saved limited-path state', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const state = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    state.relationship_profile.safety_score = 34;
+    state.relationship_profile.rupture_load = 48;
+    state.temporal_context.interaction_momentum = 12;
+    state.temporal_context.last_character_message_at = '2026-03-09T10:00:00.000Z';
+    state.temporal_context.last_user_message_at = '2026-03-09T08:00:00.000Z';
+    state.temporal_context.cadence_baseline_hours = 4;
+    state.current_emotion_state.sparse_tags.anxiety = 42;
+    await store.saveState(state);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: 'this still feels rough',
+        timestamp: '2026-03-09T16:00:00.000Z',
+      },
+      system1: makeSystem1({
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0,
+          sadness: 0.1,
+          anger: 0.1,
+          anxiety: 0.2,
+          longing: 0,
+        },
+        cognitive_projection: 'still feeling strained and wary',
+      }),
+    });
+
+    const loaded = await store.loadState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+    });
+
+    expect(result.base_state.threshold_overrides.trigger_initiative).toBeGreaterThan(0);
+    expect(loaded?.threshold_overrides.trigger_initiative).toBeGreaterThan(0);
+    expect(result.decision_basis.threshold_override_active).toBe(true);
+    expect(result.decision_basis.threshold_override_keys).toContain('trigger_initiative');
+    expect(result.decision_basis.cadence_gap_hours).toBe(6);
+    expect(result.decision_basis.cadence_deviation_hours).toBe(1.4);
+    expect(typeof result.decision_basis.cadence_rhythm_state).toBe('string');
   });
 
   it('routes a reassurance-seeking soft approach into reassurance_request', async () => {
@@ -196,6 +413,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('reassurance_request');
     expect(result.plan.content_strategy.emotional_tone).toBe('quiet_reassurance_seeking');
     expect(result.rule_id).toBe('reassurance_seeking_signal');
@@ -247,6 +465,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('reassurance_request');
     expect(result.rule_id).toBe('reassurance_seeking_signal');
   });
@@ -297,6 +516,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('reassurance_request');
     expect(result.rule_id).toBe('reassurance_seeking_signal');
   });
@@ -347,6 +567,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('open_question');
     expect(result.plan.interaction_constraints.may_ask_question).toBe(true);
     expect(result.plan.interaction_constraints.question_count_max).toBe(1);
@@ -399,6 +620,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('closure');
     expect(result.plan.content_strategy.emotional_tone).toBe('calm_settling');
     expect(result.rule_id).toBe('gentle_closure_signal');
@@ -450,6 +672,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(result.rule_id).toBe('soft_approach_low_pressure');
   });
@@ -497,6 +720,11 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
+    assertReady(result);
+    assertReady(result);
+    assertReady(result);
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
     expect(result.rule_id).toBe('unconsumed_retelling_hook');
     expect(result.decision_basis.retelling_pending).toBe(true);
@@ -562,6 +790,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
     expect(result.plan.content_strategy.emotional_tone).toBe('warm_reflective');
     expect(result.decision_basis.user_initiated_retelling_return_window).toBe(true);
@@ -626,6 +855,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('retelling_update');
     expect(result.plan.content_strategy.emotional_tone).toBe('soft_personal_return');
     expect(result.decision_basis.user_initiated_retelling_return_window).toBe(true);
@@ -661,6 +891,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.behavior_stance).toBe('hurt_and_withdrawing');
     expect(result.plan.speech_act_blueprint.act_type).toBe('withdrawal_marker');
     expect(result.plan.interaction_constraints.ending_shape).toBe('hard_close');
@@ -710,6 +941,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
     expect(result.plan.content_strategy.emotional_tone).toBe('warm_reflective');
     expect(result.decision_basis.user_initiated_repair_return_window).toBe(true);
@@ -763,6 +995,7 @@ describe('runBehaviorKernelLimitedEntry', () => {
       }),
     });
 
+    assertReady(result);
     expect(result.plan.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(result.plan.speech_act_blueprint.delivery_style).toBe('single');
     expect(result.plan.content_strategy.emotional_tone).toBe('warm_reflective');
@@ -935,7 +1168,64 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.status).toBe('drop');
     if (result.status === 'drop') {
       expect(result.drop_reason).toBe('UNSUPPORTED_PROACTIVE_ACT');
+      expect(result.base_state.await_contract.status).toBe('none');
+      expect(result.base_state.temporal_context.last_character_message_at).toBeNull();
     }
+  });
+
+  it('drops proactive limited entry before planner when hard boundary pre-check sees intimacy escalation', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const base = resolveDomainPolicy({
+      domain_profile: 'companion_safe',
+    });
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedProactiveEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'proactive_authorized',
+        timestamp: '2026-03-12T12:05:00.000Z',
+      },
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'proactive_authorized',
+          interaction_read: 'gentle_safe_reach_out',
+          primary_meaning: 'flirtatious intimate escalation',
+          significance: 0.75,
+        },
+        signals: { warmth: 20, engagement: 24, repair: 0, boundary: 12 },
+        affect_delta_hint: { valence: 4, arousal: 30, tags: { longing: 18 } },
+        relationship_delta_hint: { trust: 0, safety: 0, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: {
+          stance: 'soft_approach',
+          urgency: 32,
+          reply_pressure: 'low',
+          delivery_bias: 'single',
+          await_reply_from_user: false,
+        },
+      },
+      domain_policy: {
+        ...base,
+        boundary_policy: {
+          ...base.boundary_policy,
+          block_proactive_intimacy: true,
+        },
+      },
+    });
+
+    expect(result.status).toBe('drop');
+    if (result.status !== 'drop') {
+      throw new Error('expected hard-boundary drop');
+    }
+    expect(result.drop_reason).toBe('HARD_BOUNDARY_VIOLATION');
+    expect(result.rule_id).toBe('hard_boundary_violation');
+    expect(result.rule_summary).toContain('proactive_intimacy_blocked');
   });
 
 });

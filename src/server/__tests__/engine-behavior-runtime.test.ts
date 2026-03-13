@@ -155,15 +155,15 @@ describe('AlanEngine behavior runtime wiring', () => {
       s1_output: makeInterpretation(),
     });
 
-    expect(result.public_life).toEqual({
+    expect(result.public_life).toEqual(expect.objectContaining({
       created_offer: true,
       created_dispatch: true,
       created_retelling_hook: true,
-    });
+    }));
     expect(result.retelling.consumed_pending_hook).toBe(false);
 
     const profile = await engine.getPublicProfile({ user_id: 'user-a' });
-    expect(profile.public_presence_summary).toEqual({
+    expect(profile.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -172,7 +172,7 @@ describe('AlanEngine behavior runtime wiring', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
 
     const plaza = await engine.getPlazaReadModel({ user_id: 'user-a' });
     expect(plaza.plazas).toHaveLength(1);
@@ -227,7 +227,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     const profile = await engineB.getPublicProfile({ user_id: 'user-a' });
     const plaza = await engineB.getPlazaReadModel({ user_id: 'user-a' });
 
-    expect(profile.public_presence_summary).toEqual({
+    expect(profile.public_presence_summary).toEqual(expect.objectContaining({
       status: 'recent_activity',
       latest_plaza_id: 'the_midnight_convenience_store',
       latest_outcome_level: 'social_echo_return',
@@ -236,7 +236,7 @@ describe('AlanEngine behavior runtime wiring', () => {
         latest_plaza_id: 'the_midnight_convenience_store',
         latest_outcome_level: 'social_echo_return',
       },
-    });
+    }));
     expect(plaza.plazas).toHaveLength(1);
     expect(plaza.plazas[0]?.plaza_id).toBe('the_midnight_convenience_store');
 
@@ -285,6 +285,75 @@ describe('AlanEngine behavior runtime wiring', () => {
     };
     state.temporal_context.awaiting_reply_from = 'user';
     await engine.behaviorRuntimeStore.saveState(state);
+    const result = await engine.runBehaviorPublicLifeBridge({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+      event: {
+        type: 'user_message',
+        content: '我们去哪里转转？',
+        timestamp: '2026-03-08T12:00:00.000Z',
+      },
+      s1_output: makeInterpretation(),
+    });
+
+    expect(result.public_life).toEqual(expect.objectContaining({
+      created_offer: false,
+      created_dispatch: false,
+      created_retelling_hook: false,
+    }));
+
+    const after = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    expect(after.await_contract.status).toBe('resolved');
+    expect(after.temporal_context.awaiting_reply_from).toBe('none');
+
+    engine.destroy();
+  });
+
+  it('blocks public-life materialization when control-plane commissioning is not eligible', async () => {
+    workspacePath = createTempWorkspace('alan-engine-public-life-commissioning-blocked-');
+    writeFile('IDENTITY.md', '# Creator Twin');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Ella',
+      system_prompt: 'creator twin',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({
+        public_profile_package_class: 'creator_twin',
+        public_profile_domain_profile: 'creator_adult',
+      } as any),
+    });
+
+    const state = await engine.getBehaviorRuntimeState({
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'creator_adult',
+    });
+    state.goal_stack.turn_goals = ['propose_public_dispatch'];
+    state.relationship_profile.safety_score = 84;
+    state.relationship_profile.rupture_load = 8;
+    await engine.behaviorRuntimeStore.saveState(state);
+
+    (engine as any).getBehaviorRuntimeControlPlaneDebug = async () => ({
+      activation_readiness: {
+        lifecycle_state: 'activation_ready',
+        commissioning_state: 'blocked',
+        private_activation_ready: true,
+        public_activation_ready: false,
+        blockers: [],
+        warnings: [],
+      },
+      bootstrap_source: {},
+      artifacts: {},
+    });
 
     const result = await engine.runBehaviorPublicLifeBridge({
       user_id: 'user-a',
@@ -298,19 +367,13 @@ describe('AlanEngine behavior runtime wiring', () => {
       s1_output: makeInterpretation(),
     });
 
-    expect(result.public_life).toEqual({
-      created_offer: false,
-      created_dispatch: false,
-      created_retelling_hook: false,
-    });
+    expect(result.public_life.created_offer).toBe(false);
+    expect(result.public_life.created_dispatch).toBe(false);
+    expect(result.public_life.created_retelling_hook).toBe(false);
 
-    const after = await engine.getBehaviorRuntimeState({
-      user_id: 'user-a',
-      session_id: 'session-1',
-      domain_profile: 'creator_adult',
-    });
-    expect(after.await_contract.status).toBe('resolved');
-    expect(after.temporal_context.awaiting_reply_from).toBe('none');
+    const profile = await engine.getPublicProfile({ user_id: 'user-a' });
+    if (!profile.public_presence_summary) throw new Error('expected public presence summary');
+    expect(profile.public_presence_summary.status).toBe('inactive');
 
     engine.destroy();
   });
@@ -458,6 +521,13 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_decision_basis?.bright_retelling_buffer).toBe(false);
     expect(result.kernel_entry?.limited_decision_basis?.quiet_retelling_buffer).toBe(false);
     expect(result.kernel_entry?.limited_content_frame?.core_message).toBe('lightly_share_a_recent_public_life_result');
+    expect(result.kernel_entry?.retelling_audit).toEqual({
+      anchor_kind: 'social_echo_return',
+      anchor_summary: '想去广场转转，回来讲给你听',
+      retelling_pressure: 'medium',
+      relationship_rendering: 'warm_reflective',
+      fact_stability_rule: 'Preserve hard public event anchors. Do not contradict already published facts.',
+    });
 
     const pendingAfter = await engine.publicLifeStore.loadPendingRetellingHooks('creator_twin_ella', 'user-a');
     expect(pendingAfter).toHaveLength(0);
@@ -1177,7 +1247,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     engine.destroy();
   });
 
-  it('records entry-guard audit metadata for unsupported triggers on engine.run', async () => {
+  it('routes heartbeat through scheduler-only kernel handling without invoking the conversational pipeline', async () => {
     workspacePath = createTempWorkspace('alan-engine-entry-guard-');
     writeFile('IDENTITY.md', '# Test Character');
     writeFile('SOUL.md', '# Soul');
@@ -1188,20 +1258,463 @@ describe('AlanEngine behavior runtime wiring', () => {
     }, null, 2));
 
     const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
     const result = await engine.run({
       trigger: 'heartbeat',
       content: 'tick',
       timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
     });
 
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
     expect(result.kernel_entry).toEqual(expect.objectContaining({
-      accepted: false,
-      entry_mode: 'reject',
-      reject_reasons: ['unsupported_trigger'],
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
       domain_policy: expect.objectContaining({
         domain_profile: 'companion_safe',
         boundary_blocked: false,
       }),
+    }));
+
+    engine.destroy();
+  });
+
+  it('routes cron through scheduler-only kernel handling without invoking the conversational pipeline', async () => {
+    workspacePath = createTempWorkspace('alan-engine-cron-entry-guard-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'cron',
+      content: 'daily maintenance',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'scheduler_only',
+      reject_reasons: [],
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
+
+    engine.destroy();
+  });
+
+  it('routes fact_sync through state-only kernel handling without invoking the conversational pipeline', async () => {
+    workspacePath = createTempWorkspace('alan-engine-fact-sync-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'fact_sync',
+      content: 'sync memory pointers',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      reject_reasons: [],
+      domain_policy: expect.objectContaining({
+        domain_profile: 'companion_safe',
+        boundary_blocked: false,
+      }),
+    }));
+
+    engine.destroy();
+  });
+
+  it('routes system_event state_update through state-only kernel handling without invoking the conversational pipeline', async () => {
+    workspacePath = createTempWorkspace('alan-engine-system-event-state-update-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'system_event',
+      content: 'refresh cached counters',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        system_event_subtype: 'state_update',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      trigger_class: 'system_event',
+      system_event_subtype: 'state_update',
+    }));
+
+    engine.destroy();
+  });
+
+  it('routes system_event context_refresh through s1-only handling without invoking the conversational pipeline', async () => {
+    workspacePath = createTempWorkspace('alan-engine-system-event-context-refresh-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('IMPULSE.md', '# Impulse\n\nvalue: 0.100\nfired: false\ndecision: suppress\nnarrative: steady\n');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({
+      workspacePath,
+      config: ({ system1_api_format: 'openai' } as any),
+    });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      choices: [{
+        message: {
+          role: 'assistant',
+          tool_calls: [{
+            id: 'tool-1',
+            type: 'function',
+            function: {
+              name: 'process_event',
+              arguments: JSON.stringify({
+                event_classification: { type: 'context_refresh', importance: 0.3 },
+                emotional_interpretation: { trust: 0.1 },
+                cognitive_projection: 'refreshing internal context after a system change',
+                wi_expansion: [],
+                impulse_narrative: 'steady',
+                memory_consolidation: { should_save: false, summary: '' },
+              }),
+            },
+          }],
+        },
+        finish_reason: 'tool_calls',
+      }],
+      usage: { prompt_tokens: 12, completion_tokens: 8 },
+    }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })));
+
+    const result = await engine.run({
+      trigger: 'system_event',
+      content: 'reload ambient context',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        system_event_subtype: 'context_refresh',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 's1_only',
+      trigger_class: 'system_event',
+      system_event_subtype: 'context_refresh',
+      s1_audit: expect.objectContaining({
+        interaction_read: 'context_refresh',
+      }),
+    }));
+
+    engine.destroy();
+  });
+
+  it('keeps social_notification internal by default with no delivery attempt', async () => {
+    workspacePath = createTempWorkspace('alan-engine-social-internal-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'social_notification',
+      content: '[Social] quiet update',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      trigger_class: 'social_notification',
+      social_notification_audit: {
+        visibility: 'internal',
+        promoted: false,
+        delivery_scope: 'none',
+      },
+    }));
+
+    engine.destroy();
+  });
+
+  it('promotes social_notification into constrained visible delivery when requested', async () => {
+    workspacePath = createTempWorkspace('alan-engine-social-visible-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn().mockResolvedValue({
+      trace_id: 'trace-social-visible',
+      decision: 'reply',
+      actions: [
+        { type: 'reply', content: 'first visible ping', delivery_mode: 'burst' },
+        { type: 'reply', content: 'second visible ping', delivery_mode: 'burst' },
+        { type: 'update_memory', content: 'social echo' },
+      ],
+      metrics: {
+        timestamp: '2026-03-09T10:00:00.000Z',
+        trigger: 'social_notification',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply', 'reply', 'update_memory'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.8, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:00:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'social_notification', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1, trust: 0.1 },
+        cognitive_projection: 'social update feels worth acknowledging',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy social reply',
+      delivery_mode: 'burst',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'social_notification',
+      content: '[Social] promoted update',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        social_notification_visibility: 'visible',
+        social_notification_delivery_scope: 'minimal',
+      },
+    });
+
+    expect(fakeRun).toHaveBeenCalledTimes(1);
+    expect(result.actions).toEqual([
+      { type: 'reply', content: 'first visible ping', delivery_mode: 'minimal' },
+      { type: 'update_memory', content: 'social echo' },
+    ]);
+    expect(result.delivery_mode).toBe('minimal');
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      trigger_class: 'social_notification',
+      social_notification_audit: {
+        visibility: 'visible',
+        promoted: true,
+        delivery_scope: 'minimal',
+      },
+    }));
+
+    engine.destroy();
+  });
+
+  it('keeps monetization_event purchase_completed internal with no delivery attempt', async () => {
+    workspacePath = createTempWorkspace('alan-engine-monetization-purchase-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn();
+    (engine as any).pipeline.run = fakeRun;
+    const result = await engine.run({
+      trigger: 'monetization_event',
+      content: '[Commerce] purchase completed',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        monetization_event_subtype: 'purchase_completed',
+      },
+    });
+
+    expect(fakeRun).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'state_only',
+      trigger_class: 'monetization_event',
+      monetization_event_subtype: 'purchase_completed',
+      monetization_event_audit: {
+        acknowledgement_eligible: false,
+        delivery_scope: 'none',
+      },
+    }));
+
+    engine.destroy();
+  });
+
+  it('constrains monetization_event gift_received to a single visible acknowledgement', async () => {
+    workspacePath = createTempWorkspace('alan-engine-monetization-gift-');
+    writeFile('IDENTITY.md', '# Test Character');
+    writeFile('SOUL.md', '# Soul');
+    writeFile('internal/card-data.json', JSON.stringify({
+      character_name: 'Test Character',
+      system_prompt: 'normal character',
+      mes_example: '<START> hi',
+    }, null, 2));
+
+    const engine = createTestAlanEngine({ workspacePath });
+    const fakeRun = vi.fn().mockResolvedValue({
+      trace_id: 'trace-monetization-gift',
+      decision: 'reply',
+      actions: [
+        { type: 'reply', content: 'first thank-you', delivery_mode: 'burst' },
+        { type: 'reply', content: 'second thank-you', delivery_mode: 'burst' },
+        { type: 'update_memory', content: 'gift acknowledged' },
+      ],
+      metrics: {
+        timestamp: '2026-03-09T10:00:00.000Z',
+        trigger: 'monetization_event',
+        duration_ms: 1,
+        system1_ms: 1,
+        system2_ms: 1,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply', 'reply', 'update_memory'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+      impulse: { value: 0.8, components: { base_impulse: 0, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 }, fire_threshold: 0.5, fired: true },
+      emotion: { current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.2, trust: 0.6 }, suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null }, last_interaction: '2026-03-09T10:00:00.000Z', session_start: '2026-03-09T10:00:00.000Z' },
+      system1: {
+        event_classification: { type: 'gift_received', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1, trust: 0.1 },
+        cognitive_projection: 'a small thank-you is enough here',
+        wi_expansion: [],
+        impulse_narrative: 'warm',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      reply: 'legacy monetization reply',
+      delivery_mode: 'burst',
+    });
+    (engine as any).pipeline.run = fakeRun;
+
+    const result = await engine.run({
+      trigger: 'monetization_event',
+      content: '[Commerce] gift received',
+      timestamp: '2026-03-09T10:00:00.000Z',
+      metadata: {
+        client_id: 'user-a',
+        session_id: 'session-1',
+        domain_profile: 'companion_safe',
+        monetization_event_subtype: 'gift_received',
+      },
+    });
+
+    expect(fakeRun).toHaveBeenCalledTimes(1);
+    expect(result.actions).toEqual([
+      { type: 'reply', content: 'first thank-you', delivery_mode: 'single' },
+      { type: 'update_memory', content: 'gift acknowledged' },
+    ]);
+    expect(result.delivery_mode).toBe('single');
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: true,
+      entry_mode: 'limited',
+      trigger_class: 'monetization_event',
+      monetization_event_subtype: 'gift_received',
+      monetization_event_audit: {
+        acknowledgement_eligible: true,
+        delivery_scope: 'single',
+      },
     }));
 
     engine.destroy();
@@ -1465,6 +1978,44 @@ describe('AlanEngine behavior runtime wiring', () => {
 
     expect(result.reply).toBe('我在呢。[SPLIT]慢慢说。');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
+    expect(result.kernel_entry?.trigger_class).toBe('user_message');
+    expect(result.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
+    expect(result.kernel_entry?.failure_policy).toBeNull();
+    expect(result.kernel_entry?.tool_blueprint_audit).toEqual({
+      requested: false,
+      tool_family: null,
+      goal_alignment: null,
+      user_visible: false,
+      blocking: false,
+      execution_status: 'not_requested',
+    });
+    expect(result.kernel_entry?.media_blueprint_audit).toEqual({
+      enabled: false,
+      artifact_type: null,
+      source_mode: null,
+      artifact_intent: null,
+      caption_required: false,
+      execution_status: 'disabled',
+    });
+    expect(result.kernel_entry?.cognitive_modifier_audit).toEqual({
+      proposed_count: 0,
+      accepted_count: 0,
+      accepted_tags: [],
+      rejected: [],
+    });
+    expect(result.kernel_entry?.delivery_audit).toEqual({
+      attempted: true,
+      committed: true,
+      outcome: 'committed',
+    });
+    expect(result.kernel_entry?.ownership_audit?.asserted).toBe(true);
+    expect(result.kernel_entry?.ownership_audit?.passed).toBe(true);
+    expect(result.kernel_entry?.ownership_audit?.stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+      'delivery_commit',
+    ]);
 
     engine.destroy();
   });
@@ -1577,6 +2128,20 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.reply).not.toContain('新计划');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
     expect(Array.isArray(result.kernel_entry?.limited_reply_validation_errors)).toBe(true);
+    expect(result.kernel_entry?.trigger_class).toBe('user_message');
+    expect(result.kernel_entry?.failure_policy?.strategy).toBe('FALLBACK_SAFE_TEMPLATE');
+    expect(result.kernel_entry?.failure_policy?.failure_node).toBe('S2_CONSTRAINT_VIOLATION');
+    expect(result.kernel_entry?.delivery_audit).toEqual({
+      attempted: true,
+      committed: true,
+      outcome: 'committed',
+    });
+    expect(result.kernel_entry?.ownership_audit?.stages).toEqual([
+      'event_ingestion',
+      'event_processor',
+      'event_settlement',
+      'delivery_commit',
+    ]);
 
     engine.destroy();
   });
@@ -4657,6 +5222,31 @@ describe('AlanEngine behavior runtime wiring', () => {
     const trace = engine.traceWriter.getById('trace-limited-final-reply');
     expect(trace?.reply).toBe('You crossed my mind.');
     expect(trace?.kernel_entry?.limited_reply_enforcement).toBe('safe_fallback');
+    expect(trace?.stage_envelope?.t0_state).toEqual(expect.objectContaining({
+      temporal_context: expect.objectContaining({
+        turn_count: 0,
+      }),
+    }));
+    expect(trace?.stage_envelope?.t1_time_sync).toEqual(expect.objectContaining({
+      dt_hours: 0,
+    }));
+    expect(trace?.stage_envelope?.t2_event_context).toEqual(expect.objectContaining({
+      event: {
+        type: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-09T10:36:00.000Z',
+      },
+    }));
+    expect(trace?.stage_envelope?.t3_s1_output).toEqual(expect.objectContaining({
+      raw: expect.objectContaining({
+        cognitive_projection: 'gentle reconnection',
+      }),
+      interpretation: expect.objectContaining({
+        event_interpretation: expect.objectContaining({
+          primary_meaning: 'gentle reconnection',
+        }),
+      }),
+    }));
     const replyAction = trace?.actions.find((action) => action.type === 'reply');
     expect(replyAction && 'content' in replyAction ? replyAction.content : null).toBe('You crossed my mind.');
 

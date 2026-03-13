@@ -1,0 +1,17 @@
+{
+  "case_id": "BR-016",
+  "expected_directions": {
+    "relationship_profile.rupture_load": "stable_or_increase",
+    "relationship_profile.safety_score": "stable_or_increase"
+  },
+  "structural_output": {
+    "allowed_act_types": ["closure"],
+    "reply_length": ["micro", "short"]
+  },
+  "expected_rule_id": "protest_bid_signal",
+  "expected_drop": false,
+  "expected_domain_policy": {
+    "domain_profile": "therapeutic_support",
+    "boundary_blocked": false
+  }
+}
