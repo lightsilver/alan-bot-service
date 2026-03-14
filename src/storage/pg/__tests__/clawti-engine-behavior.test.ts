@@ -663,4 +663,106 @@ describe('ClawtiEngine behavior/runtime integration', () => {
     expect(result.status).toBe('generated');
     expect(result.message?.content).toBe('You crossed my mind.');
   });
+
+  it('retries proactive generation when the engine returns empty replies', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+    getClawtiProactivePolicyMock.mockResolvedValue({
+      template_id: 'companion_default',
+      cooldown_hours_by_type: {
+        emotion: 4,
+        idle: 8,
+        night_checkin: 12,
+        commitment_due: 2,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+      updated_at: '2026-03-14T14:05:00.000Z',
+    });
+    getClawtiProactiveRuntimeStateMock.mockResolvedValue({});
+    setClawtiProactiveTypingMock.mockResolvedValue(undefined);
+    setClawtiProactiveLastTriggerAtMock.mockResolvedValue(undefined);
+    enqueueClawtiProactiveMessageMock.mockImplementation(async ({ message }) => ({
+      id: 'msg-proactive-2',
+      createdAt: '2026-03-14T14:05:00.000Z',
+      isRead: false,
+      isMuted: false,
+      ...message,
+    }));
+
+    vi.spyOn(engine as any, 'getProactiveCharacterSettings').mockResolvedValue({
+      enabled: true,
+      expressiveness: 50,
+    });
+    vi.spyOn(engine, 'evaluateProactiveNow').mockResolvedValue({
+      now_iso: '2026-03-14T14:05:00.000Z',
+      local_hour: 20,
+      hours_since_last_interaction: 3,
+      due_commitments_count: 0,
+      winner: {
+        type: 'idle',
+        fired: true,
+        confidence: 0.5,
+        reason: 'idle gap=3.0h',
+        suggestedAction: 'message',
+        metadata: { trigger_rank: 2 },
+      },
+      candidates: [],
+      suppression_summary: {
+        total_suppressed: 0,
+        by_reason: {},
+        top_reason: null,
+      },
+      goal_context: {
+        user_id: 'guest-a',
+        source: 'baseline',
+        primary_goal_id: 'user_delight',
+        priority_bias_by_type: {},
+        suppress_types: [],
+      },
+      policy: {
+        template_id: 'companion_default',
+        cooldown_hours_by_type: {
+          emotion: 4,
+          idle: 8,
+          night_checkin: 12,
+          commitment_due: 2,
+        },
+        quiet_hours: {
+          enabled: true,
+          start_hour: 23,
+          end_hour: 7,
+          urgent_confidence: 0.92,
+          allow_types: ['commitment_due'],
+        },
+        updated_at: '2026-03-14T14:05:00.000Z',
+      },
+    });
+
+    const runSpy = vi
+      .spyOn(engine, 'run')
+      .mockResolvedValueOnce({ reply: '   ', actions: [] } as any)
+      .mockResolvedValueOnce({ reply: '', actions: [] } as any)
+      .mockResolvedValueOnce({
+        reply: 'Third attempt lands.',
+        actions: [],
+      } as any);
+
+    const result = await engine.runProactiveCheck({
+      workspace_key: 'ws-1',
+      user_id: 'guest-a',
+      character_id: 'char-a',
+      request: {
+        response_locale: 'en',
+      },
+    });
+
+    expect(runSpy).toHaveBeenCalledTimes(3);
+    expect(result.status).toBe('generated');
+    expect(result.message?.content).toBe('Third attempt lands.');
+  });
 });
