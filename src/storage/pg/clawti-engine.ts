@@ -2871,7 +2871,7 @@ export class AlanBotEngine {
       const engineResult = await this.run(
         input.workspace_key,
         {
-          trigger: 'heartbeat',
+          trigger: 'proactive_authorized',
           content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}`,
           timestamp: evaluation.now_iso,
           metadata: {
