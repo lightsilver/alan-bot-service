@@ -1748,6 +1748,55 @@ describe('api-v1 routes', () => {
     });
   });
 
+  it('allows proactive checks for public active characters even when the caller is not the owner', async () => {
+    clawtiQueryOneMock.mockImplementation(async (query: string) => {
+      if (query.includes('is_public = true')) {
+        return { workspace_key: 'ws-public' };
+      }
+      return null;
+    });
+
+    const clawtiRunProactiveCheck = vi.fn().mockResolvedValue({
+      status: 'skipped',
+      reason: 'No proactive trigger fired',
+      settings: {
+        enabled: true,
+        expressiveness: 50,
+        minExpressiveness: 50,
+      },
+    });
+    const app = createApiV1TestApp(engine, undefined, {
+      clawti: {
+        runProactiveCheck: clawtiRunProactiveCheck,
+      } as any,
+    });
+
+    const res = await app.request('http://local/api/v1/proactive/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-public',
+        character_id: 'public-char',
+        user_id: 'guest-user',
+        product: 'soulvai2',
+        response_locale: 'en',
+      }),
+    });
+    const payload = await res.json() as Envelope<{ status: string }>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.status).toBe('skipped');
+    expect(clawtiRunProactiveCheck).toHaveBeenCalledWith({
+      workspace_key: 'ws-public',
+      user_id: 'guest-user',
+      character_id: 'public-char',
+      request: expect.objectContaining({
+        response_locale: 'en',
+      }),
+    });
+  });
+
   it('routes proactive policy and evaluation APIs to the clawti PG engine when PG scope is provided', async () => {
     const clawtiGetProactivePolicyInfo = vi.fn().mockResolvedValue({
       path: 'pg://clawti.alan_proactive_policy/ws-1',

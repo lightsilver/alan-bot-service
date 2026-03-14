@@ -433,6 +433,7 @@ const MIN_PROACTIVE_EXPRESSIVENESS = readCacheTtlMs(
   'CLAWTI_MIN_PROACTIVE_EXPRESSIVENESS',
   50,
 );
+const PROACTIVE_EMPTY_REPLY_MAX_ATTEMPTS = 3;
 
 function asJsonObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -2868,39 +2869,52 @@ export class AlanBotEngine {
     });
 
     try {
-      const engineResult = await this.run(
-        input.workspace_key,
-        {
-          trigger: 'heartbeat',
-          content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}`,
-          timestamp: evaluation.now_iso,
-          metadata: {
-            client_id: evaluation.goal_context.user_id,
-            proactive_trigger: evaluation.winner.type,
-            proactive_reason: evaluation.winner.reason,
-            proactive_confidence: evaluation.winner.confidence,
-            proactive_trigger_rank:
-              typeof evaluation.winner.metadata?.trigger_rank === 'number'
-                ? evaluation.winner.metadata.trigger_rank
-                : undefined,
-            proactive_suggested_action: evaluation.winner.suggestedAction,
-            proactive_metadata: evaluation.winner.metadata,
-            goal_user_id: evaluation.goal_context.user_id,
-            goal_primary: evaluation.goal_context.primary_goal_id,
-            goal_secondary: evaluation.goal_context.secondary_goal_id,
-            goal_source: evaluation.goal_context.source,
-            goal_primary_hint: evaluation.goal_context.primary_prompt_hint,
-            goal_secondary_hint: evaluation.goal_context.secondary_prompt_hint,
-            response_locale: responseLocale,
-          },
+      const proactiveEvent = {
+        trigger: 'proactive_authorized' as const,
+        content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}`,
+        timestamp: evaluation.now_iso,
+        metadata: {
+          client_id: evaluation.goal_context.user_id,
+          proactive_trigger: evaluation.winner.type,
+          proactive_reason: evaluation.winner.reason,
+          proactive_confidence: evaluation.winner.confidence,
+          proactive_trigger_rank:
+            typeof evaluation.winner.metadata?.trigger_rank === 'number'
+              ? evaluation.winner.metadata.trigger_rank
+              : undefined,
+          proactive_suggested_action: evaluation.winner.suggestedAction,
+          proactive_metadata: evaluation.winner.metadata,
+          goal_user_id: evaluation.goal_context.user_id,
+          goal_primary: evaluation.goal_context.primary_goal_id,
+          goal_secondary: evaluation.goal_context.secondary_goal_id,
+          goal_source: evaluation.goal_context.source,
+          goal_primary_hint: evaluation.goal_context.primary_prompt_hint,
+          goal_secondary_hint: evaluation.goal_context.secondary_prompt_hint,
+          response_locale: responseLocale,
         },
-        {
-          userId: input.user_id,
-          characterId: input.character_id,
-        },
-      );
+      };
 
-      const reply = engineResult.reply?.trim();
+      let reply = '';
+      for (
+        let attempt = 0;
+        attempt < PROACTIVE_EMPTY_REPLY_MAX_ATTEMPTS;
+        attempt += 1
+      ) {
+        const engineResult = await this.run(
+          input.workspace_key,
+          proactiveEvent,
+          {
+            userId: input.user_id,
+            characterId: input.character_id,
+          },
+        );
+
+        reply = engineResult.reply?.trim() ?? '';
+        if (reply) {
+          break;
+        }
+      }
+
       if (!reply) {
         return {
           status: 'skipped',
