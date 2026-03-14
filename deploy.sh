@@ -2,8 +2,20 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ALAN_ROOT="$SCRIPT_DIR"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+CURRENT_DIR="$(pwd -P)"
+
+if [[ "$CURRENT_DIR" != "$SCRIPT_DIR" ]]; then
+  printf 'Run deploy.sh from the repository root: %s\n' "$SCRIPT_DIR" >&2
+  exit 1
+fi
+
+if [[ ! -f "$CURRENT_DIR/package.json" || ! -f "$CURRENT_DIR/deploy.sh" ]]; then
+  printf 'Current directory does not look like the alan-bot-service repository root: %s\n' "$CURRENT_DIR" >&2
+  exit 1
+fi
+
+ALAN_ROOT="$CURRENT_DIR"
 
 SERVER="${SERVER:-usa-ny}"
 REMOTE_BASE_DIR="${REMOTE_BASE_DIR:-/root/p}"
@@ -33,7 +45,7 @@ Usage: $0 [command]
 Commands:
   --alan          Sync code, use remote .env.server, install, build, apply pending SQL migrations, restart service
   --sync          Sync code only
-  --env           Sync .env.server only
+  --env           Full-overwrite remote .env.server from LOCAL_ENV_FILE (dangerous; prefer selective key sync)
   --install-systemd  Install deploy/alan-bot.service to /etc/systemd/system
   --migrate-alan  Apply alan SQL migrations that have not yet been executed
   --status        Show systemd status, port 7090, and health endpoints
@@ -45,7 +57,7 @@ Environment overrides:
   LOCAL_ENV_FILE, REMOTE_ENV_FILE
   ALAN_SERVICE_NAME, ALAN_PORT
   ALLOW_DIRTY=1
-  SYNC_ENV=1
+  SYNC_ENV=1                    Also full-overwrite REMOTE_ENV_FILE from LOCAL_ENV_FILE during deploy commands
   MIGRATION_TABLE=public.deploy_migrations_alan_bot_service
 EOF
 }
@@ -79,6 +91,8 @@ sync_env_file() {
     warn "Local env file not found: $LOCAL_ENV_FILE"
     return
   fi
+
+  warn "Full env sync will overwrite $REMOTE_ENV_FILE. Prefer soulvai2/scripts/sync-remote-env-keys.ts for selective updates."
 
   ensure_remote_dir
 
