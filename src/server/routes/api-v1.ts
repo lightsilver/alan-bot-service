@@ -413,7 +413,11 @@ async function resolveClawtiScope(input: {
   const row = await clawtiQueryOne<{ workspace_key: string }>(
     `SELECT workspace_key
      FROM clawti.vibe_agent
-     WHERE id = $1 AND owner_user_id = $2`,
+     WHERE id = $1
+       AND (
+         owner_user_id = $2
+         OR (is_public = true AND status = 'active')
+       )`,
     [characterId, userId],
   );
   if (!row?.workspace_key) {
