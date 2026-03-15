@@ -1153,6 +1153,54 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     }));
   });
 
+  it('skips the conversational pipeline when behavior kernel entry mode is off but still persists the user turn', async () => {
+    const engine = new ClawtiEngine(makeConfig({
+      behavior_kernel_entry_mode: 'off',
+    }));
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-10T10:05:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
+    expect(result.kernel_entry).toEqual(expect.objectContaining({
+      accepted: false,
+      entry_mode: 'reject',
+      reject_reasons: ['mode_disabled'],
+      trigger_class: 'user_message',
+    }));
+    expect(persistChatTurnMock).toHaveBeenCalledTimes(1);
+    expect(persistChatTurnMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
+      userMessage: 'hello there',
+      assistantMessage: null,
+    }));
+    const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
+      traceRecord?: {
+        kernel_entry?: {
+          entry_mode: string;
+          reject_reasons?: string[];
+        };
+        reply?: string | null;
+      } | null;
+    };
+    expect(persisted.traceRecord?.reply).toBeNull();
+    expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('reject');
+    expect(persisted.traceRecord?.kernel_entry?.reject_reasons).toContain('mode_disabled');
+  });
+
   it('constrains monetization_event tip_received to a single visible acknowledgement in the PG adapter', async () => {
     pipelineRunMock.mockImplementationOnce(async () => ({
       trace_id: 'trace-monetization-tip',
@@ -1549,9 +1597,11 @@ describe('ClawtiEngine kernel-entry convergence', () => {
         boundary_blocked: false,
       }),
     }));
-    expect(result.reply).toBe('Stay with me.');
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(result.actions).toEqual([]);
+    expect(result.reply).toBeUndefined();
     expect(persistChatTurnMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
-      assistantMessage: 'Stay with me.',
+      assistantMessage: null,
     }));
     const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
       traceRecord?: {
@@ -1559,8 +1609,10 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           entry_mode: string;
           reject_reasons?: string[];
         };
+        reply?: string | null;
       } | null;
     };
+    expect(persisted.traceRecord?.reply).toBeNull();
     expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('reject');
     expect(persisted.traceRecord?.kernel_entry?.reject_reasons).toContain('runtime_state_unavailable');
   });

@@ -202,7 +202,7 @@ function mergeFailureAudit(validationErrors: string[], auditReason: string | nul
 }
 
 function makeInternalOnlySystem1Output(
-  triggerType: 'system_event' | 'social_notification' | 'monetization_event' = 'system_event',
+  triggerType = 'system_event',
 ): import('../../types/index.js').System1Output {
   return {
     event_classification: { type: triggerType, importance: 0.3 },
@@ -1423,7 +1423,83 @@ export class AlanBotEngine {
     // 8. Auto-close commitments from user message (before pipeline)
     maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
 
-    if (isInternalOnlyMode(kernelEntry.entry_mode)) {
+    let result: ActionList;
+
+    if (kernelEntry.entry_mode === 'reject') {
+      const emotionSnapshot = emotionStore.read(stateScopeKey) ?? {
+        current: makeEmotionState(0.5),
+        baseline: makeEmotionState(0.5),
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        memory_pools: { attachment_pool: 0, stress_pool: 0 },
+        custom_state: {},
+        last_interaction: enrichedEvent.timestamp,
+        session_start: enrichedEvent.timestamp,
+      };
+      result = {
+        trace_id: randomUUID(),
+        decision: 'suppress',
+        actions: [],
+        metrics: {
+          timestamp: enrichedEvent.timestamp,
+          trigger: enrichedEvent.trigger,
+          duration_ms: 0,
+          system1_ms: 0,
+          system2_ms: 0,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: [],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: makeNeutralImpulse(),
+        emotion: emotionSnapshot,
+        system1: makeInternalOnlySystem1Output(enrichedEvent.trigger),
+        kernel_entry: {
+          ...kernelEntry,
+          run_kind: runKind,
+          debug_capability_level: debugCapabilityLevel,
+          trigger_class: enrichedEvent.trigger,
+          delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+          ownership_audit: buildKernelOwnershipAudit([], false),
+          failure_policy: null,
+        },
+      };
+
+      const traceWriter = new TraceWriter(workspacePath);
+      traceWriter.write({
+        trace_id: result.trace_id,
+        timestamp: enrichedEvent.timestamp,
+        trace_version: 2,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
+        event: {
+          trigger: enrichedEvent.trigger,
+          content: enrichedEvent.content,
+          metadata: enrichedEvent.metadata,
+        },
+        decision: result.decision,
+        actions: [],
+        action_types: [],
+        impulse: result.impulse,
+        emotion_before: emotionSnapshot,
+        emotion_after: emotionSnapshot,
+        system1_output_raw: result.system1,
+        wi: {
+          total_entries: wiStore.getAllEntries().length,
+          candidate_ids: [],
+          activated_ids: [],
+          candidate_scores: [],
+        },
+        fault_injection: {
+          enabled: faultStore.get().enabled,
+          applied: [],
+        },
+        metrics: result.metrics,
+        reply: null,
+        kernel_entry: result.kernel_entry,
+      });
+    } else if (isInternalOnlyMode(kernelEntry.entry_mode)) {
       const runtimeStore = runContext.userId && runContext.characterId
         ? this.createBehaviorRuntimeStore({
             workspaceKey,
@@ -1454,13 +1530,7 @@ export class AlanBotEngine {
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
         failure_policy: null,
       };
-      let system1Output = makeInternalOnlySystem1Output(
-        triggerClass === 'social_notification'
-          ? 'social_notification'
-          : triggerClass === 'monetization_event'
-            ? 'monetization_event'
-            : 'system_event',
-      );
+      let system1Output = makeInternalOnlySystem1Output(triggerClass);
 
       if (runtimeStore && runContext.userId && runContext.characterId) {
         try {
@@ -1572,44 +1642,44 @@ export class AlanBotEngine {
         system1: system1Output,
         kernel_entry: nextKernelEntry,
       };
-    }
-
-    // 9. Run the pipeline
-    const pipelineStart = Date.now();
-    const result = await pipeline.run(enrichedEvent, hooks);
-    console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
-    result.kernel_entry = {
-      ...kernelEntry,
-      run_kind: runKind,
-      debug_capability_level: debugCapabilityLevel,
-      trigger_class: enrichedEvent.trigger,
-    };
-    if (
-      enrichedEvent.trigger === 'social_notification'
-      && result.kernel_entry?.accepted === true
-      && result.kernel_entry.social_notification_audit?.visibility === 'visible'
-    ) {
-      applySocialNotificationDeliveryScope(
-        result,
-        result.kernel_entry.social_notification_audit.delivery_scope === 'none'
-          ? 'single'
-          : result.kernel_entry.social_notification_audit.delivery_scope,
-      );
-    }
-    if (
-      enrichedEvent.trigger === 'monetization_event'
-      && result.kernel_entry?.accepted === true
-      && result.kernel_entry.monetization_event_audit?.delivery_scope === 'single'
-    ) {
-      applyMonetizationEventDeliveryScope(result);
-    }
-    if (
-      enrichedEvent.trigger === 'proactive_authorized'
-      && result.kernel_entry?.accepted === false
-      && result.kernel_entry.reject_reasons.includes('policy_blocked')
-    ) {
-      result.reply = undefined;
-      result.actions = [];
+    } else {
+      // 9. Run the pipeline
+      const pipelineStart = Date.now();
+      result = await pipeline.run(enrichedEvent, hooks);
+      console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
+      result.kernel_entry = {
+        ...kernelEntry,
+        run_kind: runKind,
+        debug_capability_level: debugCapabilityLevel,
+        trigger_class: enrichedEvent.trigger,
+      };
+      if (
+        enrichedEvent.trigger === 'social_notification'
+        && result.kernel_entry?.accepted === true
+        && result.kernel_entry.social_notification_audit?.visibility === 'visible'
+      ) {
+        applySocialNotificationDeliveryScope(
+          result,
+          result.kernel_entry.social_notification_audit.delivery_scope === 'none'
+            ? 'single'
+            : result.kernel_entry.social_notification_audit.delivery_scope,
+        );
+      }
+      if (
+        enrichedEvent.trigger === 'monetization_event'
+        && result.kernel_entry?.accepted === true
+        && result.kernel_entry.monetization_event_audit?.delivery_scope === 'single'
+      ) {
+        applyMonetizationEventDeliveryScope(result);
+      }
+      if (
+        enrichedEvent.trigger === 'proactive_authorized'
+        && result.kernel_entry?.accepted === false
+        && result.kernel_entry.reject_reasons.includes('policy_blocked')
+      ) {
+        result.reply = undefined;
+        result.actions = [];
+      }
     }
 
     const runtimeStore = runContext.characterId
