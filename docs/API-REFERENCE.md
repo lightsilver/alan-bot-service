@@ -190,7 +190,8 @@ API 文档的架构主语是:
 2. 自动 domain binding 当前只认 PG 里的明确元数据字段，不做推断
 3. reviewed 最新 14 张活跃卡已具备这类字段，但旧卡未必如此
 4. 可选 `response_locale` 会进入 request metadata，并驱动 locale-aware static materialization
-5. static profile 当前优先读 `alan_profile_locale`，没有 localized row 时退回 source locale / legacy `alan_profile`
+5. 当前 `soulvai2` caller 还会透传 `metadata.user_name`；PG chat routes 必须保留这类 caller metadata，并与 `response_locale` 合并后再交给 `MessageInbox.submit()`，不能只留下 locale 把 `user_name` 丢掉
+6. static profile 当前优先读 `alan_profile_locale`，没有 localized row 时退回 source locale / legacy `alan_profile`
 
 发布前 gate:
 
@@ -203,6 +204,7 @@ npm run verify:soulvai2:release-gate
 ```text
 /soulvai2/chat/stream
 -> createPgChatRoutes()
+-> merge caller metadata + response_locale
 -> MessageInbox.submit(hooks)
 -> current AlanBotEngine class
 -> Alan kernel

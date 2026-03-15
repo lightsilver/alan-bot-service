@@ -22,6 +22,7 @@ interface PgChatBody {
   character_id: string;
   domain_profile?: DomainProfile;
   response_locale?: string;
+  metadata?: Record<string, unknown>;
 }
 
 async function readPgChatBody(
@@ -60,6 +61,22 @@ function normalizeDomainProfile(
     return normalized;
   }
   return 'invalid';
+}
+
+function buildEventMetadata(
+  metadata: unknown,
+  responseLanguage: 'zh' | 'en' | 'ja' | undefined,
+): Record<string, unknown> | undefined {
+  const base =
+    metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+      ? { ...(metadata as Record<string, unknown>) }
+      : {};
+
+  if (responseLanguage) {
+    base.response_locale = responseLanguage;
+  }
+
+  return Object.keys(base).length > 0 ? base : undefined;
 }
 
 interface WorkspaceKeyCacheEntry {
@@ -341,6 +358,7 @@ export function createPgChatRoutes(input: {
     }
     const { body } = parsed;
     const responseLanguage = normalizeResponseLocale(body.response_locale);
+    const eventMetadata = buildEventMetadata(body.metadata, responseLanguage);
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 
     if (!body.message || typeof body.message !== 'string'
@@ -383,7 +401,7 @@ export function createPgChatRoutes(input: {
         trigger: 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: responseLanguage ? { response_locale: responseLanguage } : undefined,
+        metadata: eventMetadata,
       });
 
       return c.json({
@@ -419,6 +437,7 @@ export function createPgChatRoutes(input: {
     }
     const { body } = parsed;
     const responseLanguage = normalizeResponseLocale(body.response_locale);
+    const eventMetadata = buildEventMetadata(body.metadata, responseLanguage);
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 
     if (!body.message || typeof body.message !== 'string'
@@ -494,7 +513,7 @@ export function createPgChatRoutes(input: {
         trigger: 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
-        metadata: responseLanguage ? { response_locale: responseLanguage } : undefined,
+        metadata: eventMetadata,
       }, {
         onSystem2Chunk(chunk) {
           if (chunk.type !== 'text_delta' || !chunk.text) {

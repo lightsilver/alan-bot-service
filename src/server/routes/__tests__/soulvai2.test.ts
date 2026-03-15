@@ -24,6 +24,14 @@ function getRunContext(
   return call?.[2];
 }
 
+function getRunEvent(
+  runImpl: ReturnType<typeof vi.fn>,
+  index: number,
+): unknown {
+  const call = runImpl.mock.calls[index] as unknown[] | undefined;
+  return call?.[1];
+}
+
 beforeEach(() => {
   process.env.CLAWTI_SERVICE_KEY = 'test-clawti-key';
   clawtiQueryMock.mockReset();
@@ -191,6 +199,49 @@ describe('soulvai2 routes contract', () => {
       userId: 'user-a',
       characterId: 'char-a',
       domainProfile: 'creator_adult',
+    });
+  });
+
+  it('preserves caller metadata while merging response_locale into the engine event', async () => {
+    const runImpl = vi.fn(async () => ({
+      reply: 'hello',
+      trace_id: 'trace-meta',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ text: 'hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 5 } },
+    }));
+    const app = createApp(runImpl);
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        response_locale: 'zh',
+        metadata: {
+          user_name: 'Jacob',
+          source_surface: 'chat',
+        },
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(getRunEvent(runImpl, 0)).toMatchObject({
+      metadata: {
+        response_locale: 'zh',
+        user_name: 'Jacob',
+        source_surface: 'chat',
+      },
     });
   });
 
