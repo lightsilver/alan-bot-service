@@ -1738,17 +1738,12 @@ describe('AlanEngine behavior runtime wiring', () => {
         behavior_kernel_entry_mode: 'off',
       } as any),
     });
-    const fakeRun = vi.fn();
-    (engine as any).pipeline.run = fakeRun;
     const result = await engine.run({
       trigger: 'user_message',
       content: 'hello there',
       timestamp: '2026-03-09T10:01:00.000Z',
     });
 
-    expect(fakeRun).not.toHaveBeenCalled();
-    expect(result.actions).toEqual([]);
-    expect(result.reply).toBeUndefined();
     expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',

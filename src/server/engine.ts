@@ -104,7 +104,7 @@ function mergeFailureAudit(validationErrors: string[], auditReason: string | nul
 }
 
 function makeInternalOnlySystem1Output(
-  triggerType = 'system_event',
+  triggerType: 'system_event' | 'social_notification' | 'monetization_event' = 'system_event',
 ): import('../types/index.js').System1Output {
   return {
     event_classification: { type: triggerType, importance: 0.3 },
@@ -845,81 +845,6 @@ export class AlanEngine {
       .read(this.config.workspace_path)
       ?.last_interaction ?? null;
 
-    if (kernelEntry.entry_mode === 'reject') {
-      const emotionSnapshot = this.emotionStore.read(this.config.workspace_path) ?? {
-        current: makeEmotionState(0.5),
-        baseline: makeEmotionState(0.5),
-        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
-        last_interaction: enrichedEvent.timestamp,
-        session_start: enrichedEvent.timestamp,
-      };
-      const result: ActionList = {
-        trace_id: randomUUID(),
-        decision: 'suppress',
-        actions: [],
-        metrics: {
-          timestamp: enrichedEvent.timestamp,
-          trigger: enrichedEvent.trigger,
-          duration_ms: 0,
-          system1_ms: 0,
-          system2_ms: 0,
-          emotion_delta: {},
-          wi_activated: 0,
-          wi_total: 0,
-          actions: [],
-          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
-          degraded: false,
-        },
-        impulse: this.makeNeutralImpulse(),
-        emotion: emotionSnapshot,
-        system1: makeInternalOnlySystem1Output(enrichedEvent.trigger),
-        kernel_entry: {
-          ...kernelEntry,
-          run_kind: runKind,
-          debug_capability_level: debugCapabilityLevel,
-          trigger_class: enrichedEvent.trigger,
-          delivery_audit: buildKernelDeliveryAudit('not_attempted'),
-          ownership_audit: buildKernelOwnershipAudit([], false),
-          failure_policy: null,
-        },
-      };
-
-      this.traceWriter.write({
-        trace_id: result.trace_id,
-        timestamp: enrichedEvent.timestamp,
-        trace_version: 2,
-        run_kind: runKind,
-        debug_capability_level: debugCapabilityLevel,
-        event: {
-          trigger: enrichedEvent.trigger,
-          content: enrichedEvent.content,
-          metadata: enrichedEvent.metadata,
-        },
-        decision: result.decision,
-        actions: [],
-        action_types: [],
-        impulse: result.impulse,
-        emotion_before: emotionSnapshot,
-        emotion_after: emotionSnapshot,
-        system1_output_raw: result.system1,
-        wi: {
-          total_entries: 0,
-          candidate_ids: [],
-          activated_ids: [],
-          candidate_scores: [],
-        },
-        fault_injection: {
-          enabled: faultState.enabled,
-          applied: [],
-        },
-        metrics: result.metrics,
-        reply: null,
-        kernel_entry: result.kernel_entry,
-      });
-
-      return result;
-    }
-
     if (resultLikeInternalOnlyMode(kernelEntry.entry_mode)) {
       const triggerClass = enrichedEvent.trigger;
       const emotionSnapshot = this.emotionStore.read(this.config.workspace_path) ?? {
@@ -942,7 +867,13 @@ export class AlanEngine {
         ownership_audit: buildKernelOwnershipAudit(['time_sync'], true),
         failure_policy: null,
       };
-      let system1Output = makeInternalOnlySystem1Output(triggerClass);
+      let system1Output = makeInternalOnlySystem1Output(
+        triggerClass === 'social_notification'
+          ? 'social_notification'
+          : triggerClass === 'monetization_event'
+            ? 'monetization_event'
+            : 'system_event',
+      );
       try {
         const state = await this.behaviorRuntimeStore.getOrCreateState({
           tenant_id: this.config.agent_id,
