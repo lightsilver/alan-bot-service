@@ -137,6 +137,9 @@ type ChatMessageBody = {
   user_id?: string;
   character_id?: string;
   response_locale?: string;
+  locale_policy?: string;
+  explicit_language_override?: string;
+  preferred_output_locale?: string;
 };
 
 type ApiV1PgEngines = {
@@ -210,6 +213,9 @@ type ProactiveEvaluateBody = {
   hours_since_last_interaction?: number;
   goal_user_id?: string;
   response_locale?: 'zh' | 'en' | 'ja';
+  locale_policy?: 'follow_user_locale' | 'flexible';
+  explicit_language_override?: string;
+  preferred_output_locale?: string;
   due_commitments?: Array<{
     id: number;
     content: string;
@@ -275,6 +281,9 @@ type DebugSimulateBody = {
   user_id?: string;
   character_id?: string;
   response_locale?: string;
+  locale_policy?: string;
+  explicit_language_override?: string;
+  preferred_output_locale?: string;
 };
 
 function attachClientIdMetadata(
@@ -309,6 +318,21 @@ function normalizeResponseLocale(
   if (normalized === 'en' || normalized.startsWith('en-')) return 'en';
   if (normalized === 'ja' || normalized.startsWith('ja-')) return 'ja';
   return undefined;
+}
+
+function normalizeResponseLocalePolicy(
+  value: unknown,
+): 'follow_user_locale' | 'flexible' | undefined {
+  if (value === 'follow_user_locale' || value === 'flexible') {
+    return value;
+  }
+  return undefined;
+}
+
+function normalizePreferredOutputLocale(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 function parseLimit(
@@ -883,12 +907,27 @@ export function apiV1Routes(
 
       const metadata = attachClientIdMetadata(c.req.raw, body.metadata);
       const responseLocale = normalizeResponseLocale(body.response_locale);
-      const eventMetadata = responseLocale
-        ? {
-            ...(metadata ?? {}),
-            response_locale: responseLocale,
-          }
-        : metadata;
+      const eventMetadata = {
+        ...(metadata ?? {}),
+        ...(responseLocale ? { response_locale: responseLocale } : {}),
+        ...(normalizeResponseLocalePolicy(body.locale_policy)
+          ? { response_locale_policy: normalizeResponseLocalePolicy(body.locale_policy) }
+          : {}),
+        ...(normalizePreferredOutputLocale(body.explicit_language_override)
+          ? {
+              explicit_language_override: normalizePreferredOutputLocale(
+                body.explicit_language_override,
+              ),
+            }
+          : {}),
+        ...(normalizePreferredOutputLocale(body.preferred_output_locale)
+          ? {
+              preferred_output_locale: normalizePreferredOutputLocale(
+                body.preferred_output_locale,
+              ),
+            }
+          : {}),
+      };
 
       const result = clawtiScope.kind === 'clawti'
         ? await pgEngines.clawti!.run(
@@ -1040,12 +1079,27 @@ export function apiV1Routes(
 
       const metadata = attachClientIdMetadata(c.req.raw, body.metadata);
       const responseLocale = normalizeResponseLocale(body.response_locale);
-      const eventMetadata = responseLocale
-        ? {
-            ...(metadata ?? {}),
-            response_locale: responseLocale,
-          }
-        : metadata;
+      const eventMetadata = {
+        ...(metadata ?? {}),
+        ...(responseLocale ? { response_locale: responseLocale } : {}),
+        ...(normalizeResponseLocalePolicy(body.locale_policy)
+          ? { response_locale_policy: normalizeResponseLocalePolicy(body.locale_policy) }
+          : {}),
+        ...(normalizePreferredOutputLocale(body.explicit_language_override)
+          ? {
+              explicit_language_override: normalizePreferredOutputLocale(
+                body.explicit_language_override,
+              ),
+            }
+          : {}),
+        ...(normalizePreferredOutputLocale(body.preferred_output_locale)
+          ? {
+              preferred_output_locale: normalizePreferredOutputLocale(
+                body.preferred_output_locale,
+              ),
+            }
+          : {}),
+      };
 
       const result = clawtiScope.kind === 'clawti'
         ? await pgEngines.clawti!.run(
@@ -1233,6 +1287,13 @@ export function apiV1Routes(
           due_commitments: body.due_commitments,
           emotion_override: body.emotion_override,
           response_locale: normalizeResponseLocale(body.response_locale),
+          locale_policy: normalizeResponseLocalePolicy(body.locale_policy),
+          explicit_language_override: normalizePreferredOutputLocale(
+            body.explicit_language_override,
+          ),
+          preferred_output_locale: normalizePreferredOutputLocale(
+            body.preferred_output_locale,
+          ),
         };
         const result = await pgEngines.clawti!.runProactiveCheck({
           workspace_key: clawtiScope.workspaceKey,
@@ -1588,6 +1649,13 @@ export function apiV1Routes(
           request: {
             ...body,
             response_locale: responseLocale,
+            locale_policy: normalizeResponseLocalePolicy(body.locale_policy),
+            explicit_language_override: normalizePreferredOutputLocale(
+              body.explicit_language_override,
+            ),
+            preferred_output_locale: normalizePreferredOutputLocale(
+              body.preferred_output_locale,
+            ),
           },
         });
         return c.json({ ok: true, data: { status: 'ok', ...result } });
@@ -2402,16 +2470,28 @@ export function apiV1Routes(
       try {
         const metadata = attachClientIdMetadata(c.req.raw, body.metadata);
         const responseLocale = normalizeResponseLocale(body.response_locale);
-        const eventMetadata = responseLocale
-          ? {
-              ...(metadata ?? {}),
-              response_locale: responseLocale,
-              __debug_run_kind: 'synthetic',
-            }
-          : {
-              ...(metadata ?? {}),
-              __debug_run_kind: 'synthetic',
-            };
+        const eventMetadata = {
+          ...(metadata ?? {}),
+          ...(responseLocale ? { response_locale: responseLocale } : {}),
+          ...(normalizeResponseLocalePolicy(body.locale_policy)
+            ? { response_locale_policy: normalizeResponseLocalePolicy(body.locale_policy) }
+            : {}),
+          ...(normalizePreferredOutputLocale(body.explicit_language_override)
+            ? {
+                explicit_language_override: normalizePreferredOutputLocale(
+                  body.explicit_language_override,
+                ),
+              }
+            : {}),
+          ...(normalizePreferredOutputLocale(body.preferred_output_locale)
+            ? {
+                preferred_output_locale: normalizePreferredOutputLocale(
+                  body.preferred_output_locale,
+                ),
+              }
+            : {}),
+          __debug_run_kind: 'synthetic',
+        };
         const result = await pgEngines.clawti!.run(
           clawtiScope.workspaceKey,
           {

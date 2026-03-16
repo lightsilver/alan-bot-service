@@ -245,6 +245,51 @@ describe('soulvai2 routes contract', () => {
     });
   });
 
+  it('preserves locale policy metadata alongside response_locale', async () => {
+    const runImpl = vi.fn(async () => ({
+      reply: 'hello',
+      trace_id: 'trace-locale-policy',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ text: 'hello', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 5 } },
+    }));
+    const app = createApp(runImpl);
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        response_locale: 'en',
+        locale_policy: 'follow_user_locale',
+        explicit_language_override: 'en',
+        metadata: {
+          source_surface: 'chat',
+        },
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    expect(getRunEvent(runImpl, 0)).toMatchObject({
+      metadata: {
+        response_locale: 'en',
+        response_locale_policy: 'follow_user_locale',
+        explicit_language_override: 'en',
+        source_surface: 'chat',
+      },
+    });
+  });
+
   it('rejects invalid domain_profile values', async () => {
     const app = createApp(async () => ({ reply: '', decision: 'hesitate' }));
 

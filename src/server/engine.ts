@@ -266,6 +266,9 @@ export interface ProactiveEvaluateInput {
   emotion_override?: Partial<EmotionSnapshot['current']>;
   goal_user_id?: string;
   response_locale?: 'zh' | 'en' | 'ja';
+  locale_policy?: 'follow_user_locale' | 'flexible';
+  explicit_language_override?: string;
+  preferred_output_locale?: string;
 }
 
 export interface ProactiveEvaluateResult {

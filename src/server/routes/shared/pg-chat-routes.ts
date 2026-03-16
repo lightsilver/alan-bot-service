@@ -22,6 +22,9 @@ interface PgChatBody {
   character_id: string;
   domain_profile?: DomainProfile;
   response_locale?: string;
+  locale_policy?: string;
+  explicit_language_override?: string;
+  preferred_output_locale?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -63,9 +66,27 @@ function normalizeDomainProfile(
   return 'invalid';
 }
 
+function normalizeResponseLocalePolicy(
+  value: unknown,
+): 'follow_user_locale' | 'flexible' | undefined {
+  if (value === 'follow_user_locale' || value === 'flexible') {
+    return value;
+  }
+  return undefined;
+}
+
+function normalizePreferredOutputLocale(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 function buildEventMetadata(
   metadata: unknown,
   responseLanguage: 'zh' | 'en' | 'ja' | undefined,
+  responseLocalePolicy: 'follow_user_locale' | 'flexible' | undefined,
+  explicitLanguageOverride: string | undefined,
+  preferredOutputLocale: string | undefined,
 ): Record<string, unknown> | undefined {
   const base =
     metadata && typeof metadata === 'object' && !Array.isArray(metadata)
@@ -74,6 +95,18 @@ function buildEventMetadata(
 
   if (responseLanguage) {
     base.response_locale = responseLanguage;
+  }
+
+  if (responseLocalePolicy) {
+    base.response_locale_policy = responseLocalePolicy;
+  }
+
+  if (explicitLanguageOverride) {
+    base.explicit_language_override = explicitLanguageOverride;
+  }
+
+  if (preferredOutputLocale) {
+    base.preferred_output_locale = preferredOutputLocale;
   }
 
   return Object.keys(base).length > 0 ? base : undefined;
@@ -358,7 +391,13 @@ export function createPgChatRoutes(input: {
     }
     const { body } = parsed;
     const responseLanguage = normalizeResponseLocale(body.response_locale);
-    const eventMetadata = buildEventMetadata(body.metadata, responseLanguage);
+    const eventMetadata = buildEventMetadata(
+      body.metadata,
+      responseLanguage,
+      normalizeResponseLocalePolicy(body.locale_policy),
+      normalizePreferredOutputLocale(body.explicit_language_override),
+      normalizePreferredOutputLocale(body.preferred_output_locale),
+    );
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 
     if (!body.message || typeof body.message !== 'string'
@@ -437,7 +476,13 @@ export function createPgChatRoutes(input: {
     }
     const { body } = parsed;
     const responseLanguage = normalizeResponseLocale(body.response_locale);
-    const eventMetadata = buildEventMetadata(body.metadata, responseLanguage);
+    const eventMetadata = buildEventMetadata(
+      body.metadata,
+      responseLanguage,
+      normalizeResponseLocalePolicy(body.locale_policy),
+      normalizePreferredOutputLocale(body.explicit_language_override),
+      normalizePreferredOutputLocale(body.preferred_output_locale),
+    );
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 
     if (!body.message || typeof body.message !== 'string'

@@ -50,6 +50,7 @@ import type { ChatHistoryStore } from '../storage/chat-history.js';
 import { getEmbedding } from '../embedding/client.js';
 import type { EmbeddingConfig } from '../embedding/client.js';
 import { assemble, SAMPLING_PRESETS } from './prompt-assembler.js';
+import { buildResponseLocaleDirective } from './response-locale-directive.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { BehavioralEngineConfig } from '../card-import/types.js';
 import type { AlanPreset } from '../preset-import/types.js';
@@ -578,6 +579,16 @@ export class Pipeline {
         event.metadata,
         this.config.character_language,
       );
+      const responseLocaleDirective = buildResponseLocaleDirective(
+        event.metadata,
+        this.config.character_language,
+      );
+      const writingDirective = [
+        directiveResult.directive,
+        responseLocaleDirective,
+      ]
+        .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+        .join('\n\n');
 
       assembled = assemble({
         systemPrompt: expandMacros(cardData?.system_prompt ?? '', charName, userName),
@@ -615,7 +626,7 @@ export class Pipeline {
         assistantPrefill: preset?.assistant_prefill
           ? expandMacros(preset.assistant_prefill, charName, userName) : undefined,
         maxContextTokens: preset?.max_context_tokens,
-        writingDirective: directiveResult.directive,
+        writingDirective: writingDirective || undefined,
         outputStyle: resolvedOutputStyle,
         language: this.config.character_language,
         guardText: guardResult?.text,

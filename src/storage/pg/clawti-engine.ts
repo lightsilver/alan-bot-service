@@ -2891,6 +2891,9 @@ export class AlanBotEngine {
           goal_primary_hint: evaluation.goal_context.primary_prompt_hint,
           goal_secondary_hint: evaluation.goal_context.secondary_prompt_hint,
           response_locale: responseLocale,
+          response_locale_policy: input.request?.locale_policy,
+          explicit_language_override: input.request?.explicit_language_override,
+          preferred_output_locale: input.request?.preferred_output_locale,
         },
       };
 
