@@ -19,11 +19,11 @@ export function serviceKeyAuth(input?: {
       return;
     }
 
-    const configuredKey = envNames
+    const configuredKeys = envNames
       .map((envName) => process.env[envName]?.trim())
-      .find((value) => value && value.length > 0);
+      .filter((value): value is string => !!value && value.length > 0);
 
-    if (!configuredKey) {
+    if (configuredKeys.length === 0) {
       return c.json(
         { error: `${envNames.join(' or ')} not configured` },
         500,
@@ -31,7 +31,10 @@ export function serviceKeyAuth(input?: {
     }
 
     const provided = extractProvidedKey(c.req.header('x-service-key'), c.req.header('authorization'));
-    if (!provided || !safeCompare(provided, configuredKey)) {
+    const authorized = provided
+      ? configuredKeys.some((configuredKey) => safeCompare(provided, configuredKey))
+      : false;
+    if (!authorized) {
       c.header('WWW-Authenticate', 'Basic realm="Alan Console"');
       return c.json({ error: 'Unauthorized' }, 401);
     }

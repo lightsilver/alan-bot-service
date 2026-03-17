@@ -32,6 +32,9 @@ interface SoulvaiChatBody {
   workspace_key: string;
   message: string;
   timestamp?: string;
+  trigger?: string;
+  response_locale?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export function soulvaiRoutes(soulvaiEngine: SoulvaiEngine) {
@@ -89,9 +92,12 @@ export function soulvaiRoutes(soulvaiEngine: SoulvaiEngine) {
     try {
       const inbox = getInbox(body.workspace_key);
       const result = await inbox.submit({
-        trigger: 'user_message',
+        trigger: (body.trigger as any) ?? 'user_message',
         content: body.message,
         timestamp: body.timestamp ?? new Date().toISOString(),
+        metadata: body.response_locale
+          ? { ...(body.metadata ?? {}), response_locale: body.response_locale }
+          : body.metadata,
       });
 
       return c.json({
@@ -163,9 +169,12 @@ export function soulvaiRoutes(soulvaiEngine: SoulvaiEngine) {
         const inbox = getInbox(body.workspace_key);
         result = await inbox.submit(
           {
-            trigger: 'user_message',
+            trigger: (body.trigger as any) ?? 'user_message',
             content: body.message,
             timestamp: body.timestamp ?? new Date().toISOString(),
+            metadata: body.response_locale
+              ? { ...(body.metadata ?? {}), response_locale: body.response_locale }
+              : body.metadata,
           },
           {
             onSystem2Chunk: async (chunk) => {
