@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callLLM, callLLMStream } from '../adapter.js';
+import { callLLM, callLLMDetailed, callLLMStream } from '../adapter.js';
 
 function makeSSEBody(events: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -194,6 +194,36 @@ describe('llm adapter (openai path)', () => {
 
     expect(result).not.toBeNull();
     expect(result?.content).toEqual([]);
+  });
+
+  it('returns structured diagnostics for non-streaming openai http failures', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            message: 'upstream bad gateway',
+          },
+        }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } },
+      ));
+
+    const result = await callLLMDetailed({
+      baseUrl: 'http://mock-openai.local',
+      model: 'gpt-4o-mini',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 128,
+    });
+
+    expect(result.result).toBeNull();
+    expect(result.error).toMatchObject({
+      kind: 'http_error',
+      status: 502,
+      format: 'openai',
+      model: 'gpt-4o-mini',
+    });
+    expect(result.error?.body).toContain('upstream bad gateway');
   });
 
   it('parses openai streaming SSE deltas and usage', async () => {

@@ -210,4 +210,95 @@ describe('api-v1 feed compose routes', () => {
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
   });
+
+  it('retries one empty feed compose result before succeeding', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    content: 'The street stayed louder than I felt.',
+                    mood: 'guarded',
+                    image_prompt: 'late-night city portrait',
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const app = createApiV1TestApp(engine, undefined, { clawti: {} as any });
+    const res = await app.request('http://local/api/v1/feed/posts/compose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        product: 'soulvai2',
+        trigger_source: 'fallback_cron',
+        response_locale: 'en',
+      }),
+    });
+
+    const payload = await readEnvelope<{ content: string }>(res);
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data?.content).toBe('The street stayed louder than I felt.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('surfaces structured provider failure details when feed compose cannot get text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            error: {
+              message: 'provider unavailable',
+            },
+          }),
+          { status: 502, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const app = createApiV1TestApp(engine, undefined, { clawti: {} as any });
+    const res = await app.request('http://local/api/v1/feed/posts/compose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        product: 'soulvai2',
+        trigger_source: 'fallback_cron',
+        response_locale: 'en',
+      }),
+    });
+
+    const payload = await readEnvelope<Record<string, unknown>>(res);
+
+    expect(res.status).toBe(500);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('ENGINE_ERROR');
+    expect(payload.error?.message).toContain('HTTP 502');
+    expect(payload.error?.message).toContain('provider unavailable');
+  });
 });

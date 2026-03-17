@@ -1,4 +1,9 @@
-import { callLLM, type ApiFormat, type NonStreamingResult } from '../llm/adapter.js';
+import {
+  callLLMDetailed,
+  type ApiFormat,
+  type NonStreamingDiagnostic,
+  type NonStreamingResult,
+} from '../llm/adapter.js';
 import { loadClawtiWorkspaceProfile } from '../storage/pg/clawti-card-data-pg.js';
 import type { AlanConfig } from '../types/actions.js';
 
@@ -147,6 +152,14 @@ function extractFirstJsonObject(text: string): string | null {
   return text.slice(start, end + 1);
 }
 
+function formatFeedDiagnostic(error: NonStreamingDiagnostic): string {
+  if (error.kind === 'http_error') {
+    const body = error.body?.trim();
+    return `HTTP ${error.status}${body ? `: ${body}` : ''}`;
+  }
+  return error.message;
+}
+
 function prepareProfileContext(profile: Awaited<ReturnType<typeof loadClawtiWorkspaceProfile>>): PreparedFeedProfile | null {
   if (!profile) return null;
   const locale = normalizeLocale(profile.localeUsed);
@@ -247,22 +260,51 @@ export async function composeFeedPost(
     .filter(Boolean)
     .join('\n\n');
 
-  const result = await callLLM({
-    baseUrl: resolveFeedBaseUrl(config, 'feed_compose'),
-    apiKey: resolveFeedApiKey(config, 'feed_compose'),
-    model: modelName,
-    format: resolveFeedApiFormat(config, 'feed_compose'),
-    system: `You generate in-character social feed text for one character.\n\n${buildCharacterContext(profile)}`,
-    messages: [{ role: 'user', content: prompt }],
-    maxTokens: 280,
-    timeoutMs: config.s2_timeout_ms ?? 20_000,
-  });
-  const text = extractText(result);
-  if (!text) {
+  let parsed:
+    | {
+      content: string;
+      mood: string | null;
+      image_prompt: string | null;
+    }
+    | null = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = await callLLMDetailed({
+      baseUrl: resolveFeedBaseUrl(config, 'feed_compose'),
+      apiKey: resolveFeedApiKey(config, 'feed_compose'),
+      model: modelName,
+      format: resolveFeedApiFormat(config, 'feed_compose'),
+      system: `You generate in-character social feed text for one character.\n\n${buildCharacterContext(profile)}`,
+      messages: [{ role: 'user', content: prompt }],
+      maxTokens: 280,
+      timeoutMs: config.s2_timeout_ms ?? 20_000,
+    });
+
+    if (result.error) {
+      throw new Error(
+        `Feed compose upstream failed: ${formatFeedDiagnostic(result.error)}`,
+      );
+    }
+
+    const text = extractText(result.result);
+    if (!text) {
+      if (attempt === 0) continue;
+      throw new Error('Feed compose LLM returned empty response');
+    }
+
+    try {
+      parsed = parsePostPayload(text, input.triggerSource);
+      break;
+    } catch (err) {
+      if (attempt === 0) continue;
+      throw err;
+    }
+  }
+
+  if (!parsed) {
     throw new Error('Feed compose LLM returned empty response');
   }
 
-  const parsed = parsePostPayload(text, input.triggerSource);
   return {
     content: parsed.content,
     mood: parsed.mood,
@@ -289,33 +331,46 @@ export async function composeFeedReply(
 
   const locale = input.responseLocale ?? profile.locale;
   const modelName = resolveFeedModel(config, 'feed_reply');
-  const result = await callLLM({
-    baseUrl: resolveFeedBaseUrl(config, 'feed_reply'),
-    apiKey: resolveFeedApiKey(config, 'feed_reply'),
-    model: modelName,
-    format: resolveFeedApiFormat(config, 'feed_reply'),
-    system: [
-      `You generate a short in-character reply to a social feed comment.`,
-      `Write the final reply in ${LOCALE_LABELS[locale]}.`,
-      'Keep it natural, specific, and non-generic. Avoid assistant-sounding filler.',
-      buildCharacterContext(profile),
-    ].join('\n\n'),
-    messages: [
-      {
-        role: 'user',
-        content: [
-          `Original Post:\n${input.postContent}`,
-          `User Comment:\n${input.commentContent}`,
-          'Write a brief reply in 1-2 sentences.',
-        ].join('\n\n'),
-      },
-    ],
-    maxTokens: 140,
-    timeoutMs: config.s2_timeout_ms ?? 20_000,
-  });
-  const text = extractText(result).replace(/^["']|["']$/g, '');
-  if (!text) {
-    throw new Error('Feed reply LLM returned empty response');
+  let text = '';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = await callLLMDetailed({
+      baseUrl: resolveFeedBaseUrl(config, 'feed_reply'),
+      apiKey: resolveFeedApiKey(config, 'feed_reply'),
+      model: modelName,
+      format: resolveFeedApiFormat(config, 'feed_reply'),
+      system: [
+        `You generate a short in-character reply to a social feed comment.`,
+        `Write the final reply in ${LOCALE_LABELS[locale]}.`,
+        'Keep it natural, specific, and non-generic. Avoid assistant-sounding filler.',
+        buildCharacterContext(profile),
+      ].join('\n\n'),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            `Original Post:\n${input.postContent}`,
+            `User Comment:\n${input.commentContent}`,
+            'Write a brief reply in 1-2 sentences.',
+          ].join('\n\n'),
+        },
+      ],
+      maxTokens: 140,
+      timeoutMs: config.s2_timeout_ms ?? 20_000,
+    });
+
+    if (result.error) {
+      throw new Error(
+        `Feed reply upstream failed: ${formatFeedDiagnostic(result.error)}`,
+      );
+    }
+
+    text = extractText(result.result).replace(/^["']|["']$/g, '');
+    if (text) {
+      break;
+    }
+    if (attempt === 1) {
+      throw new Error('Feed reply LLM returned empty response');
+    }
   }
 
   return {

@@ -95,6 +95,144 @@ export interface NonStreamingResult {
   content: ContentBlock[];
 }
 
+export interface NonStreamingDiagnostic {
+  kind: 'http_error' | 'abort_error' | 'network_error';
+  status?: number;
+  body?: string;
+  format: ApiFormat;
+  model: string;
+  baseUrl: string;
+  message: string;
+}
+
+export interface NonStreamingDetailedResult {
+  result: NonStreamingResult | null;
+  error: NonStreamingDiagnostic | null;
+}
+
+class LLMHttpError extends Error {
+  readonly status: number;
+  readonly body: string;
+  readonly format: ApiFormat;
+  readonly model: string;
+  readonly baseUrl: string;
+
+  constructor(opts: {
+    status: number;
+    body: string;
+    format: ApiFormat;
+    model: string;
+    baseUrl: string;
+  }) {
+    super(`${opts.format} HTTP ${opts.status}: ${opts.body.slice(0, 500)}`);
+    this.name = 'LLMHttpError';
+    this.status = opts.status;
+    this.body = opts.body;
+    this.format = opts.format;
+    this.model = opts.model;
+    this.baseUrl = opts.baseUrl;
+  }
+}
+
+function toDiagnostic(
+  err: unknown,
+  context: { format: ApiFormat; model: string; baseUrl: string },
+): NonStreamingDiagnostic {
+  if (err instanceof LLMHttpError) {
+    return {
+      kind: 'http_error',
+      status: err.status,
+      body: err.body,
+      format: err.format,
+      model: err.model,
+      baseUrl: err.baseUrl,
+      message: err.message,
+    };
+  }
+
+  if (err instanceof Error && err.name === 'AbortError') {
+    return {
+      kind: 'abort_error',
+      format: context.format,
+      model: context.model,
+      baseUrl: context.baseUrl,
+      message: `${context.format} request aborted`,
+    };
+  }
+
+  return {
+    kind: 'network_error',
+    format: context.format,
+    model: context.model,
+    baseUrl: context.baseUrl,
+    message: err instanceof Error ? err.message : String(err),
+  };
+}
+
+export async function callLLMDetailed(opts: {
+  baseUrl: string;
+  apiKey?: string;
+  model: string;
+  format: ApiFormat;
+  system: string;
+  messages: Array<{ role: string; content: string }>;
+  maxTokens: number;
+  tools?: AnthropicTool[];
+  toolChoice?: { type: string };
+  timeoutMs?: number;
+}): Promise<NonStreamingDetailedResult> {
+  const {
+    format,
+    baseUrl,
+    apiKey,
+    model,
+    system,
+    messages,
+    maxTokens,
+    tools,
+    toolChoice,
+    timeoutMs = 30_000,
+  } = opts;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const result = format === 'anthropic'
+      ? await callAnthropic({
+        baseUrl,
+        apiKey,
+        model,
+        system,
+        messages,
+        maxTokens,
+        tools,
+        toolChoice,
+        signal: controller.signal,
+      })
+      : await callOpenAI({
+        baseUrl,
+        apiKey,
+        model,
+        system,
+        messages,
+        maxTokens,
+        tools,
+        toolChoice,
+        signal: controller.signal,
+      });
+
+    return { result, error: null };
+  } catch (err) {
+    return {
+      result: null,
+      error: toDiagnostic(err, { format, model, baseUrl }),
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function callLLM(opts: {
   baseUrl: string;
   apiKey?: string;
@@ -107,22 +245,8 @@ export async function callLLM(opts: {
   toolChoice?: { type: string };
   timeoutMs?: number;
 }): Promise<NonStreamingResult | null> {
-  const { format, baseUrl, apiKey, model, system, messages, maxTokens, tools, toolChoice, timeoutMs = 30_000 } = opts;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    if (format === 'anthropic') {
-      return await callAnthropic({ baseUrl, apiKey, model, system, messages, maxTokens, tools, toolChoice, signal: controller.signal });
-    } else {
-      return await callOpenAI({ baseUrl, apiKey, model, system, messages, maxTokens, tools, toolChoice, signal: controller.signal });
-    }
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
-  }
+  const detailed = await callLLMDetailed(opts);
+  return detailed.result;
 }
 
 async function callAnthropic(opts: {
@@ -158,7 +282,15 @@ async function callAnthropic(opts: {
     body: JSON.stringify(body),
     signal: opts.signal,
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    throw new LLMHttpError({
+      status: response.status,
+      body: await response.text().catch(() => ''),
+      format: 'anthropic',
+      model: opts.model,
+      baseUrl: opts.baseUrl,
+    });
+  }
 
   const data = await response.json() as {
     content?: Array<{ type: string; name?: string; input?: Record<string, unknown>; text?: string }>;
@@ -216,7 +348,15 @@ async function callOpenAI(opts: {
     body: JSON.stringify(body),
     signal: opts.signal,
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    throw new LLMHttpError({
+      status: response.status,
+      body: await response.text().catch(() => ''),
+      format: 'openai',
+      model: opts.model,
+      baseUrl: opts.baseUrl,
+    });
+  }
 
   const data = await response.json() as {
     choices?: Array<{
