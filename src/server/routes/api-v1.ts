@@ -16,6 +16,11 @@ import { buildSchema } from '../schema-registry.js';
 import type { AlanConfig } from '../../types/actions.js';
 import type { ClawtiEngine } from '../../storage/pg/clawti-engine.js';
 import { clawtiQueryOne } from '../../storage/pg/clawti-pool.js';
+import {
+  composeFeedPost,
+  composeFeedReply,
+  type FeedTriggerSource,
+} from '../feed-compose.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
 import {
@@ -284,6 +289,26 @@ type DebugSimulateBody = {
   locale_policy?: string;
   explicit_language_override?: string;
   preferred_output_locale?: string;
+};
+
+type FeedComposePostBody = {
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  trigger_source?: FeedTriggerSource;
+  extra_context?: string;
+  response_locale?: string;
+};
+
+type FeedComposeReplyBody = {
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  post_content?: string;
+  comment_content?: string;
+  response_locale?: string;
 };
 
 function attachClientIdMetadata(
@@ -1051,6 +1076,124 @@ export function apiV1Routes(
       return c.json({
         ok: false,
         error: { code: 'ENGINE_ERROR', message: err instanceof Error ? err.message : String(err) },
+      }, 500);
+    }
+  });
+
+  app.post('/api/v1/feed/posts/compose', async (c) => {
+    const body = await readJsonBody<FeedComposePostBody>(c.req.raw);
+    if (!body?.trigger_source) {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'trigger_source is required' },
+      }, 400);
+    }
+
+    const allowedTriggers = new Set<FeedTriggerSource>([
+      'chat_event',
+      'milestone_event',
+      'inactivity_event',
+      'fallback_cron',
+      'user_command',
+    ]);
+    if (!allowedTriggers.has(body.trigger_source)) {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'trigger_source is invalid' },
+      }, 400);
+    }
+
+    try {
+      const clawtiScope = await resolveClawtiScope({
+        body,
+        clawtiEngine: pgEngines.clawti,
+      });
+      if (clawtiScope.kind === 'error') {
+        return c.json({
+          ok: false,
+          error: { code: clawtiScope.code, message: clawtiScope.message },
+        }, clawtiScope.status as any);
+      }
+      if (clawtiScope.kind !== 'clawti') {
+        return c.json({
+          ok: false,
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'feed compose requires clawti-backed workspace scope',
+          },
+        }, 400);
+      }
+
+      const result = await composeFeedPost(engine.config, {
+        workspaceKey: clawtiScope.workspaceKey,
+        triggerSource: body.trigger_source,
+        extraContext: body.extra_context?.trim() || undefined,
+        responseLocale: normalizeResponseLocale(body.response_locale),
+      });
+      return c.json({ ok: true, data: result });
+    } catch (err) {
+      console.error('[api-v1] /feed/posts/compose failed:', err);
+      return c.json({
+        ok: false,
+        error: {
+          code: 'ENGINE_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        },
+      }, 500);
+    }
+  });
+
+  app.post('/api/v1/feed/replies/compose', async (c) => {
+    const body = await readJsonBody<FeedComposeReplyBody>(c.req.raw);
+    if (!body?.post_content || body.post_content.trim().length === 0) {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'post_content is required' },
+      }, 400);
+    }
+    if (!body?.comment_content || body.comment_content.trim().length === 0) {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'comment_content is required' },
+      }, 400);
+    }
+
+    try {
+      const clawtiScope = await resolveClawtiScope({
+        body,
+        clawtiEngine: pgEngines.clawti,
+      });
+      if (clawtiScope.kind === 'error') {
+        return c.json({
+          ok: false,
+          error: { code: clawtiScope.code, message: clawtiScope.message },
+        }, clawtiScope.status as any);
+      }
+      if (clawtiScope.kind !== 'clawti') {
+        return c.json({
+          ok: false,
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'feed reply compose requires clawti-backed workspace scope',
+          },
+        }, 400);
+      }
+
+      const result = await composeFeedReply(engine.config, {
+        workspaceKey: clawtiScope.workspaceKey,
+        postContent: body.post_content.trim(),
+        commentContent: body.comment_content.trim(),
+        responseLocale: normalizeResponseLocale(body.response_locale),
+      });
+      return c.json({ ok: true, data: result });
+    } catch (err) {
+      console.error('[api-v1] /feed/replies/compose failed:', err);
+      return c.json({
+        ok: false,
+        error: {
+          code: 'ENGINE_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        },
       }, 500);
     }
   });
