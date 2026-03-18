@@ -115,6 +115,46 @@ describe('enforceLimitedReply', () => {
     expect(result.validation_errors).toEqual([]);
   });
 
+  it('converts validated split markers into delivery delimiters for passthrough replies and actions', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind today.[SPLIT]Just a small thought.',
+      actions: [
+        {
+          type: 'reply',
+          content: 'You crossed my mind today.[SPLIT]Just a small thought.',
+          delivery_mode: 'single',
+        },
+      ],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'low_pressure_checkin',
+          delivery_style: 'short_split',
+        },
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: ['strong pressure'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('You crossed my mind today.\n\n---\n\nJust a small thought.');
+    expect(result.actions).toEqual([
+      {
+        type: 'reply',
+        content: 'You crossed my mind today.\n\n---\n\nJust a small thought.',
+        delivery_mode: 'single',
+      },
+    ]);
+    expect(result.validation_errors).toEqual([]);
+  });
+
   it('keeps compliant legacy-surface replies unchanged', () => {
     const result = enforceLimitedReply({
       reply: 'I was thinking of you.',
@@ -264,8 +304,8 @@ describe('enforceLimitedReply', () => {
 
   it('uses a harder closed fallback for withdrawal markers', () => {
     const result = enforceLimitedReply({
-      reply: 'Why now?',
-      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      reply: '别离开我。',
+      actions: [{ type: 'reply', content: '别离开我。', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'withdrawal_marker',
@@ -384,8 +424,8 @@ describe('enforceLimitedReply', () => {
 
   it('falls back to the safer shy_warm variant when must_avoid forbids pressure', () => {
     const result = enforceLimitedReply({
-      reply: 'Tell me everything right now?',
-      actions: [{ type: 'reply', content: 'Tell me everything right now?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         content_strategy: {
           core_message: 'gently_reach_out_without_pressure',
@@ -584,8 +624,8 @@ describe('enforceLimitedReply', () => {
 
   it('uses a safe fallback for open_question', () => {
     const result = enforceLimitedReply({
-      reply: 'Tell me everything right now. What happened next? What else?',
-      actions: [{ type: 'reply', content: 'Tell me everything right now. What happened next? What else?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'open_question' as any,
@@ -971,8 +1011,8 @@ describe('enforceLimitedReply', () => {
 
   it('uses a more restrained repair variant when tone is restrained_hurt_with_relief', () => {
     const result = enforceLimitedReply({
-      reply: 'Why did you do that?',
-      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_acknowledgement',
@@ -1034,8 +1074,8 @@ describe('enforceLimitedReply', () => {
 
   it('uses a warmer repair variant when the same act becomes reflective', () => {
     const result = enforceLimitedReply({
-      reply: 'Why did you do that?',
-      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_acknowledgement',
@@ -1068,8 +1108,8 @@ describe('enforceLimitedReply', () => {
 
   it('uses a more distant withdrawal variant when tone is hurt_and_withdrawing', () => {
     const result = enforceLimitedReply({
-      reply: 'Why now?',
-      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'withdrawal_marker',
@@ -1141,8 +1181,8 @@ describe('enforceLimitedReply', () => {
 
   it('falls closed to the generic default when act_type has no template or variant', () => {
     const result = enforceLimitedReply({
-      reply: 'Tell me everything right now?',
-      actions: [{ type: 'reply', content: 'Tell me everything right now?', delivery_mode: 'single' }],
+      reply: 'Stay with me.',
+      actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           // Intentionally escape the implemented act union to verify fail-closed runtime behavior
@@ -1155,6 +1195,17 @@ describe('enforceLimitedReply', () => {
           emotional_tone: 'future_tone',
           must_include: ['内部提示语不应直接泄漏'],
           must_avoid: ['强烈索求回应'],
+        },
+        interaction_constraints: {
+          may_ask_question: false,
+          question_count_max: 0,
+          may_open_new_topic: false,
+          max_new_information_units: 1,
+          max_emotional_intensity: 2,
+          max_accusation_level: 0,
+          max_submission_level: 0,
+          ending_shape: 'soft_close',
+          reply_length: 'short',
         },
       }),
       language: 'en',
@@ -1235,8 +1286,8 @@ describe('enforceLimitedReply', () => {
 
   it('filters a risk-tagged repair candidate when must_avoid forbids conflict escalation', () => {
     const result = enforceLimitedReply({
-      reply: 'Why did you do that?',
-      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_acknowledgement',
@@ -1269,8 +1320,8 @@ describe('enforceLimitedReply', () => {
 
   it('filters a risk-tagged withdrawal candidate when must_avoid forbids blame', () => {
     const result = enforceLimitedReply({
-      reply: 'Why now?',
-      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'withdrawal_marker',
@@ -1304,8 +1355,8 @@ describe('enforceLimitedReply', () => {
 
   it('allows a sharper repair variant when no conflict-avoidance risk is present', () => {
     const result = enforceLimitedReply({
-      reply: 'Why did you do that?',
-      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_acknowledgement',
@@ -1338,8 +1389,8 @@ describe('enforceLimitedReply', () => {
 
   it('filters the sharper repair variant when planner must_avoid includes conflict-escalation language', () => {
     const result = enforceLimitedReply({
-      reply: 'Why did you do that?',
-      actions: [{ type: 'reply', content: 'Why did you do that?', delivery_mode: 'single' }],
+      reply: 'I saw it.',
+      actions: [{ type: 'reply', content: 'I saw it.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_acknowledgement',
@@ -1373,8 +1424,8 @@ describe('enforceLimitedReply', () => {
 
   it('allows a sharper withdrawal variant when no blame-avoidance risk is present', () => {
     const result = enforceLimitedReply({
-      reply: 'Why now?',
-      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'withdrawal_marker',
@@ -1407,8 +1458,8 @@ describe('enforceLimitedReply', () => {
 
   it('filters the sharper withdrawal variant when planner must_avoid includes blame language', () => {
     const result = enforceLimitedReply({
-      reply: 'Why now?',
-      actions: [{ type: 'reply', content: 'Why now?', delivery_mode: 'single' }],
+      reply: 'You crossed my mind.',
+      actions: [{ type: 'reply', content: 'You crossed my mind.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'withdrawal_marker',
@@ -1854,7 +1905,7 @@ describe('enforceLimitedReply', () => {
     expect(result.limited_s2_source).toBe('fallback_template');
     expect(result.limited_s2_attempted).toBe(true);
     expect(result.limited_s2_act_eligible).toBe(true);
-    expect(result.validation_errors).toContain('QUESTION_BUDGET_EXCEEDED');
+    expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
   });
 
   it('records a task-specific content-frame error when task_confirmation omits the concrete next step reference', () => {

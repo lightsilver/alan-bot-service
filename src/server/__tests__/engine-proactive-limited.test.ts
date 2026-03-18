@@ -108,7 +108,7 @@ describe('AlanEngine proactive limited wiring', () => {
       },
     });
 
-    expect(result.reply).toBe('You crossed my mind.[SPLIT]No rush.');
+    expect(result.reply).toBe('You crossed my mind.\n\n---\n\nNo rush.');
     expect(result.kernel_entry?.entry_mode).toBe('limited');
     expect(result.kernel_entry?.proactive).toEqual({
       authorization_present: true,

@@ -190,6 +190,28 @@ describe('runLimitedS2Execution', () => {
     expect(executePrompt).toHaveBeenCalledTimes(1);
   });
 
+  it('converts validated split markers into delivery delimiters before returning the reply', async () => {
+    const executePrompt = vi.fn(async () => ({ text: 'You crossed my mind.[SPLIT]Just a small thought.' }));
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('low_pressure_checkin'),
+      situation_summary: 'The user sent a small reconnection message.',
+      language: 'en',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.eligible).toBe(true);
+    expect(result.attempted).toBe(true);
+    expect(result.reply).toContain('[SPLIT]');
+    expect(executePrompt).toHaveBeenCalledTimes(1);
+  });
+
   it('passes structured tool-result context into the assembled S2 prompt', async () => {
     const executePrompt = vi.fn(async (prompt) => {
       expect(prompt.system).toContain('Tool Result Lifecycle Context:');

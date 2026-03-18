@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyBehaviorPlan } from '../../planner/index.js';
-import { validateS2Output, sanitizeS2Output } from '../validator.js';
+import { convertSplitDelimiters, validateS2Output, sanitizeS2Output } from '../validator.js';
 
 function makePlan(overrides?: Partial<ReplyBehaviorPlan>): ReplyBehaviorPlan {
   return {
@@ -253,7 +253,7 @@ describe('sanitizeS2Output', () => {
       },
     });
     const result = sanitizeS2Output('Part one.[SPLIT]Part two.', plan);
-    expect(result).toBe('Part one.[SPLIT]Part two.');
+    expect(result).toBe('Part one. [SPLIT] Part two.');
   });
 
   it('unwraps JSON with text field', () => {
@@ -296,5 +296,74 @@ describe('sanitizeS2Output', () => {
     const input = '{ "text": "Part one.[SPLIT]Part two." }';
     const result = sanitizeS2Output(input, plan);
     expect(result).toBe('Part one. Part two.');
+  });
+
+  it('truncates single delivery replies to the reply-length sentence budget', () => {
+    const plan = makePlan({
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        reply_length: 'short',
+      },
+    });
+
+    const result = sanitizeS2Output('第一句。第二句。第三句。', plan);
+
+    expect(result).toBe('第一句。第二句。');
+  });
+
+  it('removes question sentences when the question budget is zero', () => {
+    const plan = makePlan({
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        may_ask_question: false,
+        question_count_max: 0,
+      },
+    });
+
+    const result = sanitizeS2Output('先跟你说一句。你现在还好吗？', plan);
+
+    expect(result).toBe('先跟你说一句。');
+  });
+
+  it('repairs missing split delimiters for short_split delivery', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'short_split',
+      },
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        reply_length: 'short',
+      },
+    });
+
+    const result = sanitizeS2Output('第一句。第二句。第三句。第四句。', plan);
+
+    expect(result).toBe('第一句。第二句。 [SPLIT] 第三句。第四句。');
+  });
+
+  it('truncates each split segment to the per-segment sentence budget', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'burst_candidate',
+      },
+      interaction_constraints: {
+        ...makePlan().interaction_constraints,
+        reply_length: 'micro',
+      },
+    });
+
+    const result = sanitizeS2Output('第一句。第二句。 [SPLIT] 第三句。第四句。', plan);
+
+    expect(result).toBe('第一句。 [SPLIT] 第三句。');
+  });
+});
+
+describe('convertSplitDelimiters', () => {
+  it('converts [SPLIT] markers into markdown horizontal rules', () => {
+    const result = convertSplitDelimiters('第一段 [SPLIT] 第二段[SPLIT]第三段');
+
+    expect(result).toBe('第一段\n\n---\n\n第二段\n\n---\n\n第三段');
   });
 });

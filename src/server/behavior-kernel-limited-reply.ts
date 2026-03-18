@@ -1,5 +1,5 @@
 import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
-import { validateS2Output, sanitizeS2Output } from '../behavior/s2-execution/validator.js';
+import { validateS2Output, sanitizeS2Output, convertSplitDelimiters } from '../behavior/s2-execution/validator.js';
 import type { Action } from '../types/actions.js';
 import type { AlanConfig } from '../types/actions.js';
 
@@ -635,9 +635,10 @@ export function enforceLimitedReply(input: {
   const failureMode = input.on_failure ?? 'fallback';
 
   if (validation.ok && !semanticBlocked && !contentFrameMismatch) {
+    const convertedReply = convertSplitDelimiters(sanitizedReply);
     return {
-      reply: sanitizedReply,
-      actions: input.actions.map((action) => action.type === 'reply' ? { ...action, content: sanitizedReply } : action),
+      reply: convertedReply,
+      actions: input.actions.map((action) => action.type === 'reply' ? { ...action, content: convertedReply } : action),
       enforcement: 'validated_passthrough',
       validation_errors: [],
       limited_s2_attempted: limitedS2Attempted,

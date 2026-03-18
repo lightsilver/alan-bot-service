@@ -291,6 +291,24 @@ function validateBudget(plan: ReplyBehaviorPlan, output: string, errors: string[
   }
 }
 
+function splitSentences(text: string): string[] {
+  const matches = text.match(/[^。！？!?]+[。！？!?]*/g);
+  return matches ? matches.map((s) => s.trim()).filter(Boolean) : [text.trim()].filter(Boolean);
+}
+
+function maxSentencesForLength(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): number {
+  switch (replyLength) {
+    case 'micro':
+      return 1;
+    case 'short':
+      return 2;
+    case 'medium':
+      return 3;
+    case 'long':
+      return 5;
+  }
+}
+
 export function sanitizeS2Output(output: string, plan: ReplyBehaviorPlan): string {
   let text = output.trim();
 
@@ -319,6 +337,76 @@ export function sanitizeS2Output(output: string, plan: ReplyBehaviorPlan): strin
       .map((s) => s.trim())
       .filter(Boolean)
       .join(' ');
+  }
+
+  // === Phase 2: Content-level fixes ===
+  const replyLength = plan.interaction_constraints.reply_length;
+  const maxQuestions = plan.interaction_constraints.may_ask_question
+    ? plan.interaction_constraints.question_count_max
+    : 0;
+  const endingShape = plan.interaction_constraints.ending_shape;
+  const deliveryStyle = plan.speech_act_blueprint.delivery_style;
+
+  // 2a: Truncate to sentence budget (single/minimal only; split handled in 2d/2e)
+  if (deliveryStyle === 'single' || deliveryStyle === 'minimal') {
+    const sentences = splitSentences(text);
+    const budget = maxSentencesForLength(replyLength);
+    if (sentences.length > budget) {
+      text = sentences.slice(0, budget).join('');
+    }
+  }
+
+  // 2b: Remove excess questions
+  const currentQuestions = countQuestions(text);
+  if (currentQuestions > maxQuestions) {
+    const sentences = splitSentences(text);
+    let questionsToRemove = currentQuestions - maxQuestions;
+    for (let i = sentences.length - 1; i >= 0 && questionsToRemove > 0; i--) {
+      const qCount = countQuestions(sentences[i]);
+      if (qCount > 0) {
+        sentences.splice(i, 1);
+        questionsToRemove -= qCount;
+      }
+    }
+    const cleaned = sentences.join('');
+    if (cleaned.trim()) {
+      text = cleaned;
+    }
+  }
+
+  // 2c: Fix ending shape
+  if (endingShape === 'hard_close') {
+    text = text.replace(/[?？]/g, '');
+  }
+  if (endingShape === 'soft_close') {
+    text = text.replace(/[?？]+\s*$/, '');
+  }
+
+  // 2d: Fix [SPLIT] count for short_split
+  if (deliveryStyle === 'short_split') {
+    const segments = splitSegments(text);
+    if (segments.length === 1) {
+      const sentences = splitSentences(text);
+      if (sentences.length >= 2) {
+        const midpoint = Math.ceil(sentences.length / 2);
+        text = sentences.slice(0, midpoint).join('') + ' [SPLIT] ' + sentences.slice(midpoint).join('');
+      }
+    } else if (segments.length > 3) {
+      text = segments.slice(0, 2).join(' [SPLIT] ') + ' [SPLIT] ' + segments.slice(2).join(' ');
+    }
+  }
+
+  // 2e: Per-segment sentence truncation for split styles
+  if (deliveryStyle === 'short_split' || deliveryStyle === 'burst_candidate') {
+    const segments = splitSegments(text);
+    const perSegmentBudget = maxSentencesForLength(replyLength);
+    const truncatedSegments = segments.map((seg) => {
+      const sentences = splitSentences(seg);
+      return sentences.length > perSegmentBudget
+        ? sentences.slice(0, perSegmentBudget).join('')
+        : seg;
+    });
+    text = truncatedSegments.join(' [SPLIT] ');
   }
 
   return text;
@@ -354,4 +442,8 @@ export function validateS2Output(
     ok: errors.length === 0,
     errors: [...new Set(errors)],
   };
+}
+
+export function convertSplitDelimiters(text: string): string {
+  return text.replace(/\s*\[SPLIT\]\s*/g, '\n\n---\n\n');
 }

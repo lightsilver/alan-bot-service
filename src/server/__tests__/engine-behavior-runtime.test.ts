@@ -1976,7 +1976,7 @@ describe('AlanEngine behavior runtime wiring', () => {
       },
     });
 
-    expect(result.reply).toBe('我在呢。[SPLIT]慢慢说。');
+    expect(result.reply).toBe('我在呢。\n\n---\n\n慢慢说。');
     expect(result.kernel_entry?.limited_reply_enforcement).toBe('validated_passthrough');
     expect(result.kernel_entry?.trigger_class).toBe('user_message');
     expect(result.kernel_entry?.s1_audit?.interaction_read).toBeTypeOf('string');
@@ -4610,7 +4610,7 @@ describe('AlanEngine behavior runtime wiring', () => {
     expect(result.kernel_entry?.limited_s2_attempted).toBe(true);
     expect(result.kernel_entry?.limited_s2_act_eligible).toBe(true);
     expect(result.kernel_entry?.limited_s2_source).toBe('generated');
-    expect(result.reply).toBe('You crossed my mind.[SPLIT]Just a small thought.');
+    expect(result.reply).toBe('You crossed my mind.\n\n---\n\nJust a small thought.');
 
     engine.destroy();
   });
