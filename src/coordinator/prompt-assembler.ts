@@ -149,6 +149,10 @@ const L3_BUDGET_MIN = 8_000;
 const L3_BUDGET_MAX = 16_000;
 const OUTPUT_RESERVE = 4_000;
 const MES_EXAMPLE_LIMIT = 3_000;
+const WI_L1_BUDGET = 500;
+const WI_L2_BUDGET = 2_000;
+const WI_L3_BUDGET = 3_000;
+const WI_DEPTH_BUDGET = 1_000;
 const DEFAULT_MAX_CONTEXT = 128_000;
 
 function estimateTokens(text: string): number {
@@ -182,15 +186,71 @@ function truncateMesExample(mesExample: string, maxTokens: number): string {
   return kept.join('');
 }
 
+function truncateWIToBudget(entries: WIEntry[], budget: number): WIEntry[] {
+  const result: WIEntry[] = [];
+  let used = 0;
+  for (const e of entries) {
+    const tokens = estimateTokens(e.content);
+    if (used + tokens > budget) break;
+    result.push(e);
+    used += tokens;
+  }
+  return result;
+}
+
+interface WIByPosition {
+  l1Pre: WIEntry[];
+  l1Post: WIEntry[];
+  l2: WIEntry[];
+  l3: WIEntry[];
+  depth: WIEntry[];
+}
+
+function groupWIByPosition(entries: WIEntry[]): WIByPosition {
+  const result: WIByPosition = {
+    l1Pre: [],
+    l1Post: [],
+    l2: [],
+    l3: [],
+    depth: [],
+  };
+  for (const e of entries) {
+    switch (e.position) {
+      case 5:
+        result.l1Pre.push(e);
+        break;
+      case 6:
+        result.l1Post.push(e);
+        break;
+      case 0:
+      case 2:
+      case 3:
+        result.l2.push(e);
+        break;
+      case 4:
+        result.depth.push(e);
+        break;
+      default:
+        result.l3.push(e);
+        break;
+    }
+  }
+  return result;
+}
+
 function formatWIEntries(entries: WIEntry[]): string {
   if (entries.length === 0) return '';
-  return entries.map((e) => `[WI: ${e.keys.join(', ')}]\n${e.content}`).join('\n\n');
+  return entries.map((e) => {
+    const label = e.keys.length > 0 ? e.keys.join(', ') : 'contextual';
+    return `[WI: ${label}]\n${e.content}`;
+  }).join('\n\n');
 }
 
 export function assemble(params: AssemblyParams): { system: string; messages: AnthropicMessage[] } {
   const maxContext = params.maxContextTokens ?? DEFAULT_MAX_CONTEXT;
   const outputReserve = params.outputReserve ?? OUTPUT_RESERVE;
   const lang = params.language ?? 'zh';
+  const wiPositions = groupWIByPosition(params.activatedWI);
 
   // Build quality block (L3 prepend)
   let qualityBlock = '';
@@ -208,7 +268,19 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
   }
 
   // L1: system_prompt + guards + banned words (truncate to budget)
-  const l1Parts = [params.systemPrompt, params.guardText, params.bannedWordText].filter(Boolean);
+  const l1PreWI = formatWIEntries(
+    truncateWIToBudget(wiPositions.l1Pre, WI_L1_BUDGET)
+  );
+  const l1PostWI = formatWIEntries(
+    truncateWIToBudget(wiPositions.l1Post, WI_L1_BUDGET)
+  );
+  const l1Parts = [
+    l1PreWI,
+    params.systemPrompt,
+    params.guardText,
+    params.bannedWordText,
+    l1PostWI,
+  ].filter(Boolean);
   const l1 = truncateToTokens(l1Parts.join('\n\n'), L1_BUDGET);
 
   // Preset prefix: style guide blocks between L1 and L2
@@ -218,12 +290,17 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
 
   // L2: SOUL.md + mes_example + constant WI
   const mesExTruncated = truncateMesExample(params.mesExample, MES_EXAMPLE_LIMIT);
-  const constantWIText = formatWIEntries(params.constantWI);
+  const l2WI = truncateWIToBudget(
+    [...params.constantWI, ...wiPositions.l2],
+    WI_L2_BUDGET
+  );
+  const constantWIText = formatWIEntries(l2WI);
   const l2Parts = [params.soulMd, mesExTruncated, constantWIText].filter(Boolean);
   const l2 = truncateToTokens(l2Parts.join('\n\n'), L2_BUDGET);
 
   // L3: quality block + reinforcement + IMPULSE.md + framed emotion narrative + activated WI
-  const activatedWIText = formatWIEntries(params.activatedWI);
+  const l3WI = truncateWIToBudget(wiPositions.l3, WI_L3_BUDGET);
+  const activatedWIText = formatWIEntries(l3WI);
   const l3Parts = [
     qualityBlock,
     params.reinforcement,
@@ -267,6 +344,17 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     messages.push({
       role: msg.role === 'assistant' ? 'assistant' : 'user',
       content: msg.content,
+    });
+  }
+
+  // WI depth injections (position=4)
+  const depthWI = truncateWIToBudget(wiPositions.depth, WI_DEPTH_BUDGET);
+  for (const entry of depthWI) {
+    const wiDepth = entry.depth ?? 0;
+    const insertIdx = Math.max(0, messages.length - wiDepth);
+    messages.splice(insertIdx, 0, {
+      role: 'user' as const,
+      content: `[WI: ${entry.keys.length > 0 ? entry.keys.join(', ') : 'contextual'}]\n${entry.content}`,
     });
   }
 

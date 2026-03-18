@@ -144,6 +144,7 @@ export interface WIEntry {
   state_conditions?: Record<string, { min?: number; max?: number }>;
   temporal_conditions?: { after?: string; before?: string; day_of_week?: number[] };
   embedding?: number[] | 'pending';
+  embedding_priority?: 'high' | 'normal';
 }
 
 // ============================================================

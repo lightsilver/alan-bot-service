@@ -55,7 +55,10 @@ export function activateEntries(
     const stickyRemaining = stickyCounters?.get(entry.id);
     const isStickyActive = stickyRemaining !== undefined && stickyRemaining > 0;
 
-    if (!isStickyActive && score < threshold) continue;
+    // Keyless entries get a lower threshold since they rely entirely on semantic matching
+    const isKeyless = entry.keys.length === 0 && !entry.constant;
+    const effectiveThreshold = isKeyless ? threshold * 0.6 : threshold;
+    if (!isStickyActive && score < effectiveThreshold) continue;
 
     // Group mutual exclusion: first entry in group wins
     if (entry.group) {

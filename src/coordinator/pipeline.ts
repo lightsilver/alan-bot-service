@@ -36,6 +36,12 @@ import { scoreEntries } from '../wi-engine/semantic-scorer.js';
 import { combineSignals } from '../wi-engine/combiner.js';
 import type { SignalScores } from '../wi-engine/combiner.js';
 import { activateEntries } from '../wi-engine/activation.js';
+import {
+  applyDisclosure,
+  updateDisclosureState,
+  DEFAULT_DISCLOSURE_CONFIG,
+} from '../wi-engine/disclosure.js';
+import type { DisclosureState } from '../wi-engine/disclosure.js';
 import { evaluateState } from '../wi-engine/state-evaluator.js';
 import { evaluateTemporal } from '../wi-engine/temporal-evaluator.js';
 import { EmotionStateStore } from '../storage/emotion-state.js';
@@ -85,6 +91,7 @@ export class Pipeline {
   private s2Queue = new S2Queue();
   readonly memoryQueue = new MemoryQueue();
   private emotionStore = new EmotionStateStore();
+  private disclosureState: DisclosureState = { lastDisclosed: new Map(), turnCount: 0 };
   private metricsWriter: MetricsWriter;
   private traceWriter: TraceWriter;
   private cardDataCache: { data: CardData | null; loaded: boolean } = { data: null, loaded: false };
@@ -232,6 +239,10 @@ export class Pipeline {
       appliedFaults.push('disable_wi');
     }
 
+    // Separate constant entries — they bypass activation/disclosure and go directly to L2
+    const constantEntries = allWI.filter(e => e.constant);
+    const nonConstantWI = allWI.filter(e => !e.constant);
+
     const embeddingConfig: EmbeddingConfig = {
       baseUrl: this.config.embedding_url,
       apiKey: this.config.embedding_api_key,
@@ -239,7 +250,7 @@ export class Pipeline {
     };
 
     // Text-only pre-filter for S1 WI candidates (no HTTP latency)
-    const s1Candidates = preFilter(event.content, null, allWI, this.config.wi_weights);
+    const s1Candidates = preFilter(event.content, null, nonConstantWI, this.config.wi_weights);
     let wiCandidateScores: TraceWIScore[] = [];
     let wiActivatedIds: string[] = [];
 
@@ -533,6 +544,17 @@ export class Pipeline {
       );
       wiActivatedIds = activatedWI.map(entry => entry.id);
 
+      // Progressive disclosure: limit WI per turn, prefer novel entries
+      const disclosedWI = applyDisclosure(
+        activatedWI,
+        this.disclosureState,
+        DEFAULT_DISCLOSURE_CONFIG,
+      );
+      this.disclosureState = updateDisclosureState(
+        this.disclosureState,
+        disclosedWI,
+      );
+
       // 4-layer prompt assembly
       const soulMdPath = path.join(this.config.workspace_path, 'SOUL.md');
       const soulMd = readFileOr(soulMdPath, '');
@@ -600,10 +622,10 @@ export class Pipeline {
         systemPrompt: expandMacros(cardData?.system_prompt ?? '', charName, userName),
         soulMd,
         mesExample: expandMacros(cardData?.mes_example ?? '', charName, userName),
-        constantWI: [],
+        constantWI: constantEntries,
         impulseMd: newImpulseMd,
         emotionNarrative,
-        activatedWI,
+        activatedWI: disclosedWI,
         chatHistory: (() => {
           const history = this.chatHistory
             ? (() => {

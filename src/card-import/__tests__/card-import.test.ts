@@ -349,7 +349,7 @@ describe('Card Import: WI entries', () => {
     expect(entry!.regex).toBe(true);
   });
 
-  it('skips entries with no keys or empty content', async () => {
+  it('imports keyless entries, skips empty content, and marks keyless entries high priority', async () => {
     const skipCard: STCardV2 = {
       ...sampleCard,
       character_book: {
@@ -366,10 +366,23 @@ describe('Card Import: WI entries', () => {
     fs.mkdirSync(workDir, { recursive: true });
 
     const result = await importCard(skipPath, workDir);
-    expect(result.wi_count).toBe(2);
+    expect(result.wi_count).toBe(3);
     expect(result.report.wi_total_in_card).toBe(4);
-    expect(result.report.wi_imported).toBe(2);
-    expect(result.report.wi_skipped).toBe(2);
+    expect(result.report.wi_imported).toBe(3);
+    expect(result.report.wi_skipped).toBe(1);
+
+    const { initDatabase } = await import('../../storage/database.js');
+    const { WIStore } = await import('../../storage/wi-store.js');
+    const db = initDatabase(workDir);
+    const store = new WIStore(db);
+    const entries = store.getAllEntries();
+    db.close();
+
+    expect(entries).toHaveLength(3);
+    const keylessEntry = entries.find(e => e.content === 'No keys');
+    expect(keylessEntry).toBeDefined();
+    expect(keylessEntry?.keys).toEqual([]);
+    expect(keylessEntry?.embedding_priority).toBe('high');
   });
 
   it('handles card with no character_book', async () => {

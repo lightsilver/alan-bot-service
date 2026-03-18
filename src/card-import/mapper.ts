@@ -8,7 +8,12 @@ import type { WIEntry } from '../types/actions.js';
 import { WIStore } from '../storage/wi-store.js';
 import { initDatabase } from '../storage/database.js';
 import type { STCardV2, BehavioralEngineConfig, ImportReport } from './types.js';
-import { extractRawEntries, normalizeKeys, mapSelectiveLogic } from './wi-utils.js';
+import {
+  extractRawEntries,
+  normalizeKeys,
+  mapSelectiveLogic,
+  extractWorldEntries,
+} from './wi-utils.js';
 import type { RawWIEntry } from './wi-utils.js';
 
 export interface CardData {
@@ -66,19 +71,21 @@ export function mapCard(card: STCardV2, workspacePath: string): MapResult {
 
   // 3. Import WI entries to SQLite — supports both array and object-dict formats
   const rawEntries = extractRawEntries(card.character_book);
-  report.wi_total_in_card = rawEntries.length;
+  const worldEntries = extractWorldEntries((card as any).extensions);
+  const allRawEntries = [...rawEntries, ...worldEntries];
+  report.wi_total_in_card = allRawEntries.length;
 
   let wiCount = 0;
-  if (rawEntries.length > 0) {
+  if (allRawEntries.length > 0) {
     const db = initDatabase(workspacePath);
     const wiStore = new WIStore(db);
     // Clear existing card entries before re-import
     wiStore.deleteCardEntries();
 
-    for (const raw of rawEntries) {
+    for (const raw of allRawEntries) {
       const keys = normalizeKeys(raw.keys);
       const content = (raw.content ?? '').trim();
-      if ((keys.length === 0 && !raw.constant) || !content) {
+      if (!content) {
         report.wi_skipped++;
         continue;
       }
@@ -209,5 +216,6 @@ function mapWIEntry(raw: RawWIEntry, index: number): WIEntry {
     whole_words: raw.whole_words,
     regex: raw.regex,
     embedding: 'pending',
+    embedding_priority: (keys.length === 0 && !raw.constant) ? 'high' : undefined,
   };
 }

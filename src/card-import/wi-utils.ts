@@ -89,3 +89,8 @@ export function extractRawEntries(payload: unknown): RawWIEntry[] {
 
   return [];
 }
+
+export function extractWorldEntries(extensions?: Record<string, unknown>): RawWIEntry[] {
+  if (!extensions?.world) return [];
+  return extractRawEntries(extensions.world);
+}
