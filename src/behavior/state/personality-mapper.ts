@@ -24,6 +24,14 @@ const KEYWORD_RULES: Array<{
   { pattern: /胆小|害怕打扰|自闭|退缩/i, apply: (p) => { p.inhibition += 20; p.initiative -= 14; } },
   { pattern: /边界|冒犯|拒绝|敏感/i, apply: (p) => { p.boundary_sensitivity += 16; } },
   { pattern: /宿敌|挑衅|拉扯|审判/i, apply: (p) => { p.conflict_reactivity += 12; } },
+  // English keyword rules
+  { pattern: /\b(cold|restrained|stoic|rational|perfectionist|repressed)\b/i, apply: (p) => { p.inhibition += 18; p.expressivity -= 10; } },
+  { pattern: /\b(cheerful|warm|enthusiastic|outgoing|energetic)\b/i, apply: (p) => { p.expressivity += 18; p.initiative += 12; p.inhibition -= 8; } },
+  { pattern: /\b(shy|timid|withdrawn|reclusive|introverted)\b/i, apply: (p) => { p.inhibition += 20; p.initiative -= 14; } },
+  { pattern: /\b(sharp|caustic|sarcastic|aggressive)\b/i, apply: (p) => { p.conflict_reactivity += 14; p.boundary_sensitivity += 10; } },
+  { pattern: /\b(clingy|needy|devoted|yearning|afraid.of.losing)\b/i, apply: (p) => { p.attachment_need += 16; p.initiative += 6; } },
+  { pattern: /\b(boundary|offend|reject|sensitive)\b/i, apply: (p) => { p.boundary_sensitivity += 16; } },
+  { pattern: /\b(rival|provocative|confrontational|judgmental)\b/i, apply: (p) => { p.conflict_reactivity += 12; } },
 ];
 
 const MBTI_PRESETS: Record<string, Partial<PersonalityProfile>> = {
@@ -82,8 +90,8 @@ export function buildPersonalityProfileFromWorkspace(
 
   const identity = readText(path.join(workspacePath, 'IDENTITY.md'));
   const soul = readText(path.join(workspacePath, 'SOUL.md'));
-  const cardData = readJson<{ system_prompt?: string; mes_example?: string }>(path.join(workspacePath, 'internal', 'card-data.json'));
-  const corpus = [identity, soul, cardData?.system_prompt ?? '', cardData?.mes_example ?? ''].join('\n');
+  const cardData = readJson<{ system_prompt?: string; mes_example?: string; personality?: string; scenario?: string }>(path.join(workspacePath, 'internal', 'card-data.json'));
+  const corpus = [identity, soul, cardData?.system_prompt ?? '', cardData?.mes_example ?? '', cardData?.personality ?? '', cardData?.scenario ?? ''].join('\n');
 
   for (const rule of KEYWORD_RULES) {
     if (rule.pattern.test(corpus)) {

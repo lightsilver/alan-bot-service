@@ -46,6 +46,8 @@ export async function prepareCardDataFromPg(
     post_history_instructions: row.post_history_instructions ?? '',
     mes_example: row.mes_example ?? '',
     detected_language: 'zh',
+    personality: row.personality || undefined,
+    scenario: row.scenario || undefined,
   };
 
   // Write to workspace for Pipeline's loadCardData()

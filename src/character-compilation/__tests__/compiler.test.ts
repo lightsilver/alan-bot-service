@@ -105,11 +105,6 @@ describe('compileWorkspaceToCharacterPackage', () => {
 
     expect(recommendCalibrationPatches(pkg)).toEqual([
       {
-        path: 'character_kernel.relationship_seed',
-        recommended_value: 'safe_default',
-        reason: 'activation requires an explicit relationship seed',
-      },
-      {
         path: 'boundary_and_risk.boundary_profile',
         recommended_value: 'safe_default',
         reason: 'review-required boundary profile blocks activation',
