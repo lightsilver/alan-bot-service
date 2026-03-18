@@ -12,7 +12,7 @@ import type {
   StructuredToolResultContext,
 } from '../behavior/s2-execution/tool-result-context.js';
 import type { StyleEnvelope } from '../character-compilation/types.js';
-import { validateS2Output } from '../behavior/s2-execution/validator.js';
+import { validateS2Output, sanitizeS2Output } from '../behavior/s2-execution/validator.js';
 import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
 const LIMITED_LIVE_S2_QUEUE = new S2Queue();
@@ -140,7 +140,8 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
         failure_reason: 'S2_CONSTRAINT_VIOLATION',
       };
     }
-    const plannerValidation = validateS2Output(input.plan, result.text, input.language);
+    const sanitized = sanitizeS2Output(result.text, input.plan);
+    const plannerValidation = validateS2Output(input.plan, sanitized, input.language);
     const singleSurfaceValidation = plannerValidation.errors.length === 1
       && plannerValidation.errors[0] === 'SPLIT_COUNT_MISMATCH'
       ? validateS2Output({
@@ -149,7 +150,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
           ...input.plan.speech_act_blueprint,
           delivery_style: 'single',
         },
-      }, result.text, input.language)
+      }, sanitized, input.language)
       : null;
     const validation = singleSurfaceValidation?.ok ? singleSurfaceValidation : plannerValidation;
     if (!validation.ok) {
@@ -162,7 +163,7 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
     return {
       eligible: true,
       attempted: true,
-      reply: result.text.trim() || undefined,
+      reply: sanitized.trim() || undefined,
     };
   } catch {
     return {

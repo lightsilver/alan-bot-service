@@ -291,6 +291,39 @@ function validateBudget(plan: ReplyBehaviorPlan, output: string, errors: string[
   }
 }
 
+export function sanitizeS2Output(output: string, plan: ReplyBehaviorPlan): string {
+  let text = output.trim();
+
+  // Strip markdown code block wrapping
+  if (text.startsWith('```') && text.endsWith('```')) {
+    text = text.slice(3, -3).replace(/^\w*\n/, '').trim();
+  }
+
+  // Strip JSON wrapping - try to extract text field
+  if (text.startsWith('{') && text.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed.text === 'string') text = parsed.text.trim();
+      else if (typeof parsed.reply === 'string') text = parsed.reply.trim();
+      else if (typeof parsed.content === 'string') text = parsed.content.trim();
+    } catch {
+      /* not valid JSON, leave as-is */
+    }
+  }
+
+  // Remove [SPLIT] markers when delivery_style requires single segment
+  const style = plan.speech_act_blueprint.delivery_style;
+  if ((style === 'single' || style === 'minimal') && text.includes('[SPLIT]')) {
+    text = text
+      .split('[SPLIT]')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(' ');
+  }
+
+  return text;
+}
+
 export function validateS2Output(
   plan: ReplyBehaviorPlan,
   output: string,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyBehaviorPlan } from '../../planner/index.js';
-import { validateS2Output } from '../validator.js';
+import { validateS2Output, sanitizeS2Output } from '../validator.js';
 
 function makePlan(overrides?: Partial<ReplyBehaviorPlan>): ReplyBehaviorPlan {
   return {
@@ -213,5 +213,88 @@ describe('validateS2Output', () => {
 
     expect(result.ok).toBe(true);
     expect(result.errors).toEqual([]);
+  });
+});
+
+describe('sanitizeS2Output', () => {
+  it('strips [SPLIT] markers when delivery_style is single', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'single',
+      },
+    });
+    const result = sanitizeS2Output(
+      'You crossed my mind today.[SPLIT]Just a small thought.',
+      plan,
+    );
+    expect(result).toBe('You crossed my mind today. Just a small thought.');
+  });
+
+  it('strips [SPLIT] markers when delivery_style is minimal', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'minimal',
+      },
+    });
+    const result = sanitizeS2Output(
+      'Part one.[SPLIT]Part two.[SPLIT]Part three.',
+      plan,
+    );
+    expect(result).toBe('Part one. Part two. Part three.');
+  });
+
+  it('preserves [SPLIT] markers when delivery_style is short_split', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'short_split',
+      },
+    });
+    const result = sanitizeS2Output('Part one.[SPLIT]Part two.', plan);
+    expect(result).toBe('Part one.[SPLIT]Part two.');
+  });
+
+  it('unwraps JSON with text field', () => {
+    const plan = makePlan();
+    const result = sanitizeS2Output('{ "text": "Hello there" }', plan);
+    expect(result).toBe('Hello there');
+  });
+
+  it('unwraps JSON with reply field', () => {
+    const plan = makePlan();
+    const result = sanitizeS2Output('{ "reply": "Hello there" }', plan);
+    expect(result).toBe('Hello there');
+  });
+
+  it('unwraps markdown code blocks', () => {
+    const plan = makePlan();
+    const result = sanitizeS2Output('```\nHello there\n```', plan);
+    expect(result).toBe('Hello there');
+  });
+
+  it('unwraps markdown code blocks with language tag', () => {
+    const plan = makePlan();
+    const result = sanitizeS2Output('```text\nHello there\n```', plan);
+    expect(result).toBe('Hello there');
+  });
+
+  it('returns clean text unchanged', () => {
+    const plan = makePlan();
+    const result = sanitizeS2Output('Just thinking of you.', plan);
+    expect(result).toBe('Just thinking of you.');
+  });
+
+  it('handles combined issues: JSON wrap + [SPLIT] in single mode', () => {
+    const plan = makePlan({
+      speech_act_blueprint: {
+        act_type: 'low_pressure_checkin',
+        delivery_style: 'single',
+      },
+    });
+    const input = '{ "text": "Part one.[SPLIT]Part two." }';
+    const result = sanitizeS2Output(input, plan);
+    expect(result).toBe('Part one. Part two.');
   });
 });

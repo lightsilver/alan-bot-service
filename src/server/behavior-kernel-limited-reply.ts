@@ -1,5 +1,5 @@
 import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
-import { validateS2Output } from '../behavior/s2-execution/validator.js';
+import { validateS2Output, sanitizeS2Output } from '../behavior/s2-execution/validator.js';
 import type { Action } from '../types/actions.js';
 import type { AlanConfig } from '../types/actions.js';
 
@@ -612,6 +612,7 @@ export function enforceLimitedReply(input: {
   on_failure?: 'fallback' | 'drop';
 }): LimitedReplyEnforcementResult {
   const rawReply = input.reply?.trim() ?? '';
+  const sanitizedReply = rawReply ? sanitizeS2Output(rawReply, input.plan) : '';
   const validationPlan: ReplyBehaviorPlan = input.enforce_planner_delivery_style
     ? input.plan
     : {
@@ -621,13 +622,13 @@ export function enforceLimitedReply(input: {
           delivery_style: 'single',
         },
       };
-  const validation = rawReply ? validateS2Output(validationPlan, rawReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
+  const validation = sanitizedReply ? validateS2Output(validationPlan, sanitizedReply) : { ok: false, errors: ['MALFORMED_OUTPUT'] };
   const blockedRiskClasses = blockedRiskClassesFromPlan(input.plan);
-  const semanticRiskClasses = rawReply ? detectSemanticRiskClasses(rawReply, input.language) : new Set<LimitedRiskClass>();
+  const semanticRiskClasses = sanitizedReply ? detectSemanticRiskClasses(sanitizedReply, input.language) : new Set<LimitedRiskClass>();
   const semanticBlocked = [...semanticRiskClasses].some((riskClass) => blockedRiskClasses.has(riskClass));
-  const contentFrameMismatch = rawReply ? detectContentFrameMismatch(input.plan, rawReply, input.language) : false;
-  const taskConfirmationReferenceMissing = rawReply
-    ? detectTaskConfirmationReferenceMissing(input.plan, rawReply)
+  const contentFrameMismatch = sanitizedReply ? detectContentFrameMismatch(input.plan, sanitizedReply, input.language) : false;
+  const taskConfirmationReferenceMissing = sanitizedReply
+    ? detectTaskConfirmationReferenceMissing(input.plan, sanitizedReply)
     : false;
   const limitedS2Attempted = input.limited_s2_attempted ?? false;
   const limitedS2ActEligible = input.limited_s2_act_eligible ?? false;
@@ -635,8 +636,8 @@ export function enforceLimitedReply(input: {
 
   if (validation.ok && !semanticBlocked && !contentFrameMismatch) {
     return {
-      reply: input.reply,
-      actions: input.actions,
+      reply: sanitizedReply,
+      actions: input.actions.map((action) => action.type === 'reply' ? { ...action, content: sanitizedReply } : action),
       enforcement: 'validated_passthrough',
       validation_errors: [],
       limited_s2_attempted: limitedS2Attempted,

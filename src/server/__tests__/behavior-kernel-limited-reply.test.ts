@@ -75,6 +75,46 @@ function makePlan(overrides: Partial<ReplyBehaviorPlan> = {}): ReplyBehaviorPlan
 }
 
 describe('enforceLimitedReply', () => {
+  it('sanitizes fixable split markers before validating passthrough replies', () => {
+    const result = enforceLimitedReply({
+      reply: 'You crossed my mind today.[SPLIT]Just a small thought.',
+      actions: [
+        {
+          type: 'reply',
+          content: 'You crossed my mind today.[SPLIT]Just a small thought.',
+          delivery_mode: 'single',
+        },
+      ],
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'low_pressure_checkin',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'gently_reach_out_without_pressure',
+          emotional_tone: 'shy_but_warm',
+          must_include: ['lightly express missing the user'],
+          must_avoid: ['strong pressure'],
+        },
+      }),
+      language: 'en',
+      limited_s2_attempted: true,
+      limited_s2_act_eligible: true,
+      enforce_planner_delivery_style: true,
+    });
+
+    expect(result.enforcement).toBe('validated_passthrough');
+    expect(result.reply).toBe('You crossed my mind today. Just a small thought.');
+    expect(result.actions).toEqual([
+      {
+        type: 'reply',
+        content: 'You crossed my mind today. Just a small thought.',
+        delivery_mode: 'single',
+      },
+    ]);
+    expect(result.validation_errors).toEqual([]);
+  });
+
   it('keeps compliant legacy-surface replies unchanged', () => {
     const result = enforceLimitedReply({
       reply: 'I was thinking of you.',

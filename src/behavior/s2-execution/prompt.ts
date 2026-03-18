@@ -30,13 +30,24 @@ function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['r
 function styleRule(deliveryStyle: ReplyBehaviorPlan['speech_act_blueprint']['delivery_style']): string {
   switch (deliveryStyle) {
     case 'single':
-      return 'Delivery & Formatting Rule: SINGLE\nYou MUST output exactly one contiguous text block.\nYou MUST NOT split the message.';
+      return [
+        'Delivery & Formatting Rule: SINGLE',
+        'You MUST output exactly one contiguous text block.',
+        'You MUST NOT use the [SPLIT] marker anywhere in your output.',
+        'You MUST NOT split, fragment, or segment your reply in any way.',
+        'Any occurrence of [SPLIT] in your output is a critical violation.',
+      ].join('\n');
     case 'short_split':
       return 'Delivery & Formatting Rule: SHORT_SPLIT\nYou MUST split the allowed Information Budget into 2 or 3 short fragments using the exact string [SPLIT].\nYou MUST NOT invent new information just to create more splits.';
     case 'burst_candidate':
       return 'Delivery & Formatting Rule: BURST_CANDIDATE\nYou MUST fragment the allowed Information Budget into 3 or 4 uneven parts using [SPLIT].\nYou MUST NOT increase semantic budget while fragmenting.';
     case 'minimal':
-      return 'Delivery & Formatting Rule: MINIMAL\nYou MUST strip away all conversational fillers and output bare text.\nYou MUST NOT soften the edges with decorative phrasing.';
+      return [
+        'Delivery & Formatting Rule: MINIMAL',
+        'You MUST strip away all conversational fillers and output bare text.',
+        'You MUST NOT use the [SPLIT] marker anywhere in your output.',
+        'You MUST NOT soften the edges with decorative phrasing.',
+      ].join('\n');
   }
 }
 
@@ -425,7 +436,11 @@ export function buildS2SystemPrompt(input: {
     lengthRule(input.plan.interaction_constraints.reply_length),
     styleRule(input.plan.speech_act_blueprint.delivery_style),
     '',
+    (input.plan.speech_act_blueprint.delivery_style === 'single' || input.plan.speech_act_blueprint.delivery_style === 'minimal')
+      ? 'CRITICAL FORMAT RULE: You MUST NOT include the string [SPLIT] anywhere in your reply. This is a hard constraint.'
+      : '',
     'Final Output Contract:',
     'You MUST return only the final user-visible text. You MUST NOT return JSON, markdown, explanations, or policy commentary.',
+    'You MUST NOT wrap your reply in code blocks, JSON objects, or any markup. Output raw dialogue text only.',
   ].filter(Boolean).join('\n');
 }
