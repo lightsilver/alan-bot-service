@@ -63,8 +63,8 @@ function parseCardFromPng(buf: Buffer): STCardV2 {
 function parseCardFromJson(text: string): STCardV2 {
   const parsed = JSON.parse(text) as STCardV2Wrapper | STCardV2;
 
-  // Unwrap V2 wrapper
-  if ('spec' in parsed && parsed.spec === 'chara_card_v2' && 'data' in parsed) {
+  // Unwrap V2/V3 wrapper
+  if ('spec' in parsed && 'data' in parsed && typeof (parsed as STCardV2Wrapper).data === 'object') {
     return (parsed as STCardV2Wrapper).data;
   }
 

@@ -78,7 +78,7 @@ export function mapCard(card: STCardV2, workspacePath: string): MapResult {
     for (const raw of rawEntries) {
       const keys = normalizeKeys(raw.keys);
       const content = (raw.content ?? '').trim();
-      if (keys.length === 0 || !content) {
+      if ((keys.length === 0 && !raw.constant) || !content) {
         report.wi_skipped++;
         continue;
       }
