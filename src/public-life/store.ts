@@ -1,4 +1,5 @@
 import type { RetellingHook } from './retelling-hook.js';
+import type { ReciprocityRecord } from './reciprocity-tracker.js';
 import type { DispatchInstance, OutingOffer, PlazaPlacement } from './types.js';
 
 export interface PublicLifeStore {
@@ -15,6 +16,8 @@ export interface PublicLifeStore {
     retelling_hooks: RetellingHook[];
   }>;
   loadPendingRetellingHooks(characterId: string, userId: string): Promise<RetellingHook[]>;
+  saveReciprocityRecord(record: ReciprocityRecord): Promise<void>;
+  loadReciprocityRecord(characterId: string, userId: string): Promise<ReciprocityRecord | null>;
 }
 
 function sortByCreatedAt<T extends { created_at: string }>(items: T[]): T[] {
@@ -30,6 +33,7 @@ export function createInMemoryPublicLifeStore(): PublicLifeStore {
   const instances = new Map<string, DispatchInstance>();
   const placements = new Map<string, PlazaPlacement>();
   const hooks = new Map<string, RetellingHook>();
+  const reciprocity = new Map<string, ReciprocityRecord>();
 
   return {
     async saveOutingOffer(offer) {
@@ -71,6 +75,12 @@ export function createInMemoryPublicLifeStore(): PublicLifeStore {
     },
     async loadPendingRetellingHooks(characterId, userId) {
       return sortByCreatedAt([...hooks.values()].filter((item) => item.character_id === characterId && item.user_id === userId && item.consumed === false));
+    },
+    async saveReciprocityRecord(record) {
+      reciprocity.set(`${record.character_id}::${record.user_id}`, structuredClone(record));
+    },
+    async loadReciprocityRecord(characterId, userId) {
+      return reciprocity.get(`${characterId}::${userId}`) ?? null;
     },
   };
 }

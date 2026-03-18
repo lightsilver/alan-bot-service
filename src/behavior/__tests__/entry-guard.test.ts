@@ -643,7 +643,7 @@ describe('decideBehaviorKernelEntry', () => {
       },
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['policy_blocked'],

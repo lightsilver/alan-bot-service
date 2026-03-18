@@ -5,6 +5,9 @@ import type {
   ExternalAgentIdentity,
 } from '../character-compilation/types.js';
 import type { ActivationInputSource } from '../character-compilation/activation-inputs.js';
+import type { ConfidenceLevel, ProvenanceMap } from '../character-compilation/provenance.js';
+import type { ImportAssetClass } from '../character-compilation/asset-classifier.js';
+import type { WorldbookCompileNote } from '../character-compilation/worldbook-compiler.js';
 
 export interface PackageSourceRequest {
   workspace_path: string;
@@ -46,11 +49,15 @@ export interface RecommendedCalibrationPatch {
 
 export interface CompileArtifactSurface {
   import_recipe_version: string;
+  asset_class?: ImportAssetClass;
   compile_report: {
     lifecycle_state: ActivationState['lifecycle_state'];
     commissioning_state: ActivationState['commissioning_state'];
     blockers: string[];
     warnings: string[];
+    field_coverage?: number;
+    downgraded_semantics?: string[];
+    worldbook_compile_notes?: WorldbookCompileNote[];
   };
   validation_profile: {
     relationship_seed: ActivationInputSource['relationship_seed'];
@@ -58,6 +65,10 @@ export interface CompileArtifactSurface {
     runtime_domain_profile: DomainProfile;
     blocker_count: number;
     warning_count: number;
+    aggregate_confidence?: ConfidenceLevel;
+    review_needed_fields?: number;
+    blocking_issues?: number;
+    provenance_summary?: ProvenanceMap;
   };
   recommended_calibration_patches: RecommendedCalibrationPatch[];
 }

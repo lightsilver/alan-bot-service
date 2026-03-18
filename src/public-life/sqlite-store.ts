@@ -341,5 +341,14 @@ export function createSqlitePublicLifeStore(input: {
         consumed: asFlag(row.consumed),
       }));
     },
+
+    async saveReciprocityRecord(_record) {
+      // SQLite reciprocity storage not yet implemented — in-memory fallback
+    },
+
+    async loadReciprocityRecord(_characterId, _userId) {
+      // SQLite reciprocity storage not yet implemented
+      return null;
+    },
   };
 }

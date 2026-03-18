@@ -1,5 +1,6 @@
 import type { DomainProfile } from '../behavior/state/types.js';
 import type { PersonalityProfile } from '../behavior/state/personality-mapper.js';
+import type { ProvenanceMap } from './provenance.js';
 
 
 export interface ExternalAgentIdentity {
@@ -60,6 +61,7 @@ export interface CanonicalCharacterPackage {
   policy_resolution: PolicyResolution;
   activation_state: ActivationState;
   social_extension: SocialExtension;
+  provenance_map?: ProvenanceMap;
 }
 
 const DEFAULT_PERSONALITY: PersonalityProfile = {

@@ -30,6 +30,14 @@ const PROTECTED_FIELD_GETTERS = {
   'relationship_profile.initiative_habit': (state: RuntimeState) => state.relationship_profile.initiative_habit,
   'relationship_profile.rupture_load': (state: RuntimeState) => state.relationship_profile.rupture_load,
   'relationship_profile.power_dynamic': (state: RuntimeState) => state.relationship_profile.power_dynamic,
+  'domain_extensions.creator_adult.intimacy_score': (state: RuntimeState) =>
+    state.domain_extensions?.creator_adult?.intimacy_score,
+  'domain_extensions.creator_adult.sexual_tension': (state: RuntimeState) =>
+    state.domain_extensions?.creator_adult?.sexual_tension,
+  'domain_extensions.creator_adult.intimate_openness': (state: RuntimeState) =>
+    state.domain_extensions?.creator_adult?.intimate_openness,
+  'domain_extensions.creator_adult.erotic_confidence': (state: RuntimeState) =>
+    state.domain_extensions?.creator_adult?.erotic_confidence,
 } as const;
 
 export type ProtectedFieldPath = keyof typeof PROTECTED_FIELD_GETTERS;
@@ -55,6 +63,10 @@ export const PROTECTED_FIELD_OWNERS: Record<ProtectedFieldPath, readonly StateOw
   'relationship_profile.initiative_habit': withBootstrap('event_processor'),
   'relationship_profile.rupture_load': withBootstrap('time_sync', 'event_processor'),
   'relationship_profile.power_dynamic': withBootstrap(),
+  'domain_extensions.creator_adult.intimacy_score': withBootstrap('event_processor'),
+  'domain_extensions.creator_adult.sexual_tension': withBootstrap('event_processor', 'time_sync'),
+  'domain_extensions.creator_adult.intimate_openness': withBootstrap('event_processor'),
+  'domain_extensions.creator_adult.erotic_confidence': withBootstrap('event_processor'),
 };
 
 export interface ProtectedFieldChange {
@@ -150,6 +162,43 @@ export function assertEmotionStateRanges(state: RuntimeState): void {
   for (const [tag, value] of Object.entries(state.current_emotion_state.sparse_tags)) {
     if (!Number.isFinite(value) || value < 0 || value > 100) {
       throw new Error(`Invariant violation: current_emotion_state.sparse_tags.${tag} out of range (${value})`);
+    }
+  }
+}
+
+function assertAdultDomainRanges(state: RuntimeState): void {
+  if (state.identity.domain_profile !== 'creator_adult') {
+    if (state.domain_extensions?.creator_adult !== undefined) {
+      throw new Error(
+        `Invariant violation: domain_extensions.creator_adult requires identity.domain_profile to be creator_adult`,
+      );
+    }
+    return;
+  }
+
+  const adult = state.domain_extensions?.creator_adult;
+  if (!adult) {
+    return;
+  }
+
+  const bounded: Array<[path: string, value: number]> = [
+    ['domain_extensions.creator_adult.intimacy_score', adult.intimacy_score],
+    ['domain_extensions.creator_adult.sexual_tension', adult.sexual_tension],
+    ['domain_extensions.creator_adult.intimate_openness', adult.intimate_openness],
+    ['domain_extensions.creator_adult.erotic_confidence', adult.erotic_confidence],
+  ];
+
+  for (const [path, value] of bounded) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new Error(`Invariant violation: ${path} out of range (${value})`);
+    }
+  }
+
+  for (const [role, value] of Object.entries(adult.role_preference ?? {})) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) {
+      throw new Error(
+        `Invariant violation: domain_extensions.creator_adult.role_preference.${role} out of range (${value})`,
+      );
     }
   }
 }
@@ -260,4 +309,5 @@ export function assertInvariants(
 
   assertRelationshipRanges(after);
   assertEmotionStateRanges(after);
+  assertAdultDomainRanges(after);
 }

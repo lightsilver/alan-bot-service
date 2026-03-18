@@ -21,9 +21,9 @@ import type {
 import { Mutex } from './mutex.js';
 import { S2Queue } from './s2-queue.js';
 import { MemoryQueue } from './memory-queue.js';
-import { callSystem1 } from './system1/client.js';
 import type { System1Config } from './system1/client.js';
 import { buildSystem1Prompt } from './system1/prompt.js';
+import { callSystem1WithRecovery } from './system1/retry.js';
 import { callSystem2 } from './system2/client.js';
 import type { System2Config } from './system2/types.js';
 import { updateEmotion, makeEmotionState, makeDefaultHalfLife } from '../emotion/calculator.js';
@@ -278,8 +278,13 @@ export class Pipeline {
       : Promise.resolve(undefined);
 
     const s1Promise = faultState.enabled && faultState.force_s1_degraded
-      ? Promise.resolve(null as System1Output | null)
-      : callSystem1(
+      ? Promise.resolve({
+          output: null,
+          attempt_count: 0,
+          degraded: true,
+          recovery_path: 'none' as const,
+        })
+      : callSystem1WithRecovery(
           {
             characterFilter: identityMd,
             emotionState: emotionBefore.current,
@@ -297,13 +302,14 @@ export class Pipeline {
             })),
           },
           s1Config,
+          event.trigger === 'heartbeat' ? 'heartbeat_tick' : event.trigger,
         );
 
-    const [s1Raw, queryEmbedding, prefetchedSocial] = await Promise.all([
+    const [s1Recovery, queryEmbedding, prefetchedSocial] = await Promise.all([
       s1Promise, embeddingPromise, socialFetchPromise,
     ]);
-    const system1Output = s1Raw ?? makeDegradedSystem1Output();
-    const s1Degraded = s1Raw === null;
+    const system1Output = s1Recovery.output ?? makeDegradedSystem1Output();
+    const s1Degraded = s1Recovery.degraded || s1Recovery.output === null;
     if (faultState.enabled && faultState.force_s1_degraded) {
       appliedFaults.push('force_s1_degraded');
     }

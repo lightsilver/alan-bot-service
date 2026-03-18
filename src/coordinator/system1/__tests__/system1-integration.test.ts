@@ -105,10 +105,11 @@ describe('System 1 integration (mock server)', () => {
     expect(result!.cognitive_projection).toBe('regex fallback test');
   });
 
-  it('returns null on server error', async () => {
+  it('throws on server error', async () => {
     installFetchMock();
-    const result = await callSystem1(makeParams({ eventContent: 'TRIGGER_500' }), config);
-    expect(result).toBeNull();
+    await expect(
+      callSystem1(makeParams({ eventContent: 'TRIGGER_500' }), config),
+    ).rejects.toThrow();
   });
 
   it('returns null on garbage response', async () => {
@@ -117,10 +118,9 @@ describe('System 1 integration (mock server)', () => {
     expect(result).toBeNull();
   });
 
-  it('returns null when server is unreachable', async () => {
+  it('throws when server is unreachable', async () => {
     const badConfig: System1Config = { baseUrl: 'http://127.0.0.1:19877', model: 'test' };
-    const result = await callSystem1(makeParams(), badConfig);
-    expect(result).toBeNull();
+    await expect(callSystem1(makeParams(), badConfig)).rejects.toThrow();
   });
 
   it('clamps emotion deltas to +/-0.3', async () => {

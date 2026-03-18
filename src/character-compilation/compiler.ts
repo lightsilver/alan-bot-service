@@ -8,6 +8,7 @@ import {
   type ExternalAgentIdentity,
   type CharacterPackageClass,
 } from './types.js';
+import { createProvenance, type ProvenanceMap } from './provenance.js';
 
 export const IMPORT_RECIPE_VERSION = 'alan_control_plane_v1';
 
@@ -53,6 +54,27 @@ export function compileWorkspaceToCharacterPackage(input: {
     }
     pkg.external_agent_identity = { ...input.external_agent_identity };
   }
+
+  // Build provenance map
+  const provenance: ProvenanceMap = {};
+  provenance['character_kernel.character_name'] = createProvenance(
+    cardData?.character_name ? 'st_card' : 'safe_default',
+    cardData?.character_name ? 'high' : 'low',
+  );
+  provenance['character_kernel.personality_profile'] = createProvenance(
+    'system_inferred', 'medium',
+  );
+  provenance['boundary_and_risk.runtime_domain_profile'] = createProvenance(
+    input.policy_runtime_domain_profile ? 'tenant_policy_override' : 'safe_default',
+    input.policy_runtime_domain_profile ? 'high' : 'medium',
+  );
+  provenance['character_kernel.relationship_seed'] = createProvenance(
+    'safe_default', 'low', 'review_needed',
+  );
+  provenance['boundary_and_risk.boundary_profile'] = createProvenance(
+    'safe_default', 'medium',
+  );
+  pkg.provenance_map = provenance;
 
   return pkg;
 }

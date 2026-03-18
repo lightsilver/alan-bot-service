@@ -88,7 +88,8 @@ import {
 import { materializeCognitiveModifierProposals } from '../behavior/state/cognitive-modifier-proposals.js';
 import { buildRetellingContextSummary } from './behavior-kernel-retelling-context.js';
 import { preFilter } from '../wi-engine/pre-filter.js';
-import { callSystem1, type System1Config } from '../coordinator/system1/client.js';
+import type { System1Config } from '../coordinator/system1/client.js';
+import { callSystem1WithRecovery } from '../coordinator/system1/retry.js';
 
 
 function mapPlannerDeliveryStyleToDeliveryMode(style: 'single' | 'short_split' | 'burst_candidate' | 'minimal'): DeliveryMode {
@@ -185,7 +186,7 @@ async function runInternalOnlySystem1(input: {
     apiFormat: input.config.system1_api_format,
     timeoutMs: input.config.s1_timeout_ms,
   };
-  return callSystem1({
+  const result = await callSystem1WithRecovery({
     characterFilter: readFileOr(path.join(input.workspacePath, 'IDENTITY.md'), ''),
     emotionState: input.emotionState ?? makeEmotionState(0.5),
     eventContent: input.content,
@@ -195,7 +196,8 @@ async function runInternalOnlySystem1(input: {
     previousImpulse: readFileOr(path.join(input.workspacePath, 'IMPULSE.md'), '') || null,
     oldImpulse: readFileOr(path.join(input.workspacePath, 'IMPULSE.md'), '') || null,
     customEmotions: [],
-  }, system1Config);
+  }, system1Config, input.trigger);
+  return result.output;
 }
 
 function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {

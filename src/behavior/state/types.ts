@@ -40,6 +40,18 @@ export interface GoalStack {
   turn_goals: string[];
 }
 
+export interface AdultDomainExtension {
+  intimacy_score: number;
+  sexual_tension: number;
+  intimate_openness: number;
+  erotic_confidence: number;
+  role_preference?: Record<string, number>;
+}
+
+export interface DomainExtensions {
+  creator_adult?: AdultDomainExtension;
+}
+
 export interface RuntimeState {
   schema_version: 1;
   identity: RuntimeStateIdentity;
@@ -75,6 +87,7 @@ export interface RuntimeState {
     arousal: number;
     sparse_tags: Record<string, number>;
   };
+  domain_extensions?: DomainExtensions;
   cognitive_modifiers: CognitiveModifier[];
   threshold_overrides: Record<string, number>;
   await_contract: AwaitContract;

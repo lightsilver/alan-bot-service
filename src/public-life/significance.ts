@@ -71,7 +71,24 @@ function scorePlacementActivity(input: {
   return clamp(score, -0.02, 0.12);
 }
 
+/** Minimum salience floor for any human-sourced content. PRD §13.4 */
+export const HUMAN_CONTENT_SALIENCE_FLOOR = 0.20;
+
+function isHumanSource(sourceType: NarrativeSourceType): boolean {
+  return sourceType === 'human_reaction'
+    || sourceType === 'human_comment'
+    || sourceType === 'human_direct_engagement';
+}
+
 function sourceSalience(sourceType: NarrativeSourceType): number {
+  const raw = sourceSalienceRaw(sourceType);
+  if (isHumanSource(sourceType)) {
+    return Math.max(raw, HUMAN_CONTENT_SALIENCE_FLOOR);
+  }
+  return raw;
+}
+
+function sourceSalienceRaw(sourceType: NarrativeSourceType): number {
   switch (sourceType) {
     case 'ambient_system':
       return 0;
@@ -139,6 +156,7 @@ export function scoreNarrativeSignificance(input: {
     inhibition?: number;
     boundary_sensitivity?: number;
   };
+  reciprocity_multiplier?: number;
 }): NarrativeSignificanceResult {
   const breakdown: NarrativeSignificanceBreakdown = {
     base: 0.24,
@@ -150,12 +168,13 @@ export function scoreNarrativeSignificance(input: {
     source_type: input.source_type,
   };
 
-  const total = breakdown.base
+  const reciprocityMul = input.reciprocity_multiplier ?? 1.0;
+  const total = (breakdown.base
     + breakdown.intent_fit
     + breakdown.summary_richness
     + breakdown.placement_activity
     + breakdown.source_salience
-    + breakdown.persona_modulation;
+    + breakdown.persona_modulation) * reciprocityMul;
 
   return {
     significance: round2(clamp(total, 0.05, 0.95)),

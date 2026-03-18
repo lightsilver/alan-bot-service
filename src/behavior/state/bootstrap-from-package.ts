@@ -38,7 +38,7 @@ export function bootstrapRuntimeStateFromPackage(input: {
     throw new Error('bootstrapRuntimeStateFromPackage requires an activation-ready canonical package');
   }
 
-  return {
+  const state: RuntimeState = {
     schema_version: 1,
     identity: {
       ...input.identity,
@@ -69,4 +69,17 @@ export function bootstrapRuntimeStateFromPackage(input: {
     threshold_overrides: {},
     await_contract: { status: 'none' },
   };
+
+  if (input.pkg.boundary_and_risk.runtime_domain_profile === 'creator_adult') {
+    state.domain_extensions = {
+      creator_adult: {
+        intimacy_score: 0,
+        sexual_tension: 0,
+        intimate_openness: 30,
+        erotic_confidence: 20,
+      },
+    };
+  }
+
+  return state;
 }

@@ -9,12 +9,13 @@ import type { System1Output, EmotionDimension, EventImportance } from '../../typ
 import type { System1CallParams } from './types.js';
 import { buildSystem1Prompt } from './prompt.js';
 import { PROCESS_EVENT_TOOL } from './schema.js';
-import { callLLM } from '../../llm/adapter.js';
-import type { ApiFormat } from '../../llm/adapter.js';
+import { callLLMDetailed } from '../../llm/adapter.js';
+import type { ApiFormat, NonStreamingDiagnostic } from '../../llm/adapter.js';
 
 const VALID_IMPORTANCES = new Set([0.0, 0.3, 0.6, 1.0]);
 const EMOTION_DIMENSIONS: EmotionDimension[] = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'];
 const DEFAULT_SYSTEM1_TIMEOUT_MS = 20_000;
+const SYSTEM1_RECOVERY_PATH = Symbol('system1-recovery-path');
 
 function clamp(min: number, max: number, v: number): number {
   return Math.min(max, Math.max(min, v));
@@ -94,12 +95,60 @@ function tryRegexParse(text: string): Record<string, unknown> | null {
   }
 }
 
+type System1ParsePath = 'tool_use' | 'json_fallback';
+
+type TaggedSystem1Output = System1Output & {
+  [SYSTEM1_RECOVERY_PATH]?: System1ParsePath;
+};
+
+function tagRecoveryPath(
+  output: System1Output,
+  recoveryPath: System1ParsePath,
+): System1Output {
+  Object.defineProperty(output, SYSTEM1_RECOVERY_PATH, {
+    value: recoveryPath,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  });
+  return output;
+}
+
+function toTransportError(error: NonStreamingDiagnostic): Error {
+  const transportError = new Error(error.message);
+
+  if (error.kind === 'abort_error') {
+    transportError.name = 'AbortError';
+    return transportError;
+  }
+
+  if (error.kind === 'http_error') {
+    transportError.name = 'LLMHttpError';
+    return transportError;
+  }
+
+  transportError.name = 'TypeError';
+  return transportError;
+}
+
 export interface System1Config {
   baseUrl: string;
   model: string;
   apiKey?: string;
   apiFormat?: ApiFormat;
   timeoutMs?: number;
+}
+
+export interface System1CallOptions {
+  toolChoice?: {
+    type: 'auto' | 'any';
+  };
+}
+
+export function getSystem1OutputRecoveryPath(
+  output: System1Output,
+): 'tool_use' | 'json_fallback' {
+  return (output as TaggedSystem1Output)[SYSTEM1_RECOVERY_PATH] ?? 'tool_use';
 }
 
 /**
@@ -113,14 +162,14 @@ export interface System1Config {
 export async function callSystem1(
   params: System1CallParams,
   config: System1Config,
+  options?: System1CallOptions,
 ): Promise<System1Output | null> {
-  try {
   const promptParams = { ...params, previousImpulse: params.oldImpulse ?? params.previousImpulse };
   const { system, messages } = buildSystem1Prompt(promptParams);
 
   const format = config.apiFormat ?? 'anthropic';
 
-  const result = await callLLM({
+  const { result, error } = await callLLMDetailed({
     baseUrl: config.baseUrl,
     apiKey: config.apiKey,
     model: config.model,
@@ -129,16 +178,20 @@ export async function callSystem1(
     messages,
     maxTokens: 2048,
     tools: [PROCESS_EVENT_TOOL as unknown as { name: string; description: string; input_schema: Record<string, unknown> }],
-    toolChoice: { type: 'auto' },
+    toolChoice: options?.toolChoice ?? { type: 'auto' },
     timeoutMs: config.timeoutMs ?? DEFAULT_SYSTEM1_TIMEOUT_MS,
   });
+
+  if (error) {
+    throw toTransportError(error);
+  }
 
   if (!result || !result.content || result.content.length === 0) return null;
 
   // Path a: look for tool_use block
   const toolBlock = result.content.find(b => b.type === 'tool_use' && b.name === 'process_event');
   if (toolBlock && toolBlock.type === 'tool_use') {
-    return sanitizeOutput(toolBlock.input);
+    return tagRecoveryPath(sanitizeOutput(toolBlock.input), 'tool_use');
   }
 
   // Path b: try regex from text blocks
@@ -149,12 +202,9 @@ export async function callSystem1(
 
   if (textContent) {
     const parsed = tryRegexParse(textContent);
-    if (parsed) return sanitizeOutput(parsed);
+    if (parsed) return tagRecoveryPath(sanitizeOutput(parsed), 'json_fallback');
   }
 
   // Path c: total failure
   return null;
-  } catch {
-    return null;
-  }
 }

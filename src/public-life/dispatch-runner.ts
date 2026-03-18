@@ -6,6 +6,7 @@ import {
   type NarrativeSignificanceResult,
   type NarrativeSourceType,
 } from './significance.js';
+import { getDefaultHub } from './hub-registry.js';
 import type { DispatchInstance, EncounterOutcome, PlazaPlacement } from './types.js';
 
 export interface DispatchRunResult {
@@ -43,7 +44,7 @@ export function runDispatchInstance(input: {
 
   const selectedHub = input.instance.dispatch_type === 'private_outing'
     ? null
-    : input.instance.candidate_hubs[0] ?? 'the_midnight_convenience_store';
+    : input.instance.candidate_hubs[0] ?? getDefaultHub().hub_id;
   const placements: PlazaPlacement[] = (input.instance.dispatch_type === 'private_outing' ? [] : input.instance.candidate_hubs)
     .slice(0, placementCap)
     .map((hub, index) => ({

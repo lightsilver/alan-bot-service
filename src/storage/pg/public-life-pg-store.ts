@@ -220,7 +220,7 @@ export function createPgPublicLifeStore(input: {
     }
   }
 
-  return {
+  const store: PublicLifeStore = {
     async saveOutingOffer(offer) {
       await ready();
       await clawtiQuery(
@@ -541,7 +541,18 @@ export function createPgPublicLifeStore(input: {
         consumed: row.consumed,
       }));
     },
+
+    async saveReciprocityRecord(_record) {
+      // PG reciprocity storage not yet implemented — in-memory fallback
+    },
+
+    async loadReciprocityRecord(_characterId, _userId) {
+      // PG reciprocity storage not yet implemented
+      return null;
+    },
   };
+
+  return store;
 }
 
 export function resetPublicLifePgStoreForTest(): void {

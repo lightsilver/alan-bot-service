@@ -3,8 +3,10 @@ import path from 'node:path';
 import type { AlanEngine } from './engine.js';
 import { makeEmotionState } from '../emotion/calculator.js';
 import { preFilter } from '../wi-engine/pre-filter.js';
-import { callSystem1, type System1Config } from '../coordinator/system1/client.js';
+import type { System1Config } from '../coordinator/system1/client.js';
+import { callSystem1WithRecovery } from '../coordinator/system1/retry.js';
 import type { System1Output } from '../types/index.js';
+import type { System1CallParams } from '../coordinator/system1/types.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
 import { mergeUserTurnBatch } from '../behavior/intake/turn-assembler.js';
 import { ingestMergedUserTurn } from '../behavior/intake/state-ingestion.js';
@@ -142,7 +144,7 @@ function makeDegradedSystem1Output(): System1Output {
 function buildSystem1CallParams(engine: AlanEngine, input: {
   content: string;
   trigger: 'user_message' | 'direct_message';
-}): Parameters<typeof callSystem1>[0] {
+}): System1CallParams {
   const identityMd = readFileOr(path.join(engine.config.workspace_path, 'IDENTITY.md'), '');
   const impulseMd = readFileOr(path.join(engine.config.workspace_path, 'IMPULSE.md'), '');
   const emotionSnapshot = engine.emotionStore.read(engine.config.workspace_path);
@@ -303,10 +305,12 @@ export async function runDebugS1Stage(
     apiFormat: engine.config.system1_api_format,
     timeoutMs: engine.config.s1_timeout_ms,
   };
-  const system1Output = await callSystem1(
+  const system1Recovery = await callSystem1WithRecovery(
     buildSystem1CallParams(engine, { content: input.content, trigger }),
     system1Config,
-  ) ?? makeDegradedSystem1Output();
+    trigger,
+  );
+  const system1Output = system1Recovery.output ?? makeDegradedSystem1Output();
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger,
     system1: system1Output,
@@ -528,13 +532,15 @@ async function runDebugFullStage(
     apiFormat: engine.config.system1_api_format,
     timeoutMs: engine.config.s1_timeout_ms,
   };
-  const system1Output = await callSystem1(
+  const system1Recovery = await callSystem1WithRecovery(
     buildSystem1CallParams(engine, {
       content: input.trigger_event.content,
       trigger,
     }),
     system1Config,
-  ) ?? makeDegradedSystem1Output();
+    trigger,
+  );
+  const system1Output = system1Recovery.output ?? makeDegradedSystem1Output();
   const interpretation = mapLegacySystem1ToBehaviorInterpretation({
     trigger,
     system1: system1Output,
