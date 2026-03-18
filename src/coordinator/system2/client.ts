@@ -17,7 +17,7 @@ interface AssembledPrompt {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
 
-const DEFAULT_SYSTEM2_TIMEOUT_MS = 20_000;
+const DEFAULT_SYSTEM2_TIMEOUT_MS = 60_000;
 const KAOMOJI_DEGRADE_TEXTS = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
 
 function resolveDegradeText(style?: 'legacy' | 'kaomoji'): string {
