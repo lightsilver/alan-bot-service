@@ -9,6 +9,7 @@ import {
   type CharacterPackageClass,
 } from './types.js';
 import { createProvenance, type ProvenanceMap } from './provenance.js';
+import { extractStyleEnvelope } from './style-extractor.js';
 
 export const IMPORT_RECIPE_VERSION = 'alan_control_plane_v1';
 
@@ -41,6 +42,8 @@ export function compileWorkspaceToCharacterPackage(input: {
 
   pkg.character_kernel.character_name = cardData?.character_name ?? input.character_id;
   pkg.character_kernel.personality_profile = buildPersonalityProfileFromWorkspace(input.workspace_path);
+  pkg.character_kernel.relationship_seed = 'safe_default';
+  pkg.style_envelope = extractStyleEnvelope(input.workspace_path);
   pkg.boundary_and_risk.runtime_domain_profile = input.policy_runtime_domain_profile ?? 'companion_safe';
   pkg.policy_resolution.lifecycle_state = 'compiled_draft';
   pkg.policy_resolution.activation_ready = false;
@@ -69,7 +72,10 @@ export function compileWorkspaceToCharacterPackage(input: {
     input.policy_runtime_domain_profile ? 'high' : 'medium',
   );
   provenance['character_kernel.relationship_seed'] = createProvenance(
-    'safe_default', 'low', 'review_needed',
+    'safe_default', 'medium',
+  );
+  provenance['style_envelope'] = createProvenance(
+    'system_inferred', 'medium',
   );
   provenance['boundary_and_risk.boundary_profile'] = createProvenance(
     'safe_default', 'medium',

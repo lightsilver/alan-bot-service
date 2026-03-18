@@ -11,6 +11,7 @@ import type {
   OptionalExecutionContext,
   StructuredToolResultContext,
 } from '../behavior/s2-execution/tool-result-context.js';
+import type { StyleEnvelope } from '../character-compilation/types.js';
 import { validateS2Output } from '../behavior/s2-execution/validator.js';
 import type { RetellingContextSummary } from './behavior-kernel-retelling-context.js';
 
@@ -61,6 +62,8 @@ export interface RunLimitedS2ExecutionInput {
   retelling_context?: RetellingContextSummary | null;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
+  character_voice_summary?: string;
+  style_envelope?: StyleEnvelope;
   system2Config: System2Config;
   executePrompt?: (prompt: AssembledPrompt, config: System2Config) => Promise<Pick<System2Result, 'text'>>;
 }
@@ -117,6 +120,8 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       retelling_context: input.retelling_context,
       interpretation: input.interpretation,
       domain_policy: input.domain_policy,
+      character_voice_summary: input.character_voice_summary,
+      style_envelope: input.style_envelope,
     }),
     messages: [
       {

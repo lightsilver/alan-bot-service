@@ -11,6 +11,8 @@ import {
   type StructuredToolResultContext,
 } from './tool-result-context.js';
 import { resolveToolOrchestrationPolicy } from '../domain-policy/index.js';
+import type { StyleEnvelope } from '../../character-compilation/types.js';
+import { compactStyleEnvelope } from './style-grounding.js';
 
 function lengthRule(replyLength: ReplyBehaviorPlan['interaction_constraints']['reply_length']): string {
   switch (replyLength) {
@@ -261,6 +263,8 @@ export function buildS2SystemPrompt(input: {
   retelling_context?: RetellingContextSummary | null;
   interpretation?: EventInterpretationOutput;
   domain_policy?: ResolvedDomainPolicy;
+  character_voice_summary?: string;
+  style_envelope?: StyleEnvelope;
 }): string {
   const interpretationContext = input.interpretation
     ? compactJson({
@@ -317,6 +321,21 @@ export function buildS2SystemPrompt(input: {
       domain_profile: input.state.identity.domain_profile,
     }),
     '',
+    ...((): string[] => {
+      const compacted = input.style_envelope
+        ? compactStyleEnvelope(input.style_envelope, {
+            locale: inferPreferredReplyLanguage(input.situation_summary) === 'follow_user'
+              ? 'en'
+              : inferPreferredReplyLanguage(input.situation_summary),
+            relationship_depth: relationshipDepth(input.state),
+            current_topic: undefined,
+            current_act_type: input.plan.speech_act_blueprint.act_type,
+          })
+        : '';
+      if (compacted) return ['Character Voice & Identity (MANDATORY — you MUST follow every rule below):', compacted, ''];
+      if (input.character_voice_summary) return ['Character Voice:', input.character_voice_summary, ''];
+      return [''];
+    })(),
     'Current relationship snapshot:',
     compactJson(input.state.relationship_profile),
     '',

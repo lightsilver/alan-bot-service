@@ -77,7 +77,7 @@ export function loadConfig(): AlanConfig {
     s1_api_key: process.env.ALAN_S1_API_KEY || undefined,
     s1_timeout_ms: envInt('ALAN_S1_TIMEOUT_MS', 20_000),
     s2_api_key: process.env.ALAN_S2_API_KEY || undefined,
-    s2_timeout_ms: envInt('ALAN_S2_TIMEOUT_MS', 20_000),
+    s2_timeout_ms: envInt('ALAN_S2_TIMEOUT_MS', 60_000),
     s2_degrade_style: envS2DegradeStyle(),
     s2_max_tokens: envInt('ALAN_S2_MAX_TOKENS', 4000),
     character_language: (env('ALAN_CHARACTER_LANGUAGE', 'zh') as 'zh' | 'en' | 'ja'),

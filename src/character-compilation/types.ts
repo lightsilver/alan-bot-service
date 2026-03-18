@@ -52,6 +52,35 @@ export interface SocialExtension {
   delegated_public_shadow_ready: boolean;
 }
 
+export interface MicroAnchor {
+  pattern: string;
+  example_fragment: string;
+  use_for?: string[];
+}
+
+export interface StyleEnvelope {
+  identity_frame: string[];
+  address_forms: {
+    user_address: Record<string, string[]>;
+    self_reference?: Record<string, string[]>;
+    fallback_locale: string;
+  };
+  voice_traits: string[];
+  speech_rules: string[];
+  rhetorical_patterns: string[];
+  emotional_expression_range: Record<string, {
+    visibility: 'suppressed' | 'restrained' | 'moderate' | 'expressive';
+    surfaces_as: string[];
+  }>;
+  relational_voice_modifiers?: {
+    early?: string;
+    mid?: string;
+    deep?: string;
+  };
+  topic_voice_modifiers?: Record<string, string>;
+  micro_anchors: MicroAnchor[];
+}
+
 export interface CanonicalCharacterPackage {
   identity: CharacterPackageIdentity;
   package_class: CharacterPackageClass;
@@ -61,6 +90,7 @@ export interface CanonicalCharacterPackage {
   policy_resolution: PolicyResolution;
   activation_state: ActivationState;
   social_extension: SocialExtension;
+  style_envelope?: StyleEnvelope;
   provenance_map?: ProvenanceMap;
 }
 

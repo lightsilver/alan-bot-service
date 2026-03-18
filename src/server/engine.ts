@@ -57,6 +57,7 @@ import {
   runLimitedS2Execution,
 } from './behavior-kernel-limited-s2-execution.js';
 import { beginDeliveryAttempt } from '../behavior/delivery/commit.js';
+import { extractStyleEnvelope } from '../character-compilation/style-extractor.js';
 import type { DispatchInstance, PlazaPlacement } from '../public-life/types.js';
 import { createWorkspaceBackedRuntimeStateStore, resolveWorkspaceBackedControlPlaneArtifacts } from '../behavior/runtime/workspace-backed-store.js';
 import type { RuntimeStateStore } from '../behavior/state/store.js';
@@ -1135,6 +1136,8 @@ export class AlanEngine {
           interpretation: reactiveInterpretation,
           domain_policy: domainPolicy,
           retelling_context: retellingContext,
+          character_voice_summary: this.buildCharacterVoiceSummary(),
+          style_envelope: extractStyleEnvelope(this.config.workspace_path),
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
@@ -1384,6 +1387,8 @@ export class AlanEngine {
           interpretation: proactiveInterpretation,
           domain_policy: domainPolicy,
           retelling_context: retellingContext,
+          character_voice_summary: this.buildCharacterVoiceSummary(),
+          style_envelope: extractStyleEnvelope(this.config.workspace_path),
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.reply;
@@ -2163,6 +2168,23 @@ export class AlanEngine {
         allow_types: [...DEFAULT_PROACTIVE_QUIET_ALLOW_TYPES],
       },
     };
+  }
+
+  private buildCharacterVoiceSummary(): string | undefined {
+    try {
+      const identityPath = path.join(this.config.workspace_path, 'IDENTITY.md');
+      const cardDataPath = path.join(this.config.workspace_path, 'internal', 'card-data.json');
+      if (!fs.existsSync(identityPath)) return undefined;
+      const identityMd = fs.readFileSync(identityPath, 'utf-8').slice(0, 800);
+      let characterName = 'unknown';
+      try {
+        const cardData = JSON.parse(fs.readFileSync(cardDataPath, 'utf-8')) as { character_name?: string };
+        characterName = cardData?.character_name ?? 'unknown';
+      } catch { /* card-data may not exist */ }
+      return `Name: ${characterName}\n${identityMd}`;
+    } catch {
+      return undefined;
+    }
   }
 
   private loadProactivePolicy(): ProactiveRuntimePolicy {
