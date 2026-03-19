@@ -185,36 +185,72 @@ export function persistExtensions(
 
 /**
  * Map a single raw WI entry to a WIEntry.
- * Uses normalizeKeys for keys/secondary_keys (B2), mapSelectiveLogic (B1/B3),
- * and maps whole_words/regex (B3).
+ *
+ * ST cards store WI fields in two places:
+ * - Top-level: keys, secondary_keys, content, comment, constant, enabled,
+ *   position, selective, insertion_order, use_regex, case_sensitive
+ * - extensions.*: selectiveLogic, probability, useProbability, depth,
+ *   scan_depth, sticky, cooldown, delay, group, role, exclude_recursion, etc.
+ *
+ * This function merges both layers, preferring top-level when both exist.
  */
 function mapWIEntry(raw: RawWIEntry, index: number): WIEntry {
   const id = `wi-${index}`;
   const keys = normalizeKeys(raw.keys);
   const secondaryKeys = normalizeKeys(raw.secondary_keys);
 
+  // ST puts many runtime fields under entry.extensions
+  const ext = (raw as Record<string, unknown>).extensions as Record<string, unknown> | undefined;
+
+  // selective_logic: ST uses top-level `selective` (boolean) + extensions.selectiveLogic (numeric/string)
+  const selectiveLogic =
+    mapSelectiveLogic(raw.selective_logic) ??
+    (ext ? mapSelectiveLogic(ext.selectiveLogic as RawWIEntry['selective_logic']) : undefined) ??
+    // If `selective` is true but no explicit logic, default to AND_ANY
+    ((raw as Record<string, unknown>).selective === true ? 'AND_ANY' as const : undefined);
+
+  // insertion_order → order
+  const order = raw.order ?? (raw as Record<string, unknown>).insertion_order as number | undefined;
+
+  // use_regex → regex
+  const regex = raw.regex ?? (raw as Record<string, unknown>).use_regex as boolean | undefined;
+
+  // Fields that live in extensions.* in ST cards
+  const probability = raw.probability ?? (ext?.probability as number | undefined);
+  const depth = raw.depth ?? (ext?.depth as number | undefined);
+  const scanDepth = raw.scan_depth ?? (ext?.scan_depth as number | undefined);
+  const sticky = raw.sticky ?? (ext?.sticky as number | undefined);
+  const cooldown = raw.cooldown ?? (ext?.cooldown as number | undefined);
+  const delay = raw.delay ?? (ext?.delay as number | undefined);
+  const group = raw.group ?? (ext?.group as string | undefined);
+  const caseSensitive = raw.case_sensitive ?? (ext?.case_sensitive as boolean | undefined);
+  const wholeWords = raw.whole_words ?? (ext?.match_whole_words as boolean | undefined);
+
+  // ST entry.name can serve as comment fallback
+  const comment = raw.comment ?? (raw as Record<string, unknown>).name as string | undefined;
+
   return {
     id,
     keys,
     secondary_keys: secondaryKeys.length > 0 ? secondaryKeys : undefined,
     content: (raw.content ?? '').trim(),
-    comment: raw.comment,
-    selective_logic: mapSelectiveLogic(raw.selective_logic),
+    comment: comment || undefined,
+    selective_logic: selectiveLogic,
     constant: raw.constant,
     enabled: raw.enabled ?? true,
     position: raw.position,
-    depth: raw.depth,
-    order: raw.order,
+    depth,
+    order,
     weight: raw.weight,
-    probability: raw.probability,
-    sticky: raw.sticky,
-    cooldown: raw.cooldown,
-    delay: raw.delay,
-    group: raw.group,
-    scan_depth: raw.scan_depth,
-    case_sensitive: raw.case_sensitive,
-    whole_words: raw.whole_words,
-    regex: raw.regex,
+    probability,
+    sticky,
+    cooldown,
+    delay,
+    group,
+    scan_depth: scanDepth,
+    case_sensitive: caseSensitive,
+    whole_words: wholeWords,
+    regex,
     embedding: 'pending',
     embedding_priority: (keys.length === 0 && !raw.constant) ? 'high' : undefined,
   };
