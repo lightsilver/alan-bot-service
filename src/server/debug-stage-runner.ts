@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { AlanEngine } from './engine.js';
 import { makeEmotionState } from '../emotion/calculator.js';
 import { preFilter } from '../wi-engine/pre-filter.js';
+import { buildWIDirectory } from '../wi-engine/directory.js';
 import type { System1Config } from '../coordinator/system1/client.js';
 import { callSystem1WithRecovery } from '../coordinator/system1/retry.js';
 import type { System1Output } from '../types/index.js';
@@ -149,22 +150,15 @@ function buildSystem1CallParams(engine: AlanEngine, input: {
   const impulseMd = readFileOr(path.join(engine.config.workspace_path, 'IMPULSE.md'), '');
   const emotionSnapshot = engine.emotionStore.read(engine.config.workspace_path);
   const emotionState = emotionSnapshot?.current ?? makeEmotionState(0.5);
-  const wiCandidates = preFilter(
-    input.content,
-    null,
-    engine.wiStore.getAllEntries().filter((entry) => entry.enabled !== false),
-    engine.config.wi_weights,
-  ).map((candidate) => ({
-    id: candidate.id,
-    summary: candidate.content.slice(0, 100),
-  }));
+  const allEntries = engine.wiStore.getAllEntries().filter((entry) => entry.enabled !== false);
+  const wiDirectory = buildWIDirectory(allEntries);
 
   return {
     characterFilter: identityMd,
     emotionState,
     eventContent: input.content,
     triggerType: input.trigger,
-    wiCandidates,
+    wiDirectory,
     language: engine.config.character_language,
     previousImpulse: impulseMd || null,
     oldImpulse: impulseMd || null,

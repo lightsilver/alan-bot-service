@@ -31,6 +31,7 @@ import { narrativize, writeDirective } from '../emotion/narrativizer.js';
 import { calculateImpulse } from '../impulse/calculator.js';
 import { decideBehavior } from '../impulse/decision.js';
 import { preFilter } from '../wi-engine/pre-filter.js';
+import { buildWIDirectory } from '../wi-engine/directory.js';
 import { scanEntries } from '../wi-engine/text-scanner.js';
 import { scoreEntries } from '../wi-engine/semantic-scorer.js';
 import { combineSignals } from '../wi-engine/combiner.js';
@@ -265,10 +266,7 @@ export class Pipeline {
       timeoutMs: this.config.s1_timeout_ms,
     };
     const identityMd = readFileOr(path.join(this.config.workspace_path, 'IDENTITY.md'), '');
-    const wiCandidateSummaries = s1Candidates.map(c => ({
-      id: c.id,
-      summary: c.content.slice(0, 100),
-    }));
+    const wiDirectory = buildWIDirectory(nonConstantWI);
 
     const embeddingPromise = event.content
       ? getEmbedding(event.content, embeddingConfig)
@@ -301,7 +299,7 @@ export class Pipeline {
             emotionState: emotionBefore.current,
             eventContent: event.content,
             triggerType: event.trigger,
-            wiCandidates: wiCandidateSummaries,
+            wiDirectory: wiDirectory,
             language: this.config.character_language,
             previousImpulse: impulseMd || null,
             oldImpulse: impulseMd || null,
@@ -336,7 +334,7 @@ export class Pipeline {
       emotionState: emotionBefore.current,
       eventContent: event.content,
       triggerType: event.trigger,
-      wiCandidates: wiCandidateSummaries,
+      wiDirectory: wiDirectory,
       language: this.config.character_language,
       previousImpulse: impulseMd || null,
       customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
@@ -544,20 +542,17 @@ export class Pipeline {
       );
 
       // S1-guided WI selection: if S1 returned wi_expansion, use it to filter
+      // S1 sees the full WI directory — validate selections against all non-constant entries
       let selectedWI = activatedWI;
-      const s1SeenIds = new Set(s1Candidates.map(c => c.id));
-      const validatedS1Ids = system1Output.wi_expansion.filter(id => s1SeenIds.has(id));
+      const allWIIds = new Set(nonConstantWI.map(e => e.id));
+      const validatedS1Ids = system1Output.wi_expansion.filter(id => allWIIds.has(id));
       if (validatedS1Ids.length > 0) {
         const s1Selected = new Set(validatedS1Ids);
-        selectedWI = activatedWI.filter((entry) => {
-          if (!s1SeenIds.has(entry.id)) return true;
-          return s1Selected.has(entry.id);
-        });
-        const selectedIds = new Set(selectedWI.map(entry => entry.id));
-        // Force-activate entries S1 selected but below threshold, only if S1 actually saw them
+        selectedWI = activatedWI.filter(e => s1Selected.has(e.id));
+        // Force-activate: S1 selected but below activation threshold
         for (const id of validatedS1Ids) {
-          if (!s1SeenIds.has(id) || selectedIds.has(id)) continue;
-          const entry = s1Candidates.find(candidate => candidate.id === id);
+          if (selectedWI.some(e => e.id === id)) continue;
+          const entry = nonConstantWI.find(e => e.id === id);
           if (entry) {
             selectedWI.push({
               ...entry,
@@ -565,12 +560,8 @@ export class Pipeline {
               position: entry.position ?? 0,
               depth: entry.depth ?? 0,
             });
-            selectedIds.add(id);
           }
         }
-      }
-      if (validatedS1Ids.length === 0) {
-        selectedWI = activatedWI;
       }
       wiActivatedIds = selectedWI.map(entry => entry.id);
 
@@ -809,7 +800,7 @@ export class Pipeline {
       system1_ms: s1Ms,
       system2_ms: s2Ms,
       emotion_delta: effectiveEmotionDeltas,
-      wi_activated: candidates.length,
+      wi_activated: wiActivatedIds.length,
       wi_total: allWI.length,
       actions: decision === 'reply' ? ['reply'] : [decision],
       token_usage: {

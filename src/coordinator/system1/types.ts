@@ -21,8 +21,8 @@ export interface System1PromptParams {
   eventContent: string;
   /** What triggered this pipeline run */
   triggerType: TriggerType;
-  /** WI candidates from pre-filter (id + first 100 chars) */
-  wiCandidates: { id: string; summary: string }[];
+  /** WI directory index (id + keys + label) for S1 to browse */
+  wiDirectory: { id: string; keys: string; label: string }[];
   /** Character's language for impulse_narrative */
   language: 'zh' | 'en' | 'ja';
   /** Previous IMPULSE.md content (null on first turn) */

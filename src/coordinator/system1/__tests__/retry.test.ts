@@ -43,7 +43,7 @@ function makeParams(
     },
     eventContent: 'Hello!',
     triggerType: 'user_message',
-    wiCandidates: [],
+    wiDirectory: [],
     language: 'en',
     previousImpulse: null,
     oldImpulse: null,

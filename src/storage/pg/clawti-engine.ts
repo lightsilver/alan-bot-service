@@ -167,6 +167,7 @@ import type {
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput } from '../../behavior/domain-policy/index.js';
 import { runTimeSync } from '../../behavior/time-sync/index.js';
 import { preFilter } from '../../wi-engine/pre-filter.js';
+import { buildWIDirectory } from '../../wi-engine/directory.js';
 import type { System1Config } from '../../coordinator/system1/client.js';
 import { callSystem1WithRecovery } from '../../coordinator/system1/retry.js';
 
@@ -327,15 +328,7 @@ async function runInternalOnlySystem1(input: {
   wiEntries: ReturnType<ClawtiWIStorePgSync['getAllEntries']>;
   emotionState: import('../../types/index.js').EmotionState | undefined;
 }): Promise<import('../../types/index.js').System1Output | null> {
-  const wiCandidates = preFilter(
-    input.content,
-    null,
-    input.wiEntries.filter((entry) => entry.enabled !== false),
-    input.config.wi_weights,
-  ).map((candidate) => ({
-    id: candidate.id,
-    summary: candidate.content.slice(0, 100),
-  }));
+  const wiDirectory = buildWIDirectory(input.wiEntries);
   const previousImpulse = readFileOr(path.join(input.workspacePath, 'IMPULSE.md'), '') || null;
   const system1Config: System1Config = {
     baseUrl: input.config.system1_base_url,
@@ -349,7 +342,7 @@ async function runInternalOnlySystem1(input: {
     emotionState: input.emotionState ?? makeEmotionState(0.5),
     eventContent: input.content,
     triggerType: input.trigger,
-    wiCandidates,
+    wiDirectory,
     language: input.config.character_language,
     previousImpulse,
     oldImpulse: previousImpulse,

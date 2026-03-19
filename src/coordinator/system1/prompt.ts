@@ -34,7 +34,7 @@ export function buildSystem1Prompt(params: System1PromptParams): System1PromptRe
     '- Only include dimensions that are actually affected. Omit unchanged dimensions.',
     '- If custom emotions are provided, you may output custom_deltas (each between -0.3 and +0.3) for those names only.',
     '- Write cognitive_projection as the character\'s inner monologue — what they would think.',
-    '- From the World Info candidates below, select 0-5 entries most relevant to the current message. Only pick directly relevant ones — quality over quantity. Put selected entry IDs in wi_expansion, and return an empty array if none are directly relevant.',
+    '- Review the World Info Directory below. Select 0-5 entry IDs whose content would be relevant to this conversation turn. Return [] if none apply. Do not guess — only select entries whose keys or labels clearly relate to the current topic.',
     `- Write impulse_narrative in ${langLabel} — this is the character's current impulse state.`,
     '- Decide if this event is worth saving to long-term memory.',
     '- If social context is provided, you may optionally decide to post a moment or react via social_actions. Only post when genuinely motivated.',
@@ -79,12 +79,12 @@ export function buildSystem1Prompt(params: System1PromptParams): System1PromptRe
     parts.push(`## Previous Impulse\n${params.previousImpulse}`);
   }
 
-  // d. WI candidate summaries
-  if (params.wiCandidates.length > 0) {
-    const wiLines = params.wiCandidates
-      .map(c => `- [${c.id}] ${c.summary}`)
+  // d. WI directory index
+  if (params.wiDirectory && params.wiDirectory.length > 0) {
+    const wiLines = params.wiDirectory
+      .map(d => `- [${d.id}] ${d.keys} — ${d.label}`)
       .join('\n');
-    parts.push(`## World Info Candidates (${params.wiCandidates.length})\n${wiLines}`);
+    parts.push(`## World Info Directory (${params.wiDirectory.length} entries)\nSelect 0-5 entry IDs relevant to this message. Return [] if none apply.\n${wiLines}`);
   }
 
   return {

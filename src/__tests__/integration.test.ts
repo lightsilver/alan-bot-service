@@ -483,7 +483,7 @@ describe('Integration: full pipeline end-to-end', () => {
     }
   });
 
-  it('keeps semantic-only WI matches that S1 never saw', async () => {
+  it('S1 selects both text and semantic WI entries from directory', async () => {
     seedWIEntries(tmpDir, [
       {
         id: 'wi-text',
@@ -509,7 +509,7 @@ describe('Integration: full pipeline end-to-end', () => {
         event_classification: { type: 'user_message', importance: 0.6 },
         emotional_interpretation: { joy: 0.1 },
         cognitive_projection: 'The obvious cat detail is enough.',
-        wi_expansion: ['wi-text'],
+        wi_expansion: ['wi-text', 'wi-semantic'],
         impulse_narrative: 'ready to answer',
         memory_consolidation: { should_save: false, summary: '' },
       },

@@ -58,7 +58,8 @@ export const PROCESS_EVENT_TOOL = {
       wi_expansion: {
         type: 'array' as const,
         items: { type: 'string' as const },
-        description: 'Select 0-5 World Info entry IDs most relevant to the current message. Return empty array if none are directly relevant.',
+        maxItems: 5,
+        description: 'Select 0-5 World Info entry IDs from the directory that are relevant to the current message. Return empty array if none apply.',
       },
       impulse_narrative: {
         type: 'string' as const,

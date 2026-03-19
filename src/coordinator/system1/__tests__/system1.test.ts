@@ -10,9 +10,9 @@ const baseParams: System1PromptParams = {
   emotionState: { joy: 0.6, sadness: 0.1, anger: 0.0, anxiety: 0.2, longing: 0.3, trust: 0.7 },
   eventContent: 'Hello, how are you today?',
   triggerType: 'user_message',
-  wiCandidates: [
-    { id: 'wi_1', summary: 'Cats are her favorite animals.' },
-    { id: 'wi_2', summary: 'She lives in Tokyo.' },
+  wiDirectory: [
+    { id: 'wi_1', keys: 'cats, 猫', label: 'Cats are her favorite animals.' },
+    { id: 'wi_2', keys: 'Tokyo, 东京', label: 'She lives in Tokyo.' },
   ],
   language: 'zh',
   previousImpulse: null,
@@ -50,7 +50,7 @@ describe('PROCESS_EVENT_TOOL schema', () => {
     const wiExpansion = props.wi_expansion as { description: string };
     expect(wiExpansion.description).toContain('Select 0-5 World Info entry IDs');
     expect(wiExpansion.description).toContain(
-      'Return empty array if none are directly relevant.',
+      'Return empty array if none apply.',
     );
   });
 });
@@ -90,11 +90,12 @@ describe('buildSystem1Prompt', () => {
     expect(nonce1).not.toBe(nonce2);
   });
 
-  it('includes WI candidates', () => {
+  it('includes WI directory entries', () => {
     const result = buildSystem1Prompt(baseParams);
     const content = result.messages[0].content;
     expect(content).toContain('[wi_1]');
-    expect(content).toContain('Cats are her favorite');
+    expect(content).toContain('cats, 猫');
+    expect(content).toContain('Cats are her favorite animals.');
   });
 
   it('includes language instruction for impulse_narrative', () => {
@@ -102,11 +103,11 @@ describe('buildSystem1Prompt', () => {
     expect(result.system).toContain('Chinese (Mandarin)');
   });
 
-  it('allows empty WI selection when no candidate is directly relevant', () => {
+  it('allows empty WI selection when no entry is relevant', () => {
     const result = buildSystem1Prompt(baseParams);
-    expect(result.system).toContain('select 0-5 entries');
+    expect(result.system).toContain('Select 0-5 entry IDs');
     expect(result.system).toContain(
-      'return an empty array if none are directly relevant',
+      'Return [] if none apply',
     );
   });
 

@@ -10,7 +10,7 @@ function makeParams(overrides?: Partial<System1CallParams>): System1CallParams {
     emotionState: { joy: 0.5, sadness: 0.2, anger: 0.1, anxiety: 0.2, longing: 0.3, trust: 0.5 },
     eventContent: 'Hello!',
     triggerType: 'user_message',
-    wiCandidates: [],
+    wiDirectory: [],
     language: 'en',
     previousImpulse: null,
     oldImpulse: null,
