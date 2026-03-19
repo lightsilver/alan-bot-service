@@ -8,10 +8,16 @@ import path from 'node:path';
 import { extractCharacterFields } from './extractor.js';
 import { generateWorldInfo } from './wi-generator.js';
 import { writeGreetings } from './greeting-writer.js';
+import { writeSoul } from './soul-writer.js';
 import { assembleCard } from './card-assembler.js';
+import { assembleAlanCard } from './alan-assembler.js';
 import { validateCard } from '../validator/structural.js';
 import { importCard } from '../index.js';
-import type { GenerateOptions, GenerateResult, LLMStats } from './types.js';
+import { importAlanCard, exportAlanCard } from '../alan-format.js';
+import { initDatabase } from '../../storage/database.js';
+import { WIStore } from '../../storage/wi-store.js';
+import { backfillEmbeddings } from '../../embedding/backfill.js';
+import type { GenerateOptions, GenerateResult, GenerateAlanOptions, GenerateAlanResult, LLMStats } from './types.js';
 
 function mergeStats(...stats: (LLMStats | undefined)[]): LLMStats {
   const merged: LLMStats = { calls: 0, total_input_tokens: 0, total_output_tokens: 0 };
@@ -107,12 +113,115 @@ export async function generateFromDocument(options: GenerateOptions): Promise<Ge
   };
 }
 
+/**
+ * Generate a complete Alan workspace directly from source text — Path B.
+ * Bypasses the ST intermediate format to preserve behavioral rule fidelity.
+ *
+ * Flow:
+ * 1. Extract structured fields from source text (fatal)
+ * 2. Generate World Info entries (non-fatal)
+ * 3. Generate greetings and dialogue examples (non-fatal)
+ * 4. Generate SOUL.md + IMPULSE.md from source text (non-fatal)
+ * 5. Assemble AlanCardV1 (no LLM)
+ * 6. Import via importAlanCard (zero LLM)
+ * 7. Backfill embeddings (if configured)
+ * 8. Optionally export .alan.json
+ */
+export async function generateAlanCard(options: GenerateAlanOptions): Promise<GenerateAlanResult> {
+  const { sourceText, alanConfig, workspacePath, exportCard: shouldExport, embeddingConfig } = options;
+
+  // Step 1: Extract fields (fatal)
+  const extractResult = await extractCharacterFields(sourceText, alanConfig);
+  if (!extractResult) {
+    throw new Error('[generator] Field extraction failed — cannot generate card without structured data.');
+  }
+  const { fields } = extractResult;
+
+  // Step 2: Generate WI (non-fatal)
+  let wiResult;
+  try {
+    wiResult = await generateWorldInfo(fields, alanConfig);
+  } catch (err) {
+    console.error('[generator] WI generation failed (non-fatal):', err);
+  }
+
+  // Step 3: Generate greetings (non-fatal)
+  let greetingResult;
+  try {
+    greetingResult = await writeGreetings(fields, alanConfig);
+  } catch (err) {
+    console.error('[generator] Greeting generation failed (non-fatal):', err);
+  }
+
+  // Step 4: Generate SOUL.md + IMPULSE.md from source text (non-fatal)
+  let soulResult;
+  try {
+    soulResult = await writeSoul(sourceText, fields, alanConfig);
+  } catch (err) {
+    console.error('[generator] Soul generation failed (non-fatal):', err);
+  }
+
+  // Step 5: Assemble AlanCardV1
+  const card = assembleAlanCard(
+    fields,
+    soulResult ?? null,
+    wiResult?.entries ?? null,
+    greetingResult?.greetings ?? null,
+  );
+
+  // Step 6: Import via importAlanCard (zero LLM)
+  fs.mkdirSync(workspacePath, { recursive: true });
+  const importResult = importAlanCard(card, workspacePath);
+
+  // Step 7: Backfill embeddings if configured
+  if (embeddingConfig && card.wi_entries.length > 0) {
+    try {
+      const db = initDatabase(workspacePath);
+      const wiStore = new WIStore(db);
+      await backfillEmbeddings(wiStore, embeddingConfig);
+      db.close();
+    } catch (err) {
+      console.error('[generator] Embedding backfill failed (non-fatal):', err);
+    }
+  }
+
+  // Step 8: Export .alan.json if requested
+  let exportedPath: string | undefined;
+  if (shouldExport) {
+    const safeName = (fields.name || 'character').replace(
+      /[^a-zA-Z0-9_\-\u4e00-\u9fff\u3040-\u309f\u30a0-\u30ff]/g,
+      '_',
+    );
+    exportedPath = path.join(workspacePath, `${safeName}.alan.json`);
+    const exportedCard = exportAlanCard(workspacePath);
+    fs.writeFileSync(exportedPath, JSON.stringify(exportedCard, null, 2), 'utf-8');
+    console.log(`[generator] Exported alan card to ${exportedPath}`);
+  }
+
+  // Aggregate LLM stats
+  const llmStats = mergeStats(
+    extractResult.stats,
+    wiResult?.stats,
+    greetingResult?.stats,
+    soulResult?.stats,
+  );
+
+  return {
+    card,
+    importResult,
+    exportedPath,
+    llmStats,
+  };
+}
+
 // Re-export types for convenience
-export type { GenerateOptions, GenerateResult, LLMStats } from './types.js';
-export type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings } from './types.js';
+export type { GenerateOptions, GenerateResult, GenerateAlanOptions, GenerateAlanResult, LLMStats } from './types.js';
+export type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings, SoulWriterResult } from './types.js';
 export type { ValidationResult, ValidationIssue } from './types.js';
 export { assembleCard } from './card-assembler.js';
 export { validateCard } from '../validator/structural.js';
 export { extractCharacterFields } from './extractor.js';
 export { generateWorldInfo } from './wi-generator.js';
 export { writeGreetings } from './greeting-writer.js';
+export { writeSoul } from './soul-writer.js';
+export { assembleAlanCard } from './alan-assembler.js';

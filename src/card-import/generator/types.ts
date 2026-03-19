@@ -3,7 +3,7 @@
  */
 
 import type { EmotionDimension } from '../../types/index.js';
-import type { STCardV2Wrapper, ImportResult } from '../types.js';
+import type { STCardV2Wrapper, AlanCardV1, ImportResult } from '../types.js';
 import type { AlanConfig } from '../../types/actions.js';
 import type { EmbeddingConfig } from '../../embedding/client.js';
 
@@ -34,6 +34,40 @@ export interface GeneratedGreetings {
   first_mes: string;
   alternate_greetings: string[];
   mes_example: string;
+}
+
+/** Soul writer result — SOUL.md + IMPULSE.md from source text. */
+export interface SoulWriterResult {
+  soul_md: string;
+  impulse_md: string;
+  emotion_baseline: Partial<Record<EmotionDimension, number>>;
+  stats: LLMStats;
+}
+
+/** Input options for generateAlanCard(). */
+export interface GenerateAlanOptions {
+  /** Raw document text describing the character. */
+  sourceText: string;
+  /** Alan config (LLM endpoint info). */
+  alanConfig: AlanConfig;
+  /** Target workspace path for importAlanCard(). */
+  workspacePath: string;
+  /** Also write the generated AlanCardV1 JSON to workspace. */
+  exportCard?: boolean;
+  /** Embedding config for WI vectorization. */
+  embeddingConfig?: EmbeddingConfig;
+}
+
+/** Result of generateAlanCard(). */
+export interface GenerateAlanResult {
+  /** The generated AlanCardV1. */
+  card: AlanCardV1;
+  /** Result from importAlanCard(). */
+  importResult: ImportResult;
+  /** Exported JSON file path (if exportCard=true). */
+  exportedPath?: string;
+  /** LLM call statistics. */
+  llmStats: LLMStats;
 }
 
 /** Input options for generateFromDocument(). */

@@ -10,8 +10,10 @@ import { randomUUID } from 'node:crypto';
 import AdmZip from 'adm-zip';
 import { Hono } from 'hono';
 import { importCard, buildEmotionBaseline } from '../../card-import/index.js';
+import { exportAlanCard } from '../../card-import/alan-format.js';
 import { callImportLLM } from '../../card-import/import-llm.js';
 import { exportCard } from '../../card-import/export.js';
+import { generateAlanCard } from '../../card-import/generator/index.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { makeDefaultMemoryPools } from '../../emotion/dynamics.js';
 import { EmotionStateStore } from '../../storage/emotion-state.js';
@@ -263,17 +265,24 @@ export function cardRoutes(engine: AlanEngine) {
           : undefined,
       });
 
-      // Run Import LLM to generate SOUL.md and IMPULSE.md (single invocation)
-      const llmResult = await callImportLLM(engine.config, ws).catch(() => null);
-      engine.pipeline.invalidateCardDataCache();
-
-      // Build emotion baseline from card + LLM (G1/G7)
-      const baseline = buildEmotionBaseline(
-        result.behavioral_engine,
-        llmResult?.emotion_baseline,
-      );
-      resetCharacterSessionState(ws, baseline);
-      engine.reloadCardRuntime();
+      let importLLMStatus: 'success' | 'skipped_or_failed' | 'skipped_alan_format';
+      if (result.from_alan_format) {
+        // Alan format: all workspace files already written, skip LLM + session reset
+        engine.pipeline.invalidateCardDataCache();
+        engine.reloadCardRuntime();
+        importLLMStatus = 'skipped_alan_format';
+      } else {
+        // ST format: run Import LLM + reset session state
+        const llmResult = await callImportLLM(engine.config, ws).catch(() => null);
+        engine.pipeline.invalidateCardDataCache();
+        const baseline = buildEmotionBaseline(
+          result.behavioral_engine,
+          llmResult?.emotion_baseline,
+        );
+        resetCharacterSessionState(ws, baseline);
+        engine.reloadCardRuntime();
+        importLLMStatus = llmResult ? 'success' : 'skipped_or_failed';
+      }
 
       // Extract card name from card-data.json
       let cardName = file.name.replace(ext, '');
@@ -311,7 +320,7 @@ export function cardRoutes(engine: AlanEngine) {
           has_behavioral_engine: !!result.behavioral_engine,
           warnings: result.report.warnings,
         },
-        import_llm: llmResult ? 'success' : 'skipped_or_failed',
+        import_llm: importLLMStatus,
       }, 201);
     } catch (err) {
       fs.unlinkSync(savedPath);
@@ -470,6 +479,25 @@ export function cardRoutes(engine: AlanEngine) {
     }
   });
 
+  app.get('/admin/cards/:id/export-alan', (c) => {
+    const id = c.req.param('id');
+    const manifest = loadManifest(ws);
+    const card = manifest.cards.find(m => m.id === id);
+    if (!card) return c.json({ error: 'card not found' }, 404);
+    if (!card.active) {
+      return c.json({ error: 'can only export the active card (workspace reflects active card state)' }, 400);
+    }
+    try {
+      const exported = exportAlanCard(ws);
+      const filename = `${card.name.replace(/[^a-zA-Z0-9_-]/g, '_')}.alan.json`;
+      c.header('Content-Disposition', `attachment; filename="${filename}"`);
+      return c.json(exported);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
+  });
+
   // Activate a card (re-import from stored file)
   app.post('/admin/cards/:id/activate', async (c) => {
     const id = c.req.param('id');
@@ -490,16 +518,21 @@ export function cardRoutes(engine: AlanEngine) {
           : undefined,
       });
 
-      const llmResult = await callImportLLM(engine.config, ws).catch(() => null);
-      engine.pipeline.invalidateCardDataCache();
-
-      // Build baseline and reset state (G1/G7)
-      const baseline = buildEmotionBaseline(
-        result.behavioral_engine,
-        llmResult?.emotion_baseline,
-      );
-      resetCharacterSessionState(ws, baseline);
-      engine.reloadCardRuntime();
+      if (result.from_alan_format) {
+        // Alan format: all workspace files already written, skip LLM + session reset
+        engine.pipeline.invalidateCardDataCache();
+        engine.reloadCardRuntime();
+      } else {
+        // ST format: run Import LLM + reset session state
+        const llmResult = await callImportLLM(engine.config, ws).catch(() => null);
+        engine.pipeline.invalidateCardDataCache();
+        const baseline = buildEmotionBaseline(
+          result.behavioral_engine,
+          llmResult?.emotion_baseline,
+        );
+        resetCharacterSessionState(ws, baseline);
+        engine.reloadCardRuntime();
+      }
 
       // Update active status
       for (const m of manifest.cards) m.active = m.id === id;
@@ -510,6 +543,81 @@ export function cardRoutes(engine: AlanEngine) {
         card: { id, name: card.name },
         wi_count: result.wi_count,
       });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
+  });
+
+  // Generate an Alan card from free-form text (Path B — no ST intermediate format)
+  app.post('/admin/cards/generate', async (c) => {
+    let body: any;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'Invalid JSON body' }, 400);
+    }
+
+    if (!body.text || typeof body.text !== 'string') {
+      return c.json({ error: 'text field is required' }, 400);
+    }
+
+    try {
+      const result = await generateAlanCard({
+        sourceText: body.text,
+        alanConfig: engine.config,
+        workspacePath: ws,
+        exportCard: body.export_alan === true,
+        embeddingConfig: engine.config.embedding_url
+          ? { baseUrl: engine.config.embedding_url }
+          : undefined,
+      });
+
+      const baseline = buildEmotionBaseline(result.importResult.behavioral_engine);
+      resetCharacterSessionState(ws, baseline);
+
+      // Save the alan card for future re-activation (before manifest, so manifest never points at a missing file)
+      const id = randomUUID();
+      const cardName = result.card.card_data.character_name || 'Generated';
+      const dir = cardsDir(ws);
+      fs.mkdirSync(dir, { recursive: true });
+      const savedCard = exportAlanCard(ws);
+      fs.writeFileSync(
+        path.join(dir, `${id}.alan.json`),
+        JSON.stringify(savedCard, null, 2),
+        'utf-8',
+      );
+
+      // Register in manifest (file already written above)
+      const manifest = loadManifest(ws);
+      for (const card of manifest.cards) card.active = false;
+      manifest.cards.push({
+        id,
+        name: cardName,
+        file: `${id}.alan.json`,
+        detected_language: result.card.card_data.detected_language || 'en',
+        wi_count: result.card.wi_entries.length,
+        active: true,
+        imported_at: new Date().toISOString(),
+      });
+      saveManifest(ws, manifest);
+
+      // Reload engine state
+      engine.pipeline.invalidateCardDataCache();
+      engine.reloadCardRuntime();
+
+      return c.json({
+        status: 'ok',
+        card: { id, name: cardName },
+        import: {
+          wi_count: result.importResult.wi_count,
+          detected_language: result.importResult.detected_language,
+          greetings: result.importResult.greetings.length,
+          has_soul: result.card.soul_md.length > 0,
+        },
+        llm_stats: result.llmStats,
+        exported_path: result.exportedPath,
+      }, 201);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 500);
