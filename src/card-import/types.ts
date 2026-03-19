@@ -106,4 +106,51 @@ export interface ImportResult {
   wi_count: number;
   detected_language: string;
   report: ImportReport;
+  from_alan_format?: boolean;
+}
+
+/** Alan native compiled card — pre-compiled workspace snapshot, zero LLM calls on import. */
+export interface AlanCardV1 {
+  spec: 'alan_card_v1';
+  spec_version: '1.0';
+  compiled_at: string;
+
+  identity_md: string;
+  soul_md: string;
+  impulse_md: string;
+  emotion_state_md: string;
+
+  card_data: import('./mapper.js').CardData;
+  greetings: string[];
+  extensions: Record<string, unknown> | null;
+
+  wi_entries: AlanCardWIEntry[];
+}
+
+export interface AlanCardWIEntry {
+  id: string;
+  keys: string[];
+  secondary_keys?: string[];
+  content: string;
+  comment?: string;
+  selective_logic?: 'AND_ANY' | 'AND_ALL' | 'NOT_ANY' | 'NOT_ALL';
+  constant?: boolean;
+  enabled?: boolean;
+  position?: number;
+  depth?: number;
+  order?: number;
+  weight?: number;
+  probability?: number;
+  sticky?: number;
+  cooldown?: number;
+  delay?: number;
+  group?: string;
+  scan_depth?: number;
+  case_sensitive?: boolean;
+  whole_words?: boolean;
+  regex?: boolean;
+  state_conditions?: Record<string, { min?: number; max?: number }>;
+  temporal_conditions?: { after?: string; before?: string; day_of_week?: number[] };
+  embedding: number[] | null;
+  embedding_priority?: 'high' | 'normal';
 }

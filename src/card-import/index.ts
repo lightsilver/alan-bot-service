@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { importAlanCard } from './alan-format.js';
 import { parseCardFile } from './png-parser.js';
 import { mapCard, persistCardData, persistExtensions } from './mapper.js';
 import { validateSchemaVersion } from './schema-version.js';
@@ -45,6 +46,17 @@ export async function importCard(
   if (reimport) {
     if (fs.existsSync(memoryPath)) memoryBackup = fs.readFileSync(memoryPath, 'utf-8');
     if (fs.existsSync(emotionPath)) emotionBackup = fs.readFileSync(emotionPath, 'utf-8');
+  }
+
+  // Alan native format fast path — zero LLM, zero embedding
+  if (cardPath.endsWith('.json')) {
+    try {
+      const raw = fs.readFileSync(cardPath, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (parsed?.spec === 'alan_card_v1') {
+        return importAlanCard(parsed, workspacePath);
+      }
+    } catch { /* fall through to ST pipeline */ }
   }
 
   // Parse card
@@ -160,4 +172,6 @@ export function detectLanguage(text: string): string {
 }
 
 export { parseCardFile } from './png-parser.js';
+export { exportAlanCard } from './alan-format.js';
 export type { STCardV2, BehavioralEngineConfig, ImportResult, ImportReport } from './types.js';
+export type { AlanCardV1, AlanCardWIEntry } from './types.js';
