@@ -34,7 +34,7 @@ export function buildSystem1Prompt(params: System1PromptParams): System1PromptRe
     '- Only include dimensions that are actually affected. Omit unchanged dimensions.',
     '- If custom emotions are provided, you may output custom_deltas (each between -0.3 and +0.3) for those names only.',
     '- Write cognitive_projection as the character\'s inner monologue — what they would think.',
-    '- List any additional World Info entry IDs (from the candidates) that should be activated.',
+    '- From the World Info candidates below, select 0-5 entries most relevant to the current message. Only pick directly relevant ones — quality over quantity. Put selected entry IDs in wi_expansion, and return an empty array if none are directly relevant.',
     `- Write impulse_narrative in ${langLabel} — this is the character's current impulse state.`,
     '- Decide if this event is worth saving to long-term memory.',
     '- If social context is provided, you may optionally decide to post a moment or react via social_actions. Only post when genuinely motivated.',

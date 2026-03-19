@@ -542,11 +542,41 @@ export class Pipeline {
         combinedScores,
         this.config.wi_activation_threshold,
       );
-      wiActivatedIds = activatedWI.map(entry => entry.id);
+
+      // S1-guided WI selection: if S1 returned wi_expansion, use it to filter
+      let selectedWI = activatedWI;
+      const s1SeenIds = new Set(s1Candidates.map(c => c.id));
+      const validatedS1Ids = system1Output.wi_expansion.filter(id => s1SeenIds.has(id));
+      if (validatedS1Ids.length > 0) {
+        const s1Selected = new Set(validatedS1Ids);
+        selectedWI = activatedWI.filter((entry) => {
+          if (!s1SeenIds.has(entry.id)) return true;
+          return s1Selected.has(entry.id);
+        });
+        const selectedIds = new Set(selectedWI.map(entry => entry.id));
+        // Force-activate entries S1 selected but below threshold, only if S1 actually saw them
+        for (const id of validatedS1Ids) {
+          if (!s1SeenIds.has(id) || selectedIds.has(id)) continue;
+          const entry = s1Candidates.find(candidate => candidate.id === id);
+          if (entry) {
+            selectedWI.push({
+              ...entry,
+              score: combinedScores.get(id) ?? 0,
+              position: entry.position ?? 0,
+              depth: entry.depth ?? 0,
+            });
+            selectedIds.add(id);
+          }
+        }
+      }
+      if (validatedS1Ids.length === 0) {
+        selectedWI = activatedWI;
+      }
+      wiActivatedIds = selectedWI.map(entry => entry.id);
 
       // Progressive disclosure: limit WI per turn, prefer novel entries
       const disclosedWI = applyDisclosure(
-        activatedWI,
+        selectedWI,
         this.disclosureState,
         DEFAULT_DISCLOSURE_CONFIG,
       );

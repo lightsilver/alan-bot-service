@@ -58,7 +58,7 @@ export const PROCESS_EVENT_TOOL = {
       wi_expansion: {
         type: 'array' as const,
         items: { type: 'string' as const },
-        description: 'Additional World Info entry IDs to activate beyond the pre-filter candidates.',
+        description: 'Select 0-5 World Info entry IDs most relevant to the current message. Return empty array if none are directly relevant.',
       },
       impulse_narrative: {
         type: 'string' as const,

@@ -12,9 +12,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { EmotionStateStore } from '../storage/emotion-state.js';
+import { initDatabase } from '../storage/database.js';
+import { WIStore } from '../storage/wi-store.js';
+import { TraceWriter } from '../storage/traces.js';
 import type { EmotionSnapshot } from '../types/index.js';
 import type { AlanConfig } from '../types/actions.js';
 import { DEFAULT_WI_WEIGHTS, DEFAULT_WI_ACTIVATION_THRESHOLD } from '../types/actions.js';
+import type { WIEntry } from '../types/actions.js';
 import type { CoordinatorEvent } from '../coordinator/types.js';
 
 let tmpDir: string;
@@ -63,6 +67,19 @@ function seedWorkspace(dir: string): void {
   };
   const store = new EmotionStateStore();
   store.write(dir, snapshot);
+}
+
+function seedWIEntries(dir: string, entries: WIEntry[]): void {
+  const db = initDatabase(dir);
+  const wiStore = new WIStore(db);
+  for (const entry of entries) {
+    wiStore.upsertEntry(entry);
+  }
+  db.close();
+}
+
+function readTrace(workspacePath: string, traceId: string) {
+  return new TraceWriter(workspacePath).getById(traceId);
 }
 
 /**
@@ -166,6 +183,55 @@ function mockSystem1AndSystem2Fetch(
               input: system1ToolInput,
             },
           ],
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    }
+    if (url.includes('localhost:9998')) {
+      return new Response(mockS2Stream(replyText), {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    }
+    return originalFetch(input, init);
+  });
+
+  globalThis.fetch = mockFn as typeof fetch;
+  return { mockFn, restore: () => { globalThis.fetch = originalFetch; } };
+}
+
+function mockSystem1EmbeddingAndSystem2Fetch(
+  system1ToolInput: Record<string, unknown>,
+  replyText: string,
+  queryEmbedding: number[],
+) {
+  const originalFetch = globalThis.fetch;
+  const mockFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+    if (url.includes('localhost:9999/v1/messages')) {
+      return new Response(
+        JSON.stringify({
+          content: [
+            {
+              type: 'tool_use',
+              name: 'process_event',
+              input: system1ToolInput,
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    }
+    if (url.includes('localhost:9999/v1/embeddings')) {
+      return new Response(
+        JSON.stringify({
+          data: [{ embedding: queryEmbedding }],
         }),
         {
           status: 200,
@@ -365,6 +431,114 @@ describe('Integration: full pipeline end-to-end', () => {
       expect(result.metrics.system2_ms).toBeGreaterThanOrEqual(0);
     } finally {
       s2Mock.restore();
+    }
+  });
+
+  it('falls back to activated WI when S1 returns only invalid wi_expansion IDs', async () => {
+    seedWIEntries(tmpDir, [
+      {
+        id: 'wi-cats',
+        keys: ['cats'],
+        content: 'Alin always softens when the topic turns to cats.',
+        enabled: true,
+        order: 1,
+        weight: 100,
+      },
+    ]);
+
+    const mock = mockSystem1AndSystem2Fetch(
+      {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1 },
+        cognitive_projection: 'Cats are easy to talk about.',
+        wi_expansion: ['wi-does-not-exist'],
+        impulse_narrative: 'leaning in',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      'Cats really are nice.',
+    );
+    let db: ReturnType<typeof initDatabase> | undefined;
+
+    try {
+      const config = makeConfig(tmpDir);
+      config.fire_threshold = 0.5;
+      db = initDatabase(tmpDir);
+      const wiStore = new WIStore(db);
+      const pipeline = new Pipeline(config, wiStore);
+
+      const result = await pipeline.run({
+        trigger: 'user_message',
+        content: 'Tell me about cats.',
+        timestamp: new Date().toISOString(),
+      });
+
+      const trace = readTrace(tmpDir, result.trace_id);
+      expect(trace?.wi.activated_ids).toContain('wi-cats');
+      expect(trace?.s2_input?.system).toContain(
+        'Alin always softens when the topic turns to cats.',
+      );
+    } finally {
+      db?.close();
+      mock.restore();
+    }
+  });
+
+  it('keeps semantic-only WI matches that S1 never saw', async () => {
+    seedWIEntries(tmpDir, [
+      {
+        id: 'wi-text',
+        keys: ['cats'],
+        content: 'Text-matched cat context.',
+        enabled: true,
+        order: 1,
+        weight: 100,
+      },
+      {
+        id: 'wi-semantic',
+        keys: [],
+        content: 'Semantic-only feline context.',
+        enabled: true,
+        order: 2,
+        weight: 100,
+        embedding: [1, 0],
+      },
+    ]);
+
+    const mock = mockSystem1EmbeddingAndSystem2Fetch(
+      {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { joy: 0.1 },
+        cognitive_projection: 'The obvious cat detail is enough.',
+        wi_expansion: ['wi-text'],
+        impulse_narrative: 'ready to answer',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      'Cats are complicated.',
+      [1, 0],
+    );
+    let db: ReturnType<typeof initDatabase> | undefined;
+
+    try {
+      const config = makeConfig(tmpDir);
+      config.fire_threshold = 0.5;
+      db = initDatabase(tmpDir);
+      const wiStore = new WIStore(db);
+      const pipeline = new Pipeline(config, wiStore);
+
+      const result = await pipeline.run({
+        trigger: 'user_message',
+        content: 'Do you like cats?',
+        timestamp: new Date().toISOString(),
+      });
+
+      const trace = readTrace(tmpDir, result.trace_id);
+      expect(trace?.wi.activated_ids).toEqual(
+        expect.arrayContaining(['wi-text', 'wi-semantic']),
+      );
+      expect(trace?.s2_input?.system).toContain('Semantic-only feline context.');
+    } finally {
+      db?.close();
+      mock.restore();
     }
   });
 

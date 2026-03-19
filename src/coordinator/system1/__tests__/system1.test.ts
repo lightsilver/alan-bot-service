@@ -44,6 +44,15 @@ describe('PROCESS_EVENT_TOOL schema', () => {
     expect(props).toHaveProperty('custom_deltas');
     expect(PROCESS_EVENT_TOOL.input_schema.required).not.toContain('custom_deltas');
   });
+
+  it('allows wi_expansion to be empty when nothing is directly relevant', () => {
+    const props = PROCESS_EVENT_TOOL.input_schema.properties;
+    const wiExpansion = props.wi_expansion as { description: string };
+    expect(wiExpansion.description).toContain('Select 0-5 World Info entry IDs');
+    expect(wiExpansion.description).toContain(
+      'Return empty array if none are directly relevant.',
+    );
+  });
 });
 
 describe('buildSystem1Prompt', () => {
@@ -91,6 +100,14 @@ describe('buildSystem1Prompt', () => {
   it('includes language instruction for impulse_narrative', () => {
     const result = buildSystem1Prompt(baseParams);
     expect(result.system).toContain('Chinese (Mandarin)');
+  });
+
+  it('allows empty WI selection when no candidate is directly relevant', () => {
+    const result = buildSystem1Prompt(baseParams);
+    expect(result.system).toContain('select 0-5 entries');
+    expect(result.system).toContain(
+      'return an empty array if none are directly relevant',
+    );
   });
 
   it('includes custom emotion section when provided', () => {
