@@ -17,7 +17,7 @@ interface AssembledPrompt {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
 }
 
-const DEFAULT_SYSTEM2_TIMEOUT_MS = 60_000;
+const DEFAULT_SYSTEM2_TIMEOUT_MS = 90_000;
 const KAOMOJI_DEGRADE_TEXTS = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
 
 function resolveDegradeText(style?: 'legacy' | 'kaomoji'): string {
@@ -41,8 +41,9 @@ function shouldRetrySystem2(err: unknown): boolean {
   const name = getErrorName(err);
   const message = getErrorMessage(err);
 
-  if (name === 'AbortError') return false;
-  if (/\b(aborted|aborterror|timeout|timed out)\b/i.test(message)) return false;
+  // Timeouts ARE retryable — the server may respond on a second attempt
+  // Only AbortError from explicit user cancellation is non-retryable
+  if (name === 'AbortError' && !/timeout/i.test(message)) return false;
 
   const httpStatus = message.match(/\bHTTP\s+(\d{3})\b/i)?.[1];
   if (httpStatus) {
@@ -65,7 +66,7 @@ export async function callSystem2(
 ): Promise<System2Result> {
   let lastError: unknown;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await doCall(prompt, config);
     } catch (err) {
@@ -74,9 +75,7 @@ export async function callSystem2(
         console.warn('[system2] Non-retryable failure, degrading immediately', err);
         break;
       }
-      if (attempt === 0) {
-        console.warn('[system2] First attempt failed, retrying...', err);
-      }
+      console.warn(`[system2] Attempt ${attempt + 1} failed, retrying...`, err);
     }
   }
 
