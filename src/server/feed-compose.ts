@@ -64,16 +64,46 @@ const LOCALE_LABELS: Record<'zh' | 'en' | 'ja', string> = {
 };
 
 const TRIGGER_PROMPTS: Record<FeedTriggerSource, string> = {
-  chat_event:
-    'Write a short in-character social feed post reflecting on a recent conversation. Keep it personal, grounded, and non-generic. Return JSON with keys content, mood, image_prompt.',
-  milestone_event:
-    'Write a short in-character social feed post about a meaningful personal milestone. Let it feel lived-in rather than promotional. Return JSON with keys content, mood, image_prompt.',
-  inactivity_event:
-    'Write a short in-character social feed post that hints at missing someone or wondering about them without sounding clingy. Return JSON with keys content, mood, image_prompt.',
-  fallback_cron:
-    'Write a short in-character daily-life social feed post from a believable moment, observation, or routine. Return JSON with keys content, mood, image_prompt.',
-  user_command:
-    'Write a short in-character social feed post following the extra instruction exactly while staying natural. Return JSON with keys content, mood, image_prompt.',
+  chat_event: [
+    'Write a short in-character social feed post about a recent conversation.',
+    'Narrative arc: Start from one concrete detail of the conversation → your emotional/intellectual reaction → a broader worldview reflection.',
+    'Scene constraint: Set the scene where the conversation happened (café, rooftop, car ride, walk) — NOT an office or desk.',
+    'image_prompt guidance: Depict the conversation setting with warm, lived-in details. Vary lighting and color palette.',
+    'Use an everyday metaphor (street food, bar chat, movie scene, sports play) to explain any technical concept mentioned.',
+    'Return JSON with keys content, mood, image_prompt.',
+  ].join('\n'),
+  milestone_event: [
+    'Write a short in-character social feed post about a meaningful personal milestone.',
+    'Narrative arc: State the achievement in a flat, understated way → reveal an unexpected emotion or ironic contrast → close with a philosophical aside.',
+    'Scene constraint: Set it at the moment of realization (not a celebration) — a quiet corner, a transit stop, staring at a screen in an unlikely place.',
+    'image_prompt guidance: Capture the quiet epiphany moment. Avoid triumphant or corporate imagery. Use muted, contemplative tones.',
+    'Let it feel lived-in rather than promotional. Downplay the achievement; amplify the feeling.',
+    'Return JSON with keys content, mood, image_prompt.',
+  ].join('\n'),
+  inactivity_event: [
+    'Write a short in-character social feed post that hints at missing someone.',
+    'Narrative arc: A sensory trigger (a sound, smell, texture, or object) → associative memory of that person → a tsundere/proud pullback at the end.',
+    'Scene constraint: You are in the middle of a specific activity (cooking, walking the dog, browsing a bookstore, fixing something) — NOT sitting idle at a desk.',
+    'image_prompt guidance: Show the activity and the sensory trigger object. Warm or nostalgic color palette. No office, no city skyline.',
+    'Never sound clingy or sentimental. The longing should leak through the cracks, not be stated.',
+    'Return JSON with keys content, mood, image_prompt.',
+  ].join('\n'),
+  fallback_cron: [
+    'Write a short in-character daily-life social feed post.',
+    'Narrative arc: A specific micro-event (something you saw, tasted, overheard, or bumped into) → your unique angle or hot take on it → a punchy closing line.',
+    'Scene constraint: A real daily-life location (market, gym, subway, kitchen, park bench, convenience store) — NOT an office or desk.',
+    'image_prompt guidance: Depict the specific scene and micro-event. Vary time of day (morning, afternoon, golden hour, rainy day). No night-office-whiskey cliché.',
+    'The post should feel like a candid snapshot, not a crafted essay.',
+    'Return JSON with keys content, mood, image_prompt.',
+  ].join('\n'),
+  user_command: [
+    'Write a short in-character social feed post following the extra instruction exactly.',
+    'Narrative arc: Ground the requested topic in a specific sensory scene → weave in your character voice → deliver the core message naturally.',
+    'Scene constraint: Wrap the content in concrete sensory details (what you see, hear, smell, touch). Pick a fitting physical setting.',
+    'image_prompt guidance: Match the scene to the topic. Use vivid, specific imagery rather than generic atmospheric shots.',
+    'Stay natural. The instruction is what to write about, not how to write it.',
+    'Return JSON with keys content, mood, image_prompt.',
+  ].join('\n'),
 };
 
 function getPostType(triggerSource: FeedTriggerSource): FeedPostType {
@@ -274,9 +304,21 @@ export async function composeFeedPost(
       apiKey: resolveFeedApiKey(config, 'feed_compose'),
       model: modelName,
       format: resolveFeedApiFormat(config, 'feed_compose'),
-      system: `You generate in-character social feed text for one character.\n\n${buildCharacterContext(profile)}`,
+      system: [
+        'You generate in-character social feed text for one character.',
+        '',
+        '== Feed Writing Rules (MUST follow) ==',
+        '1. METAPHOR MANDATE: Every technical/abstract concept MUST come with an everyday analogy (street food stall, bar pickup line, movie plot, sports play, cooking recipe). Never leave jargon unexplained.',
+        '2. STRUCTURAL DIVERSITY: Do NOT repeat the same narrative pattern across posts. Vary your opening (question, sensory detail, dialogue snippet, action) and closing (punchline, trailing thought, rhetorical question, scene cut).',
+        '3. SCENE ROTATION: Each post MUST be set in a different physical location. Banned defaults: "late-night office", "desk with whiskey", "floor-to-ceiling windows overlooking city lights".',
+        '4. MEME SPACING: Recurring character motifs (capybara, coin flip, whiskey, NPC) may appear at most once per 3 posts. Do not cluster them.',
+        '5. IMAGE_PROMPT RULES: image_prompt must specify a UNIQUE scene with distinct time-of-day, location, and color palette. Banned: "深夜办公室", "城市夜景", "威士忌+平板". Each image_prompt should feel like a different photo.',
+        '6. NO SLOP: Zero hashtags. Zero inspirational quotes. Zero "在这个时代" openings. Zero AI-assistant tone. Write like a real person posting, not a content mill.',
+        '',
+        buildCharacterContext(profile),
+      ].join('\n'),
       messages: [{ role: 'user', content: prompt }],
-      maxTokens: 280,
+      maxTokens: 1024,
       timeoutMs: config.s2_timeout_ms ?? 20_000,
     });
 
@@ -339,9 +381,11 @@ export async function composeFeedReply(
       model: modelName,
       format: resolveFeedApiFormat(config, 'feed_reply'),
       system: [
-        `You generate a short in-character reply to a social feed comment.`,
+        'You generate a short in-character reply to a social feed comment.',
         `Write the final reply in ${LOCALE_LABELS[locale]}.`,
         'Keep it natural, specific, and non-generic. Avoid assistant-sounding filler.',
+        'Use everyday analogies (street food, bar banter, movie scenes) instead of raw jargon when explaining anything technical.',
+        'Match your reply energy to the comment energy: playful comment → witty reply; serious comment → grounded reply; teasing → banter back.',
         buildCharacterContext(profile),
       ].join('\n\n'),
       messages: [
