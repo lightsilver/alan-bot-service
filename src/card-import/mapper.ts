@@ -183,51 +183,81 @@ export function persistExtensions(
   );
 }
 
+// ── Helpers for safe type coercion ──
+
+function asBool(v: unknown): boolean | undefined {
+  return typeof v === 'boolean' ? v : undefined;
+}
+
+function asNum(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+function asStr(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
+}
+
+/**
+ * Normalize ST position field to a numeric value.
+ * ST V2/V3 use strings: 'before_char' (0), 'after_char' (1), or numbers 0-7.
+ */
+function normalizePosition(v: unknown): number | undefined {
+  if (typeof v === 'number') return v;
+  if (v === 'before_char') return 0;
+  if (v === 'after_char') return 1;
+  if (v === 'before_author_note' || v === 'before_an') return 2;
+  if (v === 'after_author_note' || v === 'after_an') return 3;
+  if (v === 'at_depth') return 4;
+  return undefined;
+}
+
 /**
  * Map a single raw WI entry to a WIEntry.
  *
- * ST cards store WI fields in two places:
- * - Top-level: keys, secondary_keys, content, comment, constant, enabled,
- *   position, selective, insertion_order, use_regex, case_sensitive
- * - extensions.*: selectiveLogic, probability, useProbability, depth,
- *   scan_depth, sticky, cooldown, delay, group, role, exclude_recursion, etc.
+ * Exhaustive V2+V3 compatibility: merges fields from both top-level and
+ * the entry.extensions sub-object where ST stores most runtime parameters.
  *
- * This function merges both layers, preferring top-level when both exist.
+ * Field resolution order: top-level > extensions.* > undefined
+ * Exception: selective_logic merges from 3 sources (selective_logic, selective, extensions.selectiveLogic)
  */
 function mapWIEntry(raw: RawWIEntry, index: number): WIEntry {
   const id = `wi-${index}`;
   const keys = normalizeKeys(raw.keys);
   const secondaryKeys = normalizeKeys(raw.secondary_keys);
+  const ext = raw.extensions ?? {};
 
-  // ST puts many runtime fields under entry.extensions
-  const ext = (raw as Record<string, unknown>).extensions as Record<string, unknown> | undefined;
+  // ── comment: top-level comment > top-level name (V3) ──
+  const comment = asStr(raw.comment) ?? asStr(raw.name);
 
-  // selective_logic: ST uses top-level `selective` (boolean) + extensions.selectiveLogic (numeric/string)
+  // ── selective_logic: 3 sources ──
+  // 1. Alan-native: raw.selective_logic (number/string)
+  // 2. ST extensions: extensions.selectiveLogic (number/string)
+  // 3. ST top-level: raw.selective (boolean) → AND_ANY if true
   const selectiveLogic =
     mapSelectiveLogic(raw.selective_logic) ??
-    (ext ? mapSelectiveLogic(ext.selectiveLogic as RawWIEntry['selective_logic']) : undefined) ??
-    // If `selective` is true but no explicit logic, default to AND_ANY
-    ((raw as Record<string, unknown>).selective === true ? 'AND_ANY' as const : undefined);
+    mapSelectiveLogic(ext.selectiveLogic as RawWIEntry['selective_logic']) ??
+    (raw.selective === true ? 'AND_ANY' as const : undefined);
 
-  // insertion_order → order
-  const order = raw.order ?? (raw as Record<string, unknown>).insertion_order as number | undefined;
+  // ── order: Alan order > ST insertion_order ──
+  const order = asNum(raw.order) ?? asNum(raw.insertion_order);
 
-  // use_regex → regex
-  const regex = raw.regex ?? (raw as Record<string, unknown>).use_regex as boolean | undefined;
+  // ── position: normalize string/number ──
+  const position = normalizePosition(raw.position) ?? normalizePosition(ext.position);
 
-  // Fields that live in extensions.* in ST cards
-  const probability = raw.probability ?? (ext?.probability as number | undefined);
-  const depth = raw.depth ?? (ext?.depth as number | undefined);
-  const scanDepth = raw.scan_depth ?? (ext?.scan_depth as number | undefined);
-  const sticky = raw.sticky ?? (ext?.sticky as number | undefined);
-  const cooldown = raw.cooldown ?? (ext?.cooldown as number | undefined);
-  const delay = raw.delay ?? (ext?.delay as number | undefined);
-  const group = raw.group ?? (ext?.group as string | undefined);
-  const caseSensitive = raw.case_sensitive ?? (ext?.case_sensitive as boolean | undefined);
-  const wholeWords = raw.whole_words ?? (ext?.match_whole_words as boolean | undefined);
+  // ── regex: Alan regex > ST use_regex ──
+  const regex = asBool(raw.regex) ?? asBool(raw.use_regex);
 
-  // ST entry.name can serve as comment fallback
-  const comment = raw.comment ?? (raw as Record<string, unknown>).name as string | undefined;
+  // ── Fields from extensions.* (ST puts these there, not top-level) ──
+  const probability = asNum(raw.probability) ?? asNum(ext.probability);
+  const depth = asNum(raw.depth) ?? asNum(ext.depth);
+  const scanDepth = asNum(raw.scan_depth) ?? asNum(ext.scan_depth);
+  const sticky = asNum(raw.sticky) ?? asNum(ext.sticky);
+  const cooldown = asNum(raw.cooldown) ?? asNum(ext.cooldown);
+  const delay = asNum(raw.delay) ?? asNum(ext.delay);
+  const weight = asNum(raw.weight) ?? asNum(ext.group_weight);
+  const group = asStr(raw.group) ?? asStr(ext.group);
+  const caseSensitive = asBool(raw.case_sensitive) ?? asBool(ext.case_sensitive);
+  const wholeWords = asBool(raw.whole_words) ?? asBool(ext.match_whole_words);
 
   return {
     id,
@@ -238,10 +268,10 @@ function mapWIEntry(raw: RawWIEntry, index: number): WIEntry {
     selective_logic: selectiveLogic,
     constant: raw.constant,
     enabled: raw.enabled ?? true,
-    position: raw.position,
+    position,
     depth,
     order,
-    weight: raw.weight,
+    weight,
     probability,
     sticky,
     cooldown,

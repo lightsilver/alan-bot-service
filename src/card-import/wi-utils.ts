@@ -4,16 +4,36 @@
 
 import type { WIEntry } from '../types/actions.js';
 
-/** Raw WI entry as found in card JSON or worldbook JSON. */
+/**
+ * Raw WI entry as found in ST card V2/V3 JSON or worldbook JSON.
+ *
+ * ST cards use two naming conventions across versions:
+ * - Top-level: insertion_order, selective (bool), use_regex, case_sensitive, name
+ * - extensions.*: selectiveLogic (numeric/string), probability, depth, scan_depth,
+ *   sticky, cooldown, delay, group, match_whole_words, role, useProbability,
+ *   exclude_recursion, position (numeric), display_index, automation_id, triggers,
+ *   group_override, group_weight, use_group_scoring, vectorized, ignore_budget,
+ *   delay_until_recursion, prevent_recursion, outlet_name,
+ *   match_character_description, match_character_personality,
+ *   match_character_depth_prompt, match_creator_notes,
+ *   match_persona_description, match_scenario
+ *
+ * Alan WIEntry uses: order, selective_logic, regex, whole_words, etc.
+ * This type covers both conventions so the mapper can merge them.
+ */
 export type RawWIEntry = {
+  // === Keys & content (universal) ===
   keys?: string[] | string;
   secondary_keys?: string[] | string;
   content?: string;
   comment?: string;
+  name?: string;                // V3 top-level; used as comment fallback
+
+  // === Alan-native field names ===
   selective_logic?: number | 'AND_ANY' | 'AND_ALL' | 'NOT_ANY' | 'NOT_ALL';
   constant?: boolean;
   enabled?: boolean;
-  position?: number;
+  position?: number | string;   // Alan uses number; ST uses 'before_char'/'after_char'
   depth?: number;
   order?: number;
   weight?: number;
@@ -26,7 +46,18 @@ export type RawWIEntry = {
   case_sensitive?: boolean;
   whole_words?: boolean;
   regex?: boolean;
+
+  // === ST-specific aliases (V2/V3 top-level) ===
+  insertion_order?: number;     // → order
+  selective?: boolean;          // → selective_logic (with extensions.selectiveLogic)
+  use_regex?: boolean;          // → regex
+  display_index?: number;       // display only, preserved for round-trip
+
+  // === ST extensions sub-object ===
   extensions?: Record<string, unknown>;
+
+  // === Catch-all for unknown fields ===
+  [key: string]: unknown;
 };
 
 /**
