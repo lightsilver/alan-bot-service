@@ -1,6 +1,6 @@
 /**
  * Batch generate 14 character cards and organize with images.
- * Usage: npx tsx --env-file=.env.local scripts/batch-generate-cards.ts
+ * Usage: npx tsx scripts/batch-generate-cards.ts
  *
  * Output structure:
  *   /Users/lightsilver/Downloads/cards/{slug}/
@@ -10,10 +10,16 @@
  */
 
 import fs from 'node:fs';
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { generateFromDocument } from '../src/card-import/generator/index.js';
+import { applyRepoLocalEnv } from '../src/testing/local-env.js';
 import type { AlanConfig } from '../src/types/actions.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+applyRepoLocalEnv({ startDir: __dirname });
 
 const OUT_BASE = '/Users/lightsilver/Downloads/cards';
 const CONCURRENCY = 3;

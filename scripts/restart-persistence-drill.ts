@@ -7,9 +7,9 @@ import { ClawtiEngine } from '../src/storage/pg/clawti-engine.js';
 import { closeClawtiPool, clawtiQueryOne } from '../src/storage/pg/clawti-pool.js';
 import type { DomainProfile, RuntimeState } from '../src/behavior/state/types.js';
 import {
-  loadSimpleEnvFile,
   resolveRestartDrillDefaults,
 } from '../src/testing/local-regression-context.js';
+import { applyRepoLocalEnv } from '../src/testing/local-env.js';
 
 type JsonValue =
   | string
@@ -31,7 +31,9 @@ type Snapshot = {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
-const envFile = path.join(repoRoot, '.env.local');
+
+applyRepoLocalEnv({ repoRoot });
+
 const drillWorkspaceRoot = path.join(repoRoot, '.tmp-restart-persistence-drill');
 const drillPort = Number(process.env.ALAN_DRILL_PORT ?? 7190);
 const domainProfile: DomainProfile = 'creator_adult';
@@ -367,17 +369,11 @@ async function writeReplyMode(
 }
 
 async function runDrill(): Promise<void> {
-  assert(fs.existsSync(envFile), `.env.local not found at ${envFile}`);
-  const fileEnv = loadSimpleEnvFile(envFile);
   const serviceKey =
-    fileEnv.ALAN_SERVICE_KEY
-    || fileEnv.CLAWTI_SERVICE_KEY
-    || fileEnv.SOULVAI_SERVICE_KEY;
+    process.env.ALAN_SERVICE_KEY
+    || process.env.CLAWTI_SERVICE_KEY
+    || process.env.SOULVAI_SERVICE_KEY;
   assert(serviceKey, 'ALAN_SERVICE_KEY / CLAWTI_SERVICE_KEY / SOULVAI_SERVICE_KEY is required');
-
-  for (const [key, value] of Object.entries(fileEnv)) {
-    process.env[key] = value;
-  }
   process.env.ALAN_PORT = String(drillPort);
   process.env.ALAN_WORKSPACE_ROOT = drillWorkspaceRoot;
   process.env.ALAN_WORKSPACE = drillWorkspaceRoot;
@@ -386,7 +382,7 @@ async function runDrill(): Promise<void> {
   const workspaceKey = await resolveWorkspaceKey(regressionCharacterId, regressionUserId);
   const baseUrl = `http://127.0.0.1:${drillPort}`;
   const drillEnv: Record<string, string> = {
-    ...fileEnv,
+    ...(process.env as Record<string, string>),
     ALAN_PORT: String(drillPort),
     ALAN_WORKSPACE_ROOT: drillWorkspaceRoot,
     ALAN_WORKSPACE: drillWorkspaceRoot,

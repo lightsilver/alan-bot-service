@@ -1,14 +1,20 @@
 /**
  * Re-run WI generation for specific slugs.
- * Usage: SLUGS=lyra,Silvanus npx tsx --env-file=.env.local scripts/rerun-wi.ts
+ * Usage: SLUGS=lyra,Silvanus npx tsx scripts/rerun-wi.ts
  * Or just edit RERUN below and run directly.
  */
 
 import fs from 'node:fs';
-import path from 'node:path';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { generateFromDocument } from '../src/card-import/generator/index.js';
+import { applyRepoLocalEnv } from '../src/testing/local-env.js';
 import type { AlanConfig } from '../src/types/actions.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+applyRepoLocalEnv({ startDir: __dirname });
 
 const OUT_BASE = '/Users/lightsilver/Downloads/cards';
 

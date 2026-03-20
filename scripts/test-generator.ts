@@ -1,12 +1,18 @@
 /**
  * Quick test: run generateFromDocument() with a sample character and dump results to /tmp
- * Usage: npx tsx --env-file=.env.local scripts/test-generator.ts
+ * Usage: npx tsx scripts/test-generator.ts
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { generateFromDocument } from '../src/card-import/generator/index.js';
+import { applyRepoLocalEnv } from '../src/testing/local-env.js';
 import type { AlanConfig } from '../src/types/actions.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+applyRepoLocalEnv({ startDir: __dirname });
 
 const SOURCE_TEXT = `【个人简历：阳光下的面具 vs 月光下的真相】
 公开简历 (Public CV):
