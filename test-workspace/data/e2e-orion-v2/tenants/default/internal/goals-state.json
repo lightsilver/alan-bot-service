@@ -1,0 +1,21 @@
+{
+  "users": {
+    "default": {
+      "active": {
+        "source": "baseline",
+        "primary_goal_id": "user_delight"
+      },
+      "progress": {
+        "user_delight": {
+          "counts": {
+            "user_message": 20
+          },
+          "confidence": 0,
+          "completed": false,
+          "updated_at": "2026-03-19T11:02:51.267Z"
+        }
+      },
+      "audit_log": []
+    }
+  }
+}

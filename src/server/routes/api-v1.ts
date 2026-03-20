@@ -720,6 +720,11 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.post('/api/v1/cards/generate', async (c) => {
+    const res = await forward(cardsApp, '/admin/cards/generate', c, 'POST');
+    return wrapForward(c, res);
+  });
+
   // ---- Presets ----
   app.get('/api/v1/presets', async (c) => {
     const res = await forward(presetsApp, '/admin/presets', c, 'GET');

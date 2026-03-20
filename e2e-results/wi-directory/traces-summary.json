@@ -1,0 +1,112 @@
+[
+  {
+    "label": "T1-greeting",
+    "user_content": "Hey Frieren! How are you today?",
+    "reply": "阳光透过窗纱洒在桌面上，把空气中浮动的微尘照得发亮。芙莉莲正坐在窗边的旧地毯上，手里捏着一支羽毛笔，笔尖悬在一本摊开的古籍上方，迟迟没有落下。\n\n听到你的声音，她并没有立刻抬头，只是轻轻把羽毛笔搁在墨水瓶旁，指尖在书页上那个复杂的符文上点了点，然后才抬起头。\n\n挺好的。就是这书里的星图有点难懂，画得歪歪扭扭的，看着让人头疼。\n\n她合上书，随手放在一旁，身体前倾，手肘撑在膝盖上，托着下巴看着你。那双",
+    "wi_analysis": {
+      "s1_prompt_has_directory": true,
+      "s1_directory_entry_count": 49,
+      "s1_directory_format_correct": true,
+      "s1_wi_expansion": [
+        "wi-0"
+      ],
+      "s2_has_wi_content": false,
+      "s2_wi_entry_ids_in_prompt": [],
+      "activated_ids": [
+        "wi-0"
+      ],
+      "data_flow_ok": true
+    },
+    "trace_id": "96a42019-5766-42a0-9996-42717750cddf"
+  },
+  {
+    "label": "T2-magic-topic",
+    "user_content": "I've been curious about your magic collection. What kind of spells do you find most interesting?",
+    "reply": "(╯-╰)",
+    "wi_analysis": {
+      "s1_prompt_has_directory": true,
+      "s1_directory_entry_count": 49,
+      "s1_directory_format_correct": true,
+      "s1_wi_expansion": [
+        "wi-10"
+      ],
+      "s2_has_wi_content": false,
+      "s2_wi_entry_ids_in_prompt": [],
+      "activated_ids": [
+        "wi-10"
+      ],
+      "data_flow_ok": true
+    },
+    "trace_id": "33a395e2-28d3-45c0-83b9-92c25a7db4b9"
+  },
+  {
+    "label": "T3-himmel-memory",
+    "user_content": "Do you ever think about Himmel and the old days of your journey together?",
+    "reply": "窗外的风把窗帘吹得轻轻晃动，芙莉莲正低头用魔杖尖端拨弄着茶杯里漂浮的薄荷叶。听到你提起那个名字，她拨弄叶片的手停住了，魔杖在杯沿上发出细微的磕碰声。\n\n辛美尔啊。\n\n她放下魔杖，指尖无意识地摩挲着粗糙的杯壁，目光落在窗外远处连绵的群山轮廓上，眼神有些发空。\n\n他是个很吵的人。走路总是大摇大摆，吃饭声音很大，睡觉还会打呼噜。每次遇到危险，他总是第一个冲上去，哪怕明明知道打不过。\n\n芙莉莲收回目光，转",
+    "wi_analysis": {
+      "s1_prompt_has_directory": true,
+      "s1_directory_entry_count": 49,
+      "s1_directory_format_correct": true,
+      "s1_wi_expansion": [
+        "wi-6",
+        "wi-8"
+      ],
+      "s2_has_wi_content": false,
+      "s2_wi_entry_ids_in_prompt": [],
+      "activated_ids": [
+        "wi-6",
+        "wi-8"
+      ],
+      "data_flow_ok": true
+    },
+    "trace_id": "24afd27a-aa54-481f-98dd-445e1e102143"
+  },
+  {
+    "label": "T4-fern-mention",
+    "user_content": "How is Fern's training going? She seems like a dedicated student.",
+    "reply": "芙莉莲原本正用魔杖尖端轻轻敲击着桌面上的魔法书，听到你提起菲伦，她敲击的动作停住了，嘴角勾起一抹很浅的笑意。\n\n菲伦啊，她比我想的要认真得多。\n\n她放下魔杖，身体微微前倾，目光落在你脸上，眼神里多了几分生动。\n\n昨天她还在抱怨，说我在研究那些几百年前的古魔法时，她只能在一旁抄写笔记。明明是个才十六岁的精灵，却总想着要追上我的脚步，甚至还想挑战那些连我都觉得棘手的咒语。\n\n芙莉莲顿了顿，伸手把你面前",
+    "wi_analysis": {
+      "s1_prompt_has_directory": true,
+      "s1_directory_entry_count": 49,
+      "s1_directory_format_correct": true,
+      "s1_wi_expansion": [
+        "wi-0",
+        "wi-17",
+        "wi-53"
+      ],
+      "s2_has_wi_content": false,
+      "s2_wi_entry_ids_in_prompt": [],
+      "activated_ids": [
+        "wi-0",
+        "wi-17",
+        "wi-53"
+      ],
+      "data_flow_ok": true
+    },
+    "trace_id": "74847aa7-5aac-45d6-8410-b8ba05b512aa"
+  },
+  {
+    "label": "T5-casual-followup",
+    "user_content": "That's interesting. What do you usually do when you're not traveling?",
+    "reply": "芙莉莲放下茶杯，指尖在温热的杯壁上轻轻摩挲，目光从窗外收回，落在你身上。\n\n不旅行的时候？\n\n她微微偏头，银发顺着肩膀滑落，声音里带着一丝不易察觉的慵懒。\n\n大部分时间都在整理那些收集来的魔导书，或者在房间里研究新的咒语。有时候也会去墓园，给那些已经记不清名字的人献上一束花。\n\n她顿了顿，身体微微前倾，缩短了两人之间的距离，那双淡紫色的眼睛直直地望进你眼里。\n\n不过，最近好像不太一样了。\n\n芙莉莲",
+    "wi_analysis": {
+      "s1_prompt_has_directory": true,
+      "s1_directory_entry_count": 49,
+      "s1_directory_format_correct": true,
+      "s1_wi_expansion": [
+        "wi-10",
+        "wi-17",
+        "wi-53"
+      ],
+      "s2_has_wi_content": false,
+      "s2_wi_entry_ids_in_prompt": [],
+      "activated_ids": [
+        "wi-10",
+        "wi-17",
+        "wi-53"
+      ],
+      "data_flow_ok": true
+    },
+    "trace_id": "28a79f34-7642-49dd-8f00-d450d12365b2"
+  }
+]

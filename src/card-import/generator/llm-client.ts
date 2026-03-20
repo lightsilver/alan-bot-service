@@ -206,9 +206,13 @@ async function callOpenAI(opts: {
   // Inject JSON schema into system prompt for models without tool_choice support
   const augmentedSystemPrompt = buildJsonSystemPrompt(opts.systemPrompt, opts.toolDef);
 
-  const body = {
+  // GPT-5+ and o-series models require max_completion_tokens instead of max_tokens
+  const isNewOpenAIModel = /^(gpt-5|gpt-4\.5|o[1-9]|o3)/.test(opts.model);
+  const body: Record<string, unknown> = {
     model: opts.model,
-    max_tokens: opts.maxTokens,
+    ...(isNewOpenAIModel
+      ? { max_completion_tokens: opts.maxTokens }
+      : { max_tokens: opts.maxTokens }),
     messages: [
       { role: 'system', content: augmentedSystemPrompt },
       { role: 'user', content: opts.userMessage },
@@ -235,7 +239,8 @@ async function callOpenAI(opts: {
   });
 
   if (!response.ok) {
-    console.error(`${opts.logPrefix} LLM returned ${response.status} (openai)`);
+    const errBody = await response.text().catch(() => '(no body)');
+    console.error(`${opts.logPrefix} LLM returned ${response.status} (openai): ${errBody}`);
     return null;
   }
 

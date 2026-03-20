@@ -1,0 +1,13 @@
+{
+  "behavioral_engine": {
+    "schema_version": "1.0",
+    "emotion_baseline": {
+      "joy": 0.28,
+      "sadness": 0.46,
+      "anger": 0.34,
+      "anxiety": 0.61,
+      "longing": 0.72,
+      "trust": 0.22
+    }
+  }
+}
