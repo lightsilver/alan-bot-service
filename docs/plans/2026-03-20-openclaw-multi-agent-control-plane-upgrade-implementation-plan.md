@@ -302,3 +302,57 @@ Expected: phase naming and control-plane language are consistent.
 
 Run: `node --check cli-bridge/server.js && node --check cli-bridge/workflow-router.js`
 Expected: PASS
+
+---
+
+## Program-Level Integration
+
+### Phase Dependencies
+
+```
+Phase 1 (Agent Coordination Protocol)
+  └─→ Phase 2 (Task Lock + Stale Recovery)
+       └─→ Phase 3 (Worktree-Backed Leased Coding Executors)
+            └─→ Phase 4 (Operator Board / Console)
+```
+
+Each phase depends on its predecessor:
+
+- **Phase 1 → Phase 2**: Phase 2 lock semantics build on the coordination
+  protocol and structured payloads defined in Phase 1. Lock release uses the
+  same completion path that Phase 1 standardized.
+- **Phase 2 → Phase 3**: Phase 3 worktree executors acquire task locks through
+  the Phase 2 dispatch path. Stale recovery and liveness evaluation from Phase
+  2 are reused for worktree-backed executors.
+- **Phase 3 → Phase 4**: Phase 4 board displays worktree metadata, executor
+  liveness state, and capacity information that Phase 3 introduces. The
+  liveness endpoint from Phase 3 feeds the board's executor fleet panel.
+
+### Plan Document Registry
+
+| Phase | Plan Document |
+| --- | --- |
+| Phase 1 | `docs/plans/2026-03-20-openclaw-phase-1-agent-coordination-design.md` |
+| Phase 2 | `docs/plans/2026-03-20-openclaw-phase-2-task-locks.md` |
+| Phase 3 | `docs/plans/2026-03-20-openclaw-phase-3-worktree-executors.md` |
+| Phase 4 | `docs/plans/2026-03-20-openclaw-phase-4-operator-console.md` |
+
+### Orchestration Execution Guidance
+
+| Phase | Suitable For | Workers | Human Gate |
+| --- | --- | --- | --- |
+| Phase 1 | Sequential Codex execution | 1 worker | Review after verification notes |
+| Phase 2 | Partial parallel (store + router) | 2 workers | Review after E2E test pass |
+| Phase 3 | Partial parallel (lifecycle + router) | 2 workers | Review after worktree E2E |
+| Phase 4 | Parallel (API + UI) | 2 workers | Review after browser demo |
+
+### Cross-Document Consistency Contract
+
+The following terms must be used consistently across all documents:
+
+- **Control plane**: always refers to `cli-bridge`
+- **Coordination protocol**: always `openclaw.coordination.v1`
+- **Status vocabulary**: `acknowledged`, `in_progress`, `blocked`, `done`, `failed`
+- **Phase naming**: "Phase 1", "Phase 2", "Phase 3", "Phase 4" (not "stage" or "step")
+- **Executor lifecycle**: "leased" vs "persistent" (not "ephemeral" vs "permanent")
+- **Lock events**: `task_lock_acquired`, `task_unlock_denied`, `task_unlocked`, `task_lock_recovered`
