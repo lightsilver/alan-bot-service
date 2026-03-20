@@ -28,8 +28,23 @@ import { MetricsWriter } from '../storage/metrics.js';
 import { TraceWriter } from '../storage/traces.js';
 import { FaultInjectionStore } from '../storage/faults.js';
 import { makeEmotionState } from '../emotion/calculator.js';
-import { mapSocialEvent } from '../social/event-mapper.js';
-import type { SocialEvent } from '../social/types.js';
+// Social event types — inlined for engine-only repo (social/ module removed)
+interface SocialEvent {
+  type: string;
+  payload?: Record<string, unknown>;
+  source?: string;
+  timestamp?: string;
+}
+
+function mapSocialEvent(evt: SocialEvent): { trigger: 'social_notification'; content: string; timestamp: string; metadata?: Record<string, unknown> } | null {
+  if (!evt.type || !evt.payload) return null;
+  return {
+    trigger: 'social_notification',
+    content: typeof evt.payload.content === 'string' ? evt.payload.content : JSON.stringify(evt.payload),
+    timestamp: evt.timestamp ?? new Date().toISOString(),
+    metadata: evt.payload as Record<string, unknown>,
+  };
+}
 import type { CardData } from '../card-import/mapper.js';
 import type { ModelEntry } from './ops-state.js';
 import { ProactiveScheduler } from '../proactive/scheduler.js';
