@@ -10,6 +10,8 @@ test-workspace/data/internal/
 .env.*
 .env
 .local-workspace-live/
+.claude/
+assets/
 
 .run/
 .worktrees/
