@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/server/index.ts",
-    "dev:local": "zsh -lc 'set -a; source .env.local; set +a; pnpm dev'",
+    "dev:local": "pnpm dev",
     "start": "node dist/server/index.js",
     "social:dev": "tsx watch src/social/main.ts",
     "social:start": "node dist/social/main.js",

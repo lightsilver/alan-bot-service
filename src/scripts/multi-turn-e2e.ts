@@ -11,7 +11,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AlanEngine } from '../server/engine.js';
+import { applyRepoLocalEnv } from '../testing/local-env.js';
 import type { AlanConfig } from '../types/actions.js';
 import { DEFAULT_WI_WEIGHTS, DEFAULT_WI_ACTIVATION_THRESHOLD } from '../types/actions.js';
 import type { CoordinatorEvent } from '../coordinator/types.js';
@@ -19,6 +21,10 @@ import { importCard } from '../card-import/index.js';
 import { createTempWorkspace, removeTempWorkspace } from '../testkit/tmp-workspace.js';
 import { TraceWriter } from '../storage/traces.js';
 import type { PipelineTraceRecord } from '../storage/traces.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+applyRepoLocalEnv({ startDir: __dirname });
 
 // ============================================================
 // Types

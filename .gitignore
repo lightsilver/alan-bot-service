@@ -8,6 +8,7 @@ dist/
 test-workspace/data/internal/
 .env
 .env.*
+!.env.local.example
 .env
 .local-workspace-live/
 .claude/

@@ -1,5 +1,12 @@
 import { serve } from '@hono/node-server';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { applyRepoLocalEnv } from '../testing/local-env.js';
 import { createServerAppRuntime } from './app.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+applyRepoLocalEnv({ startDir: __dirname });
 
 const runtime = createServerAppRuntime();
 

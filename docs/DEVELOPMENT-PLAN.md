@@ -22,6 +22,19 @@ single product path
 -> controlled fallback surface
 ```
 
+补充约束:
+
+对于 OpenClaw multi-agent control-plane upgrade，`Alan` 的开发计划还必须服从一个更高层级前提:
+
+```text
+cli-bridge single control plane
+-> canonical agent coordination protocol
+-> phase-based delivery
+-> Alan / bots / humans consume the same orchestration contract
+```
+
+这意味着 `Alan` 文档可以定义 workload 边界，但不能自建第二套 workflow/task/executor 真相。
+
 ## 1.1 当前冻结口径
 
 - `/soulvai2/*` 是当前主产品聊天 consumer
@@ -141,6 +154,69 @@ npm run verify:soulvai2:private-state
 6. `response_locale` 现在依赖 `alan_profile_locale` 与 `alan_wi_entry.locale` 的内容一致性；localized row 缺失或漂移时会回退 source locale，容易造成语言层面的非预期降级
 
 ## 4. 剩余计划
+
+### OpenClaw Multi-Agent Upgrade Overlay
+
+以下 overlay 只覆盖 OpenClaw orchestration 升级，不替代上面的 Alan kernel 收敛计划。
+
+#### Phase 1: Agent Coordination Protocol
+
+优先级: P0
+
+目标:
+
+把所有新编排任务统一收敛到同一个 coordination contract，上游 authority 固定为 `cli-bridge`。
+
+必须完成:
+
+1. `cli-bridge` 被文档化为 OpenClaw 的 single control plane
+2. canonical agent coordination protocol 被固定为 Phase 1 的首个可运行增量
+3. dispatch-time protocol injection 同时覆盖 CLI、bot、human-supervised executor 的公共语义
+4. structured completion payload 统一包含 summary、changed files、artifacts、tests run、risk notes
+5. 协议版本固定为 `openclaw.coordination.v1`
+6. prompt / hook / human handoff 文本都只能从 canonical coordination payload 派生，不能各自演化
+
+验收:
+
+1. 所有新 orchestrated tasks 都能拿到同一份 protocol context
+2. agent status vocabulary 至少统一 `acknowledged`、`in_progress`、`blocked`、`done`、`failed`
+3. `Alan`、bots、human executor 的结果可以被 control plane 以同一 contract 消费
+4. `Alan` 侧不新增第二份 workflow/task/executor registry 或 protocol 文档真相
+5. Phase 1 verification notes 能明确区分 verified behavior、deferred work、residual risk
+
+#### Phase 2: Task Lock And Stale Recovery
+
+目标:
+
+把 task ownership、lock metadata、stale recovery 从隐式约定提升为 control-plane contract。
+
+必须完成:
+
+1. `cli-bridge` 的 `wf_tasks` 显式持久化 `locked_by`、`lock_session_id`、`locked_at`
+2. `POST /wf/:id/dispatch` 在返回成功前获取 active ownership lock，并拒绝覆盖 healthy owner
+3. 增加显式 unlock / stale recovery 路径，而不是靠人工约定改 task status
+4. stale recovery 必须复用显式 session / heartbeat / executor liveness 信号，不能靠进程名猜测
+5. terminal completion / failure 必须清理 active lock，并留下可审计事件
+
+验收:
+
+1. dispatch 后 task 能看到 owner、session handle、lock timestamp
+2. healthy active owner 会阻止 operator unlock 和 stale recovery
+3. stale lock 只会在 owner 失活且超过阈值时被回收
+4. workflow events 能区分 `task_lock_acquired`、`task_unlock_denied`、`task_unlocked`、`task_lock_recovered`
+5. Phase 2 不接管 leased executor worktree lifecycle，也不引入 board truth
+
+#### Phase 3: Leased Coding Executors
+
+目标:
+
+让 burst coding capacity 与 worktree isolation 成为 `cli-bridge` 管控下的正式能力，而不是人工约定。
+
+#### Phase 4: Operator Board
+
+目标:
+
+给人类一个 materialized supervision surface，但不引入第二套 orchestration truth。
 
 ### Phase 0: Documentation Constraint Pack
 

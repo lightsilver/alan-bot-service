@@ -36,6 +36,37 @@ single app
 4. runtime state 是行为真相切片
 5. control-plane / observability / debug 是内核的正式契约，不是附属工具
 
+### 2.1 OpenClaw Multi-Agent Orchestration Boundary
+
+对于 2026-03-20 启动的 OpenClaw multi-agent control-plane upgrade，`Alan`
+不是新的 orchestration control plane。
+
+正式口径:
+
+1. `cli-bridge` 是 OpenClaw multi-agent orchestration 的 single control plane
+2. `Alan` 在该升级里是被编排的 workload / product surface，不维护第二份 workflow/task/executor 真相
+3. `Alan` 文档只声明与 control-plane 的边界，不重复定义 `cli-bridge` 内部调度协议
+4. board / cache / console 只能 materialize control-plane truth，不能发明旁路事实源
+
+Phase 1 的文档目标不是给 `Alan` 新增编排 runtime，而是把以下边界写清楚:
+
+- canonical agent coordination protocol 由 `cli-bridge` 定义和注入
+- `Alan` 侧只消费被分配的任务上下文与结果契约
+- 后续 Phase 2 到 Phase 4 才继续扩展 task lock、leased executor、operator board
+
+Phase 1 的最低协议口径固定为:
+
+- control-plane authority: `cli-bridge`
+- protocol version: `openclaw.coordination.v1`
+- canonical status vocabulary: `acknowledged`、`in_progress`、`blocked`、`done`、`failed`
+- terminal result contract: `summary` 必填，`changed_files`、`artifacts`、`tests_run`、`risks`、`notes` 为标准可选字段
+
+补充约束:
+
+1. 任何 prompt block、hook message、human handoff text 都只能是 canonical coordination payload 的渲染视图
+2. `Alan` 不能自行引入第二套 agent status vocabulary
+3. `Alan` 产出的文件、artifact、风险说明只能作为 workflow task result payload 回流 `cli-bridge`
+
 ## 3. 顶层拓扑
 
 当前只有一个 HTTP 服务:
@@ -221,6 +252,27 @@ PackageSourceRequest
 2. public-profile 真实路径应共享相同 package-source 与 policy semantics
 3. control-plane debug 不能绕开这条链另造事实源
 4. ad-hoc engine-side assembly 只能视为 transitional wiring
+
+### 5.1 OpenClaw Control-Plane Boundary
+
+在 OpenClaw multi-agent 升级语境下，上述 `Alan behavior kernel` control-plane
+truth 与 `cli-bridge` orchestration truth 是两个不同层级:
+
+```text
+cli-bridge orchestration control plane
+-> workflow / task / executor / protocol truth
+-> dispatched workload context
+-> Alan behavior kernel runtime truth
+```
+
+约束:
+
+1. workflow、task、executor、status vocabulary、completion contract 的 canonical truth 属于 `cli-bridge`
+2. `Alan` 不应新增 ad-hoc agent registry、task lock 文件或 sidecar workflow store
+3. `Alan` 产生的 artifacts、summary、risk notes 只能作为 workflow task result 的 payload，被 control plane 吸收
+4. `Alan` 文档如需讨论 OpenClaw 多 agent 行为，必须指向 `docs/plans/2026-03-20-openclaw-phase-1-agent-coordination-design.md`
+5. board、console、cache、trace export 只能 materialize `cli-bridge` truth，不能补写另一份 ownership / status / executor registry
+   与 `cli-bridge/docs/plans/2026-03-20-agent-coordination-protocol-design.md`
 
 ## 6. 存储与执行边界
 

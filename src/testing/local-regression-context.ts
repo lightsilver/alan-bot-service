@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { findRepoRoot, loadSimpleEnvFile, readRepoLocalEnv } from './local-env.js';
 
 const CONTEXT_START_MARKER = '<!-- alan-bot-service:local-regression-context:start -->';
 const CONTEXT_END_MARKER = '<!-- alan-bot-service:local-regression-context:end -->';
@@ -65,17 +66,6 @@ function trimToUndefined(value: string | undefined | null): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function parseEnvValue(rawValue: string): string {
-  const trimmed = rawValue.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"'))
-    || (trimmed.startsWith('\'') && trimmed.endsWith('\''))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
 function stripOptionalCodeFence(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed.startsWith('```')) {
@@ -97,20 +87,6 @@ function candidateContextFilePaths(homeDir: string): string[] {
   ];
 }
 
-function findRepoRoot(startDir: string): string {
-  let current = path.resolve(startDir);
-  while (true) {
-    if (fs.existsSync(path.join(current, 'package.json'))) {
-      return current;
-    }
-    const parent = path.dirname(current);
-    if (parent === current) {
-      return path.resolve(startDir);
-    }
-    current = parent;
-  }
-}
-
 function pickFirstDefined(...values: Array<string | undefined>): string | undefined {
   for (const value of values) {
     if (value && value.length > 0) {
@@ -118,26 +94,6 @@ function pickFirstDefined(...values: Array<string | undefined>): string | undefi
     }
   }
   return undefined;
-}
-
-export function loadSimpleEnvFile(filePath: string): Record<string, string> {
-  if (!fs.existsSync(filePath)) {
-    return {};
-  }
-
-  const raw = fs.readFileSync(filePath, 'utf-8');
-  const result: Record<string, string> = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const separator = trimmed.indexOf('=');
-    if (separator === -1) continue;
-    const key = trimmed.slice(0, separator).trim();
-    if (!key) continue;
-    const value = parseEnvValue(trimmed.slice(separator + 1));
-    result[key] = value;
-  }
-  return result;
 }
 
 export function parseLocalRegressionContextSection(markdown: string): LocalRegressionContext | null {
@@ -166,9 +122,11 @@ export function parseLocalRegressionContextSection(markdown: string): LocalRegre
 export function loadLocalRegressionContext(
   options: LocalRegressionContextLoadOptions = {},
 ): LoadedLocalRegressionContext {
-  const repoRoot = options.repoRoot ?? findRepoRoot(process.cwd());
-  const envFilePath = path.join(repoRoot, '.env.local');
-  const envFileValues = loadSimpleEnvFile(envFilePath);
+  const envState = readRepoLocalEnv({
+    repoRoot: options.repoRoot,
+    startDir: process.cwd(),
+  });
+  const repoRoot = envState.repoRoot;
   const homeDir = options.homeDir ?? os.homedir();
   const paths = options.contextFilePaths ?? candidateContextFilePaths(homeDir);
 
@@ -178,8 +136,8 @@ export function loadLocalRegressionContext(
     if (!context) continue;
     return {
       repoRoot,
-      envFilePath: fs.existsSync(envFilePath) ? envFilePath : null,
-      envFileValues,
+      envFilePath: envState.envFilePath,
+      envFileValues: envState.envFileValues,
       contextFilePath: filePath,
       context,
     };
@@ -187,8 +145,8 @@ export function loadLocalRegressionContext(
 
   return {
     repoRoot,
-    envFilePath: fs.existsSync(envFilePath) ? envFilePath : null,
-    envFileValues,
+    envFilePath: envState.envFilePath,
+    envFileValues: envState.envFileValues,
     contextFilePath: null,
     context: {},
   };
