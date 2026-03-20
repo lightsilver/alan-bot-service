@@ -72,6 +72,22 @@ export function loadConfig(): AlanConfig {
     fire_threshold: envFloat('ALAN_FIRE_THRESHOLD', 0.15),
     user_message_increment: envFloat('ALAN_USER_MSG_INCREMENT', 0.1),
     session_timeout_hours: envInt('ALAN_SESSION_TIMEOUT_HOURS', 4),
+    history_limit: process.env.ALAN_HISTORY_LIMIT
+      ? envInt('ALAN_HISTORY_LIMIT', 50)
+      : undefined,
+    memory_limits: (() => {
+      const facts = process.env.ALAN_MEMORY_LIMIT_FACTS;
+      const episodes = process.env.ALAN_MEMORY_LIMIT_EPISODES;
+      const affective = process.env.ALAN_MEMORY_LIMIT_AFFECTIVE;
+      const commitments = process.env.ALAN_MEMORY_LIMIT_COMMITMENTS;
+      if (!facts && !episodes && !affective && !commitments) return undefined;
+      return {
+        ...(facts ? { facts: parseInt(facts, 10) } : {}),
+        ...(episodes ? { episodes: parseInt(episodes, 10) } : {}),
+        ...(affective ? { affective: parseInt(affective, 10) } : {}),
+        ...(commitments ? { commitments: parseInt(commitments, 10) } : {}),
+      };
+    })(),
     wi_weights: DEFAULT_WI_WEIGHTS,
     wi_activation_threshold: envFloat('ALAN_WI_THRESHOLD', 0.5),
     s1_api_key: process.env.ALAN_S1_API_KEY || undefined,

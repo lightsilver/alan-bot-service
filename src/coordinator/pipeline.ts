@@ -623,7 +623,12 @@ export class Pipeline {
       // Social context was pre-fetched in parallel with S1.
       const socialContext = prefetchedSocial;
 
-      const memoryContext = this.structuredMemoryStore?.getPromptContext();
+      const memoryContext = this.structuredMemoryStore?.getPromptContext({
+        factLimit: this.config.memory_limits?.facts,
+        episodeLimit: this.config.memory_limits?.episodes,
+        affectiveLimit: this.config.memory_limits?.affective,
+        commitmentLimit: this.config.memory_limits?.commitments,
+      });
       const goalContext = buildGoalContextFromMetadata(
         event.metadata,
         this.config.character_language,
@@ -648,13 +653,18 @@ export class Pipeline {
         emotionNarrative,
         activatedWI: disclosedWI,
         chatHistory: (() => {
+          const historyLimit = (() => {
+            const fromReq = event.metadata?.history_limit;
+            if (typeof fromReq === 'number' && fromReq > 0) return Math.min(fromReq, 200);
+            return this.config.history_limit ?? 50;
+          })();
           const history = this.chatHistory
             ? (() => {
                 const sessionId = this.chatHistory.getOrCreateSession(
                   emotionBefore.last_interaction,
                   this.config.session_timeout_hours,
                 );
-                return this.chatHistory.getRecent(sessionId, 50).reverse().map(m => ({
+                return this.chatHistory.getRecent(sessionId, historyLimit).reverse().map(m => ({
                   role: m.role,
                   content: m.content,
                 }));

@@ -26,6 +26,7 @@ interface PgChatBody {
   explicit_language_override?: string;
   preferred_output_locale?: string;
   metadata?: Record<string, unknown>;
+  history_limit?: number;
 }
 
 async function readPgChatBody(
@@ -87,6 +88,7 @@ function buildEventMetadata(
   responseLocalePolicy: 'follow_user_locale' | 'flexible' | undefined,
   explicitLanguageOverride: string | undefined,
   preferredOutputLocale: string | undefined,
+  historyLimit: number | undefined,
 ): Record<string, unknown> | undefined {
   const base =
     metadata && typeof metadata === 'object' && !Array.isArray(metadata)
@@ -107,6 +109,10 @@ function buildEventMetadata(
 
   if (preferredOutputLocale) {
     base.preferred_output_locale = preferredOutputLocale;
+  }
+
+  if (typeof historyLimit === 'number' && historyLimit > 0) {
+    base.history_limit = Math.max(1, Math.min(200, Math.trunc(historyLimit)));
   }
 
   return Object.keys(base).length > 0 ? base : undefined;
@@ -397,6 +403,7 @@ export function createPgChatRoutes(input: {
       normalizeResponseLocalePolicy(body.locale_policy),
       normalizePreferredOutputLocale(body.explicit_language_override),
       normalizePreferredOutputLocale(body.preferred_output_locale),
+      body.history_limit,
     );
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 
@@ -482,6 +489,7 @@ export function createPgChatRoutes(input: {
       normalizeResponseLocalePolicy(body.locale_policy),
       normalizePreferredOutputLocale(body.explicit_language_override),
       normalizePreferredOutputLocale(body.preferred_output_locale),
+      body.history_limit,
     );
     const domainProfile = normalizeDomainProfile(body.domain_profile);
 

@@ -1104,7 +1104,7 @@ export class AlanBotEngine {
     } else {
       optionalPreloadTasks.push({
         key: 'history',
-        task: chatHistory.preload(workspaceKey, runContext.userId),
+        task: chatHistory.preload(workspaceKey, runContext.userId, this.baseConfig.history_limit ?? 50),
       });
     }
 
@@ -2133,8 +2133,9 @@ export class AlanBotEngine {
       });
     }
 
+    const cacheLimit = this.baseConfig.history_limit ?? 50;
     this.chatHistoryCache.set(historyCacheKey, {
-      data: nextHistory.slice(-50),
+      data: nextHistory.slice(-cacheLimit),
       expiresAt: Date.now() + RUNTIME_CACHE_TTL_MS,
     });
 

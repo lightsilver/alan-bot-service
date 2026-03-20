@@ -202,6 +202,15 @@ export interface AlanConfig {
   user_message_increment: number;
   /** Session timeout in hours (default 4) */
   session_timeout_hours: number;
+  /** Max chat history messages for pipeline context (default 50, max 200) */
+  history_limit?: number;
+  /** Structured memory snapshot limits (overrides internal defaults) */
+  memory_limits?: {
+    facts?: number;       // default 6
+    episodes?: number;    // default 4
+    affective?: number;   // default 3
+    commitments?: number; // default 3
+  };
   /** WI signal weights */
   wi_weights: WISignalWeights;
   /** WI activation threshold */
