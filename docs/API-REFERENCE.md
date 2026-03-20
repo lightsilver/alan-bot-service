@@ -273,6 +273,7 @@ npm run verify:soulvai2:release-gate
 | `POST` | `/api/v1/cards/upload` | 否 | `forward(cardsApp,/admin/cards/upload)` |
 | `GET` | `/api/v1/cards/:id` | 否 | `forward(cardsApp,/admin/cards/:id)` |
 | `POST` | `/api/v1/cards/:id/activate` | 否 | `forward(cardsApp,/admin/cards/:id/activate)` |
+| `POST` | `/api/v1/cards/generate` | 否 | `forward(cardsApp,/admin/cards/generate)` — 支持 `output: 'full'` 返回完整 AlanCardV1 |
 | `GET` | `/api/v1/presets` | 否 | `forward(presetsApp,/admin/presets)` |
 | `POST` | `/api/v1/presets/upload` | 否 | `forward(presetsApp,/admin/presets/upload)` |
 | `GET` | `/api/v1/presets/:id` | 否 | `forward(presetsApp,/admin/presets/:id)` |
@@ -291,6 +292,81 @@ npm run verify:soulvai2:release-gate
 | `POST` | `/api/v1/models` | 否 | `save model registry entry` |
 | `PUT` | `/api/v1/models/active` | 否 | `set active model in registry` |
 | `DELETE` | `/api/v1/models/:id` | 否 | `delete model registry entry` |
+
+### 8.2.1 `POST /api/v1/cards/generate` 详细说明
+
+从自然语言角色描述文本生成完整的 AlanCardV1 角色卡。
+
+请求 body:
+
+```json
+{
+  "text": "角色描述文本（必填）",
+  "output": "summary | full",
+  "include_embeddings": false,
+  "export_alan": false
+}
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `text` | `string` | 是 | 自然语言角色描述文本 |
+| `output` | `string` | 否 | `summary`（默认）返回摘要；`full` 返回完整 AlanCardV1 JSON |
+| `include_embeddings` | `boolean` | 否 | 仅 `output=full` 时生效。默认 `false`，WI entries 的 embedding 字段为 null |
+| `export_alan` | `boolean` | 否 | 是否同时导出 `.alan.json` 文件到 workspace |
+
+默认模式响应 (201):
+
+```json
+{
+  "status": "ok",
+  "card": { "id": "uuid", "name": "角色名" },
+  "import": {
+    "wi_count": 12,
+    "detected_language": "zh",
+    "greetings": 4,
+    "has_soul": true
+  },
+  "llm_stats": { "calls": 4, "total_input_tokens": 8000, "total_output_tokens": 3200 }
+}
+```
+
+Full 模式响应 (201):
+
+```json
+{
+  "status": "ok",
+  "manifest_id": "uuid",
+  "card": {
+    "spec": "alan_card_v1",
+    "spec_version": "1.0",
+    "compiled_at": "2026-03-20T06:35:38.722Z",
+    "identity_md": "# 角色名\n## Description\n...",
+    "soul_md": "# SOUL.md\n## 核心驱动\n...",
+    "impulse_md": "# Impulse\nvalue: 0.300\n...",
+    "emotion_state_md": "",
+    "card_data": {
+      "system_prompt": "...",
+      "post_history_instructions": "",
+      "mes_example": "...",
+      "character_name": "角色名",
+      "detected_language": "zh",
+      "behavioral_engine": {
+        "schema_version": "1.0",
+        "emotion_baseline": { "joy": 0.28, "sadness": 0.46, "anxiety": 0.61 }
+      }
+    },
+    "greetings": ["招呼语1", "招呼语2"],
+    "extensions": { "behavioral_engine": { "..." } },
+    "wi_entries": [
+      { "id": "wi-0", "keys": ["keyword"], "content": "...", "embedding": null, "enabled": true }
+    ]
+  },
+  "llm_stats": { "calls": 4, "total_input_tokens": 8000, "total_output_tokens": 3200 }
+}
+```
+
+完整使用指南与 PG 落地设计详见 `docs/CARD-GENERATION-GUIDE.md`。
 
 ### 8.3 Chat / Session / Public Profile
 

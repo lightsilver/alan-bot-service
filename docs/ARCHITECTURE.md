@@ -191,6 +191,36 @@ Phase 1 的最低协议口径固定为:
 2. `character-compilation/*` 是上游输入系统
 3. `public-life/*` / `public-profile/*` / plaza 是并行行为投影系统
 
+### 4.5.1 Character Card Generation Pipeline
+
+`src/card-import/generator/` 是角色卡生成系统，属于上游输入系统的一部分。
+
+它从自然语言角色描述文本，端到端生成完整的 `AlanCardV1`（Alan 原生角色包），包含:
+
+- `identity_md` — 角色身份描述 (name + description + personality + scenario)
+- `soul_md` — 行为指南 (说话风格、反应模式、触发器、关系阶段、禁忌)
+- `impulse_md` — 初始内心独白
+- `card_data` — 结构化角色数据 (system_prompt, mes_example, character_name, behavioral_engine)
+- `wi_entries` — World Info 知识条目 (含 embedding 向量)
+- `greetings` — 招呼语
+
+生成 pipeline 包含 4 个 LLM 步骤:
+
+1. **字段提取** (fatal) — 从自由文本提取结构化字段
+2. **WI 生成** (non-fatal) — 生成 5-20 条知识条目
+3. **招呼语生成** (non-fatal) — 生成开场白和对话示例
+4. **SOUL 生成** (non-fatal) — 从原始文本生成行为指南和内心独白
+
+HTTP 面:
+
+- `POST /api/v1/cards/generate` — 接受 `text` 字符串输入；支持 `output: 'full'` 返回完整 `AlanCardV1` JSON
+- 详见 `docs/CARD-GENERATION-GUIDE.md`
+
+与 PG 持久化层的关系:
+
+- 生成产物可以直接落地到 `alan_profile` (identity, soul, card_data)、`alan_profile_locale` (多语言)、`clawti_wi_entry` (WI 知识条目)
+- 落地流程详见 `docs/CARD-GENERATION-GUIDE.md` §4
+
 ### 4.6 Side-Effect Policy Switch
 
 `public-life bridge` 是否进入普通聊天链，不只由 entry mode 决定，还受一个显式开关控制:

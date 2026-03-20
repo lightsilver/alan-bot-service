@@ -606,6 +606,24 @@ export function cardRoutes(engine: AlanEngine) {
       engine.pipeline.invalidateCardDataCache();
       engine.reloadCardRuntime();
 
+      // Full output mode: return complete AlanCardV1 JSON
+      if (body.output === 'full') {
+        const cardOutput = { ...result.card };
+        if (!body.include_embeddings) {
+          cardOutput.wi_entries = cardOutput.wi_entries.map(wi => ({
+            ...wi,
+            embedding: null,
+          }));
+        }
+        return c.json({
+          status: 'ok',
+          manifest_id: id,
+          card: cardOutput,
+          llm_stats: result.llmStats,
+        }, 201);
+      }
+
+      // Default: summary output (backward compatible)
       return c.json({
         status: 'ok',
         card: { id, name: cardName },

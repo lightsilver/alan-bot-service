@@ -52,6 +52,7 @@ cli-bridge single control plane
 2. 单 app / 单 listener
 3. `/api/v1/*` 与 `/console/*` 同端口
 4. 代理、healthcheck、部署脚本从 `7089/internal` 收口到单 app
+5. `POST /api/v1/cards/generate` 支持 `output: 'full'` 返回完整 `AlanCardV1` JSON（含 identity_md, soul_md, card_data, wi_entries, greetings）
 
 ### 2.2 持久化与产品路径
 
@@ -208,15 +209,82 @@ npm run verify:soulvai2:private-state
 
 #### Phase 3: Leased Coding Executors
 
+优先级: P1 (depends on Phase 2)
+
 目标:
 
 让 burst coding capacity 与 worktree isolation 成为 `cli-bridge` 管控下的正式能力，而不是人工约定。
 
+必须完成:
+
+1. worktree provisioning (`git worktree add`) 绑定到 leased executor 生命周期
+2. worktree metadata (`worktree_path`, `worktree_branch`, `worktree_created_at`) 持久化到 executor config
+3. capacity-aware dispatch routing: idle executor 优先复用 → 容量内自动 spawn → 容量满拒绝
+4. `max_leased_executors` 容量上限 (默认 4, env var 配置)
+5. checkpoint before cleanup: `git stash` 或 `git add + commit` 在 worktree 移除前执行
+6. `cleanupExecutor()` 扩展为先 checkpoint + remove worktree 再删 executor
+7. `GET /wf/executors/liveness` endpoint 暴露 session/worktree/lease 健康状态
+8. 安全边界: `isManagedLeasedExecutor()` 守门不变, 永远不碰 unmanaged session
+
+验收:
+
+1. coding task dispatch 后 executor 拥有独立 worktree
+2. 所有 executor busy 且容量未满时自动 spawn 新 executor
+3. workflow 完成或 lease TTL 到期时 worktree 被 checkpoint 并移除
+4. liveness endpoint 返回 session_alive, worktree_exists, lease_expired, capacity
+5. cleanup 永远不触碰 unmanaged session 或非 control-plane 创建的 worktree
+6. spawn 失败时 rollback 不留孤立 executor 或 worktree
+
+计划文档: `docs/plans/2026-03-20-openclaw-phase-3-worktree-executors.md`
+
 #### Phase 4: Operator Board
+
+优先级: P2 (depends on Phase 3)
 
 目标:
 
 给人类一个 materialized supervision surface，但不引入第二套 orchestration truth。
+
+必须完成:
+
+1. `GET /wf/board-state` 聚合 endpoint: 一次请求返回 workflows + executors + tasks + events + stale indicators
+2. `GET /board` 提供静态 HTML/JS/CSS board (vanilla JS, 无框架依赖)
+3. board 从 control-plane GET endpoints 读取, 不创建独立状态
+4. polling-based 自动刷新 (默认 5s, 可配置, tab hidden 时暂停)
+5. 五个面板: workflow overview, executor fleet, task board, event feed, intervention panel
+6. intervention actions 通过现有 POST endpoints 执行: mark blocked, unlock, recover stale, retry, reassign
+7. operator actions 通过 `actor: "operator"` 字段在 event log 中可区分
+8. 目录遍历防护: 拒绝含 `..` 的路径
+
+验收:
+
+1. 浏览器打开 `http://localhost:9090/board` 能看到所有面板
+2. workflow/executor/task/lock 状态与 control-plane truth 一致
+3. persistent vs leased executor 一目了然
+4. stale lock 有脉动橙色边框指示
+5. intervention 操作产生的 event 在 feed 中即时可见
+6. board 进程死亡不丢失任何状态 (纯 read projection)
+
+计划文档: `docs/plans/2026-03-20-openclaw-phase-4-operator-console.md`
+
+#### Cross-Phase Dependencies
+
+```
+Phase 1 (Protocol) ─→ Phase 2 (Locks) ─→ Phase 3 (Worktrees) ─→ Phase 4 (Board)
+```
+
+- Phase 2 requires Phase 1: lock semantics build on the coordination protocol and structured payloads
+- Phase 3 requires Phase 2: worktree executors reuse lock acquisition, stale recovery, and liveness signals
+- Phase 4 requires Phase 3: board displays worktree metadata, liveness state, and capacity info
+
+#### Orchestration Execution Guidance
+
+| Phase | Parallelism | Workers | Review Gate |
+| --- | --- | --- | --- |
+| Phase 1 | Sequential (protocol → tests → impl → verification) | 1 Codex worker | Human review after verification notes |
+| Phase 2 | Partial parallel (store + router can start together, then tests) | 2 Codex workers | Human review after E2E test pass |
+| Phase 3 | Partial parallel (lifecycle + router, then integration tests) | 2 Codex workers | Human review after worktree E2E |
+| Phase 4 | Parallel (board-state endpoint ∥ static board UI, then integration) | 2 Codex workers + browser verification | Human review after browser demo |
 
 ### Phase 0: Documentation Constraint Pack
 

@@ -664,3 +664,95 @@ Phase 3 adds the following events to the workflow event log:
 | `/wf/executors/liveness` | GET | Liveness registry query |
 | `/wf/executors/:id/checkpoint` | POST | Manual worktree checkpoint |
 | `/wf/:workflow_id/dispatch` | POST (extended) | Auto-routing for coding tasks |
+
+## Adjacency Boundaries
+
+Phase 3 should reuse but not absorb other-phase work:
+
+1. **Phase 2 lock semantics** — worktree-backed executors acquire task locks
+   through the same dispatch path as Phase 2. Phase 3 does not invent a
+   separate lock model for worktree ownership.
+2. **Phase 2 stale recovery** — `evaluateTaskLockRecovery()` already
+   understands managed leased executors and lease expiry. Phase 3 enriches the
+   liveness signal (worktree existence, session alive) but does not change
+   recovery semantics.
+3. **Phase 1 coordination protocol** — worktree-backed executors receive the
+   same `openclaw.coordination.v1` payload as all other executors. Phase 3
+   does not extend the coordination contract.
+4. **Phase 4 board** — the liveness endpoint (`GET /wf/executors/liveness`) is
+   Phase 3's contribution to operator visibility. The board UI that consumes
+   it is Phase 4 scope.
+5. **Worktree merge/PR** — once an executor's worktree has checkpointed work,
+   merging that work back to the main branch is an orchestrator decision, not
+   a control-plane responsibility.
+
+## Verification
+
+### Minimum focused verification
+
+```bash
+node --test \
+  cli-bridge/test/workflow-executor-lifecycle.test.js \
+  cli-bridge/test/workflow-router.test.js \
+  cli-bridge/test/workflow-e2e.test.js
+```
+
+### Required assertions
+
+1. `provisionWorktree()` creates a git worktree at the expected path and
+   branch
+2. `checkpointWorktree()` stashes or commits uncommitted changes
+3. `removeWorktree()` checkpoints before removal and cleans up the branch
+4. `cleanupExecutor()` now removes worktrees before deleting the executor
+5. `routeCodingTask()` prefers idle leased executors over spawning new ones
+6. `routeCodingTask()` spawns new when none available and capacity allows
+7. `routeCodingTask()` returns `capacity_exhausted` when at cap
+8. `spawnWorktreeExecutor()` rolls back on failure (no orphaned executors or
+   worktrees)
+9. `GET /wf/executors/liveness` returns session_alive, worktree_exists, and
+   capacity
+10. `POST /wf/executors/:id/checkpoint` triggers checkpoint without cleanup
+11. dispatch with `auto_route: true` assigns and dispatches in one call
+12. cleanup never touches executors where `isManagedLeasedExecutor()` is false
+
+### Supplemental grep check
+
+```bash
+rg -n "worktree|provisionWorktree|checkpointWorktree|removeWorktree|routeCodingTask|spawnWorktreeExecutor|getLivenessState|capacity_exhausted" \
+  cli-bridge/workflow-executor-lifecycle.js \
+  cli-bridge/workflow-router.js \
+  cli-bridge/test/workflow-executor-lifecycle.test.js \
+  cli-bridge/test/workflow-router.test.js
+```
+
+## Residual Risks
+
+1. `git worktree add` can fail if the branch already exists (e.g., from a
+   previous incomplete cleanup). The `provisionWorktree()` helper should
+   detect and handle this, but edge cases with concurrent spawns to the same
+   workflow could cause transient failures.
+
+2. `git stash` does not capture untracked files by default. The checkpoint
+   flow falls back to `git add -A && git commit`, but this creates a commit
+   on the worktree branch that may confuse downstream merge workflows if the
+   orchestrator expects a clean branch.
+
+3. The `max_leased_executors` cap is process-global, not per-workflow. A
+   single large workflow could exhaust the cap and starve other workflows.
+   Per-workflow caps are deferred — the orchestrator should manage this
+   through dispatch scheduling.
+
+4. The worktree path convention uses executor IDs, which are UUIDs. If many
+   executors are created and cleaned up over time, `.worktrees/` will
+   accumulate empty directories. Periodic `git worktree prune` in the reaper
+   mitigates this.
+
+5. The `removeWorktree()` helper uses `git worktree remove --force`, which
+   will discard uncommitted changes if the checkpoint step failed silently.
+   The checkpoint-first design should prevent this, but a bug in checkpoint
+   detection could lead to data loss.
+
+6. Session liveness check via `tmux.hasSession()` is a point-in-time check.
+   The session could die between the liveness check and the dispatch. This is
+   acceptable because dispatch will fail and the task will time out, triggering
+   stale recovery via Phase 2 mechanisms.

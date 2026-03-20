@@ -288,7 +288,7 @@ npm run verify:soulvai2:release-gate
 
 ### 6.4 当前仍保留 Alan fallback 的能力
 
-- cards / presets / worldbooks
+- cards / presets / worldbooks（包括 `POST /api/v1/cards/generate` 的完整角色卡生成能力 — 支持 `output: 'full'` 返回 `AlanCardV1` JSON，详见 `docs/CARD-GENERATION-GUIDE.md`）
 - 部分 admin helper
 - `custom-emotions`
 - `memory extraction`
