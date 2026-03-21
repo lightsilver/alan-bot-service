@@ -187,7 +187,15 @@ external client
 
 ```bash
 npm run verify:soulvai2:release-gate
+npm run verify:soulvai2:dual-user-live-proof
 ```
+
+双用户隔离 proof:
+
+1. 选择同一个 `character_id`
+2. 用两个不同 `user_id` 发真实 `/soulvai2/chat`
+3. 验证 chat/history/fault/emotion/behavior/goals/proactive/memory 都不串
+4. 删除本地 runtime workspace 并重启，再次从 PG 读回同样结果
 
 当前架构债:
 

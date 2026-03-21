@@ -33,6 +33,7 @@
     "backfill:soulvai2:private-state": "node --import tsx scripts/backfill-soulvai2-private-state.ts",
     "verify:soulvai2:release-gate": "node --import tsx scripts/soulvai2-profile-injection-drill.ts --gate --latest=14",
     "verify:soulvai2:private-state": "node --import tsx scripts/verify-soulvai2-private-state-cutover.ts",
+    "verify:soulvai2:dual-user-live-proof": "node --import tsx scripts/verify-soulvai2-dual-user-live-proof.ts",
     "repair:soulvai2:domain-profiles": "node --import tsx scripts/init-soulvai2-domain-profiles.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",

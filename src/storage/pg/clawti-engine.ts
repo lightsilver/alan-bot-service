@@ -2579,6 +2579,7 @@ export class AlanBotEngine {
 
   async getStructuredMemorySnapshot(input: {
     workspace_key: string;
+    user_id?: string;
     fact_limit?: number;
     episode_limit?: number;
     affective_limit?: number;
@@ -2587,8 +2588,12 @@ export class AlanBotEngine {
     mark_episode_recalled?: boolean;
     now_iso?: string;
   }): Promise<StructuredMemorySnapshot> {
-    return this.withStructuredMemoryStore(
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
       input.workspace_key,
+      input.user_id,
+    );
+    return this.withStructuredMemoryStore(
+      stateScopeKey,
       (store) => store.getStructuredSnapshot({
         factLimit: input.fact_limit,
         episodeLimit: input.episode_limit,
@@ -2603,18 +2608,28 @@ export class AlanBotEngine {
 
   async getStructuredMemoryPersistStats(input: {
     workspace_key: string;
+    user_id?: string;
   }) {
-    return this.withStructuredMemoryStore(
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
       input.workspace_key,
+      input.user_id,
+    );
+    return this.withStructuredMemoryStore(
+      stateScopeKey,
       (store) => store.getPersistStats(),
     );
   }
 
   async resetStructuredMemoryPersistStats(input: {
     workspace_key: string;
+    user_id?: string;
   }) {
-    return this.withStructuredMemoryStore(
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
       input.workspace_key,
+      input.user_id,
+    );
+    return this.withStructuredMemoryStore(
+      stateScopeKey,
       (store) => store.resetPersistStats(),
     );
   }

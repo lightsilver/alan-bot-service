@@ -197,6 +197,7 @@ API 文档的架构主语是:
 
 ```bash
 npm run verify:soulvai2:release-gate
+npm run verify:soulvai2:dual-user-live-proof
 ```
 
 ### 6.3 `POST /soulvai2/chat/stream`

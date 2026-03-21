@@ -2218,6 +2218,7 @@ describe('api-v1 routes', () => {
 
     expect(clawtiGetStructuredMemorySnapshot).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
+      user_id: 'user-a',
       fact_limit: 5,
       episode_limit: 4,
       affective_limit: 3,

@@ -2375,6 +2375,7 @@ export function apiV1Routes(
       try {
         const snapshot = await pgEngines.clawti!.getStructuredMemorySnapshot({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
           fact_limit: parseLimit(c.req.query('fact_limit') ?? undefined, 6),
           episode_limit: parseLimit(c.req.query('episode_limit') ?? undefined, 4),
           affective_limit: parseLimit(c.req.query('affective_limit') ?? undefined, 3),
@@ -2387,6 +2388,7 @@ export function apiV1Routes(
         const persistStats = includePersistStats
           ? await pgEngines.clawti!.getStructuredMemoryPersistStats({
               workspace_key: clawtiScope.workspaceKey,
+              user_id: clawtiScope.userId,
             })
           : undefined;
         return c.json({
@@ -2432,6 +2434,7 @@ export function apiV1Routes(
       try {
         const persistStats = await pgEngines.clawti!.getStructuredMemoryPersistStats({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
         });
         return c.json({
           ok: true,
@@ -2482,6 +2485,7 @@ export function apiV1Routes(
       try {
         const persistStats = await pgEngines.clawti!.resetStructuredMemoryPersistStats({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
         });
         return c.json({
           ok: true,

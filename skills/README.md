@@ -17,8 +17,8 @@
   - `alan-trace-contract`
 - 产品链诊断与数据修复:
   - `chat-test-code-read`
-  - `soulvai2-card-profile-bootstrap`
   - `soulvai2-regression-users`
+  - `soulvai2-card-profile-bootstrap`
 - 从旧 Claude skills 吸收并按当前项目重写:
   - `start-services`
   - `eval-harness`
@@ -43,4 +43,5 @@
 
 ```bash
 npm run verify:soulvai2:release-gate
+npm run verify:soulvai2:dual-user-live-proof
 ```
