@@ -83,6 +83,11 @@ describe('proactive-pg user state', () => {
         Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_user_runtime'),
+      ),
+    ).toBe(false);
 
     const state = await (getClawtiProactiveRuntimeState as unknown as (
       workspaceKey: string,
@@ -118,6 +123,11 @@ describe('proactive-pg user state', () => {
         Array.isArray(call[1]) && call[1][0] !== undefined && call[1][1] === 'ws-1' && call[1][2] === 'user-a',
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_user_messages'),
+      ),
+    ).toBe(false);
   });
 
   it('does not surface one user queue in another user queue', async () => {

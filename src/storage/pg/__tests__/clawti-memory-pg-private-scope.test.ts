@@ -82,6 +82,14 @@ describe('clawti-memory-pg private scope', () => {
         Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_facts')
+        || String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_episodes')
+        || String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_affective_traces')
+        || String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_memory_commitments'),
+      ),
+    ).toBe(false);
   });
 
   it('loads private structured rows from explicit user tables instead of synthetic scope keys', async () => {

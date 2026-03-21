@@ -111,6 +111,11 @@ describe('behavior-state-pg', () => {
         String(call[0]).includes('INSERT INTO clawti.alan_behavior_state'),
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_behavior_state'),
+      ),
+    ).toBe(false);
 
     const cached = JSON.parse(
       fs.readFileSync(
@@ -216,5 +221,10 @@ describe('behavior-state-pg', () => {
         String(call[0]).includes('INSERT INTO clawti.alan_behavior_state'),
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_behavior_state'),
+      ),
+    ).toBe(false);
   });
 });

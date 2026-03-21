@@ -41,6 +41,11 @@ describe('clawti-faults-pg', () => {
         Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_fault_state'),
+      ),
+    ).toBe(false);
   });
 
   it('normalizes stored private rows and persists patched state back to the private table', async () => {
@@ -79,6 +84,11 @@ describe('clawti-faults-pg', () => {
         Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_fault_state'),
+      ),
+    ).toBe(false);
   });
 
   it('keeps workspace-scoped fallback callers on the legacy table', async () => {

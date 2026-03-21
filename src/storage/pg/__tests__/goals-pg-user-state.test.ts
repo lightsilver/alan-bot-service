@@ -70,6 +70,11 @@ describe('goals-pg user state', () => {
         String(call[0]).includes('FROM clawti.alan_goal_user_state'),
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_goal_user_state'),
+      ),
+    ).toBe(false);
   });
 
   it('hydrates legacy workspace blob state into per-user rows when user rows are absent', async () => {
@@ -103,6 +108,11 @@ describe('goals-pg user state', () => {
         String(call[0]).includes('INSERT INTO clawti.alan_goal_user_state'),
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_goal_user_state'),
+      ),
+    ).toBe(false);
     expect(readGoalStateFromFile(workspacePath).users['user-a']?.active.primary_goal_id).toBe('goal-a');
   });
 
@@ -138,6 +148,11 @@ describe('goals-pg user state', () => {
     expect(
       clawtiQueryMock.mock.calls.some((call) =>
         String(call[0]).includes('INSERT INTO clawti.alan_goal_state'),
+      ),
+    ).toBe(false);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_goal_user_state'),
       ),
     ).toBe(false);
   });

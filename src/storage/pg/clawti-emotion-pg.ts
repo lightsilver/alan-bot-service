@@ -29,18 +29,6 @@ export class ClawtiEmotionStatePgStoreAsync {
   /** Pre-load emotion state into cache before pipeline run */
   async preload(workspaceKey: string): Promise<void> {
     const scope = resolveEmotionScope(workspaceKey);
-    if (scope.userId) {
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_private_emotion (
-          workspace_key TEXT NOT NULL REFERENCES clawti.vibe_agent(workspace_key) ON DELETE CASCADE,
-          user_id TEXT NOT NULL,
-          snapshot JSONB NOT NULL,
-          version INT NOT NULL DEFAULT 1,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          PRIMARY KEY (workspace_key, user_id)
-        )
-      `);
-    }
     const row = scope.userId
       ? await clawtiQueryOne<{ snapshot: EmotionSnapshot }>(
         `SELECT snapshot
@@ -81,16 +69,6 @@ export class ClawtiEmotionStatePgStoreAsync {
   async flush(workspaceKey: string, snapshot: EmotionSnapshot): Promise<void> {
     const scope = resolveEmotionScope(workspaceKey);
     if (scope.userId) {
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_private_emotion (
-          workspace_key TEXT NOT NULL REFERENCES clawti.vibe_agent(workspace_key) ON DELETE CASCADE,
-          user_id TEXT NOT NULL,
-          snapshot JSONB NOT NULL,
-          version INT NOT NULL DEFAULT 1,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          PRIMARY KEY (workspace_key, user_id)
-        )
-      `);
       await clawtiQuery(
         `INSERT INTO clawti.alan_private_emotion (workspace_key, user_id, snapshot, version, updated_at)
          VALUES ($1, $2, $3, 1, NOW())

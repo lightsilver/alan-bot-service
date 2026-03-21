@@ -55,15 +55,6 @@ async function ensureFaultTables(): Promise<void> {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  await clawtiQuery(`
-    CREATE TABLE IF NOT EXISTS clawti.alan_private_fault_state (
-      workspace_key TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      state JSONB NOT NULL,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      PRIMARY KEY (workspace_key, user_id)
-    )
-  `);
   schemaEnsured = true;
 }
 

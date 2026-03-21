@@ -101,25 +101,7 @@ function writeRuntimeStateToFile(scope: BehaviorStateScope, state: RuntimeState)
 
 async function ensureBehaviorTables(): Promise<void> {
   if (!ensureBehaviorTablesPromise) {
-    ensureBehaviorTablesPromise = (async () => {
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_behavior_state (
-          workspace_key TEXT NOT NULL,
-          user_id TEXT NOT NULL,
-          state JSONB NOT NULL,
-          schema_version INT NOT NULL DEFAULT 1,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          PRIMARY KEY (workspace_key, user_id)
-        )
-      `);
-      await clawtiQuery(`
-        CREATE INDEX IF NOT EXISTS idx_alan_behavior_state_updated_at
-        ON clawti.alan_behavior_state (updated_at DESC)
-      `);
-    })().catch((err) => {
-      ensureBehaviorTablesPromise = null;
-      throw err;
-    });
+    ensureBehaviorTablesPromise = Promise.resolve();
   }
   await ensureBehaviorTablesPromise;
 }

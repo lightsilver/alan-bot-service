@@ -47,5 +47,10 @@ describe('clawti-emotion-pg', () => {
         Array.isArray(call[1]) && call[1][0] === 'ws-1' && call[1][1] === 'user-a',
       ),
     ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_private_emotion'),
+      ),
+    ).toBe(false);
   });
 });

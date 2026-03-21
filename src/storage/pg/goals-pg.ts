@@ -88,15 +88,6 @@ async function ensureGoalTables(): Promise<void> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_goal_user_state (
-          workspace_key TEXT NOT NULL,
-          user_id TEXT NOT NULL,
-          state JSONB NOT NULL DEFAULT '{}'::jsonb,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          PRIMARY KEY (workspace_key, user_id)
-        )
-      `);
     })().catch((err) => {
       ensureGoalTablesPromise = null;
       throw err;

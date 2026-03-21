@@ -377,38 +377,6 @@ export async function ensureClawtiProactiveTables(): Promise<void> {
   if (!ensureProactiveTablesPromise) {
     ensureProactiveTablesPromise = (async () => {
       await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_proactive_user_runtime (
-          workspace_key TEXT NOT NULL,
-          user_id TEXT NOT NULL,
-          state JSONB NOT NULL DEFAULT '{}'::jsonb,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-          PRIMARY KEY (workspace_key, user_id)
-        )
-      `);
-      await clawtiQuery(`
-        CREATE TABLE IF NOT EXISTS clawti.alan_proactive_user_messages (
-          id TEXT PRIMARY KEY,
-          workspace_key TEXT NOT NULL,
-          user_id TEXT NOT NULL,
-          character_id TEXT NOT NULL,
-          content TEXT NOT NULL,
-          created_at TEXT NOT NULL,
-          is_read BOOLEAN NOT NULL DEFAULT FALSE,
-          is_muted BOOLEAN NOT NULL DEFAULT FALSE,
-          trigger_reason TEXT,
-          trigger_type TEXT,
-          trigger_confidence DOUBLE PRECISION,
-          trigger_rank INTEGER,
-          trigger_metadata JSONB,
-          goal_context JSONB,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `);
-      await clawtiQuery(`
-        CREATE INDEX IF NOT EXISTS idx_alan_proactive_user_messages_scope_created
-        ON clawti.alan_proactive_user_messages(workspace_key, user_id, created_at DESC)
-      `);
-      await clawtiQuery(`
         CREATE TABLE IF NOT EXISTS clawti.alan_proactive_policy (
           workspace_key TEXT PRIMARY KEY,
           policy JSONB NOT NULL DEFAULT '{}'::jsonb,

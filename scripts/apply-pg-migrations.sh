@@ -40,6 +40,20 @@ if [[ ! -d "$MIGRATIONS_DIR" ]]; then
   exit 1
 fi
 
+compute_checksum() {
+  local file="$1"
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$file" | awk '{print $1}'
+    return
+  fi
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$file" | awk '{print $1}'
+    return
+  fi
+  echo "Expected sha256sum or shasum to be available for migration checksums" >&2
+  exit 1
+}
+
 set -a
 # shellcheck disable=SC1090
 source "$ENV_FILE"
@@ -85,7 +99,7 @@ SQL
 
 find "$MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' | sort | while read -r file; do
   filename="$(basename "$file")"
-  checksum="$(sha256sum "$file" | awk '{print $1}')"
+  checksum="$(compute_checksum "$file")"
   existing_checksum="$(psql "$DB_URL" -Atc "SELECT checksum FROM ${MIGRATION_TABLE} WHERE filename = '${filename}'")"
 
   if [[ -n "$existing_checksum" ]]; then
