@@ -292,6 +292,7 @@ export function debugRoutes(engine: AlanEngine) {
       state: body.state,
       trigger: body.trigger,
       system1_output: plannerSystem1Output,
+      event_content: body.event_content,
       override_s1_output_used: body.override_s1_output !== undefined,
     }, debugCapabilityLevel));
   });

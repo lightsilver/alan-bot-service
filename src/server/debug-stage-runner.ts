@@ -352,6 +352,7 @@ export async function runDebugPlannerStage(
     state: RuntimeState;
     trigger: 'user_message' | 'direct_message' | 'proactive_authorized';
     system1_output: System1Output;
+    event_content?: string;
     domain_policy?: ResolvedDomainPolicy;
     override_s1_output_used?: boolean;
   },

@@ -64,6 +64,7 @@ export interface DebugPlannerRequest {
   trigger?: 'user_message' | 'direct_message' | 'proactive_authorized';
   system1_output?: System1Output;
   override_s1_output?: System1Output;
+  event_content?: string;
 }
 
 export interface DebugS2Request {
