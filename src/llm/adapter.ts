@@ -69,11 +69,13 @@ function anthropicToolToOpenAI(tool: AnthropicTool): OpenAIFunction {
   };
 }
 
-function shouldDisableQwenThinking(model: string): boolean {
+function resolveOpenAIThinkingFlag(model: string): boolean | undefined {
+  if (!/qwen3/i.test(model)) return undefined;
+
   const override = process.env.ALAN_S2_ENABLE_THINKING;
-  if (override === 'true') return false;
-  if (override === 'false') return true;
-  return /qwen3/i.test(model);
+  if (override === 'true') return true;
+  if (override === 'false') return false;
+  return false;
 }
 
 /** GPT 5.x+ and o-series models require max_completion_tokens instead of max_tokens. */
@@ -601,11 +603,11 @@ async function streamOpenAI(opts: {
     messages: openaiMessages,
     stream: true,
   };
-  // Qwen3 defaults to reasoning mode on some OpenAI-compatible gateways,
-  // which can hold visible `content` for a long time. Disable thinking so
-  // SSE emits user-visible text deltas immediately.
-  if (shouldDisableQwenThinking(opts.model)) {
-    body.enable_thinking = false;
+  // Only send provider-specific thinking toggles to model families that
+  // actually support them. GPT-5/o-series reject `enable_thinking`.
+  const enableThinking = resolveOpenAIThinkingFlag(opts.model);
+  if (enableThinking !== undefined) {
+    body.enable_thinking = enableThinking;
   }
   if (opts.sampler) {
     if (opts.sampler.temperature !== undefined) body.temperature = opts.sampler.temperature;

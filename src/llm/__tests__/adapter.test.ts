@@ -263,4 +263,51 @@ describe('llm adapter (openai path)', () => {
     expect(stop?.usage).toEqual({ input_tokens: 11, output_tokens: 3 });
     expect(result.text).toBe('Hello world');
   });
+
+  it('uses max_completion_tokens and omits enable_thinking for gpt-5 streaming requests', async () => {
+    let receivedBody: Record<string, unknown> | null = null;
+    const previousThinkingOverride = process.env.ALAN_S2_ENABLE_THINKING;
+    process.env.ALAN_S2_ENABLE_THINKING = 'false';
+
+    vi.stubGlobal('fetch', async (input: Request | URL | string, init?: RequestInit) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      receivedBody = JSON.parse(await req.text()) as Record<string, unknown>;
+      return new Response(
+        makeSSEBody([
+          'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n',
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n',
+        ]),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      );
+    });
+
+    try {
+      const result = await callLLMStream({
+        baseUrl: 'http://mock-openai.local',
+        model: 'gpt-5.4',
+        format: 'openai',
+        system: 'system',
+        messages: [{ role: 'user', content: 'hi' }],
+        maxTokens: 64,
+      });
+
+      for await (const _chunk of result.stream) {
+        // Consume the stream so the request fully completes.
+      }
+    } finally {
+      if (previousThinkingOverride === undefined) {
+        delete process.env.ALAN_S2_ENABLE_THINKING;
+      } else {
+        process.env.ALAN_S2_ENABLE_THINKING = previousThinkingOverride;
+      }
+    }
+
+    const body = (receivedBody ?? {}) as Record<string, unknown>;
+    expect(body.max_completion_tokens).toBe(64);
+    expect(body.max_tokens).toBeUndefined();
+    expect(body.enable_thinking).toBeUndefined();
+  });
 });
