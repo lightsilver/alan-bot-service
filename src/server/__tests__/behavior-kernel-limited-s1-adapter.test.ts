@@ -137,6 +137,79 @@ describe('behavior-kernel limited s1 adapter', () => {
     expect((result.behavior_hint as any).repair_bid_intent).toBe(true);
   });
 
+  it('treats common English apology cues in the raw user text as delayed repair', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0.04,
+          sadness: 0.02,
+          anger: 0.01,
+          anxiety: 0.01,
+          longing: 0,
+        },
+        cognitive_projection: 'gentle reconnection',
+      }),
+      eventContent: 'Sorry. I messed up. That was my fault.',
+    } as any);
+
+    expect(result.event_interpretation.interaction_read).toBe('delayed_repair');
+    expect((result.behavior_hint as any).repair_bid_intent).toBe(true);
+  });
+
+  it('treats common Chinese apology cues in the raw user text as delayed repair', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 0.6,
+        },
+        emotional_interpretation: {
+          joy: 0,
+          trust: 0.04,
+          sadness: 0.02,
+          anger: 0.01,
+          anxiety: 0.01,
+          longing: 0,
+        },
+        cognitive_projection: 'gentle reconnection',
+      }),
+      eventContent: '对不起，是我的错，我刚刚处理得很差。',
+    } as any);
+
+    expect(result.event_interpretation.interaction_read).toBe('delayed_repair');
+    expect((result.behavior_hint as any).repair_bid_intent).toBe(true);
+  });
+
+  it('lets leave-taking override upstream delayed_repair when the raw user text is departing', () => {
+    const result = mapLegacySystem1ToBehaviorInterpretation({
+      trigger: 'user_message',
+      system1: makeSystem1({
+        event_classification: {
+          type: 'delayed_repair' as any,
+          importance: 0.3,
+        },
+        emotional_interpretation: {
+          trust: 0.04,
+          sadness: 0.02,
+          anger: 0.01,
+          anxiety: 0.01,
+        },
+        cognitive_projection: 'apology after strain',
+      }),
+      eventContent: 'Sorry, talk later.',
+    });
+
+    expect(result.event_interpretation.interaction_read).toBe('neutral_reply');
+    expect((result.behavior_hint as any).repair_bid_intent).toBe(false);
+  });
+
   it('surfaces protest_bid_intent for bounded pushback language that does not withdraw', () => {
     const result = mapLegacySystem1ToBehaviorInterpretation({
       trigger: 'user_message',

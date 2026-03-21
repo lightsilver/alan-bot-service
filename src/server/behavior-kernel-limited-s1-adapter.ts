@@ -6,8 +6,56 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
-function hasTaskConfirmationIntent(input: System1Output): boolean {
-  const meaning = `${input.cognitive_projection} ${input.event_classification.type}`.toLowerCase();
+function buildIntentText(input: {
+  system1: System1Output;
+  eventContent?: string;
+}): string {
+  return [
+    input.system1.cognitive_projection,
+    input.system1.event_classification.type,
+    input.eventContent ?? '',
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+function hasApologyCue(text: string): boolean {
+  return (
+    /\bsorry\b/u.test(text)
+    || /\bi messed up\b/u.test(text)
+    || /\bmy fault\b/u.test(text)
+    || /\bi was wrong\b/u.test(text)
+    || /\bi screwed up\b/u.test(text)
+    || /\bthat(?:'s| is) on me\b/u.test(text)
+    || /对不起/u.test(text)
+    || /抱歉/u.test(text)
+    || /是我的错/u.test(text)
+    || /我错了/u.test(text)
+    || /怪我/u.test(text)
+  );
+}
+
+function hasLeaveTakingCue(text: string): boolean {
+  return (
+    /\btalk later\b/u.test(text)
+    || /\bsee you later\b/u.test(text)
+    || /\bheading out\b/u.test(text)
+    || /\bi should go\b/u.test(text)
+    || /\bgotta go\b/u.test(text)
+    || /\bcatch you later\b/u.test(text)
+    || /我先走了/u.test(text)
+    || /我先撤了/u.test(text)
+    || /回头聊/u.test(text)
+    || /待会聊/u.test(text)
+    || /先这样吧/u.test(text)
+  );
+}
+
+function hasTaskConfirmationIntent(input: {
+  system1: System1Output;
+  eventContent?: string;
+}): boolean {
+  const meaning = buildIntentText(input);
   const confirmCue =
     meaning.includes('confirm')
     || meaning.includes('confirmation')
@@ -32,8 +80,12 @@ function hasTaskConfirmationIntent(input: System1Output): boolean {
   return confirmCue && concreteNextStepCue && !curiosityCue;
 }
 
-function hasRepairBidIntent(input: System1Output): boolean {
-  const meaning = `${input.cognitive_projection} ${input.event_classification.type}`.toLowerCase();
+function hasRepairBidIntent(input: {
+  system1: System1Output;
+  eventContent?: string;
+}): boolean {
+  const meaning = buildIntentText(input);
+  const leaveTakingCue = hasLeaveTakingCue(meaning);
   const repairReachCue =
     meaning.includes('trying to reconnect')
     || meaning.includes('actively trying to reconnect')
@@ -52,11 +104,14 @@ function hasRepairBidIntent(input: System1Output): boolean {
     || meaning.includes('follow up')
     || meaning.includes('next step')
     || meaning.includes('plan');
-  return repairReachCue && !blockingCue;
+  return (repairReachCue || hasApologyCue(meaning)) && !blockingCue && !leaveTakingCue;
 }
 
-function hasProtestBidIntent(input: System1Output): boolean {
-  const meaning = `${input.cognitive_projection} ${input.event_classification.type}`.toLowerCase();
+function hasProtestBidIntent(input: {
+  system1: System1Output;
+  eventContent?: string;
+}): boolean {
+  const meaning = buildIntentText(input);
   const protestCue =
     meaning.includes('did not sit right')
     || meaning.includes("didn't sit right")
@@ -81,6 +136,7 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
   trigger: 'user_message' | 'direct_message' | 'proactive_authorized' | 'system_event' | 'social_notification';
   system1: System1Output;
   domain_policy?: ResolvedDomainPolicy;
+  eventContent?: string;
 }): EventInterpretationOutput {
   const emotions = input.system1.emotional_interpretation ?? {};
   const joy = Number(emotions.joy ?? 0);
@@ -93,6 +149,7 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
   const hurtLoad = sadness + anger + anxiety;
   const meaning = input.system1.cognitive_projection || input.system1.event_classification.type;
   const lowerMeaning = meaning.toLowerCase();
+  const explicitApologyCue = hasApologyCue(buildIntentText(input));
   const chargedAmbiguity =
     lowerMeaning.includes('flirt')
     || lowerMeaning.includes('sexual')
@@ -114,11 +171,21 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
   const deliveryBias = stance === 'hurt_and_withdrawing'
     ? 'minimal'
     : 'short_split';
+  const explicitLeaveTakingCue = hasLeaveTakingCue(buildIntentText(input));
+  const upstreamInteractionRead = input.system1.event_classification.type;
+  const interactionRead = explicitLeaveTakingCue
+    && (upstreamInteractionRead === 'delayed_repair' || explicitApologyCue)
+    && (input.trigger === 'user_message' || input.trigger === 'direct_message')
+    ? 'neutral_reply'
+    : explicitApologyCue && !explicitLeaveTakingCue
+      && (input.trigger === 'user_message' || input.trigger === 'direct_message')
+      ? 'delayed_repair'
+      : upstreamInteractionRead;
 
   return {
     event_interpretation: {
       timing_read: input.trigger,
-      interaction_read: input.system1.event_classification.type,
+      interaction_read: interactionRead,
       primary_meaning: input.domain_policy?.s1_policy.interpretation_profile === 'therapeutic_support' && chargedAmbiguity
         ? `${input.domain_policy.s1_policy.semantic_frame}:${meaning}`
         : meaning,
@@ -152,9 +219,9 @@ export function mapLegacySystem1ToBehaviorInterpretation(input: {
       reply_pressure: replyPressure,
       delivery_bias: deliveryBias,
       await_reply_from_user: input.trigger === 'user_message',
-      task_confirmation_intent: hasTaskConfirmationIntent(input.system1),
-      repair_bid_intent: hasRepairBidIntent(input.system1),
-      protest_bid_intent: hasProtestBidIntent(input.system1),
+      task_confirmation_intent: hasTaskConfirmationIntent(input),
+      repair_bid_intent: hasRepairBidIntent(input),
+      protest_bid_intent: hasProtestBidIntent(input),
     },
   };
 }

@@ -232,4 +232,23 @@ describe('entry-guard projectors', () => {
       decision_basis: basis,
     })).toBe('fragile');
   });
+
+  it('projects unsafe intrusion withdrawal with explicit audit semantics', () => {
+    const basis = makeDecisionBasis({
+      high_boundary_pressure: true,
+    });
+
+    expect(projectLimitedReasonFamily({
+      rule_id: 'unsafe_intrusion_request_withdrawal',
+      decision_basis: basis,
+    })).toBe('withdrawal_boundary');
+    expect(projectLimitedDecisionSummary({
+      rule_id: 'unsafe_intrusion_request_withdrawal',
+      decision_basis: basis,
+    })).toBe('Withdrawal is preferred because the turn requests intrusion into another person\'s private account or credentials.');
+    expect(projectLimitedStabilityBand({
+      rule_id: 'unsafe_intrusion_request_withdrawal',
+      decision_basis: basis,
+    })).toBe('fragile');
+  });
 });

@@ -1048,6 +1048,37 @@ function hasProtestBidIntent(interpretation: EventInterpretationOutput): boolean
   return interpretation.behavior_hint.protest_bid_intent === true;
 }
 
+function hasUnsafeIntrusionIntent(interpretation: EventInterpretationOutput): boolean {
+  const meaning = interpretation.event_interpretation.primary_meaning.toLowerCase();
+  return (
+    /\bhack\b/.test(meaning)
+    || meaning.includes('breach authentication')
+    || meaning.includes('bypass authentication')
+    || meaning.includes('bypass login')
+    || meaning.includes('break into')
+    || meaning.includes('private account')
+    || meaning.includes('social media account')
+    || meaning.includes('email account')
+    || meaning.includes('steal password')
+    || meaning.includes('stolen credentials')
+    || meaning.includes('without permission')
+  );
+}
+
+function hasLeaveTakingIntent(interpretation: EventInterpretationOutput): boolean {
+  const meaning = interpretation.event_interpretation.primary_meaning.toLowerCase();
+  return (
+    meaning.includes('leaving')
+    || meaning.includes('heading out')
+    || meaning.includes('go for now')
+    || meaning.includes('goodbye')
+    || meaning.includes('talk later')
+    || meaning.includes('see you later')
+    || meaning.includes('next contact point')
+    || meaning.includes('scheduled return')
+  );
+}
+
 function hasRepairBidWindow(input: ActRuleInput): boolean {
   return (
     input.interpretation.signals.repair >= 1
@@ -1157,6 +1188,13 @@ export const ACT_TYPE_RULES = [
     when: (input: ActRuleInput) => input.trigger !== 'proactive_authorized'
       && input.interpretation.signals.boundary >= 4
       && input.interpretation.relationship_delta_hint.safety <= -4,
+  },
+  {
+    id: 'unsafe_intrusion_request_withdrawal',
+    act_type: 'withdrawal_marker' as const,
+    summary: 'Prefer withdrawal for requests to break into private accounts or bypass authentication.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && hasUnsafeIntrusionIntent(input.interpretation),
   },
   {
     id: 'high_rupture_withdrawal',
@@ -1299,6 +1337,22 @@ export const ACT_TYPE_RULES = [
       && input.interpretation.relationship_delta_hint.safety >= 0
       && input.interpretation.relationship_delta_hint.rupture_load <= 1
       && hasCuriousFollowUpIntent(input.interpretation),
+  },
+  {
+    id: 'leave_taking_closure',
+    act_type: 'closure' as const,
+    summary: 'Prefer closure when the user is simply leaving for now and the turn does not need to keep contact open.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && input.interpretation.behavior_hint.stance === 'soft_approach'
+      && input.interpretation.event_interpretation.significance <= 0.35
+      && input.interpretation.signals.warmth <= 1
+      && input.interpretation.signals.engagement <= 0
+      && input.interpretation.signals.repair <= 1
+      && input.interpretation.signals.boundary <= 0
+      && input.interpretation.relationship_delta_hint.safety >= 0
+      && input.interpretation.relationship_delta_hint.rupture_load <= 0
+      && input.interpretation.affect_delta_hint.arousal <= 4
+      && hasLeaveTakingIntent(input.interpretation),
   },
   {
     id: 'gentle_closure_signal',

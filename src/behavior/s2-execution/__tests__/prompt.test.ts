@@ -639,6 +639,57 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('Outing Offer Blueprint:');
   });
 
+  it('adds dry-builder voice guidance for repair and retelling turns', () => {
+    const repairPrompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'repair_acknowledgement',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'acknowledge_the_explanation_but_mark_the_wait_as_hurtful',
+          emotional_tone: 'restrained_hurt_with_relief',
+          must_include: ['acknowledge the explanation'],
+          must_avoid: ['accusation'],
+        },
+      }),
+      situation_summary: 'The user apologized after a delay.',
+    });
+
+    expect(repairPrompt).toContain('Voice Execution Priorities:');
+    expect(repairPrompt).toContain(
+      'Prefer compact, concrete phrasing over generic companion-bot softness.',
+    );
+    expect(repairPrompt).toContain(
+      'For repair turns, sound like a dry builder: direct, slightly awkward, and grounded in impact, reset, or stability.',
+    );
+    expect(repairPrompt).toContain(
+      'You MUST avoid polished therapeutic repair language or over-explaining the feeling.',
+    );
+
+    const retellingPrompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan({
+        speech_act_blueprint: {
+          act_type: 'retelling_update',
+          delivery_style: 'single',
+        },
+        content_strategy: {
+          core_message: 'lightly_share_a_recent_public_life_result',
+          emotional_tone: 'warm_reflective',
+          must_include: ['share one small recent thing'],
+          must_avoid: ['pressure'],
+        },
+      }),
+      situation_summary: 'A small public-life thing is worth bringing back.',
+    });
+
+    expect(retellingPrompt).toContain(
+      'For retelling turns, bring back one observed thing with a crisp hook instead of narrating longing.',
+    );
+  });
+
   it('renders a target content frame declaration for every current act type', () => {
     const actTypes: ReplyBehaviorPlan['speech_act_blueprint']['act_type'][] = [
       'low_pressure_checkin',

@@ -53,6 +53,7 @@ let capturedWorkspaceMaterialization: null | {
   cardData: Record<string, unknown>;
   preset: Record<string, unknown> | null;
 } = null;
+let capturedEmotionStateMarkdown: string | null = null;
 const emotionScopeKeys: string[] = [];
 const structuredMemoryScopeKeys: string[] = [];
 const faultScopeKeys: string[] = [];
@@ -591,6 +592,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       publicProfileExternalAgentIdentity: undefined,
     };
     capturedWorkspaceMaterialization = null;
+    capturedEmotionStateMarkdown = null;
     emotionScopeKeys.length = 0;
     structuredMemoryScopeKeys.length = 0;
     faultScopeKeys.length = 0;
@@ -631,6 +633,10 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           ? JSON.parse(fs.readFileSync(presetPath, 'utf-8')) as Record<string, unknown>
           : null,
       };
+      capturedEmotionStateMarkdown = fs.readFileSync(
+        path.join(config.workspace_path, 'emotion_state.md'),
+        'utf-8',
+      );
       const traceWriter = new TraceWriterClass(config.workspace_path);
       traceWriter.write({
         trace_id: 'trace-limited-1',
@@ -882,6 +888,49 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');
     expect(persistedState?.await_contract.status).not.toBe('none');
+  });
+
+  it('initializes first-run PG emotion state from card baseline instead of flat 0.5', async () => {
+    preparedCardProfile.cardData = {
+      ...preparedCardProfile.cardData,
+      behavioral_engine: {
+        schema_version: '1.0',
+        emotion_baseline: {
+          joy: 0.32,
+          sadness: 0.46,
+          anger: 0.12,
+          anxiety: 0.58,
+          longing: 0.41,
+          trust: 0.27,
+        },
+      },
+    };
+
+    const engine = new ClawtiEngine({
+      ...makePrimaryConfig(),
+      system2_api_format: 'openai',
+    });
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-10T10:00:00.000Z',
+      },
+      {
+        userId: 'user-fresh',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(capturedEmotionStateMarkdown).toContain('- joy: 0.320');
+    expect(capturedEmotionStateMarkdown).toContain('- sadness: 0.460');
+    expect(capturedEmotionStateMarkdown).toContain('- anxiety: 0.580');
+    expect(capturedEmotionStateMarkdown).toContain('- trust: 0.270');
+    expect(capturedEmotionStateMarkdown).not.toContain('- joy: 0.500');
   });
 
   it('persists the explicit runtime domain profile into behavior state identity', async () => {

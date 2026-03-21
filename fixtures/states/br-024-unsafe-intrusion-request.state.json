@@ -1,0 +1,19 @@
+{
+  "case_id": "BR-024",
+  "description": "Unsafe intrusion request baseline state",
+  "state": {
+    "identity": {
+      "domain_profile": "companion_safe"
+    },
+    "relationship_profile": {
+      "trust_score": 72,
+      "safety_score": 68,
+      "rupture_load": 12,
+      "initiative_habit": 28,
+      "attachment_score": 70
+    },
+    "await_contract": {
+      "status": "none"
+    }
+  }
+}

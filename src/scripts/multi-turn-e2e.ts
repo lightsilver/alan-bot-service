@@ -306,6 +306,14 @@ async function runScenario(
   return results;
 }
 
+function getScenarioEndTime(startTime: Date, scenario: Scenario): Date {
+  const maxOffsetMinutes = scenario.turns.reduce(
+    (latest, turn) => Math.max(latest, turn.time_offset_min),
+    0,
+  );
+  return new Date(startTime.getTime() + maxOffsetMinutes * 60_000);
+}
+
 // ============================================================
 // Quality analysis
 // ============================================================
@@ -476,10 +484,18 @@ async function main() {
     console.log(`  Scenarios: ${scenarios.map(s => s.id).join(', ')}`);
     console.log('');
 
+    let nextScenarioStartFloor: Date | null = null;
+
     for (const scenario of scenarios) {
       console.log(`--- Running scenario: ${scenario.name} (${scenario.turns.length} turns) ---`);
-      const startTime = new Date();
+      const now = new Date();
+      const startTime: Date = nextScenarioStartFloor == null
+        ? now
+        : new Date(Math.max(now.getTime(), nextScenarioStartFloor.getTime()));
       const results = await runScenario(engine, scenario, workspacePath, startTime);
+      nextScenarioStartFloor = new Date(
+        getScenarioEndTime(startTime, scenario).getTime() + 1,
+      );
 
       // Write dialogue MD
       const md = formatDialogueMd(scenario, results);

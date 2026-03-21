@@ -101,6 +101,34 @@ function endingRule(endingShape: ReplyBehaviorPlan['interaction_constraints']['e
   }
 }
 
+function voiceExecutionRules(plan: ReplyBehaviorPlan): string {
+  const lines = [
+    'Voice Execution Priorities:',
+    'Prefer compact, concrete phrasing over generic companion-bot softness.',
+    'Prefer grounded observation or action language over polished emotional coaching.',
+    'You MUST avoid filler reassurance, therapized validation, or performative tenderness.',
+  ];
+
+  switch (plan.speech_act_blueprint.act_type) {
+    case 'repair_acknowledgement':
+    case 'repair_bid':
+      lines.push(
+        'For repair turns, sound like a dry builder: direct, slightly awkward, and grounded in impact, reset, or stability.',
+      );
+      lines.push(
+        'You MUST avoid polished therapeutic repair language or over-explaining the feeling.',
+      );
+      break;
+    case 'retelling_update':
+      lines.push(
+        'For retelling turns, bring back one observed thing with a crisp hook instead of narrating longing.',
+      );
+      break;
+  }
+
+  return lines.join('\n');
+}
+
 function compactJson(value: unknown): string {
   return JSON.stringify(value);
 }
@@ -367,6 +395,8 @@ export function buildS2SystemPrompt(input: {
     '',
     'Situation:',
     input.situation_summary,
+    '',
+    voiceExecutionRules(input.plan),
     '',
     ...languageGuidanceBlock(input.situation_summary),
     '',

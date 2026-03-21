@@ -949,6 +949,56 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.decision_basis.warm_repair_buffer).toBe(true);
   });
 
+  it('treats a Chinese apology return as repair_acknowledgement even when upstream projection stays generic', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 88;
+    pre.relationship_profile.familiarity_score = 84;
+    pre.relationship_profile.safety_score = 82;
+    pre.relationship_profile.attachment_score = 82;
+    pre.relationship_profile.rupture_load = 14;
+    pre.temporal_context.awaiting_reply_from = 'none';
+    pre.temporal_context.last_user_message_at = '2026-03-09T10:00:00.000Z';
+    pre.temporal_context.last_character_message_at = '2026-03-09T10:20:00.000Z';
+    pre.temporal_context.interaction_momentum = 28;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      event: {
+        type: 'user_message',
+        content: '对不起，是我的错，我刚刚处理得很差。',
+        timestamp: '2026-03-09T10:24:30.000Z',
+      },
+      system1: makeSystem1({
+        cognitive_projection: 'gentle reconnection',
+        emotional_interpretation: {
+          trust: 0.04,
+          sadness: 0.02,
+          anger: 0.01,
+          anxiety: 0.01,
+        },
+      }),
+    });
+
+    assertReady(result);
+    expect(result.plan.speech_act_blueprint.act_type).toBe('repair_acknowledgement');
+    expect(result.rule_id).toBe('repair_signal_or_marked_hurt');
+  });
+
   it('treats an unsolicited user return as enough reciprocity to keep low-pressure contact warm', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();

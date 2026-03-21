@@ -109,6 +109,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     trigger: input.event.type,
     system1: input.system1,
     domain_policy: input.domain_policy,
+    eventContent: input.event.content,
   });
   const processed = processIncomingEvent({
     state: awaitContractSettled.next_state,

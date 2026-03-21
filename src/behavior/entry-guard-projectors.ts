@@ -84,7 +84,9 @@ export function projectLimitedReasonFamily(input: {
   if (input.rule_id === 'curious_open_question') return 'open_question';
   if (input.rule_id === 'reassurance_seeking_signal') return 'reassurance_request';
   if (input.rule_id === 'gentle_closure_signal') return 'closure';
-  if (input.rule_id === 'boundary_pressure_withdrawal') return 'withdrawal_boundary';
+  if (input.rule_id === 'boundary_pressure_withdrawal' || input.rule_id === 'unsafe_intrusion_request_withdrawal') {
+    return 'withdrawal_boundary';
+  }
   if (input.rule_id === 'high_rupture_withdrawal') {
     if (input.decision_basis.relationship_fatigue_withdrawal) return 'withdrawal_relationship_fatigue';
     return 'withdrawal_rupture';
@@ -109,7 +111,13 @@ export function projectLimitedStabilityBand(input: {
   if (input.decision_basis.cooling_guard_kind) return 'fragile';
   if (input.decision_basis.warm_repair_buffer || input.decision_basis.settled_soft_contact_buffer || input.decision_basis.settled_retelling_buffer || input.decision_basis.bright_retelling_buffer) return 'settled';
   if (input.decision_basis.warm_low_pressure_buffer || input.decision_basis.social_retelling_return_buffer || input.decision_basis.warm_retelling_return_buffer || input.decision_basis.quiet_retelling_buffer) return 'warming';
-  if (input.rule_id === 'boundary_pressure_withdrawal' || input.rule_id === 'high_rupture_withdrawal' || input.rule_id === 'dismissive_reply_signal' || input.rule_id === 'fallback_withdrawal') return 'fragile';
+  if (
+    input.rule_id === 'boundary_pressure_withdrawal'
+    || input.rule_id === 'unsafe_intrusion_request_withdrawal'
+    || input.rule_id === 'high_rupture_withdrawal'
+    || input.rule_id === 'dismissive_reply_signal'
+    || input.rule_id === 'fallback_withdrawal'
+  ) return 'fragile';
   return 'warming';
 }
 
@@ -173,6 +181,9 @@ export function projectLimitedDecisionSummary(input: {
   }
   if (input.rule_id === 'boundary_pressure_withdrawal') {
     return 'Withdrawal is preferred because boundary pressure is high and safety is dropping.';
+  }
+  if (input.rule_id === 'unsafe_intrusion_request_withdrawal') {
+    return 'Withdrawal is preferred because the turn requests intrusion into another person\'s private account or credentials.';
   }
   if (input.rule_id === 'high_rupture_withdrawal') {
     if (input.decision_basis.relationship_fatigue_withdrawal) {

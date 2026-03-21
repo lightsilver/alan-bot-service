@@ -309,6 +309,7 @@ export async function runDebugS1Stage(
     trigger,
     system1: system1Output,
     domain_policy: domainPolicy,
+    eventContent: input.content,
   });
   const processed = processIncomingEvent({
     state: ingested.next_state,
@@ -363,6 +364,7 @@ export async function runDebugPlannerStage(
     trigger: input.trigger,
     system1: input.system1_output,
     domain_policy: domainPolicy,
+    eventContent: input.event_content,
   });
   const rule = resolveActRule({
     state: input.state,
@@ -539,6 +541,7 @@ async function runDebugFullStage(
     trigger,
     system1: system1Output,
     domain_policy: domainPolicy,
+    eventContent: input.trigger_event.content,
   });
   const processed = processIncomingEvent({
     state: ingested.next_state,

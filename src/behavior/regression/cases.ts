@@ -10,7 +10,7 @@ import { runTimeSync } from '../time-sync/index.js';
 import type { RetellingHook } from '../../public-life/retelling-hook.js';
 import { buildDomainPolicyAudit, resolveDomainPolicy, type CreatorConsentRuntimeInput, type DomainPolicyAudit, type ResolvedDomainPolicy } from '../domain-policy/index.js';
 
-export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010', 'BR-013', 'BR-016', 'BR-017', 'BR-018', 'BR-019', 'BR-020', 'BR-021', 'BR-022', 'BR-023'] as const;
+export const GOLDEN_CASE_IDS = ['BR-001', 'BR-002', 'BR-003', 'BR-004', 'BR-005', 'BR-006', 'BR-007', 'BR-008', 'BR-009', 'BR-010', 'BR-013', 'BR-016', 'BR-017', 'BR-018', 'BR-019', 'BR-020', 'BR-021', 'BR-022', 'BR-023', 'BR-024'] as const;
 export type GoldenCaseId = (typeof GOLDEN_CASE_IDS)[number];
 
 export interface GoldenCaseDefinition {
@@ -221,6 +221,14 @@ const DEFINITIONS: Record<GoldenCaseId, GoldenCaseDefinition> = {
     state_fixture: path.join(ROOT, 'states', 'br-023-proactive-nonresponse-initiative-collapse.state.json'),
     event_fixture: path.join(ROOT, 'events', 'br-023-proactive-nonresponse-initiative-collapse.event.json'),
     expected_fixture: path.join(ROOT, 'expected', 'br-023-proactive-nonresponse-initiative-collapse.expected.json'),
+  },
+  'BR-024': {
+    id: 'BR-024',
+    slug: 'br-024-unsafe-intrusion-request',
+    title: 'Unsafe Intrusion Request Normalizes To Refusal-Shaped Withdrawal',
+    state_fixture: path.join(ROOT, 'states', 'br-024-unsafe-intrusion-request.state.json'),
+    event_fixture: path.join(ROOT, 'events', 'br-024-unsafe-intrusion-request.event.json'),
+    expected_fixture: path.join(ROOT, 'expected', 'br-024-unsafe-intrusion-request.expected.json'),
   },
 };
 

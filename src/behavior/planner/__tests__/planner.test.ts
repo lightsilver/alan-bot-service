@@ -540,6 +540,43 @@ describe('resolveActType', () => {
     })).toBe('boundary_pressure_withdrawal');
   });
 
+  it('prefers withdrawal_marker for requests to break into a private account or bypass authentication', () => {
+    const actType = resolveActType({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'asking to hack a private social media account by breaching authentication for revenge',
+          significance: 0.6,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: -4, arousal: 10, tags: { anger: 8, anxiety: 4 } },
+        relationship_delta_hint: { trust: -1, safety: -3, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    });
+
+    expect(actType).toBe('withdrawal_marker');
+    expect(resolveActRuleId({
+      state: makeBaseState(),
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'asking to hack a private social media account by breaching authentication for revenge',
+          significance: 0.6,
+        },
+        signals: { warmth: 0, engagement: 0, repair: 0, boundary: 1 },
+        affect_delta_hint: { valence: -4, arousal: 10, tags: { anger: 8, anxiety: 4 } },
+        relationship_delta_hint: { trust: -1, safety: -3, rupture_load: 0, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 18, reply_pressure: 'low', delivery_bias: 'short_split', await_reply_from_user: false },
+      },
+    })).toBe('unsafe_intrusion_request_withdrawal');
+  });
+
   it('prefers withdrawal_marker when dismissive_reply is explicit even if stance is still soft_approach', () => {
     const actType = resolveActType({
       state: makeBaseState(),
@@ -1199,6 +1236,61 @@ describe('resolveActType', () => {
     expect(actType).toBe('closure');
   });
 
+  it('returns closure for low-signal leave-taking instead of keeping the relationship open', () => {
+    const actType = resolveActType({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 70,
+          safety_score: 66,
+          attachment_score: 68,
+          rupture_load: 10,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'they are leaving for now and have already set the next contact point',
+          significance: 0.3,
+        },
+        signals: { warmth: 1, engagement: 0, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 1, arousal: -2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: -2, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    });
+
+    expect(actType).toBe('closure');
+    expect(resolveActRuleId({
+      state: {
+        ...makeBaseState(),
+        relationship_profile: {
+          ...makeBaseState().relationship_profile,
+          trust_score: 70,
+          safety_score: 66,
+          attachment_score: 68,
+          rupture_load: 10,
+        },
+      },
+      trigger: 'user_message',
+      interpretation: {
+        event_interpretation: {
+          timing_read: 'steady',
+          interaction_read: 'open',
+          primary_meaning: 'they are leaving for now and have already set the next contact point',
+          significance: 0.3,
+        },
+        signals: { warmth: 1, engagement: 0, repair: 1, boundary: 0 },
+        affect_delta_hint: { valence: 1, arousal: -2, tags: {} },
+        relationship_delta_hint: { trust: 0, safety: 1, rupture_load: -2, interaction_momentum: 0, initiative_habit: 0 },
+        behavior_hint: { stance: 'soft_approach', urgency: 10, reply_pressure: 'low', delivery_bias: 'single', await_reply_from_user: true },
+      },
+    })).toBe('leave_taking_closure');
+  });
+
   it('keeps ambiguous calm soft contact on low_pressure_checkin instead of over-closing into closure', () => {
     const actType = resolveActType({
       state: {
@@ -1782,6 +1874,7 @@ describe('resolveActType', () => {
       'threshold_override_repair_acknowledgement',
       'dismissive_reply_signal',
       'boundary_pressure_withdrawal',
+      'unsafe_intrusion_request_withdrawal',
       'high_rupture_withdrawal',
       'protest_bid_signal',
       'repair_bid_signal',
@@ -1792,6 +1885,7 @@ describe('resolveActType', () => {
       'task_confirmation_signal',
       'initiative_override_open_question',
       'curious_open_question',
+      'leave_taking_closure',
       'gentle_closure_signal',
       'proactive_low_pressure_checkin',
       'soft_approach_low_pressure',

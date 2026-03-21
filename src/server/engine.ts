@@ -933,6 +933,7 @@ export class AlanEngine {
             trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
             system1: resolvedSystem1,
             domain_policy: domainPolicy,
+            eventContent: enrichedEvent.content,
           });
           nextKernelEntry = {
             ...nextKernelEntry,
@@ -1047,6 +1048,7 @@ export class AlanEngine {
       const reactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
         trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
         system1: result.system1,
+        eventContent: enrichedEvent.content,
       });
       limitedPlan = await runBehaviorKernelLimitedEntry({
         runtimeStore: this.behaviorRuntimeStore,

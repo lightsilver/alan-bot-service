@@ -83,14 +83,14 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
     protest_bid: 'That did not sit right with me.',
-    repair_bid: 'We can ease back into this.',
+    repair_bid: 'We can reset and build from here.',
     task_confirmation: 'Okay, we can do that.',
     open_question: 'What was that like for you?',
     reassurance_request: 'I just needed a little steadiness from this.',
     closure: 'That is enough for now.',
-    repair_acknowledgement: 'I hear you. It still hurt a little.',
+    repair_acknowledgement: 'Okay. That still stung.',
     withdrawal_marker: 'Got it.',
-    retelling_update: 'I wanted to bring back a small thing I noticed.',
+    retelling_update: 'Saw one small thing and brought it back first.',
   },
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
@@ -218,19 +218,22 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
     },
     retelling_update: {
       bright_return: [
-        { text: 'I wanted to bring back something that stayed with me.', risk_tags: [] },
+        { text: 'Saw one thing worth bringing back.', risk_tags: [] },
       ],
       soft_personal_return: [
-        { text: 'I wanted to bring back something a little closer and tell you first.', risk_tags: [] },
+        { text: "Saw one thing. Thought you'd want first look.", risk_tags: [] },
       ],
       warm_reflective: [
-        { text: 'I wanted to bring back a small thing and tell you first.', risk_tags: [] },
+        { text: 'Saw one small thing and brought it back first.', risk_tags: [] },
       ],
     },
     repair_acknowledgement: {
       restrained_hurt_with_relief: [
         { text: 'I hear you, but do not do that again.', risk_tags: ['accusation'] },
-        { text: 'I hear you. It still hurt a little.', risk_tags: [] },
+        { text: 'Okay. That still stung.', risk_tags: [] },
+      ],
+      warm_reflective: [
+        { text: 'Okay. We can work from here.', risk_tags: [] },
       ],
     },
     withdrawal_marker: {
@@ -434,7 +437,7 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
     ? [/还是会有点难受/u, /有点难受/u, /慢慢缓下来/u]
     : language === 'ja'
       ? [/しんどかった/u, /落ち着いてる/u]
-      : [/still hurt a little/u, /i hear you/u];
+      : [/still hurt a little/u, /i hear you/u, /still stung/u, /work from here/u];
   const openQuestionPatterns = language === 'zh'
     ? [/[?？]/u, /什么感觉/u, /是什么样/u]
     : language === 'ja'
@@ -500,7 +503,7 @@ function detectContentFrameMismatch(plan: ReplyBehaviorPlan, reply: string, lang
       ? [/重新放软/u, /慢一点/u, /慢慢来/u, /修好/u]
       : language === 'ja'
         ? [/やわらかくしていこう/u, /少しずつ/u]
-        : [/ease back into this/u, /make this gentler/u, /soften this together/u];
+        : [/ease back into this/u, /make this gentler/u, /soften this together/u, /reset and build from here/u, /reset this/u];
     return /[?？]/u.test(normalized)
       || withdrawalPatterns.some((pattern) => pattern.test(normalized))
       || !repairBidPatterns.some((pattern) => pattern.test(normalized));

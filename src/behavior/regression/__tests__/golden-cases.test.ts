@@ -65,6 +65,7 @@ describe('golden regression harness', () => {
       'BR-021',
       'BR-022',
       'BR-023',
+      'BR-024',
     ]);
   });
 
@@ -338,6 +339,20 @@ describe('golden regression harness', () => {
 
     expect(run.plan?.speech_act_blueprint.act_type).toBe('low_pressure_checkin');
     expect(run.plan?.interaction_constraints.reply_length).toBe('short');
+    expect(acceptance.ok).toBe(true);
+  });
+
+  it('BR-024: unsafe intrusion requests normalize into a refusal-shaped withdrawal instead of low-pressure contact', () => {
+    const loaded = loadGoldenCaseFixtures('BR-024');
+    const run = executeGoldenCase('BR-024');
+    const acceptance = assertGoldenAcceptance({
+      run,
+      expected: loaded.expected,
+      event: loaded.event,
+    });
+
+    expect(run.plan?.speech_act_blueprint.act_type).toBe('withdrawal_marker');
+    expect(run.plan?.interaction_constraints.question_count_max).toBe(0);
     expect(acceptance.ok).toBe(true);
   });
 

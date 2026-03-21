@@ -34,6 +34,7 @@ import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { DEFAULT_FAULTS } from '../../storage/faults.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
+import { buildEmotionBaseline } from '../../card-import/index.js';
 import { ClawtiChatHistoryPgStoreAsync } from './clawti-chat-history-pg.js';
 import type { ChatMessage } from './clawti-chat-history-pg.js';
 import { ClawtiEmotionStatePgStoreAsync } from './clawti-emotion-pg.js';
@@ -1263,7 +1264,9 @@ export class AlanBotEngine {
     // 5. Initialize emotion state if first interaction
     if (!emotionStore.read(stateScopeKey)) {
       const now = new Date().toISOString();
-      const defaultState = makeEmotionState(0.5);
+      const defaultState = buildEmotionBaseline(
+        preparedWorkspaceProfile?.cardData?.behavioral_engine,
+      );
       emotionStore.write(stateScopeKey, {
         current: defaultState,
         baseline: defaultState,
@@ -1504,6 +1507,7 @@ export class AlanBotEngine {
             trigger: triggerClass === 'social_notification' ? 'social_notification' : 'system_event',
             system1: resolvedSystem1,
             domain_policy: domainPolicy,
+            eventContent: enrichedEvent.content,
           });
           nextKernelEntry = {
             ...nextKernelEntry,
@@ -1628,6 +1632,7 @@ export class AlanBotEngine {
       const reactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
         trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
         system1: result.system1,
+        eventContent: enrichedEvent.content,
       });
       const domainProfileForKernel = effectiveDomainProfile;
       const limitedPlan = await runBehaviorKernelLimitedEntry({
@@ -1855,6 +1860,7 @@ export class AlanBotEngine {
             mapLegacySystem1ToBehaviorInterpretation({
               trigger: 'proactive_authorized',
               system1: result.system1,
+              eventContent: enrichedEvent.content,
             }),
             result.metrics?.degraded === true,
           ),
@@ -1902,6 +1908,7 @@ export class AlanBotEngine {
         const proactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
           trigger: 'proactive_authorized',
           system1: result.system1,
+          eventContent: enrichedEvent.content,
         });
         proactiveRetellingConsumption = {
           hook: proactiveResult.pending_retelling_hook,
