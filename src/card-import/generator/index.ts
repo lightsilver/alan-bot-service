@@ -208,6 +208,7 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
 
   return {
     card,
+    extracted_fields: fields,
     importResult,
     exportedPath,
     llmStats,

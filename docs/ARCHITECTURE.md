@@ -214,12 +214,14 @@ Phase 1 的最低协议口径固定为:
 HTTP 面:
 
 - `POST /api/v1/cards/generate` — 接受 `text` 字符串输入；支持 `output: 'full'` 返回完整 `AlanCardV1` JSON
+- `POST /api/v1/cards/create` — 接受结构化角色字段；支持 `output: 'full'` 返回完整 `AlanCardV1` JSON
 - 详见 `docs/CARD-GENERATION-GUIDE.md`
 
 与 PG 持久化层的关系:
 
 - 生成产物可以直接落地到 `alan_profile` (identity, soul, card_data)、`alan_profile_locale` (多语言)、`clawti_wi_entry` (WI 知识条目)
 - 落地流程详见 `docs/CARD-GENERATION-GUIDE.md` §4
+- `AlanCardV1` 是 runtime canonical package，不直接承担产品页面 projection；`soulvai2` 当前负责把 runtime package 投影成页面 draft 并做最终 app 表镜像
 
 ### 4.6 Side-Effect Policy Switch
 

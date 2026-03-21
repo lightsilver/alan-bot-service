@@ -273,6 +273,7 @@ npm run verify:soulvai2:release-gate
 | `POST` | `/api/v1/cards/upload` | 否 | `forward(cardsApp,/admin/cards/upload)` |
 | `GET` | `/api/v1/cards/:id` | 否 | `forward(cardsApp,/admin/cards/:id)` |
 | `POST` | `/api/v1/cards/:id/activate` | 否 | `forward(cardsApp,/admin/cards/:id/activate)` |
+| `POST` | `/api/v1/cards/create` | 否 | `forward(cardsApp,/admin/cards/create)` — 支持 `output: 'full'` 返回完整 AlanCardV1 runtime package |
 | `POST` | `/api/v1/cards/generate` | 否 | `forward(cardsApp,/admin/cards/generate)` — 支持 `output: 'full'` 返回完整 AlanCardV1 |
 | `GET` | `/api/v1/presets` | 否 | `forward(presetsApp,/admin/presets)` |
 | `POST` | `/api/v1/presets/upload` | 否 | `forward(presetsApp,/admin/presets/upload)` |
@@ -337,6 +338,18 @@ Full 模式响应 (201):
 {
   "status": "ok",
   "manifest_id": "uuid",
+  "draft_fields": {
+    "name": "角色名",
+    "tagline": "卡面短标语",
+    "description": "产品面描述",
+    "personality": "性格摘要",
+    "occupation": "职业/身份标签",
+    "scenario": "世界观/场景",
+    "interests": ["兴趣1", "兴趣2"],
+    "appearance_description": "外观描述",
+    "tags": ["标签1", "标签2"],
+    "detected_language": "zh"
+  },
   "card": {
     "spec": "alan_card_v1",
     "spec_version": "1.0",
@@ -365,6 +378,43 @@ Full 模式响应 (201):
   "llm_stats": { "calls": 4, "total_input_tokens": 8000, "total_output_tokens": 3200 }
 }
 ```
+
+说明：
+
+- `card` 是 canonical runtime package
+- `draft_fields` 是给产品壳做 projection / draft review 的辅助字段，不替代 `AlanCardV1`
+
+### 8.2.2 `POST /api/v1/cards/create` 详细说明
+
+把结构化角色字段编译成完整 `AlanCardV1` runtime package。
+
+典型用途：
+
+- `soulvai2` detailed create 的 final submit
+- `soulvai2` import create 的 final submit
+- `simple` 在用户编辑完一级字段后的 final canonical compile
+
+请求 body 兼容当前 card create 结构：
+
+```json
+{
+  "name": "角色名",
+  "description": "产品面描述",
+  "personality": "性格摘要",
+  "scenario": "世界观/场景",
+  "first_mes": "主招呼语",
+  "mes_example": "<START>...",
+  "alternate_greetings": ["招呼语2"],
+  "system_prompt": "",
+  "post_history_instructions": "",
+  "tags": ["标签1"],
+  "character_book": [],
+  "extensions": {},
+  "output": "full"
+}
+```
+
+`output=summary` 时返回和历史 create/import 摘要一致；`output=full` 时返回完整 `AlanCardV1` runtime package。
 
 完整使用指南与 PG 落地设计详见 `docs/CARD-GENERATION-GUIDE.md`。
 

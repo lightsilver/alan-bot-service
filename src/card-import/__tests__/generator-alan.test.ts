@@ -13,9 +13,13 @@ import type { AlanConfig } from '../../types/actions.js';
 
 const sampleFields: ExtractedFields = {
   name: 'Luna',
+  tagline: '月光下守着星图的寂静少女',
   description: '月光下的银发少女，穿着深蓝色长裙。她是星空学院的学生。',
   personality: '安静内敛，对天文充满热情。说话轻声细语，但讨论星星时会变得滔滔不绝。',
+  occupation: '星空学院学生',
   scenario: '星空学院的天文台，深夜时分。',
+  interests: ['观星', '星图', '天文图册'],
+  appearance_description: '银发、深蓝长裙、在月光下泛着淡蓝色光芒。',
   system_prompt: '',
   tags: ['female', 'student', 'astronomy'],
   creator_notes: '',

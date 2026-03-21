@@ -19,6 +19,7 @@ vi.mock('../../../card-import/alan-format.js', () => ({
 }));
 
 import { cardRoutes } from '../cards.js';
+import { apiV1Routes } from '../api-v1.js';
 
 function makeEngineStub(workspacePath: string): AlanEngine {
   return {
@@ -129,6 +130,21 @@ describe('card generate route', () => {
     };
     const generateResult: GenerateAlanResult = {
       card: generatedCard,
+      extracted_fields: {
+        name: 'Luna',
+        tagline: 'Moonlit archivist',
+        description: 'A quiet moonlit archivist.',
+        personality: 'Warm and reserved.',
+        occupation: 'Archivist',
+        scenario: 'A calm nocturnal library.',
+        interests: ['books', 'moonlight', 'tea'],
+        appearance_description: 'Silver hair and a midnight coat.',
+        system_prompt: '',
+        tags: ['calm', 'moonlit'],
+        creator_notes: '',
+        emotion_baseline: { joy: 0.2, trust: 0.8 },
+        detected_language: 'en',
+      },
       importResult,
       llmStats: {
         calls: 1,
@@ -179,5 +195,66 @@ describe('card generate route', () => {
     expect(fs.readFileSync(path.join(tmpDir, 'IMPULSE.md'), 'utf-8')).toContain(
       'Waiting...',
     );
+  });
+
+  it('returns full AlanCardV1 payload for admin cards create when output=full', async () => {
+    const exportedCard = makeAlanCard([0.1, 0.2, 0.3]);
+    exportAlanCardMock.mockReturnValue(exportedCard);
+
+    const app = cardRoutes(makeEngineStub(tmpDir));
+    const res = await app.request('http://local/admin/cards/create', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Luna',
+        description: 'A quiet moonlit archivist.',
+        output: 'full',
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      status: string;
+      manifest_id: string;
+      card: AlanCardV1;
+    };
+    expect(body.status).toBe('ok');
+    expect(body.manifest_id).toBeTruthy();
+    expect(body.card.spec).toBe('alan_card_v1');
+    expect(body.card.wi_entries[0]?.embedding).toBeNull();
+  });
+
+  it('forwards api v1 cards create through the standard envelope', async () => {
+    const exportedCard = makeAlanCard([0.1, 0.2, 0.3]);
+    exportAlanCardMock.mockReturnValue(exportedCard);
+
+    const app = apiV1Routes(makeEngineStub(tmpDir));
+    const res = await app.request('http://local/api/v1/cards/create', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Luna',
+        description: 'A quiet moonlit archivist.',
+        output: 'full',
+      }),
+    });
+
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      ok: boolean;
+      data: {
+        status: string;
+        manifest_id: string;
+        card: AlanCardV1;
+      };
+    };
+    expect(body.ok).toBe(true);
+    expect(body.data.status).toBe('ok');
+    expect(body.data.manifest_id).toBeTruthy();
+    expect(body.data.card.spec).toBe('alan_card_v1');
   });
 });

@@ -10,9 +10,13 @@ import type { EmbeddingConfig } from '../../embedding/client.js';
 /** LLM-extracted structured fields from free-form text. */
 export interface ExtractedFields {
   name: string;
+  tagline: string;
   description: string;
   personality: string;
+  occupation: string;
   scenario: string;
+  interests: string[];
+  appearance_description: string;
   system_prompt: string;
   tags: string[];
   creator_notes: string;
@@ -62,6 +66,8 @@ export interface GenerateAlanOptions {
 export interface GenerateAlanResult {
   /** The generated AlanCardV1. */
   card: AlanCardV1;
+  /** Structured draft fields extracted before assembly. */
+  extracted_fields: ExtractedFields;
   /** Result from importAlanCard(). */
   importResult: ImportResult;
   /** Exported JSON file path (if exportCard=true). */

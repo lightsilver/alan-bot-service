@@ -52,7 +52,8 @@ cli-bridge single control plane
 2. 单 app / 单 listener
 3. `/api/v1/*` 与 `/console/*` 同端口
 4. 代理、healthcheck、部署脚本从 `7089/internal` 收口到单 app
-5. `POST /api/v1/cards/generate` 支持 `output: 'full'` 返回完整 `AlanCardV1` JSON（含 identity_md, soul_md, card_data, wi_entries, greetings）
+5. `POST /api/v1/cards/generate` 支持 `output: 'full'` 返回完整 `AlanCardV1` JSON（含 identity_md, soul_md, card_data, wi_entries, greetings, draft_fields）
+6. `POST /api/v1/cards/create` 支持 `output: 'full'` 返回完整 `AlanCardV1` runtime package，供 `soulvai2` detailed/import/final submit 复用
 
 ### 2.2 持久化与产品路径
 

@@ -217,6 +217,34 @@ function copyDirRecursive(src: string, dest: string): void {
   }
 }
 
+function outputWantsFull(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'full';
+}
+
+function responseWantsEmbeddings(value: unknown): boolean {
+  return value === true;
+}
+
+function buildAlanCardResponse(
+  card: ReturnType<typeof exportAlanCard>,
+  includeEmbeddings: boolean,
+) {
+  if (includeEmbeddings) {
+    return {
+      ...card,
+      wi_entries: card.wi_entries.map((entry) => ({ ...entry })),
+    };
+  }
+
+  return {
+    ...card,
+    wi_entries: card.wi_entries.map((entry) => ({
+      ...entry,
+      embedding: null,
+    })),
+  };
+}
+
 export function cardRoutes(engine: AlanEngine) {
   const app = new Hono();
   const ws = engine.config.workspace_path;
@@ -335,6 +363,8 @@ export function cardRoutes(engine: AlanEngine) {
     if (!body.name || !body.description) {
       return c.json({ error: 'name and description are required' }, 400);
     }
+    const outputFull = outputWantsFull(body.output);
+    const includeEmbeddings = responseWantsEmbeddings(body.include_embeddings);
 
     const dir = cardsDir(ws);
     fs.mkdirSync(dir, { recursive: true });
@@ -392,6 +422,21 @@ export function cardRoutes(engine: AlanEngine) {
         imported_at: new Date().toISOString(),
       });
       saveManifest(ws, manifest);
+
+      if (outputFull) {
+        return c.json({
+          status: 'ok',
+          manifest_id: id,
+          card: buildAlanCardResponse(exportAlanCard(ws), includeEmbeddings),
+          import: {
+            wi_count: result.wi_count,
+            detected_language: result.detected_language,
+            greetings: result.greetings.length,
+            has_behavioral_engine: !!result.behavioral_engine,
+          },
+          import_llm: llmResult ? 'success' : 'skipped_or_failed',
+        }, 201);
+      }
 
       return c.json({
         status: 'ok',
@@ -561,6 +606,8 @@ export function cardRoutes(engine: AlanEngine) {
     if (!body.text || typeof body.text !== 'string') {
       return c.json({ error: 'text field is required' }, 400);
     }
+    const outputFull = outputWantsFull(body.output);
+    const includeEmbeddings = responseWantsEmbeddings(body.include_embeddings);
 
     try {
       const result = await generateAlanCard({
@@ -607,18 +654,12 @@ export function cardRoutes(engine: AlanEngine) {
       engine.reloadCardRuntime();
 
       // Full output mode: return complete AlanCardV1 JSON
-      if (body.output === 'full') {
-        const cardOutput = { ...result.card };
-        if (!body.include_embeddings) {
-          cardOutput.wi_entries = cardOutput.wi_entries.map(wi => ({
-            ...wi,
-            embedding: null,
-          }));
-        }
+      if (outputFull) {
         return c.json({
           status: 'ok',
           manifest_id: id,
-          card: cardOutput,
+          card: buildAlanCardResponse(savedCard, includeEmbeddings),
+          draft_fields: result.extracted_fields,
           llm_stats: result.llmStats,
         }, 201);
       }

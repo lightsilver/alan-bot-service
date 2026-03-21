@@ -6,6 +6,11 @@
 
 Alan 角色卡生成 pipeline 可以从一段自然语言角色描述文本，端到端生成完整的 `AlanCardV1` 角色包。
 
+当前要区分两层输出：
+
+- `AlanCardV1`: runtime canonical package
+- `draft_fields`: 供产品壳（如 `soulvai2`）做页面 projection / review 的结构化草稿字段
+
 生成产物包含:
 
 | 字段 | 说明 |
@@ -41,6 +46,7 @@ sourceText
 
 ```
 POST /api/v1/cards/generate
+POST /api/v1/cards/create
 ```
 
 认证: `x-service-key` (或 `Authorization: Bearer/Basic`)
@@ -89,6 +95,18 @@ POST /api/v1/cards/generate
 {
   "status": "ok",
   "manifest_id": "uuid",
+  "draft_fields": {
+    "name": "角色名",
+    "tagline": "卡面短标语",
+    "description": "产品面描述",
+    "personality": "性格摘要",
+    "occupation": "职业/身份标签",
+    "scenario": "世界观/场景",
+    "interests": ["兴趣1", "兴趣2"],
+    "appearance_description": "外观描述",
+    "tags": ["标签1", "标签2"],
+    "detected_language": "zh"
+  },
   "card": {
     "spec": "alan_card_v1",
     "spec_version": "1.0",
@@ -140,6 +158,21 @@ POST /api/v1/cards/generate
   }
 }
 ```
+
+说明：
+
+- `draft_fields` 只服务于产品页面 projection，不替代 `AlanCardV1`
+- `soulvai2` 当前消费模式是：`card` 作为 runtime 真相，`draft_fields` 作为页面一级字段草稿
+
+### 3.4.1 `POST /api/v1/cards/create`
+
+这个端点接受结构化角色字段，而不是自然语言文本。
+
+典型用途：
+
+- `soulvai2` detailed create 的 final submit
+- `soulvai2` import create 的 final submit
+- `simple` 在用户编辑完一级字段后的最终 canonical compile
 
 ### 3.5 curl 示例
 
@@ -480,13 +513,14 @@ ON CONFLICT (workspace_key, user_id) DO NOTHING;
 ### 5.7 完整落地流程
 
 ```
-1. 调用 POST /api/v1/cards/generate { text: "...", output: "full" }
-2. 从响应中取出 card (AlanCardV1 JSON)
-3. 创建或查找 vibe_agent 记录 (workspace_key)
-4. 写入 alan_profile (identity, soul, card_data, preset)
-5. 写入 alan_profile_locale (source locale)
-6. 批量写入 clawti_wi_entry (带 embedding)
-7. 首次用户交互时:
+1. 调用 `POST /api/v1/cards/generate` 或 `POST /api/v1/cards/create`
+2. 从响应中取出 `card` (`AlanCardV1` JSON)
+3. 如需页面反显，同时取出 `draft_fields`
+4. 产品壳创建或查找自己的角色记录 (`workspace_key`)
+5. 写入 `alan_profile` (identity, soul, card_data, preset)
+6. 写入 `alan_profile_locale` (source locale)
+7. 批量写入 `clawti_wi_entry` / 对应产品 WI 表 (带 embedding)
+8. 首次用户交互时:
    - 初始化 alan_behavior_state (RuntimeState 默认值)
    - 初始化 alan_private_emotion (emotion baseline)
 ```
