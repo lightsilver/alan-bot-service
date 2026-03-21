@@ -3062,6 +3062,7 @@ export function apiV1Routes(
       try {
         const faults = await pgEngines.clawti!.getFaultInjectionState({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
         });
         return c.json({ ok: true, data: faults });
       } catch (err) {
@@ -3101,6 +3102,7 @@ export function apiV1Routes(
       try {
         const faults = await pgEngines.clawti!.setFaultInjectionState({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
           reset: body?.reset === true,
           patch: toFaultPatch(body),
         });
@@ -3197,6 +3199,7 @@ export function apiV1Routes(
       try {
         const faults = await pgEngines.clawti!.applyFaultPreset({
           workspace_key: clawtiScope.workspaceKey,
+          user_id: clawtiScope.userId,
           preset,
         });
         return c.json({

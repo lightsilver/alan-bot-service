@@ -54,6 +54,7 @@ export interface EmotionSnapshot {
   session_start: string;    // ISO timestamp
   directive_history?: string[]; // last 3 writeDirective pattern IDs (PRD §2.1.5)
   banned_word_streak?: Record<string, number>; // consecutive hit count per banned word (PRD §2.3.3)
+  impulse_text?: string; // last IMPULSE.md content (persisted to PG, replayed to temp dir each request)
 }
 
 // ============================================================

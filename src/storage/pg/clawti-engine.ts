@@ -321,6 +321,18 @@ function applyMonetizationEventDeliveryScope(result: ActionList): void {
   applySingleReplyDeliveryScope(result, 'single');
 }
 
+function resolveLimitedCandidateReply(input: {
+  resultReply?: string;
+  limitedReply?: string;
+  limitedEligible: boolean;
+  faultState: FaultInjectionState;
+}): string | undefined {
+  if (input.faultState.enabled && input.faultState.force_reply_text) {
+    return input.resultReply;
+  }
+  return input.limitedEligible ? input.limitedReply : input.resultReply;
+}
+
 async function runInternalOnlySystem1(input: {
   config: AlanConfig;
   workspacePath: string;
@@ -1415,8 +1427,12 @@ export class AlanBotEngine {
       structuredMemoryStore as any,
     );
 
-    // 7. Write emotion_state.md for Pipeline to read
-    this.writeEmotionStateMd(workspacePath, emotionStore.read(stateScopeKey)!);
+    // 7. Write emotion_state.md and IMPULSE.md for Pipeline to read
+    const currentSnapshot = emotionStore.read(stateScopeKey)!;
+    this.writeEmotionStateMd(workspacePath, currentSnapshot);
+    if (currentSnapshot.impulse_text) {
+      fs.writeFileSync(path.join(workspacePath, 'IMPULSE.md'), currentSnapshot.impulse_text, 'utf-8');
+    }
 
     // 8. Auto-close commitments from user message (before pipeline)
     maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
@@ -1716,7 +1732,12 @@ export class AlanBotEngine {
           retelling_context: retellingContext,
           system2Config: buildLimitedS2System2Config(config),
         });
-        const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
+        const candidateReply = resolveLimitedCandidateReply({
+          resultReply: result.reply,
+          limitedReply: limitedS2.reply,
+          limitedEligible: limitedS2.eligible,
+          faultState,
+        });
         const candidateActions = candidateReply
           ? result.actions.map((action) =>
               action.type === 'reply'
@@ -1732,16 +1753,26 @@ export class AlanBotEngine {
               safe_to_retry: false,
             })
           : null;
-        const enforced = enforceLimitedReply({
-          reply: candidateReply,
-          actions: candidateActions,
-          plan: normalizedPlan,
-          language: config.character_language,
-          limited_s2_attempted: limitedS2.attempted,
-          limited_s2_act_eligible: limitedS2.eligible,
-          enforce_planner_delivery_style: limitedS2.eligible,
-          on_failure: reactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : undefined,
-        });
+        const enforced = faultState.enabled && faultState.force_reply_text
+          ? {
+              reply: candidateReply,
+              actions: candidateActions,
+              enforcement: 'validated_passthrough' as const,
+              validation_errors: [],
+              limited_s2_attempted: limitedS2.attempted,
+              limited_s2_act_eligible: limitedS2.eligible,
+              limited_s2_source: 'generated' as const,
+            }
+          : enforceLimitedReply({
+              reply: candidateReply,
+              actions: candidateActions,
+              plan: normalizedPlan,
+              language: config.character_language,
+              limited_s2_attempted: limitedS2.attempted,
+              limited_s2_act_eligible: limitedS2.eligible,
+              enforce_planner_delivery_style: limitedS2.eligible,
+              on_failure: reactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : undefined,
+            });
         const reactiveEnforcementPolicy = reactiveFailurePolicy ?? (
           enforced.enforcement === 'safe_fallback' && enforced.validation_errors.length > 0
             ? resolveFailurePolicy({
@@ -1940,7 +1971,12 @@ export class AlanBotEngine {
           retelling_context: retellingContext,
           system2Config: buildLimitedS2System2Config(config),
         });
-        const candidateReply = limitedS2.reply;
+        const candidateReply = resolveLimitedCandidateReply({
+          resultReply: result.reply,
+          limitedReply: limitedS2.reply,
+          limitedEligible: limitedS2.eligible,
+          faultState,
+        });
         const candidateActions = candidateReply
           ? result.actions.map((action) =>
               action.type === 'reply'
@@ -1957,16 +1993,26 @@ export class AlanBotEngine {
             })
           : null;
         const proactiveFailureNode = limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION';
-        const enforced = enforceLimitedReply({
-          reply: candidateReply,
-          actions: candidateActions,
-          plan: normalizedPlan,
-          language: config.character_language,
-          limited_s2_attempted: limitedS2.attempted,
-          limited_s2_act_eligible: limitedS2.eligible,
-          enforce_planner_delivery_style: limitedS2.eligible,
-          on_failure: proactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : 'drop',
-        });
+        const enforced = faultState.enabled && faultState.force_reply_text
+          ? {
+              reply: candidateReply,
+              actions: candidateActions,
+              enforcement: 'validated_passthrough' as const,
+              validation_errors: [],
+              limited_s2_attempted: limitedS2.attempted,
+              limited_s2_act_eligible: limitedS2.eligible,
+              limited_s2_source: 'generated' as const,
+            }
+          : enforceLimitedReply({
+              reply: candidateReply,
+              actions: candidateActions,
+              plan: normalizedPlan,
+              language: config.character_language,
+              limited_s2_attempted: limitedS2.attempted,
+              limited_s2_act_eligible: limitedS2.eligible,
+              enforce_planner_delivery_style: limitedS2.eligible,
+              on_failure: proactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : 'drop',
+            });
         const proactiveEnforcementPolicy = proactiveFailurePolicy ?? (
           enforced.enforcement === 'dropped' && enforced.validation_errors.length > 0
             ? resolveFailurePolicy({
@@ -2072,11 +2118,24 @@ export class AlanBotEngine {
       result.kernel_entry.delivery_audit = buildKernelDeliveryAudit('failed');
     }
 
-    // 12. Post-run: flush updated emotion state back to PG
+    // 12. Post-run: flush updated emotion state (+ impulse) back to PG
     const { EmotionStateStore } = await import('../emotion-state.js');
     const fileStore = new EmotionStateStore();
     const updatedSnapshot = fileStore.read(workspacePath);
     if (updatedSnapshot) {
+      // Persist IMPULSE.md content in the emotion snapshot so it survives between requests
+      try {
+        const impulseMdContent = fs.readFileSync(path.join(workspacePath, 'IMPULSE.md'), 'utf-8');
+        if (impulseMdContent) {
+          updatedSnapshot.impulse_text = impulseMdContent;
+        }
+      } catch {
+        // IMPULSE.md not written this turn (e.g. decision was suppress with no S1) — keep previous
+        const prev = emotionStore.read(stateScopeKey);
+        if (prev?.impulse_text) {
+          updatedSnapshot.impulse_text = prev.impulse_text;
+        }
+      }
       await emotionStore.flush(stateScopeKey, updatedSnapshot);
       this.emotionCache.set(stateScopeKey, {
         data: updatedSnapshot,
@@ -2413,12 +2472,8 @@ export class AlanBotEngine {
           card = null;
         }
 
-        let impulse: string | null = null;
-        try {
-          impulse = fs.readFileSync(path.join(workspacePath, 'IMPULSE.md'), 'utf-8');
-        } catch {
-          impulse = null;
-        }
+        // Read impulse from PG emotion snapshot (persisted via impulse_text field)
+        const impulse = emotionStore.read(stateScopeKey)?.impulse_text ?? null;
 
         const sessions = await this.listChatSessions({
           workspace_key: input.workspace_key,
@@ -2440,41 +2495,56 @@ export class AlanBotEngine {
 
   async getFaultInjectionState(input: {
     workspace_key: string;
+    user_id?: string;
   }): Promise<FaultInjectionState> {
-    return this.workspaceQueue.run(input.workspace_key, async () => {
-      const store = await this.loadFaultStore(input.workspace_key);
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
+      input.workspace_key,
+      input.user_id,
+    );
+    return this.workspaceQueue.run(stateScopeKey, async () => {
+      const store = await this.loadFaultStore(input.workspace_key, input.user_id);
       return store.get();
     });
   }
 
   async setFaultInjectionState(input: {
     workspace_key: string;
+    user_id?: string;
     reset?: boolean;
     patch?: Partial<FaultInjectionState>;
   }): Promise<FaultInjectionState> {
-    return this.workspaceQueue.run(input.workspace_key, async () => {
-      const store = await this.loadFaultStore(input.workspace_key);
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
+      input.workspace_key,
+      input.user_id,
+    );
+    return this.workspaceQueue.run(stateScopeKey, async () => {
+      const store = await this.loadFaultStore(input.workspace_key, input.user_id);
       const state = input.reset
         ? await store.reset()
         : await store.set(input.patch ?? {});
-      this.setFaultCache(input.workspace_key, state);
+      this.setFaultCache(stateScopeKey, state);
       return state;
     });
   }
 
   async applyFaultPreset(input: {
     workspace_key: string;
+    user_id?: string;
     preset: FaultPreset;
   }): Promise<FaultInjectionState> {
-    return this.workspaceQueue.run(input.workspace_key, async () => {
-      const store = await this.loadFaultStore(input.workspace_key);
+    const stateScopeKey = this.resolvePrivateStateScopeKey(
+      input.workspace_key,
+      input.user_id,
+    );
+    return this.workspaceQueue.run(stateScopeKey, async () => {
+      const store = await this.loadFaultStore(input.workspace_key, input.user_id);
       const state = input.preset.id === 'normal'
         ? await store.reset()
         : await store.replace({
             ...DEFAULT_FAULTS,
             ...input.preset.patch,
           });
-      this.setFaultCache(input.workspace_key, state);
+      this.setFaultCache(stateScopeKey, state);
       return state;
     });
   }

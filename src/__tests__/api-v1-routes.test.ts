@@ -4176,6 +4176,7 @@ describe('api-v1 routes', () => {
     expect(getPayload.data.enabled).toBe(false);
     expect(clawtiGetFaultInjectionState).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
+      user_id: 'user-a',
     });
 
     const setRes = await app.request('http://local/api/v1/debug/faults', {
@@ -4200,6 +4201,7 @@ describe('api-v1 routes', () => {
     expect(setPayload.data.faults.force_s1_degraded).toBe(true);
     expect(clawtiSetFaultInjectionState).toHaveBeenCalledWith({
       workspace_key: 'ws-1',
+      user_id: 'user-a',
       reset: false,
       patch: {
         enabled: true,
@@ -4227,6 +4229,7 @@ describe('api-v1 routes', () => {
     expect(clawtiApplyFaultPreset).toHaveBeenCalledTimes(1);
     expect(clawtiApplyFaultPreset.mock.calls[0]?.[0]).toMatchObject({
       workspace_key: 'ws-1',
+      user_id: 'user-a',
       preset: { id: 'canned-reply' },
     });
   });
