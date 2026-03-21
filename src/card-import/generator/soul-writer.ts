@@ -59,10 +59,29 @@ function buildToolDefinition(lang: string): ToolDefinition {
  * Generate SOUL.md + IMPULSE.md from the original source text and extracted fields.
  * Returns null if the LLM call fails.
  */
-export async function writeSoul(
-  sourceText: string,
+function buildStructuredSoulSource(fields: ExtractedFields): string {
+  return [
+    `Character Name: ${fields.name}`,
+    fields.tagline ? `Tagline: ${fields.tagline}` : null,
+    fields.description ? `Description: ${fields.description}` : null,
+    fields.personality ? `Personality: ${fields.personality}` : null,
+    fields.occupation ? `Occupation: ${fields.occupation}` : null,
+    fields.scenario ? `Scenario: ${fields.scenario}` : null,
+    fields.interests.length > 0 ? `Interests: ${fields.interests.join(', ')}` : null,
+    fields.appearance_description
+      ? `Appearance description: ${fields.appearance_description}`
+      : null,
+    fields.tags.length > 0 ? `Tags: ${fields.tags.join(', ')}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+async function callSoulWriter(
+  sourceDocument: string,
   fields: ExtractedFields,
   config: AlanConfig,
+  logPrefix: string,
 ): Promise<SoulWriterResult | null> {
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
@@ -95,8 +114,20 @@ export async function writeSoul(
     '',
     '   IMPORTANT: Directly quote or closely paraphrase behavioral rules from the source text.',
     '   Do NOT summarize or abstract away specific behavioral details.',
+    '   SOUL.md MUST contain these top-level sections in order:',
+    '   - 核心驱动 / Core behavioral premise',
+    '   - 说话风格 / Speech style',
+    '   - 反应模式 / Reaction patterns',
+    '   - 主动触发器 / Active triggers',
+    '   - 边界与禁忌 / Boundaries and taboos',
+    '   - 关系演进 / Relationship progression',
+    '   The active triggers section should contain at least 4 concrete triggers when the source text supports it, and prefer 5-6 when enough material exists.',
+    '   Make the sections concrete and substantial. Avoid compressed summaries when the source supports richer detail.',
+    '   For speech style and reaction patterns, prefer multiple subsections or bullet groups instead of a short generic paragraph.',
+    '   For relationship progression, fully detail the initial stage and still include locked headers for later stages.',
     '',
     '2. IMPULSE narrative — The character\'s inner voice before the first interaction.',
+    '   Write a substantive first-person monologue, not a one-line placeholder.',
     '',
     '3. Emotion baseline — Default emotional state reflecting their personality.',
     '',
@@ -107,7 +138,7 @@ export async function writeSoul(
     `Character Name: ${fields.name}`,
     '',
     '--- SOURCE DOCUMENT (complete) ---',
-    sourceText,
+    sourceDocument,
     '--- END SOURCE DOCUMENT ---',
     '',
     'Generate the behavioral guide (soul_description), initial inner monologue (impulse_narrative),',
@@ -124,7 +155,7 @@ export async function writeSoul(
     toolName: 'generate_soul',
     toolDef,
     maxTokens: 8192,
-    logPrefix: '[soul-writer]',
+    logPrefix,
   });
 
   if (!result) return null;
@@ -141,6 +172,20 @@ export async function writeSoul(
       total_output_tokens: result.usage.output_tokens,
     },
   };
+}
+
+export async function writeSoul(
+  sourceText: string,
+  fields: ExtractedFields,
+  config: AlanConfig,
+): Promise<SoulWriterResult | null> {
+  const primary = await callSoulWriter(sourceText, fields, config, '[soul-writer]');
+  if (primary?.soul_md?.trim()) {
+    return primary;
+  }
+
+  const retrySource = buildStructuredSoulSource(fields);
+  return callSoulWriter(retrySource, fields, config, '[soul-writer][retry]');
 }
 
 function sanitizeSoulMd(raw: unknown): string {

@@ -74,6 +74,7 @@ export interface WIGenerateResult {
 export async function generateWorldInfo(
   fields: ExtractedFields,
   config: AlanConfig,
+  sourceText?: string,
 ): Promise<WIGenerateResult | null> {
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
@@ -94,6 +95,19 @@ export async function generateWorldInfo(
     '- content: concise, objective, third-person. Include enough context for the AI to use.',
     '- Group related entries (e.g., entries about the same faction).',
     '- Generate 5-20 entries depending on the richness of the source material.',
+    '- If the source document is rich, prefer 16-24 non-overlapping entries instead of collapsing multiple concepts together.',
+    '- Try to cover different concept classes when the source supports them:',
+    '  - identity/public role',
+    '  - private contradiction or vulnerability',
+    '  - mission / long-term goal',
+    '  - organizations / companies / factions',
+    '  - technologies / systems / tools',
+    '  - locations / environments',
+    '  - key relationships or interaction rules',
+    '  - repeated topics / obsessions / taboos',
+    '  - values / motivations',
+    '  - appearance anchors',
+    '- Do not waste entries on filler restatements. Prefer distinct, reusable knowledge units.',
   ].join('\n');
 
   const userMessage = [
@@ -104,6 +118,7 @@ export async function generateWorldInfo(
     `Personality: ${fields.personality}`,
     '',
     `Scenario: ${fields.scenario}`,
+    ...(sourceText ? ['', 'Source context:', '', sourceText] : []),
   ].join('\n');
 
   const result = await callGeneratorLLM({

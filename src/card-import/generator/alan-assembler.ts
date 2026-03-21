@@ -22,11 +22,26 @@ export function assembleAlanCard(
   if (fields.description) {
     identityParts.push('', '## Description', '', fields.description);
   }
+  if (fields.tagline) {
+    identityParts.push('', '## Tagline', '', fields.tagline);
+  }
   if (fields.personality) {
     identityParts.push('', '## Personality', '', fields.personality);
   }
   if (fields.scenario) {
     identityParts.push('', '## Scenario', '', fields.scenario);
+  }
+  if (fields.occupation) {
+    identityParts.push('', '## Occupation', '', fields.occupation);
+  }
+  if (fields.appearance_description) {
+    identityParts.push('', '## Appearance', '', fields.appearance_description);
+  }
+  if (fields.interests.length > 0) {
+    identityParts.push('', '## Interests', '', fields.interests.join(', '));
+  }
+  if (fields.tags.length > 0) {
+    identityParts.push('', '## Tags', '', fields.tags.join(', '));
   }
   const identityMd = identityParts.join('\n');
 
@@ -54,6 +69,12 @@ export function assembleAlanCard(
     mes_example: greetings?.mes_example ?? '',
     character_name: fields.name,
     detected_language: fields.detected_language,
+    description: fields.description || undefined,
+    personality: fields.personality || undefined,
+    scenario: fields.scenario || undefined,
+    occupation: fields.occupation || undefined,
+    world: fields.scenario || undefined,
+    tags: fields.tags,
   };
 
   // Build greetings array: [first_mes, ...alternate_greetings]
@@ -77,6 +98,8 @@ export function assembleAlanCard(
   // Extensions with behavioral engine config
   const extensions: Record<string, unknown> = {
     behavioral_engine: behavioralEngine,
+    interests: fields.interests,
+    appearance_description: fields.appearance_description,
   };
 
   // Convert WI entries to AlanCardWIEntry format

@@ -273,6 +273,7 @@ npm run verify:soulvai2:release-gate
 | `POST` | `/api/v1/cards/upload` | 否 | `forward(cardsApp,/admin/cards/upload)` |
 | `GET` | `/api/v1/cards/:id` | 否 | `forward(cardsApp,/admin/cards/:id)` |
 | `POST` | `/api/v1/cards/:id/activate` | 否 | `forward(cardsApp,/admin/cards/:id/activate)` |
+| `GET` | `/api/v1/cards/:id/export-alan` | 否 | `forward(cardsApp,/admin/cards/:id/export-alan)` — 返回该 manifest 对应保存下来的 `.alan.json`，可带 `include_embeddings=true` |
 | `POST` | `/api/v1/cards/create` | 否 | `forward(cardsApp,/admin/cards/create)` — 支持 `output: 'full'` 返回完整 final AlanCardV1 runtime package |
 | `POST` | `/api/v1/cards/generate` | 否 | `forward(cardsApp,/admin/cards/generate)` — 支持 `output: 'full'` 返回完整 final AlanCardV1 |
 | `GET` | `/api/v1/presets` | 否 | `forward(presetsApp,/admin/presets)` |
@@ -384,6 +385,8 @@ Full 模式响应 (201):
 - `card` 是 canonical runtime package
 - `draft_fields` 是给产品壳做 projection / draft review 的辅助字段，不替代 `AlanCardV1`
 - 当前 `card` 已经包含 behavior contract enrichment：`card_data.behavior_profile`、`card_data.post_history_instructions` 和 4 条 `behavior:*` WI
+- 当前 `201` 成功只保证 final canonical card 已返回，不自动保证它已经达到离线精品卡 baseline 的 richness；该部分仍是 active hardening target
+- `manifest_id` 当前也是产品壳的 draft handoff 句柄；调用方可以在 review 之后通过 `/api/v1/cards/:id/export-alan` 取回同一张 `.alan.json`，避免在保存前再次重跑生成
 
 ### 8.2.2 `POST /api/v1/cards/create` 详细说明
 
@@ -416,6 +419,18 @@ Full 模式响应 (201):
 ```
 
 `output=summary` 时返回和历史 create/import 摘要一致；`output=full` 时返回完整 `AlanCardV1` runtime package。
+
+当前补充现实：
+
+- `cards/create(full)` 现在已经通过 structured-create 生成路径返回 final canonical card
+- 但结构化 create 的 richness 仍可能低于自由文本 `cards/generate(full)` 的高质量离线结果
+- 当前产品壳已经可以在 preview/review 阶段保存 `manifest_id`，并在 submit 前通过 `/api/v1/cards/:id/export-alan` 取回同一份 draft artifact；这条 retrieval contract 不会重新运行生成 pipeline
+- 下一阶段 hardening 目标是：
+  - 关键 writer 改为 strict required
+  - provider content-filter 命中时重试
+  - 不接受 writer 失败后返回缩水卡
+  - 最终以落到 `soulvai2` 数据库并导出的 package 与离线 baseline 的对比为验收口
+- 如果调用方希望对齐含 WI embedding 的离线精品卡，必须显式传 `include_embeddings=true`；否则 full 响应里的 `wi_entries[].embedding` 会被清空用于减小 payload
 
 完整使用指南与 PG 落地设计详见 `docs/CARD-GENERATION-GUIDE.md`。
 

@@ -3,7 +3,12 @@
  */
 
 import type { EmotionDimension } from '../../types/index.js';
-import type { STCardV2Wrapper, AlanCardV1, ImportResult } from '../types.js';
+import type {
+  STCardV2Wrapper,
+  AlanCardV1,
+  AlanCardWIEntry,
+  ImportResult,
+} from '../types.js';
 import type { AlanConfig } from '../../types/actions.js';
 import type { EmbeddingConfig } from '../../embedding/client.js';
 
@@ -60,6 +65,19 @@ export interface GenerateAlanOptions {
   exportCard?: boolean;
   /** Embedding config for WI vectorization. */
   embeddingConfig?: EmbeddingConfig;
+  /** Structured WI entries that should be preserved alongside generated WI. */
+  explicitWiEntries?: AlanCardWIEntry[];
+}
+
+export interface GenerateAlanFromFieldsOptions {
+  fields: ExtractedFields;
+  sourceText: string;
+  alanConfig: AlanConfig;
+  workspacePath: string;
+  exportCard?: boolean;
+  embeddingConfig?: EmbeddingConfig;
+  strict?: boolean;
+  explicitWiEntries?: AlanCardWIEntry[];
 }
 
 /** Result of generateAlanCard(). */

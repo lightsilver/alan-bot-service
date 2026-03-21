@@ -216,14 +216,21 @@ HTTP 面:
 
 - `POST /api/v1/cards/generate` — 接受 `text` 字符串输入；支持 `output: 'full'` 返回完整 final `AlanCardV1` JSON
 - `POST /api/v1/cards/create` — 接受结构化角色字段；支持 `output: 'full'` 返回完整 final `AlanCardV1` JSON
+- `GET /api/v1/cards/:id/export-alan` — 返回某个已保存 manifest 对应的 `.alan.json` draft artifact，可带 `include_embeddings=true`
 - 详见 `docs/CARD-GENERATION-GUIDE.md`
 
 与 PG 持久化层的关系:
 
-- 生成产物可以直接落地到 `alan_profile` (identity, soul, card_data)、`alan_profile_locale` (多语言)、`clawti_wi_entry` (WI 知识条目)
+- 生成产物可以直接落地到 `soulvai2.alan_profile` (identity, soul, card_data)、`soulvai2.alan_profile_locale` (多语言)、`soulvai2.alan_wi_entry` (WI 知识条目)（注：`soulvai2` 为生产 schema，由 `CLAWTI_PG_SCHEMA` 控制）
 - 落地流程详见 `docs/CARD-GENERATION-GUIDE.md` §4
 - `AlanCardV1` 是 runtime canonical package，不直接承担产品页面 projection；`soulvai2` 当前负责把 runtime package 投影成页面 draft 并做最终 app 表镜像
 - 当前 canonical card 已经包含 behavior contract enrichment，因此产品壳不应再本地补同一组 behavior WI
+- 当前产品壳已经开始把 `manifest_id` 当作 review/save handoff 句柄使用；retrieval contract 允许调用方在 submit 前重新取回同一张 canonical draft，而不是再跑一次生成
+- 当前已确认的下一阶段 hardening 目标：
+  - `cards/create` 不能长期低于 free-text `generate` 的 richness
+  - create strict mode 下的 writer 失败应走 retry 或整单失败，不再接受 silent downgrade
+  - 最终验收要看 `soulvai2` DB 导出 package 与离线 baseline 的对比，而不是只看 route 是否返回 201
+  - embedding-enabled create 还要保证 WI 向量真正落进 `alan_wi_entry.embedding` 并被聊天 semantic scorer 使用
 
 ### 4.6 Side-Effect Policy Switch
 

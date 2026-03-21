@@ -277,7 +277,7 @@ describe('generateAlanCard: orchestrator', () => {
       backfillEmbeddings: vi.fn(async () => undefined),
     }));
 
-    const { generateAlanCard } = await import('../generator/index.js');
+    const { generateAlanCard, generateAlanCardFromFields } = await import('../generator/index.js');
     const workDir = path.join(tmpDir, 'workspace-final-card');
     const result = await generateAlanCard({
       sourceText: 'Luna profile',
@@ -291,6 +291,26 @@ describe('generateAlanCard: orchestrator', () => {
     expect(result.card).toEqual({
       ...exported,
       compiled_at: result.card.compiled_at,
+    });
+
+    const structuredWorkDir = path.join(tmpDir, 'workspace-final-card-structured');
+    const structured = await generateAlanCardFromFields({
+      fields: sampleFields,
+      sourceText: [
+        `Name: ${sampleFields.name}`,
+        `Description: ${sampleFields.description}`,
+        `Personality: ${sampleFields.personality}`,
+        `Occupation: ${sampleFields.occupation}`,
+        `Scenario: ${sampleFields.scenario}`,
+      ].join('\n'),
+      alanConfig: testConfig,
+      workspacePath: structuredWorkDir,
+      exportCard: true,
+    });
+    const structuredExported = exportAlanCard(structuredWorkDir);
+    expect(structured.card).toEqual({
+      ...structuredExported,
+      compiled_at: structured.card.compiled_at,
     });
   });
 });

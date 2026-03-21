@@ -55,6 +55,15 @@ sourceText
 
 - `generateAlanCard().card` 当前已经是 final canonical card，不再是 pre-import raw card
 - 如需调试原始组装结果，可查看 `GenerateAlanResult.raw_card`
+- 当前真实 gap 仍然存在：
+- `generate` 的自由文本路径通常比 `create` 的结构化路径更丰富
+- `generateWorldInfo()`、`writeGreetings()`、`writeSoul()` 目前仍是 non-fatal writer
+- provider content filter 仍可能让某些 writer 结果变弱
+- embedding 也是当前 active hardening 范围的一部分：`cards/create` 不仅要补 richness，还要保证 embedding-enabled 请求下的 WI 向量能生成、返回、落库并进入聊天 runtime
+- 下一阶段 hardening 目标已经确定：
+  - `cards/create` 要追平 free-text `generate` 的 richness 档位
+  - 关键 writer 在 strict create mode 下改为 required
+  - 允许 retry，不允许 silent downgrade
 
 ## 3. HTTP API
 
@@ -63,6 +72,7 @@ sourceText
 ```
 POST /api/v1/cards/generate
 POST /api/v1/cards/create
+GET /api/v1/cards/:id/export-alan
 ```
 
 认证: `x-service-key` (或 `Authorization: Bearer/Basic`)
@@ -190,6 +200,27 @@ POST /api/v1/cards/create
 - `soulvai2` import create 的 final submit
 - `simple` 在用户编辑完一级字段后的最终 canonical compile
 
+当前补充现实：
+
+- `cards/create(full)` 现在已经返回 final canonical card，但这不等于其 richness 已经和离线高质量 free-text baseline 完全对齐
+- 下一阶段验收口不再只看 HTTP 成功，而要看这张 final card 进入 `soulvai2` 数据库后导出的 package 是否达到离线 baseline
+- 如果目标是对齐 `test-workspace/data/e2e-elon-v2/tenants/default/` 这类含 embedding 的精品卡，调用方还必须显式请求 `include_embeddings=true`
+
+### 3.4.2 `GET /api/v1/cards/:id/export-alan`
+
+这个端点返回某个已保存 manifest 对应的 `.alan.json` draft artifact。
+
+当前用途：
+
+- 产品壳在 preview 阶段先拿到 `manifest_id`
+- review 结束后，submit 前通过该端点取回同一份 Alan draft
+- 避免在保存前再次重跑整条生成 pipeline
+
+补充约束：
+
+- `include_embeddings=true` 时返回完整 WI 向量
+- 不要求该 manifest 对应的 card 仍然是当前 active workspace snapshot
+
 ### 3.5 curl 示例
 
 ```bash
@@ -291,7 +322,9 @@ interface AlanCardWIEntry {
 
 ## 5. PG 落地设计
 
-将 `AlanCardV1` 生成产物持久化到现有 PG schema，使其可被 `soulvai2` / `clawti` 产品路径消费。
+将 `AlanCardV1` 生成产物持久化到现有 PG schema，使其可被产品路径消费。
+
+> **Schema 说明**: 以下 SQL 示例使用生产 schema `soulvai2`。该 schema 由 `CLAWTI_PG_SCHEMA` 环境变量配置（代码内部用 `clawti.` 前缀，运行时被替换）。
 
 ### 5.1 表映射总览
 
@@ -302,7 +335,7 @@ interface AlanCardWIEntry {
 | `card_data` | `alan_profile` | `card_data JSONB` |
 | domain/package config | `alan_profile` | `preset JSONB` |
 | 多语言版本 | `alan_profile_locale` | `identity, soul, card_data, preset` |
-| `wi_entries[]` | `clawti_wi_entry` | 每条一行 |
+| `wi_entries[]` | `alan_wi_entry` | 每条一行 |
 | RuntimeState 初始值 | `alan_behavior_state` | `state JSONB` |
 | emotion 初始值 | `alan_private_emotion` | `snapshot JSONB` |
 
@@ -379,16 +412,19 @@ ON CONFLICT (workspace_key, locale) DO UPDATE SET
   updated_at = NOW();
 ```
 
-### 5.4 `clawti_wi_entry` — World Info 知识条目
+### 5.4 `alan_wi_entry` — World Info 知识条目
+
+> **Schema 说明**: 生产环境实际 schema 为 `soulvai2`（由 `CLAWTI_PG_SCHEMA` 环境变量决定，代码中的 `clawti.` 前缀在运行时被替换）。
 
 ```sql
 -- 先清除旧条目
-DELETE FROM clawti.clawti_wi_entry WHERE workspace_key = $workspace_key;
+DELETE FROM soulvai2.alan_wi_entry WHERE workspace_key = $workspace_key;
 
 -- 批量插入新条目
-INSERT INTO clawti.clawti_wi_entry (
+INSERT INTO soulvai2.alan_wi_entry (
   id,
   workspace_key,
+  locale,
   keys,
   content,
   constant,
@@ -402,6 +438,7 @@ INSERT INTO clawti.clawti_wi_entry (
 ) VALUES (
   $wi.id,                    -- 'wi-0', 'wi-1', ...
   $workspace_key,
+  $locale,                   -- 'zh' / 'en' / 'ja' / 'source'
   to_jsonb($wi.keys),        -- ["关键词1", "关键词2"]
   $wi.content,               -- 知识条目文本
   false,
@@ -535,7 +572,7 @@ ON CONFLICT (workspace_key, user_id) DO NOTHING;
 4. 产品壳创建或查找自己的角色记录 (`workspace_key`)
 5. 写入 `alan_profile` (identity, soul, card_data, preset)
 6. 写入 `alan_profile_locale` (source locale)
-7. 批量写入 `clawti_wi_entry` / 对应产品 WI 表 (带 embedding)
+7. 批量写入 `alan_wi_entry` / 对应产品 WI 表 (带 embedding + locale)
 8. 首次用户交互时:
    - 初始化 alan_behavior_state (RuntimeState 默认值)
    - 初始化 alan_private_emotion (emotion baseline)
@@ -572,12 +609,13 @@ ON CONFLICT (workspace_key, user_id) DO NOTHING;
 | `preset` | `JSONB` | |
 | PK | `(workspace_key, locale)` | |
 
-#### `clawti_wi_entry`
+#### `alan_wi_entry`
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `TEXT PK` | 'wi-0', 'wi-1', ... |
 | `workspace_key` | `TEXT` | FK → vibe_agent |
+| `locale` | `TEXT` | 'zh' / 'en' / 'ja' / 'source' |
 | `keys` | `JSONB` | 触发关键词数组 |
 | `content` | `TEXT` | 知识内容 |
 | `constant` | `BOOLEAN` | 是否常驻激活 |

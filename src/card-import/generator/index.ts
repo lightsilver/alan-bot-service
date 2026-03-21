@@ -17,7 +17,7 @@ import { importAlanCard, exportAlanCard } from '../alan-format.js';
 import { initDatabase } from '../../storage/database.js';
 import { WIStore } from '../../storage/wi-store.js';
 import { backfillEmbeddings } from '../../embedding/backfill.js';
-import type { GenerateOptions, GenerateResult, GenerateAlanOptions, GenerateAlanResult, LLMStats } from './types.js';
+import type { GenerateOptions, GenerateResult, GenerateAlanOptions, GenerateAlanFromFieldsOptions, GenerateAlanResult, LLMStats } from './types.js';
 
 function mergeStats(...stats: (LLMStats | undefined)[]): LLMStats {
   const merged: LLMStats = { calls: 0, total_input_tokens: 0, total_output_tokens: 0 };
@@ -55,7 +55,7 @@ export async function generateFromDocument(options: GenerateOptions): Promise<Ge
   // Step 2: Generate WI (non-fatal)
   let wiResult;
   try {
-    wiResult = await generateWorldInfo(fields, alanConfig);
+    wiResult = await generateWorldInfo(fields, alanConfig, sourceText);
   } catch (err) {
     console.error('[generator] WI generation failed (non-fatal):', err);
   }
@@ -63,7 +63,7 @@ export async function generateFromDocument(options: GenerateOptions): Promise<Ge
   // Step 3: Generate greetings (non-fatal)
   let greetingResult;
   try {
-    greetingResult = await writeGreetings(fields, alanConfig);
+    greetingResult = await writeGreetings(fields, alanConfig, sourceText);
   } catch (err) {
     console.error('[generator] Greeting generation failed (non-fatal):', err);
   }
@@ -128,7 +128,14 @@ export async function generateFromDocument(options: GenerateOptions): Promise<Ge
  * 8. Optionally export .alan.json
  */
 export async function generateAlanCard(options: GenerateAlanOptions): Promise<GenerateAlanResult> {
-  const { sourceText, alanConfig, workspacePath, exportCard: shouldExport, embeddingConfig } = options;
+  const {
+    sourceText,
+    alanConfig,
+    workspacePath,
+    exportCard: shouldExport,
+    embeddingConfig,
+    explicitWiEntries,
+  } = options;
 
   // Step 1: Extract fields (fatal)
   const extractResult = await extractCharacterFields(sourceText, alanConfig);
@@ -136,6 +143,63 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
     throw new Error('[generator] Field extraction failed — cannot generate card without structured data.');
   }
   const { fields } = extractResult;
+
+  return finalizeAlanCardGeneration({
+    fields,
+    sourceText,
+    alanConfig,
+    workspacePath,
+    exportCard: shouldExport,
+    embeddingConfig,
+    explicitWiEntries,
+    extractStats: extractResult.stats,
+  });
+}
+
+export async function generateAlanCardFromFields(
+  options: GenerateAlanFromFieldsOptions,
+): Promise<GenerateAlanResult> {
+  const {
+    fields,
+    sourceText,
+    alanConfig,
+    workspacePath,
+    exportCard,
+    embeddingConfig,
+    explicitWiEntries,
+  } = options;
+
+  return finalizeAlanCardGeneration({
+    fields,
+    sourceText,
+    alanConfig,
+    workspacePath,
+    exportCard,
+    embeddingConfig,
+    explicitWiEntries,
+  });
+}
+
+async function finalizeAlanCardGeneration(input: {
+  fields: GenerateAlanFromFieldsOptions['fields'];
+  sourceText: string;
+  alanConfig: GenerateAlanOptions['alanConfig'];
+  workspacePath: string;
+  exportCard?: boolean;
+  embeddingConfig?: GenerateAlanOptions['embeddingConfig'];
+  extractStats?: LLMStats;
+  explicitWiEntries?: GenerateAlanOptions['explicitWiEntries'];
+}): Promise<GenerateAlanResult> {
+  const {
+    fields,
+    sourceText,
+    alanConfig,
+    workspacePath,
+    exportCard: shouldExport,
+    embeddingConfig,
+    extractStats,
+    explicitWiEntries,
+  } = input;
 
   // Step 2: Generate WI (non-fatal)
   let wiResult;
@@ -168,6 +232,19 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
     wiResult?.entries ?? null,
     greetingResult?.greetings ?? null,
   );
+  if (explicitWiEntries?.length) {
+    const existingSignatures = new Set(
+      rawCard.wi_entries.map((entry) =>
+        JSON.stringify([entry.keys, entry.content])
+      )
+    );
+    for (const entry of explicitWiEntries) {
+      const signature = JSON.stringify([entry.keys, entry.content]);
+      if (existingSignatures.has(signature)) continue;
+      existingSignatures.add(signature);
+      rawCard.wi_entries.push(entry);
+    }
+  }
 
   // Step 6: Import via importAlanCard (zero LLM)
   fs.mkdirSync(workspacePath, { recursive: true });
@@ -201,7 +278,7 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
 
   // Aggregate LLM stats
   const llmStats = mergeStats(
-    extractResult.stats,
+    extractStats,
     wiResult?.stats,
     greetingResult?.stats,
     soulResult?.stats,
@@ -218,7 +295,7 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
 }
 
 // Re-export types for convenience
-export type { GenerateOptions, GenerateResult, GenerateAlanOptions, GenerateAlanResult, LLMStats } from './types.js';
+export type { GenerateOptions, GenerateResult, GenerateAlanOptions, GenerateAlanFromFieldsOptions, GenerateAlanResult, LLMStats } from './types.js';
 export type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings, SoulWriterResult } from './types.js';
 export type { ValidationResult, ValidationIssue } from './types.js';
 export { assembleCard } from './card-assembler.js';

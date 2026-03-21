@@ -53,6 +53,7 @@ export interface GreetingResult {
 export async function writeGreetings(
   fields: ExtractedFields,
   config: AlanConfig,
+  sourceText?: string,
 ): Promise<GreetingResult | null> {
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
@@ -83,6 +84,7 @@ export async function writeGreetings(
     `Personality: ${fields.personality}`,
     '',
     `Scenario: ${fields.scenario}`,
+    ...(sourceText ? ['', 'Source context:', '', sourceText] : []),
   ].join('\n');
 
   const result = await callGeneratorLLM({

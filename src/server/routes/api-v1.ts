@@ -720,6 +720,13 @@ export function apiV1Routes(
     return wrapForward(c, res);
   });
 
+  app.get('/api/v1/cards/:id/export-alan', async (c) => {
+    const id = c.req.param('id');
+    const search = new URL(c.req.raw.url).search;
+    const res = await forward(cardsApp, `/admin/cards/${id}/export-alan${search}`, c, 'GET');
+    return wrapForward(c, res);
+  });
+
   app.post('/api/v1/cards/create', async (c) => {
     const res = await forward(cardsApp, '/admin/cards/create', c, 'POST');
     return wrapForward(c, res);
