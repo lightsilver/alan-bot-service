@@ -143,10 +143,12 @@ describe('Alan native compiled card format', () => {
     expect(alanCard.soul_md).toBe('Soul content');
     expect(alanCard.impulse_md).toBe('Impulse content');
     expect(alanCard.emotion_state_md).toBe('joy: 0.4\ntrust: 0.6');
-    expect(alanCard.card_data).toEqual(sampleCardData);
+    expect(alanCard.card_data).toMatchObject(sampleCardData);
+    expect(alanCard.card_data).toHaveProperty('behavior_profile');
     expect(alanCard.greetings).toEqual(sampleGreetings);
-    expect(alanCard.extensions).toEqual(sampleExtensions);
-    expect(alanCard.wi_entries).toHaveLength(2);
+    expect(alanCard.extensions).toMatchObject(sampleExtensions);
+    expect(alanCard.extensions).toHaveProperty('behavior_profile');
+    expect(alanCard.wi_entries.length).toBeGreaterThanOrEqual(2);
   });
 
   it('import correctly hydrates workspace', () => {
@@ -340,18 +342,19 @@ describe('Alan native compiled card format', () => {
     db.close();
 
     const alanCard = exportAlanCard(workspace);
-    expect(alanCard.wi_entries).toHaveLength(1);
-    expect(alanCard.wi_entries[0]?.embedding).toEqual(expectedEmbedding);
+    const importedEntry = alanCard.wi_entries.find((entry) => entry.id === 'wi-test-1');
+    expect(importedEntry).toBeDefined();
+    expect(importedEntry?.embedding).toEqual(expectedEmbedding);
 
     const importedWorkspace = makeWorkspace('embedding-dest');
     importAlanCard(alanCard, importedWorkspace);
 
     const reopened = withWIStore(importedWorkspace);
-    const importedEntry = reopened.wiStore.getAllEntries()[0];
+    const reopenedEntry = reopened.wiStore.getAllEntries()[0];
     reopened.db.close();
 
-    expect(importedEntry?.embedding).not.toBe('pending');
-    expect(importedEntry?.embedding).toEqual(expectedEmbedding);
+    expect(reopenedEntry?.embedding).not.toBe('pending');
+    expect(reopenedEntry?.embedding).toEqual(expectedEmbedding);
   });
 
   it('missing SOUL.md exports as empty string', () => {
@@ -369,5 +372,72 @@ describe('Alan native compiled card format', () => {
     const alanCard = exportAlanCard(workspace);
 
     expect(alanCard.soul_md).toBe('');
+  });
+
+  it('export enriches cards with behavior profile, post-history instructions, and canonical behavior WI entries', () => {
+    const workspace = makeWorkspace('behavior-enrichment');
+    fs.writeFileSync(
+      path.join(workspace, 'IDENTITY.md'),
+      [
+        '# Signal',
+        '',
+        '## Description',
+        '',
+        'A relentless systems operator who protects the people she trusts.',
+        '',
+        '## Personality',
+        '',
+        'Sharp, demanding, warm underneath pressure, and intensely loyal.',
+        '',
+        '## Scenario',
+        '',
+        'A crisis room where every decision matters.',
+      ].join('\n'),
+      'utf-8',
+    );
+    fs.writeFileSync(path.join(workspace, 'SOUL.md'), 'Soul content', 'utf-8');
+    fs.writeFileSync(path.join(workspace, 'IMPULSE.md'), 'Impulse content', 'utf-8');
+    writeJson(path.join(workspace, 'internal', 'card-data.json'), {
+      character_name: 'Signal',
+      detected_language: 'en',
+      personality: 'Sharp, demanding, warm underneath pressure, and intensely loyal.',
+      scenario: 'A crisis room where every decision matters.',
+      occupation: 'Systems Operator',
+      world: 'An emergency control hub',
+      tags: ['loyal', 'operator'],
+    });
+    writeJson(path.join(workspace, 'internal', 'greetings.json'), [
+      'Stay with me. We solve this together.',
+    ]);
+    writeJson(path.join(workspace, 'internal', 'extensions.json'), {
+      growth_enabled: true,
+      proactive_enabled: true,
+      rp_mode: 'story',
+    });
+
+    const alanCard = exportAlanCard(workspace);
+
+    expect(alanCard.card_data.post_history_instructions).toBeTruthy();
+    expect(alanCard.card_data).toMatchObject({
+      behavior_profile: {
+        behavior_profile_version: 1,
+        proactive_profile: {
+          enabled: true,
+        },
+        relationship_progression: {
+          enabled: true,
+        },
+      },
+    });
+    expect(
+      alanCard.wi_entries.map((entry) => entry.keys[0]).filter(Boolean)
+    ).toEqual(
+      expect.arrayContaining([
+        'behavior:core',
+        'behavior:need-model',
+        'behavior:proactive-model',
+        'behavior:relationship-progression',
+      ])
+    );
   });
 });

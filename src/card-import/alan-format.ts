@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { initDatabase } from '../storage/database.js';
 import { WIStore } from '../storage/wi-store.js';
+import { enrichAlanCardWithBehavior } from './behavior-contract.js';
 import type { WIEntry } from '../types/actions.js';
 import type { CardData } from './mapper.js';
 import type { AlanCardV1, AlanCardWIEntry, ImportResult } from './types.js';
@@ -70,7 +71,7 @@ export function exportAlanCard(workspacePath: string): AlanCardV1 {
     // SQLite may not exist — export with no WI
   }
 
-  return {
+  return enrichAlanCardWithBehavior({
     spec: 'alan_card_v1',
     spec_version: '1.0',
     compiled_at: new Date().toISOString(),
@@ -82,7 +83,7 @@ export function exportAlanCard(workspacePath: string): AlanCardV1 {
     greetings,
     extensions,
     wi_entries: wiEntries,
-  };
+  });
 }
 
 /**

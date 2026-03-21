@@ -273,8 +273,8 @@ npm run verify:soulvai2:release-gate
 | `POST` | `/api/v1/cards/upload` | 否 | `forward(cardsApp,/admin/cards/upload)` |
 | `GET` | `/api/v1/cards/:id` | 否 | `forward(cardsApp,/admin/cards/:id)` |
 | `POST` | `/api/v1/cards/:id/activate` | 否 | `forward(cardsApp,/admin/cards/:id/activate)` |
-| `POST` | `/api/v1/cards/create` | 否 | `forward(cardsApp,/admin/cards/create)` — 支持 `output: 'full'` 返回完整 AlanCardV1 runtime package |
-| `POST` | `/api/v1/cards/generate` | 否 | `forward(cardsApp,/admin/cards/generate)` — 支持 `output: 'full'` 返回完整 AlanCardV1 |
+| `POST` | `/api/v1/cards/create` | 否 | `forward(cardsApp,/admin/cards/create)` — 支持 `output: 'full'` 返回完整 final AlanCardV1 runtime package |
+| `POST` | `/api/v1/cards/generate` | 否 | `forward(cardsApp,/admin/cards/generate)` — 支持 `output: 'full'` 返回完整 final AlanCardV1 |
 | `GET` | `/api/v1/presets` | 否 | `forward(presetsApp,/admin/presets)` |
 | `POST` | `/api/v1/presets/upload` | 否 | `forward(presetsApp,/admin/presets/upload)` |
 | `GET` | `/api/v1/presets/:id` | 否 | `forward(presetsApp,/admin/presets/:id)` |
@@ -383,6 +383,7 @@ Full 模式响应 (201):
 
 - `card` 是 canonical runtime package
 - `draft_fields` 是给产品壳做 projection / draft review 的辅助字段，不替代 `AlanCardV1`
+- 当前 `card` 已经包含 behavior contract enrichment：`card_data.behavior_profile`、`card_data.post_history_instructions` 和 4 条 `behavior:*` WI
 
 ### 8.2.2 `POST /api/v1/cards/create` 详细说明
 

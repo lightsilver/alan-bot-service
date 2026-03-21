@@ -64,8 +64,10 @@ export interface GenerateAlanOptions {
 
 /** Result of generateAlanCard(). */
 export interface GenerateAlanResult {
-  /** The generated AlanCardV1. */
+  /** The final canonical AlanCardV1 exported back from workspace state. */
   card: AlanCardV1;
+  /** Optional pre-import raw assembled card for debugging or comparisons. */
+  raw_card?: AlanCardV1;
   /** Structured draft fields extracted before assembly. */
   extracted_fields: ExtractedFields;
   /** Result from importAlanCard(). */

@@ -203,6 +203,7 @@ Phase 1 的最低协议口径固定为:
 - `card_data` — 结构化角色数据 (system_prompt, mes_example, character_name, behavioral_engine)
 - `wi_entries` — World Info 知识条目 (含 embedding 向量)
 - `greetings` — 招呼语
+- `card_data.behavior_profile` 与 canonical behavior WI（在 final export 阶段补齐）
 
 生成 pipeline 包含 4 个 LLM 步骤:
 
@@ -213,8 +214,8 @@ Phase 1 的最低协议口径固定为:
 
 HTTP 面:
 
-- `POST /api/v1/cards/generate` — 接受 `text` 字符串输入；支持 `output: 'full'` 返回完整 `AlanCardV1` JSON
-- `POST /api/v1/cards/create` — 接受结构化角色字段；支持 `output: 'full'` 返回完整 `AlanCardV1` JSON
+- `POST /api/v1/cards/generate` — 接受 `text` 字符串输入；支持 `output: 'full'` 返回完整 final `AlanCardV1` JSON
+- `POST /api/v1/cards/create` — 接受结构化角色字段；支持 `output: 'full'` 返回完整 final `AlanCardV1` JSON
 - 详见 `docs/CARD-GENERATION-GUIDE.md`
 
 与 PG 持久化层的关系:
@@ -222,6 +223,7 @@ HTTP 面:
 - 生成产物可以直接落地到 `alan_profile` (identity, soul, card_data)、`alan_profile_locale` (多语言)、`clawti_wi_entry` (WI 知识条目)
 - 落地流程详见 `docs/CARD-GENERATION-GUIDE.md` §4
 - `AlanCardV1` 是 runtime canonical package，不直接承担产品页面 projection；`soulvai2` 当前负责把 runtime package 投影成页面 draft 并做最终 app 表镜像
+- 当前 canonical card 已经包含 behavior contract enrichment，因此产品壳不应再本地补同一组 behavior WI
 
 ### 4.6 Side-Effect Policy Switch
 

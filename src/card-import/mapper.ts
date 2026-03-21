@@ -24,6 +24,11 @@ export interface CardData {
   detected_language: string;
   personality?: string;
   scenario?: string;
+  description?: string;
+  occupation?: string;
+  world?: string;
+  tags?: string[];
+  behavior_profile?: Record<string, unknown>;
   behavioral_engine?: BehavioralEngineConfig;
   output_style?: 'default' | 'casual';
   character_book_meta?: {

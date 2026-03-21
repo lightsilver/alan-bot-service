@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { assembleAlanCard } from '../generator/alan-assembler.js';
+import { exportAlanCard } from '../alan-format.js';
 import { writeSoul } from '../generator/soul-writer.js';
 import type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings, SoulWriterResult } from '../generator/types.js';
 import type { AlanConfig } from '../../types/actions.js';
@@ -253,5 +254,43 @@ describe('generateAlanCard: orchestrator', () => {
     );
     expect(path.dirname(result.exportedPath!)).toBe(workDir);
     expect(fs.existsSync(result.exportedPath!)).toBe(true);
+  });
+
+  it('returns the same final card that exportAlanCard reads back from workspace state', async () => {
+    vi.resetModules();
+    vi.doMock('../generator/extractor.js', () => ({
+      extractCharacterFields: vi.fn(async () => ({
+        fields: sampleFields,
+        stats: { calls: 1, total_input_tokens: 10, total_output_tokens: 10 },
+      })),
+    }));
+    vi.doMock('../generator/wi-generator.js', () => ({
+      generateWorldInfo: vi.fn(async () => ({ entries: sampleWI, stats: { calls: 1, total_input_tokens: 10, total_output_tokens: 10 } })),
+    }));
+    vi.doMock('../generator/greeting-writer.js', () => ({
+      writeGreetings: vi.fn(async () => ({ greetings: sampleGreetings, stats: { calls: 1, total_input_tokens: 10, total_output_tokens: 10 } })),
+    }));
+    vi.doMock('../generator/soul-writer.js', () => ({
+      writeSoul: vi.fn(async () => sampleSoul),
+    }));
+    vi.doMock('../../embedding/backfill.js', () => ({
+      backfillEmbeddings: vi.fn(async () => undefined),
+    }));
+
+    const { generateAlanCard } = await import('../generator/index.js');
+    const workDir = path.join(tmpDir, 'workspace-final-card');
+    const result = await generateAlanCard({
+      sourceText: 'Luna profile',
+      alanConfig: testConfig,
+      workspacePath: workDir,
+      exportCard: true,
+    });
+
+    const exported = exportAlanCard(workDir);
+    expect(result.raw_card).toBeDefined();
+    expect(result.card).toEqual({
+      ...exported,
+      compiled_at: result.card.compiled_at,
+    });
   });
 });

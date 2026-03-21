@@ -8,7 +8,7 @@ Alan 角色卡生成 pipeline 可以从一段自然语言角色描述文本，�
 
 当前要区分两层输出：
 
-- `AlanCardV1`: runtime canonical package
+- `AlanCardV1`: runtime canonical package；当前 `generateAlanCard().card`、`POST /api/v1/cards/generate output=full`、`POST /api/v1/cards/create output=full` 和导出的 `.alan.json` 当前都应指向同一份 final card
 - `draft_fields`: 供产品壳（如 `soulvai2`）做页面 projection / review 的结构化草稿字段
 
 生成产物包含:
@@ -23,6 +23,16 @@ Alan 角色卡生成 pipeline 可以从一段自然语言角色描述文本，�
 | `greetings` | 招呼语 (first_mes + alternate_greetings) |
 | `extensions` | 扩展配置 (behavioral_engine: emotion_baseline + schema_version) |
 
+当前 final `AlanCardV1` 还会带出：
+
+- `card_data.behavior_profile`
+- `card_data.post_history_instructions`
+- 4 条 canonical behavior WI：
+  - `behavior:core`
+  - `behavior:need-model`
+  - `behavior:proactive-model`
+  - `behavior:relationship-progression`
+
 ## 2. 生成 Pipeline
 
 4 个 LLM 步骤，顺序执行:
@@ -33,12 +43,18 @@ sourceText
   → [2] generateWorldInfo()       ← non-fatal，失败跳过
   → [3] writeGreetings()          ← non-fatal，失败跳过
   → [4] writeSoul()               ← non-fatal，失败跳过
-  → assembleAlanCard()            ← 纯代码，无 LLM
+  → assembleAlanCard()            ← 原始组装结果
   → importAlanCard()              ← 写入 workspace
   → backfillEmbeddings()          ← 可选，为 WI 生成向量
+  → exportAlanCard()              ← 导出 final canonical card（含 behavior contract enrichment）
 ```
 
 代码入口: `src/card-import/generator/index.ts` → `generateAlanCard()`
+
+注意：
+
+- `generateAlanCard().card` 当前已经是 final canonical card，不再是 pre-import raw card
+- 如需调试原始组装结果，可查看 `GenerateAlanResult.raw_card`
 
 ## 3. HTTP API
 

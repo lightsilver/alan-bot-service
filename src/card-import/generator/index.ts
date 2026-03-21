@@ -162,7 +162,7 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
   }
 
   // Step 5: Assemble AlanCardV1
-  const card = assembleAlanCard(
+  const rawCard = assembleAlanCard(
     fields,
     soulResult ?? null,
     wiResult?.entries ?? null,
@@ -171,10 +171,10 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
 
   // Step 6: Import via importAlanCard (zero LLM)
   fs.mkdirSync(workspacePath, { recursive: true });
-  const importResult = importAlanCard(card, workspacePath);
+  const importResult = importAlanCard(rawCard, workspacePath);
 
   // Step 7: Backfill embeddings if configured
-  if (embeddingConfig && card.wi_entries.length > 0) {
+  if (embeddingConfig && rawCard.wi_entries.length > 0) {
     try {
       const db = initDatabase(workspacePath);
       const wiStore = new WIStore(db);
@@ -186,6 +186,7 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
   }
 
   // Step 8: Export .alan.json if requested
+  const card = exportAlanCard(workspacePath);
   let exportedPath: string | undefined;
   if (shouldExport) {
     const safeName = (fields.name || 'character').replace(
@@ -208,6 +209,7 @@ export async function generateAlanCard(options: GenerateAlanOptions): Promise<Ge
 
   return {
     card,
+    raw_card: rawCard,
     extracted_fields: fields,
     importResult,
     exportedPath,

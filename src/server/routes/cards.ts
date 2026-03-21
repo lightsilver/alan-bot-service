@@ -658,7 +658,7 @@ export function cardRoutes(engine: AlanEngine) {
         return c.json({
           status: 'ok',
           manifest_id: id,
-          card: buildAlanCardResponse(savedCard, includeEmbeddings),
+          card: buildAlanCardResponse(result.card, includeEmbeddings),
           draft_fields: result.extracted_fields,
           llm_stats: result.llmStats,
         }, 201);
