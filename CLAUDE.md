@@ -34,27 +34,56 @@ git push origin main
 
 ### 部署到生产
 
-push 到 GitHub 后代码**不会自动上线**。需要 SSH 到服务器手动部署：
+push 到 GitHub 后代码**不会自动上线**。使用部署脚本：
 
 ```bash
-ssh usa-ny 'cd /root/p/alan-bot-service && git pull origin main && npm run build && pm2 restart alan-bot'
+./deploy.sh --alan
 ```
 
-如果 `git pull` 报 untracked file 冲突，删掉冲突文件再 pull（pull 会带来正确版本）。
+部署流程：rsync 同步代码 → npm ci → tsc build → apply SQL migrations → systemd restart → healthcheck。
+
+如需查看状态或日志：
+
+```bash
+./deploy.sh --status
+./deploy.sh --logs
+```
 
 ## 项目结构
 
 - **语言**: TypeScript (ESM)
 - **构建**: `npm run build` → `tsc` → `dist/`
 - **入口**: `dist/server/index.js`
-- **端口**: 7088（生产）
-- **PM2 进程名**: `alan-bot`
-- **公开路由**: `POST /soulvai/chat`, `GET /health`
+- **端口**: 7090（生产，systemd），7088（本地开发默认）
+- **进程管理**: systemd（服务名 `alan-bot`）
+- **公开路由**: `POST /soulvai2/chat`, `POST /soulvai2/chat/stream`, `GET /health`, `GET /soulvai2/health`, `GET /api/v1/health`
+- **Legacy 路由**: `POST /soulvai/chat`（兼容保留）, `POST /clawti/chat`（兼容）
 - **认证**: `x-service-key` header
+- **环境变量**: 服务器 `.env.server` 文件，不要提交到 git
 - **前端项目**: https://github.com/weykon/soulvai.git (port 3002)
+
+## 存储架构
+
+当前是 **PG + 本地文件混合架构**：
+
+### PG 管理的（source of truth）
+- Chat history（`clawti.vibe_message` / `vibe_conversation`）
+- Structured memory（`alan_memory_facts` / `episodes` / `affective_traces` / `commitments`）
+- Card data（`clawti.alan_profile` / `alan_profile_locale`）
+- World Info（`alan_wi_entry`，带 locale 支持）
+- Config overrides / Model registry（PG 镜像，文件优先）
+
+### 文件管理的（无 PG 替代，丢文件 = 丢状态）
+- `IMPULSE.md` — 每轮对话写入，角色内心独白状态
+- `emotion_state.md` — 每轮对话写入，情感维度快照
+- `MEMORY.md` — memory action 追加写入，原始记忆日志
+
+### 文件做缓存（PG 是源）
+- `SOUL.md` — 导入时生成，运行时只读
+- `internal/card-data.json` — PG card data 的本地缓存
 
 ## 注意事项
 
-- 环境变量在服务器 `.env` 文件中，不要提交到 git
 - 修改 Pipeline 或 prompt-assembler 后要验证对话质量（不只是编译通过）
 - `card-data-pg.ts` 只传 `system_prompt`, `post_history_instructions`, `mes_example`, `character_name` 给 Pipeline — `personality` 和 `scenario` 列目前不生效
+- 一个角色可能和多个用户聊天，文件路径需要包含 user 维度隔离（当前 IMPULSE.md / emotion_state.md 存在多用户竞写风险）

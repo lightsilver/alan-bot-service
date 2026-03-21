@@ -215,7 +215,9 @@ set -euo pipefail
 alan_port="$1"
 
 curl -fsS "http://127.0.0.1:${alan_port}/health" >/dev/null
-curl -fsS "http://127.0.0.1:${alan_port}/soulvai2/health" >/dev/null
+if ! curl -fsS "http://127.0.0.1:${alan_port}/soulvai2/health" >/dev/null; then
+  curl -fsS "http://127.0.0.1:${alan_port}/clawti/health" >/dev/null
+fi
 curl -fsS "http://127.0.0.1:${alan_port}/api/v1/health" >/dev/null
 
 echo "alan: healthy on ${alan_port}"
@@ -260,6 +262,7 @@ echo
 echo "=== health ==="
 curl -s -o /dev/null -w "/health: HTTP %{http_code}\n" "http://127.0.0.1:${alan_port}/health"
 curl -s -o /dev/null -w "/soulvai2/health: HTTP %{http_code}\n" "http://127.0.0.1:${alan_port}/soulvai2/health"
+curl -s -o /dev/null -w "/clawti/health: HTTP %{http_code}\n" "http://127.0.0.1:${alan_port}/clawti/health"
 curl -s -o /dev/null -w "/api/v1/health: HTTP %{http_code}\n" "http://127.0.0.1:${alan_port}/api/v1/health"
 REMOTE
 }

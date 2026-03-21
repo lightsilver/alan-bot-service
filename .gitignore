@@ -18,3 +18,10 @@ assets/
 .worktrees/
 character_import/output/
 test-reports/
+2026-03-20-173257-chat-hisotry-talk.txt
+.DS_Store
+.tmp-reply-mode-proof/
+.tmp-pg-proof-chat-final/
+.ralph/
+.github/
+.tmp-pg-proof-chat-final/
