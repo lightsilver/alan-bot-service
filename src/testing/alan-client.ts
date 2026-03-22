@@ -31,7 +31,7 @@ export async function sendMessage(
   }
 
   const body: Record<string, unknown> = {
-    model: config.model ?? 'claude-opus-4-6',
+    model: config.model ?? 'gpt-5.4',
     max_tokens: config.maxTokens ?? 4000,
     stream: true,
     messages: [{ role: 'user', content }],

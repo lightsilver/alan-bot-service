@@ -175,7 +175,7 @@ export class Judge {
     const url = `${this.config.llmBaseUrl.replace(/\/$/, '')}/v1/messages`;
 
     const body = {
-      model: this.config.llmModel ?? 'claude-opus-4-6',
+      model: this.config.llmModel ?? 'gpt-5.4',
       max_tokens: 1024,
       system: systemPrompt,
       tools: [TOOL_SCHEMA],

@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { AlanConfig } from '../types/actions.js';
 import type { EmotionDimension } from '../types/index.js';
 import type { CardData } from './mapper.js';
+import { callGeneratorLLM } from './generator/llm-client.js';
 
 function buildToolDefinition(lang: string) {
   const soulDesc = lang === 'zh'
@@ -72,6 +73,8 @@ export async function callImportLLM(
   const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
   const model = config.import_llm_model ?? config.system1_model;
   const apiKey = config.import_llm_api_key ?? config.s1_api_key;
+  const format =
+    config.import_llm_api_format ?? config.system1_api_format ?? 'openai';
 
   // Read card-data.json for character context
   const cardDataPath = path.join(workspacePath, 'internal', 'card-data.json');
@@ -105,66 +108,39 @@ export async function callImportLLM(
     cardData.post_history_instructions ? `--- Post-History Instructions ---\n${cardData.post_history_instructions}` : '',
   ].filter(Boolean).join('\n');
 
-  const url = `${baseUrl.replace(/\/$/, '')}/v1/messages`;
-
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'anthropic-version': '2023-06-01',
-  };
-  if (apiKey) {
-    headers['x-api-key'] = apiKey;
-  }
-
   const tool = buildToolDefinition(cardData.detected_language);
 
-  const body = {
-    model,
-    max_tokens: 2048,
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userMessage }],
-    tools: [tool],
-    tool_choice: { type: 'tool', name: 'generate_character_init' },
-  };
-
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
+    const result = await callGeneratorLLM({
+      baseUrl,
+      model,
+      apiKey,
+      format,
+      systemPrompt,
+      userMessage,
+      toolName: 'generate_character_init',
+      toolDef: tool,
+      maxTokens: 2048,
+      logPrefix: '[import-llm]',
     });
+    if (!result) return null;
 
-    if (!response.ok) {
-      console.error(`[import-llm] LLM returned ${response.status}`);
-      return null;
-    }
-
-    const data = await response.json() as {
-      content?: Array<{ type: string; name?: string; input?: Record<string, unknown> }>;
-    };
-
-    if (!data.content || !Array.isArray(data.content)) return null;
-
-    const toolBlock = data.content.find(
-      b => b.type === 'tool_use' && b.name === 'generate_character_init',
-    );
-    if (!toolBlock?.input) return null;
-
-    const result = sanitizeImportResult(toolBlock.input);
+    const sanitized = sanitizeImportResult(result.input);
 
     // Write IMPULSE.md
     const impulsePath = path.join(workspacePath, 'IMPULSE.md');
     fs.writeFileSync(
       impulsePath,
-      `# Impulse\n\nvalue: 0.300\nfired: false\ndecision: suppress\nnarrative: ${result.impulse_narrative}\n`,
+      `# Impulse\n\nvalue: 0.300\nfired: false\ndecision: suppress\nnarrative: ${sanitized.impulse_narrative}\n`,
       'utf-8',
     );
 
     // Write SOUL.md
     const soulPath = path.join(workspacePath, 'SOUL.md');
-    fs.writeFileSync(soulPath, `# Soul\n\n${result.soul_description}\n`, 'utf-8');
+    fs.writeFileSync(soulPath, `# Soul\n\n${sanitized.soul_description}\n`, 'utf-8');
 
     console.log('[import-llm] generated IMPULSE.md and SOUL.md');
-    return result;
+    return sanitized;
   } catch (err) {
     console.error('[import-llm] LLM call failed:', err);
     return null;
