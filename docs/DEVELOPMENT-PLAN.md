@@ -74,6 +74,9 @@ cli-bridge single control plane
 12. 执行 lease、advisory lock、runtime workspace path 已下沉到 `(workspace_key, user_id, request)`
 13. user-scoped proactive delivery 已经恢复到 `/api/v1/proactive/*` PG-scope 路径
 14. `soulvai2.alan_profile_locale` 已通过 migration 建表，并从 `alan_profile` 回填 source locale rows
+15. successful proactive send 已同步持久化到 PG chat sessions / history
+16. proactive runtime 已具备未回复预算 / backoff 状态，并支持 `guest_light` bootstrap bypass
+17. proactive 图片分享消息已可下发结构化 `richPayload`
 
 ### 2.3 验证
 
@@ -89,6 +92,8 @@ cli-bridge single control plane
 8. private-state backfill / cutover / release-gate 校验链路已补齐
 9. `api-v1` proactive user fallback 与 user-scoped delivery 回归已补齐
 10. locale profile schema migration 已恢复 `soulvai2` release gate，并固定了 profile materialization 的建表前提
+11. GPT-5.4 / OpenAI-compatible S2 token 参数兼容已补齐，流式路径不再发送不兼容的 `enable_thinking`
+12. dual-user live proof 已覆盖 chat/history/fault/emotion/behavior/goals/proactive/memory 与 restart persistence
 
 ## 3. 当前状态判断
 
@@ -105,6 +110,8 @@ cli-bridge single control plane
 7. `soulvai2` 主链的 `(workspace, user)` 执行隔离
 8. `/api/v1/proactive/messages|status|read|mute|evaluate|check` 的 user-scoped 队列与投递
 9. `response_locale` 驱动的 locale-aware static profile / WI materialization
+10. proactive 未回复预算 / backoff 与 `guest_light` bootstrap override
+11. proactive structured share payload (`richPayload`) contract
 
 ### 3.2 仍未完全收敛的部分
 

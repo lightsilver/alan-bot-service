@@ -267,6 +267,8 @@ HTTP 面:
 
 ```bash
 npm run verify:soulvai2:release-gate
+npm run verify:soulvai2:private-state
+npm run verify:soulvai2:dual-user-live-proof
 ```
 
 补充:
@@ -274,6 +276,8 @@ npm run verify:soulvai2:release-gate
 - `response_locale` 已进入 `soulvai2` / `api-v1` 的 PG request metadata
 - runtime static package materialization 当前优先读取 `alan_profile_locale(locale)` 与 `alan_wi_entry(locale)`；缺 localized row 时回退 source locale / `locale IS NULL`
 - `migrations/004_soulvai2_alan_profile_locale.sql` 已把 `soulvai2.alan_profile_locale` 固化为 canonical localized profile table，并从 `alan_profile` 批量回填 source locale rows
+- OpenAI-compatible S2 现已按 model family 选择 token 参数；`gpt-5*` / `o*` 走 `max_completion_tokens`
+- Qwen-specific `enable_thinking` 不再发送给 GPT-5/o-series
 
 ## 5. Control-Plane Truth
 
@@ -326,12 +330,15 @@ cli-bridge orchestration control plane
 当前主产品路径将这份 truth 及相关行为数据持久化到 PG:
 
 - chat history / sessions
+- proactive-generated chat turns
 - localized profile package source
 - emotion / localized WI / structured memory
 - runtime_state
 - public_life
 - goal config + user-scoped goal runtime
 - proactive policy + user-scoped proactive runtime/messages
+- unanswered proactive budget / backoff state
+- proactive rich payload metadata
 - collective snapshot / event log
 - traces / metrics / faults
 - config overrides / model registry
@@ -412,6 +419,8 @@ Git 概念:
 8. collective snapshot / event log 已从 private chat state 中独立出来
 9. `soulvai2` 主链执行隔离已下沉到 `(workspace_key, user_id, request)`
 10. `soulvai2.alan_profile_locale` 已作为 canonical localized profile source 建表并完成 source locale 回填
+11. successful proactive send 现在会同步进入 chat history / sessions 持久化
+12. proactive image-sharing reply 已具备结构化 `richPayload` 投影，不必再由 caller 从正文二次解析
 
 ### 9.2 仍未完全收敛的部分
 

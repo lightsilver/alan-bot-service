@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.ralph/
 *.sqlite-shm
 *.sqlite-wal
 *.db-shm
@@ -8,12 +9,10 @@ dist/
 test-workspace/data/internal/
 .env
 .env.*
-!.env.local.example
-.env
 .local-workspace-live/
 .claude/
 assets/
-
+AGENTS.md
 .run/
 .worktrees/
 character_import/output/
@@ -25,3 +24,5 @@ test-reports/
 .ralph/
 .github/
 .tmp-pg-proof-chat-final/
+.ralph/
+codex 主线开发

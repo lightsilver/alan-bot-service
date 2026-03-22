@@ -1,6 +1,6 @@
 # Alan Engine API Reference
 
-更新时间: 2026-03-12
+更新时间: 2026-03-22
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -49,6 +49,8 @@ API 文档的架构主语是:
 8. `migrations/005_deprecate_shared_proactive_tables.sql` 已把 shared proactive 表降级为备份/迁移用途，正常逻辑不再把它们当 fallback 真相源
 9. `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 的 PG-scope 仍硬编码 `companion_safe`
 10. 这是已知架构债，不应被误写成“已完全满足 spec”
+11. OpenAI-compatible S2 现已按 model family 选择 token 参数；`gpt-5*` / `o*` 走 `max_completion_tokens`
+12. `enable_thinking` 当前只发给需要它的 Qwen family，不再把该字段发送给 GPT-5/o-series
 
 ### 2.3 Trace Rule
 
@@ -197,6 +199,7 @@ API 文档的架构主语是:
 
 ```bash
 npm run verify:soulvai2:release-gate
+npm run verify:soulvai2:private-state
 npm run verify:soulvai2:dual-user-live-proof
 ```
 
@@ -452,23 +455,28 @@ Full 模式响应 (201):
 
 - 这组路由是当前 `soulvai2` server-to-server 的内部能力面，不是浏览器侧产品主契约
 - PG scope 下的读写必须进入 `(workspace_key, user_id)` 维度，不能再回退 shared proactive 表
+- `runProactiveCheck` 生成成功后，当前会把 proactive turn 同步持久化到 `vibe_conversation` / `vibe_message`
+- proactive runtime 现在会跟踪 `last_user_reply_at`、`unanswered_proactive_count`、`last_proactive_sent_at`、`unanswered_window_start_at`
+- 默认 regular budget 是 2 次未回复 proactive；超出后必须满足 backoff 才继续发送，`bootstrap_mode='guest_light'` 可显式绕过这层 suppression
+- `POST /api/v1/proactive/messages` 支持可选 `richPayload`；PG 持久化时会落到 `trigger_metadata.rich_payload`，读接口会再投影回 `richPayload`
+- PG engine 生成的图片分享型 proactive reply 如果包含 Markdown 图片，会自动构造 `kind='proactive_share'` 的结构化 payload
 
 | Method | Path | PG scope | 当前实现链路 |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/proactive/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.listProactiveMessages` or Alan fallback |
 | `GET` | `/api/v1/proactive/status` | 是 | `resolveClawtiScope -> AlanBotEngine.getProactiveStatus` or Alan fallback |
-| `POST` | `/api/v1/proactive/check` | 是 | `resolveClawtiScope -> AlanBotEngine.runProactiveCheck` |
+| `POST` | `/api/v1/proactive/check` | 是 | `resolveClawtiScope -> AlanBotEngine.runProactiveCheck -> persist proactive chat turn + queue row` |
 | `POST` | `/api/v1/proactive/messages/:id/read` | 是 | `resolveClawtiScope -> AlanBotEngine.markProactiveMessageRead` or Alan fallback |
 | `POST` | `/api/v1/proactive/messages/:id/mute` | 是 | `resolveClawtiScope -> AlanBotEngine.muteProactiveMessage` or Alan fallback |
-| `POST` | `/api/v1/proactive/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.enqueueProactiveMessage` or Alan fallback |
+| `POST` | `/api/v1/proactive/messages` | 是 | `resolveClawtiScope -> AlanBotEngine.enqueueProactiveMessage (optional richPayload)` or Alan fallback |
 | `GET` | `/api/v1/proactive/policy` | 是 | `resolveClawtiScope -> AlanBotEngine.getProactivePolicyInfo` or Alan fallback |
 | `POST` | `/api/v1/proactive/policy` | 是 | `resolveClawtiScope -> AlanBotEngine.updateProactivePolicy` or Alan fallback |
 | `POST` | `/api/v1/proactive/policy/reset` | 是 | `resolveClawtiScope -> AlanBotEngine.resetProactivePolicy` or Alan fallback |
 | `GET` | `/api/v1/proactive/policy/templates` | 是 | `resolveClawtiScope -> AlanBotEngine.listProactivePolicyTemplates` or Alan fallback |
 | `POST` | `/api/v1/proactive/policy/templates/:id/apply` | 是 | `resolveClawtiScope -> AlanBotEngine.applyProactivePolicyTemplate` or Alan fallback |
 | `GET` | `/api/v1/proactive/policy/audit` | 是 | `resolveClawtiScope -> AlanBotEngine.getProactivePolicyAudit` or Alan fallback |
-| `POST` | `/api/v1/proactive/evaluate` | 是 | `resolveClawtiScope -> AlanBotEngine.evaluateProactiveNow` or Alan fallback |
-| `GET` | `/api/v1/proactive/evaluate` | 是 | `resolveClawtiScope -> AlanBotEngine.evaluateProactiveNow` or Alan fallback |
+| `POST` | `/api/v1/proactive/evaluate` | 是 | `resolveClawtiScope -> AlanBotEngine.evaluateProactiveNow (supports optional bootstrap_mode=guest_light)` or Alan fallback |
+| `GET` | `/api/v1/proactive/evaluate` | 是 | `resolveClawtiScope -> AlanBotEngine.evaluateProactiveNow (supports optional bootstrap_mode=guest_light)` or Alan fallback |
 
 ### 8.5 Goals
 

@@ -1,6 +1,6 @@
 # Alan Engine Integration Guide
 
-更新时间: 2026-03-12
+更新时间: 2026-03-22
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -182,11 +182,17 @@ external client
 17. `public_life_side_effects_allowed` 当前由两层配置控制:
    - `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE`
    - `ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE`
+18. OpenAI-compatible S2 现在会按 model family 选择 token 参数；`gpt-5*` / `o*` 统一走 `max_completion_tokens`
+19. Qwen-specific `enable_thinking` 只会发给需要它的 Qwen family，不再把该字段发送给 GPT-5/o-series
+20. proactive runtime 已显式跟踪未回复预算字段：`last_user_reply_at`、`unanswered_proactive_count`、`last_proactive_sent_at`、`unanswered_window_start_at`
+21. successful proactive send 现在会同时写入 PG chat history/session，而不是只停留在 proactive queue 表
+22. 图片分享型 proactive reply 会被提升为结构化 `richPayload` / `rich_payload` metadata，供 API caller 直接消费
 
 发布前 gate:
 
 ```bash
 npm run verify:soulvai2:release-gate
+npm run verify:soulvai2:private-state
 npm run verify:soulvai2:dual-user-live-proof
 ```
 
@@ -280,13 +286,18 @@ npm run verify:soulvai2:dual-user-live-proof
 - chat / sessions / history
 - public-profile / plaza
 - goals
-- proactive / proactive check
+- proactive / proactive check / proactive rich payload
 - testing reply-mode
 - structured memory / commitments / persist-stats
 - debug simulate / traces / faults / control-plane / export
 - metrics
 
-### 6.3 当前 PG-scope 仍存在的 domain debt
+### 6.3 Proactive Path Convergence
+
+- PG proactive path 现在把 successful send 同步写入 `vibe_conversation` / `vibe_message`，因此 restart 后 chat/history 与 proactive queue 可以对齐回放
+- `applyUnansweredBudgetSuppression()` 当前会在 regular budget 用尽后要求 backoff；`bootstrap_mode='guest_light'` 是唯一显式 bypass
+- 如果 proactive reply 带 Markdown 图片，engine 会提取图片并下发结构化 share payload，而不是要求 caller 自己重新解析正文
+### 6.4 当前 PG-scope 仍存在的 domain debt
 
 - `/api/v1/chat/messages` 与 `/api/v1/chat/messages/stream` 当前直接以 `domainProfile: 'companion_safe'` 调 `AlanBotEngine.run(...)`
 - `/api/v1/debug/simulate` 当前同样直接以 `domainProfile: 'companion_safe'` 调 PG engine
@@ -294,7 +305,7 @@ npm run verify:soulvai2:dual-user-live-proof
 - `/api/v1/debug/control-plane/runtime` 与 `/api/v1/debug/behavior/public-life/simulate` 已支持显式 `domain_profile`
 - 因此 `/api/v1/*` 内部当前是“locale 已接通、domain 仍未 parity”的混合状态
 
-### 6.4 当前仍保留 Alan fallback 的能力
+### 6.5 当前仍保留 Alan fallback 的能力
 
 - cards / presets / worldbooks（包括 `POST /api/v1/cards/generate` 与 `POST /api/v1/cards/create` 的完整角色卡生成能力；前者产出自然语言 draft，后者产出结构化 create/import draft，对外都支持 `output: 'full'` 返回 `AlanCardV1` runtime package，详见 `docs/CARD-GENERATION-GUIDE.md`）
 - 部分 admin helper
