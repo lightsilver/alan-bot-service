@@ -195,6 +195,7 @@ async function callOpenAI(opts: {
   toolDef: ToolDefinition;
   maxTokens: number;
   logPrefix: string;
+  timeoutMs?: number;
 }): Promise<GeneratorCallResult | null> {
   const url = `${opts.base}/chat/completions`;
 
@@ -232,58 +233,74 @@ async function callOpenAI(opts: {
     tool_choice: { type: 'function', function: { name: opts.toolName } },
   };
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    const errBody = await response.text().catch(() => '(no body)');
-    console.error(`${opts.logPrefix} LLM returned ${response.status} (openai): ${errBody}`);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '(no body)');
+      console.error(`${opts.logPrefix} LLM returned ${response.status} (openai): ${errBody}`);
+      return null;
+    }
+
+    const data = await response.json() as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+
+    const message = data.choices?.[0]?.message;
+    if (!message) return null;
+
+    const usage = {
+      input_tokens: data.usage?.prompt_tokens ?? 0,
+      output_tokens: data.usage?.completion_tokens ?? 0,
+    };
+
+    // Path 1: model supports tool_calls
+    const toolCall = message.tool_calls?.[0];
+    if (toolCall?.function?.arguments) {
+      try {
+        const input = JSON.parse(toolCall.function.arguments) as Record<string, unknown>;
+        return { input, usage };
+      } catch {
+        console.error(`${opts.logPrefix} Failed to parse tool_calls arguments`);
+      }
+    }
+
+    // Path 2: model returned JSON in content (fallback for Gemini, etc.)
+    if (message.content) {
+      const input = extractJsonFromContent(message.content);
+      if (input) {
+        return { input, usage };
+      }
+      console.error(`${opts.logPrefix} Could not extract JSON from content`);
+    }
+
+    console.error(`${opts.logPrefix} No tool_calls and no parseable content in response`);
     return null;
-  }
-
-  const data = await response.json() as {
-    choices?: Array<{
-      message?: {
-        content?: string | null;
-        tool_calls?: Array<{
-          function?: { name?: string; arguments?: string };
-        }>;
-      };
-    }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  };
-
-  const message = data.choices?.[0]?.message;
-  if (!message) return null;
-
-  const usage = {
-    input_tokens: data.usage?.prompt_tokens ?? 0,
-    output_tokens: data.usage?.completion_tokens ?? 0,
-  };
-
-  // Path 1: model supports tool_calls
-  const toolCall = message.tool_calls?.[0];
-  if (toolCall?.function?.arguments) {
-    try {
-      const input = JSON.parse(toolCall.function.arguments) as Record<string, unknown>;
-      return { input, usage };
-    } catch {
-      console.error(`${opts.logPrefix} Failed to parse tool_calls arguments`);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      console.error(`${opts.logPrefix} LLM request timed out after ${timeoutMs}ms`);
+    } else {
+      console.error(`${opts.logPrefix} LLM request failed:`, err);
     }
+    return null;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  // Path 2: model returned JSON in content (fallback for Gemini, etc.)
-  if (message.content) {
-    const input = extractJsonFromContent(message.content);
-    if (input) {
-      return { input, usage };
-    }
-    console.error(`${opts.logPrefix} Could not extract JSON from content`);
-  }
-
-  console.error(`${opts.logPrefix} No tool_calls and no parseable content in response`);
-  return null;
 }
