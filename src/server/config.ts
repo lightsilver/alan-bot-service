@@ -61,8 +61,8 @@ export function loadConfig(): AlanConfig {
     workspace_path: resolveWorkspacePath(),
     system1_base_url: env('ALAN_S1_BASE_URL', 'http://127.0.0.1:8080'),
     system2_base_url: env('ALAN_S2_BASE_URL', 'http://127.0.0.1:8080'),
-    system1_model: env('ALAN_S1_MODEL', 'gemini-2.5-flash'),
-    system2_model: env('ALAN_S2_MODEL', 'claude-opus-4-6'),
+    system1_model: env('ALAN_S1_MODEL', 'gpt-5.4'),
+    system2_model: env('ALAN_S2_MODEL', 'gpt-5.4'),
     embedding_url: env('ALAN_EMBEDDING_URL', 'http://127.0.0.1:8098'),
     embedding_api_key: process.env.ALAN_EMBEDDING_API_KEY || undefined,
     embedding_model: process.env.ALAN_EMBEDDING_MODEL || undefined,
@@ -100,7 +100,7 @@ export function loadConfig(): AlanConfig {
     import_llm_base_url: process.env.ALAN_IMPORT_LLM_BASE_URL
       || env('ALAN_S1_BASE_URL', 'http://127.0.0.1:8080'),
     import_llm_model: process.env.ALAN_IMPORT_LLM_MODEL
-      || env('ALAN_S1_MODEL', 'gemini-2.5-flash'),
+      || env('ALAN_S1_MODEL', 'gpt-5.4'),
     import_llm_api_key: process.env.ALAN_IMPORT_LLM_API_KEY
       || process.env.ALAN_S1_API_KEY || undefined,
     import_llm_api_format: (process.env.ALAN_IMPORT_LLM_API_FORMAT as 'anthropic' | 'openai' | undefined)

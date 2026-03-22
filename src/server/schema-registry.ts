@@ -29,7 +29,7 @@ const PARAM_DEFINITIONS: Omit<SchemaParam, 'current'>[] = [
     group: 's1',
     type: 'string',
     description: 'System 1 model name',
-    default: 'gemini-2.5-flash',
+    default: 'gpt-5.4',
   },
   {
     key: 'system1_api_format',
@@ -63,7 +63,7 @@ const PARAM_DEFINITIONS: Omit<SchemaParam, 'current'>[] = [
     group: 's2',
     type: 'string',
     description: 'System 2 model name',
-    default: 'claude-opus-4-6',
+    default: 'gpt-5.4',
   },
   {
     key: 'system2_api_format',

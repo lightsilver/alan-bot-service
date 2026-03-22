@@ -4,6 +4,7 @@
  */
 
 import type { SamplerParams } from '../coordinator/system2/types.js';
+import { buildOpenAITokenParams } from './openai-token-params.js';
 
 export type ApiFormat = 'anthropic' | 'openai';
 
@@ -76,17 +77,6 @@ function resolveOpenAIThinkingFlag(model: string): boolean | undefined {
   if (override === 'true') return true;
   if (override === 'false') return false;
   return false;
-}
-
-/** GPT 5.x+ and o-series models require max_completion_tokens instead of max_tokens. */
-function useMaxCompletionTokens(model: string): boolean {
-  return /^(gpt-5|gpt-4o|o[1-9])/i.test(model);
-}
-
-function openaiMaxTokensParam(model: string, value: number): Record<string, number> {
-  return useMaxCompletionTokens(model)
-    ? { max_completion_tokens: value }
-    : { max_tokens: value };
 }
 
 // ── Non-streaming call (System 1: tool_use) ──
@@ -345,7 +335,7 @@ async function callOpenAI(opts: {
 
   const body: Record<string, unknown> = {
     model: opts.model,
-    ...openaiMaxTokensParam(opts.model, opts.maxTokens),
+    ...buildOpenAITokenParams(opts.model, opts.maxTokens),
     messages: openaiMessages,
   };
   if (opts.tools && opts.tools.length > 0) {
@@ -599,7 +589,7 @@ async function streamOpenAI(opts: {
 
   const body: Record<string, unknown> = {
     model: opts.model,
-    ...openaiMaxTokensParam(opts.model, opts.maxTokens),
+    ...buildOpenAITokenParams(opts.model, opts.maxTokens),
     messages: openaiMessages,
     stream: true,
   };

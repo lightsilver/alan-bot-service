@@ -48,9 +48,9 @@ npm run typecheck    # tsc --noEmit
 | `ALAN_WORKSPACE` | `/home/node/.openclaw/workspace` (fallback: `./test-workspace/manual-run` if unwritable) | Workspace directory path |
 | `ALAN_S1_BASE_URL` | `http://127.0.0.1:8080` | System 1 LLM gateway URL |
 | `ALAN_S2_BASE_URL` | `http://127.0.0.1:8080` | System 2 LLM gateway URL |
-| `ALAN_S1_MODEL` | `gemini-2.5-flash` | System 1 model name |
+| `ALAN_S1_MODEL` | `gpt-5.4` | System 1 model name |
 | `ALAN_S1_TIMEOUT_MS` | `20000` | System 1 timeout in ms before degrade fallback |
-| `ALAN_S2_MODEL` | `claude-opus-4-6` | System 2 model name |
+| `ALAN_S2_MODEL` | `gpt-5.4` | System 2 model name |
 | `ALAN_S2_TIMEOUT_MS` | `20000` | Timeout per System 2 attempt before retry/degrade |
 | `ALAN_EMBEDDING_URL` | `http://127.0.0.1:8080` | Embedding proxy URL |
 | `ALAN_EVENT_BUS_URL` | _(empty)_ | Event Bus / social server URL |

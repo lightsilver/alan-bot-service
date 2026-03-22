@@ -13,6 +13,7 @@ import {
   opsStoreScopeForEngine,
   saveModelRegistry,
 } from '../ops-state.js';
+import { buildOpenAITokenParams } from '../../llm/openai-token-params.js';
 
 type ApiFormat = 'anthropic' | 'openai';
 
@@ -197,7 +198,7 @@ async function probeOpenAI(baseUrl: string, apiKey?: string): Promise<ProbeProvi
       body: JSON.stringify({
         model: probeModel,
         messages: [{ role: 'user', content: 'hi' }],
-        max_tokens: 8,
+        ...buildOpenAITokenParams(probeModel, 8),
         temperature: 0,
       }),
     });
