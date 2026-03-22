@@ -34,7 +34,18 @@ type ProactivePolicyPatch = {
 export type ProactiveRuntimeState = {
   is_typing?: boolean;
   last_trigger_at?: Partial<Record<ActiveProactiveTriggerType, string>>;
+  last_user_reply_at?: string;
+  unanswered_proactive_count?: number;
+  last_proactive_sent_at?: string;
+  unanswered_window_start_at?: string;
 };
+
+export interface UnansweredBudgetSuppressionResult {
+  allowed: boolean;
+  reason?: string;
+  updatedState: Partial<ProactiveRuntimeState>;
+  consumesBudget: boolean;
+}
 
 const DEFAULT_PROACTIVE_COOLDOWN_HOURS: Record<ActiveProactiveTriggerType, number> = {
   emotion: 4,
@@ -264,6 +275,99 @@ function normalizeRuntimeState(raw: unknown): ProactiveRuntimeState {
     last_trigger_at: obj.last_trigger_at && typeof obj.last_trigger_at === 'object'
       ? obj.last_trigger_at as Partial<Record<ActiveProactiveTriggerType, string>>
       : {},
+    last_user_reply_at: typeof obj.last_user_reply_at === 'string'
+      ? obj.last_user_reply_at
+      : undefined,
+    unanswered_proactive_count: typeof obj.unanswered_proactive_count === 'number'
+      ? obj.unanswered_proactive_count
+      : (typeof obj.unanswered_proactive_count === 'string'
+          ? Number(obj.unanswered_proactive_count)
+          : undefined),
+    last_proactive_sent_at: typeof obj.last_proactive_sent_at === 'string'
+      ? obj.last_proactive_sent_at
+      : undefined,
+    unanswered_window_start_at: typeof obj.unanswered_window_start_at === 'string'
+      ? obj.unanswered_window_start_at
+      : undefined,
+  };
+}
+
+export function applyUnansweredBudgetSuppression(input: {
+  runtimeState: ProactiveRuntimeState;
+  nowIso: string;
+  bootstrapMode?: string;
+  regularBudget?: number;
+  backoffHours?: number[];
+  absoluteMax?: number;
+}): UnansweredBudgetSuppressionResult {
+  if (input.bootstrapMode === 'guest_light') {
+    return {
+      allowed: true,
+      updatedState: {},
+      consumesBudget: false,
+    };
+  }
+
+  const regularBudget = Math.max(0, input.regularBudget ?? 2);
+  const absoluteMax = Math.max(regularBudget, input.absoluteMax ?? 4);
+  const backoffHours = (input.backoffHours ?? [24, 72]).filter((value) => value > 0);
+  const unansweredCount = Math.max(0, input.runtimeState.unanswered_proactive_count ?? 0);
+  const windowStart = input.runtimeState.unanswered_window_start_at ?? input.nowIso;
+
+  if (unansweredCount < regularBudget) {
+    return {
+      allowed: true,
+      updatedState: {
+        unanswered_proactive_count: unansweredCount + 1,
+        last_proactive_sent_at: input.nowIso,
+        unanswered_window_start_at: windowStart,
+      },
+      consumesBudget: true,
+    };
+  }
+
+  if (unansweredCount >= absoluteMax) {
+    return {
+      allowed: false,
+      reason: `unanswered_budget_exhausted (${unansweredCount}/${absoluteMax})`,
+      updatedState: {},
+      consumesBudget: false,
+    };
+  }
+
+  const lastUserReplyAt = input.runtimeState.last_user_reply_at;
+  if (!lastUserReplyAt) {
+    return {
+      allowed: false,
+      reason: 'no_user_reply_history',
+      updatedState: {},
+      consumesBudget: false,
+    };
+  }
+
+  const nowMs = new Date(input.nowIso).getTime();
+  const lastReplyMs = new Date(lastUserReplyAt).getTime();
+  const hoursSinceReply = (nowMs - lastReplyMs) / 3_600_000;
+  const backoffIndex = unansweredCount - regularBudget;
+  const requiredHours = backoffHours[Math.min(backoffIndex, backoffHours.length - 1)] ?? 72;
+
+  if (hoursSinceReply >= requiredHours) {
+    return {
+      allowed: true,
+      updatedState: {
+        unanswered_proactive_count: unansweredCount + 1,
+        last_proactive_sent_at: input.nowIso,
+        unanswered_window_start_at: windowStart,
+      },
+      consumesBudget: true,
+    };
+  }
+
+  return {
+    allowed: false,
+    reason: `backoff_pending (${hoursSinceReply.toFixed(1)}h / ${requiredHours}h)`,
+    updatedState: {},
+    consumesBudget: false,
   };
 }
 
@@ -371,6 +475,20 @@ function requireScopedUserId(input: {
     throw new Error(`user_id is required for proactive user-scoped storage in workspace ${input.workspace_key}`);
   }
   return userId;
+}
+
+async function upsertClawtiProactiveRuntimeState(input: {
+  workspace_key: string;
+  user_id: string;
+  state: ProactiveRuntimeState;
+}): Promise<void> {
+  await clawtiQuery(
+    `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
+     VALUES ($1, $2, $3::jsonb, NOW())
+     ON CONFLICT (workspace_key, user_id)
+     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
+    [input.workspace_key, input.user_id, JSON.stringify(input.state)],
+  );
 }
 
 export async function ensureClawtiProactiveTables(): Promise<void> {
@@ -512,13 +630,11 @@ export async function setClawtiProactiveTyping(input: {
   const userId = requireScopedUserId(input);
   const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId);
   state.is_typing = input.typing;
-  await clawtiQuery(
-    `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
-     VALUES ($1, $2, $3::jsonb, NOW())
-     ON CONFLICT (workspace_key, user_id)
-     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-    [input.workspace_key, userId, JSON.stringify(state)],
-  );
+  await upsertClawtiProactiveRuntimeState({
+    workspace_key: input.workspace_key,
+    user_id: userId,
+    state,
+  });
 }
 
 export async function getClawtiProactiveRuntimeState(
@@ -549,13 +665,55 @@ export async function setClawtiProactiveLastTriggerAt(input: {
     ...(state.last_trigger_at ?? {}),
     [input.trigger_type]: input.timestamp,
   };
-  await clawtiQuery(
-    `INSERT INTO clawti.alan_proactive_user_runtime (workspace_key, user_id, state, updated_at)
-     VALUES ($1, $2, $3::jsonb, NOW())
-     ON CONFLICT (workspace_key, user_id)
-     DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-    [input.workspace_key, userId, JSON.stringify(state)],
-  );
+  await upsertClawtiProactiveRuntimeState({
+    workspace_key: input.workspace_key,
+    user_id: userId,
+    state,
+  });
+}
+
+export async function recordClawtiProactiveSendState(input: {
+  workspace_key: string;
+  user_id?: string;
+  timestamp: string;
+  bootstrap_mode?: string;
+}): Promise<void> {
+  const userId = requireScopedUserId(input);
+  const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId);
+  const budget = applyUnansweredBudgetSuppression({
+    runtimeState: state,
+    nowIso: input.timestamp,
+    bootstrapMode: input.bootstrap_mode,
+  });
+  if (!budget.consumesBudget) return;
+  await upsertClawtiProactiveRuntimeState({
+    workspace_key: input.workspace_key,
+    user_id: userId,
+    state: {
+      ...state,
+      ...budget.updatedState,
+    },
+  });
+}
+
+export async function resetClawtiUnansweredProactiveBudget(input: {
+  workspace_key: string;
+  user_id?: string;
+  timestamp: string;
+}): Promise<void> {
+  const userId = requireScopedUserId(input);
+  const state = await getClawtiProactiveRuntimeState(input.workspace_key, userId);
+  await upsertClawtiProactiveRuntimeState({
+    workspace_key: input.workspace_key,
+    user_id: userId,
+    state: {
+      ...state,
+      last_user_reply_at: input.timestamp,
+      unanswered_proactive_count: 0,
+      last_proactive_sent_at: state.last_proactive_sent_at,
+      unanswered_window_start_at: undefined,
+    },
+  });
 }
 
 export async function getClawtiProactiveStatus(input: {

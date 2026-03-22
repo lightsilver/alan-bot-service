@@ -280,6 +280,7 @@ export interface ProactiveEvaluateInput {
   locale_policy?: 'follow_user_locale' | 'flexible';
   explicit_language_override?: string;
   preferred_output_locale?: string;
+  bootstrap_mode?: 'guest_light';
 }
 
 export interface ProactiveEvaluateResult {

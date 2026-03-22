@@ -28,6 +28,18 @@ export interface PersistClawtiChatTurnInput {
   traceId?: string | null;
 }
 
+export interface PersistClawtiProactiveTurnInput {
+  workspaceKey: string;
+  userId: string;
+  sessionId: string;
+  sessionTimeoutHours?: number | null;
+  proactiveMessage: string;
+  proactiveTimestamp: string;
+  proactiveModel?: string | null;
+  traceId?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
 function buildConversationTitle(message: string): string {
   const normalized = message.replace(/\s+/g, ' ').trim();
   if (normalized.length === 0) return 'New chat';
@@ -168,6 +180,90 @@ export async function persistClawtiChatTurn(
       input.creditCost ?? null,
       input.traceId ?? null,
       assistantTimestamp,
+    ],
+  );
+
+  return resolvedSessionId;
+}
+
+export async function persistClawtiProactiveTurn(
+  client: QueryableClient,
+  input: PersistClawtiProactiveTurnInput,
+): Promise<string> {
+  const agentResult = await client.query<{ id: string }>(
+    rewritePersistenceQuery(`SELECT id::text AS id
+       FROM clawti.vibe_agent
+      WHERE workspace_key = $1
+      LIMIT 1`),
+    [input.workspaceKey],
+  );
+  const agentId = agentResult.rows[0]?.id;
+  if (!agentId) {
+    throw new Error(`No clawti.vibe_agent found for workspace_key=${input.workspaceKey}`);
+  }
+
+  const latestConversationResult = await client.query<{
+    id: string;
+    last_message_at: string | Date | null;
+    updated_at: string | Date | null;
+  }>(
+    rewritePersistenceQuery(`SELECT id::text AS id, last_message_at, updated_at
+       FROM clawti.vibe_conversation
+      WHERE agent_id = $1 AND user_id = $2 AND status = 'active'
+      ORDER BY COALESCE(last_message_at, updated_at) DESC NULLS LAST, updated_at DESC
+      LIMIT 1`),
+    [agentId, input.userId],
+  );
+  const latestConversation = latestConversationResult.rows[0] ?? null;
+  const resolvedSessionId = resolveReusableSessionId({
+    requestedSessionId: input.sessionId,
+    latestSessionId: latestConversation?.id ?? null,
+    latestActivityAt: normalizeTimestamp(
+      latestConversation?.last_message_at ?? latestConversation?.updated_at ?? null,
+    ),
+    userTimestamp: input.proactiveTimestamp,
+    sessionTimeoutHours: input.sessionTimeoutHours,
+  });
+
+  await client.query(
+    rewritePersistenceQuery(`INSERT INTO clawti.vibe_conversation (
+       id, user_id, agent_id, title, last_message_at, status, created_at, updated_at
+     )
+     VALUES ($1, $2, $3, $4, $5, 'active', $6, $7)
+     ON CONFLICT (id) DO UPDATE
+       SET user_id = EXCLUDED.user_id,
+           agent_id = EXCLUDED.agent_id,
+           title = COALESCE(clawti.vibe_conversation.title, EXCLUDED.title),
+           last_message_at = EXCLUDED.last_message_at,
+           status = 'active',
+           updated_at = EXCLUDED.updated_at`),
+    [
+      resolvedSessionId,
+      input.userId,
+      agentId,
+      buildConversationTitle(input.proactiveMessage),
+      input.proactiveTimestamp,
+      input.proactiveTimestamp,
+      input.proactiveTimestamp,
+    ],
+  );
+
+  await client.query(
+    rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
+       id, conversation_id, role, content, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`),
+    [
+      randomUUID(),
+      resolvedSessionId,
+      'assistant',
+      input.proactiveMessage,
+      input.proactiveModel ?? 'proactive',
+      null,
+      null,
+      null,
+      input.traceId ?? null,
+      input.proactiveTimestamp,
     ],
   );
 

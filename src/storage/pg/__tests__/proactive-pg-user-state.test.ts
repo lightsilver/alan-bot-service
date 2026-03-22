@@ -10,6 +10,7 @@ vi.mock('../clawti-pool.js', () => ({
 }));
 
 import {
+  applyUnansweredBudgetSuppression,
   enqueueClawtiProactiveMessage,
   getClawtiProactivePolicy,
   getClawtiProactiveStatus,
@@ -128,6 +129,20 @@ describe('proactive-pg user state', () => {
         String(call[0]).includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_user_messages'),
       ),
     ).toBe(false);
+  });
+
+  it('suppresses proactive sends after two unanswered attempts until backoff is met', () => {
+    const result = applyUnansweredBudgetSuppression({
+      runtimeState: {
+        last_user_reply_at: '2026-03-20T00:00:00.000Z',
+        unanswered_proactive_count: 2,
+        unanswered_window_start_at: '2026-03-20T00:00:00.000Z',
+      },
+      nowIso: '2026-03-20T12:00:00.000Z',
+    });
+
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toMatch(/backoff_pending/i);
   });
 
   it('does not surface one user queue in another user queue', async () => {

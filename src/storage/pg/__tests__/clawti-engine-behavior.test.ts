@@ -21,6 +21,7 @@ const alanProfiles = new Map<string, {
   agent_metadata?: Record<string, unknown> | null;
 }>();
 const agentMetadataById = new Map<string, Record<string, unknown> | null>();
+const applyUnansweredBudgetSuppressionMock = vi.fn();
 const enqueueClawtiProactiveMessageMock = vi.fn();
 const getClawtiProactivePolicyMock = vi.fn();
 const getClawtiProactivePolicyAuditMock = vi.fn();
@@ -31,7 +32,9 @@ const listClawtiProactiveMessagesMock = vi.fn();
 const listClawtiProactivePolicyTemplatesMock = vi.fn();
 const markClawtiProactiveReadMock = vi.fn();
 const muteClawtiProactiveMessageMock = vi.fn();
+const recordClawtiProactiveSendStateMock = vi.fn();
 const resetClawtiProactivePolicyMock = vi.fn();
+const resetClawtiUnansweredProactiveBudgetMock = vi.fn();
 const setClawtiProactiveLastTriggerAtMock = vi.fn();
 const setClawtiProactiveTypingMock = vi.fn();
 const updateClawtiProactivePolicyMock = vi.fn();
@@ -50,6 +53,16 @@ async function handleQuery(
   params: unknown[] = [],
 ): Promise<Record<string, unknown>[]> {
   const sql = text.replace(/\s+/g, ' ').trim().toLowerCase();
+
+  if (
+    sql === 'begin'
+    || sql === 'commit'
+    || sql === 'rollback'
+    || sql.startsWith('create table')
+    || sql.startsWith('create index')
+  ) {
+    return [];
+  }
 
   if (
     sql.startsWith('create table')
@@ -92,6 +105,12 @@ async function handleQuery(
     return [];
   }
 
+  if (sql.startsWith('select id::text as id from clawti.vibe_agent')) {
+    const workspaceKey = String(params[0] ?? '');
+    const row = alanProfiles.get(workspaceKey);
+    return row?.agent_id ? [{ id: row.agent_id }] : [];
+  }
+
   if (sql.startsWith('select state from clawti.alan_behavior_state')) {
     const workspaceKey = String(params[0] ?? '');
     const userId = String(params[1] ?? '');
@@ -104,6 +123,18 @@ async function handleQuery(
     const userId = String(params[1] ?? '');
     const state = JSON.parse(String(params[2] ?? '{}')) as RuntimeState;
     behaviorStates.set(scopeKey(workspaceKey, userId), state);
+    return [];
+  }
+
+  if (sql.startsWith('select id::text as id, last_message_at, updated_at from clawti.vibe_conversation')) {
+    return [];
+  }
+
+  if (sql.startsWith('insert into clawti.vibe_conversation')) {
+    return [];
+  }
+
+  if (sql.startsWith('insert into clawti.vibe_message')) {
     return [];
   }
 
@@ -291,6 +322,8 @@ vi.mock('../clawti-pool.js', () => ({
 }));
 
 vi.mock('../proactive-pg.js', () => ({
+  applyUnansweredBudgetSuppression: (...args: unknown[]) =>
+    applyUnansweredBudgetSuppressionMock(...args),
   enqueueClawtiProactiveMessage: (...args: unknown[]) =>
     enqueueClawtiProactiveMessageMock(...args),
   evaluateClawtiProactiveNow: vi.fn(),
@@ -312,8 +345,12 @@ vi.mock('../proactive-pg.js', () => ({
     markClawtiProactiveReadMock(...args),
   muteClawtiProactiveMessage: (...args: unknown[]) =>
     muteClawtiProactiveMessageMock(...args),
+  recordClawtiProactiveSendState: (...args: unknown[]) =>
+    recordClawtiProactiveSendStateMock(...args),
   resetClawtiProactivePolicy: (...args: unknown[]) =>
     resetClawtiProactivePolicyMock(...args),
+  resetClawtiUnansweredProactiveBudget: (...args: unknown[]) =>
+    resetClawtiUnansweredProactiveBudgetMock(...args),
   setClawtiProactiveLastTriggerAt: (...args: unknown[]) =>
     setClawtiProactiveLastTriggerAtMock(...args),
   setClawtiProactiveTyping: (...args: unknown[]) =>
@@ -397,6 +434,7 @@ describe('ClawtiEngine behavior/runtime integration', () => {
     agentMetadataById.clear();
     clawtiQueryMock.mockClear();
     clawtiQueryOneMock.mockClear();
+    applyUnansweredBudgetSuppressionMock.mockReset();
     enqueueClawtiProactiveMessageMock.mockReset();
     getClawtiProactivePolicyMock.mockReset();
     getClawtiProactivePolicyAuditMock.mockReset();
@@ -407,11 +445,34 @@ describe('ClawtiEngine behavior/runtime integration', () => {
     listClawtiProactivePolicyTemplatesMock.mockReset();
     markClawtiProactiveReadMock.mockReset();
     muteClawtiProactiveMessageMock.mockReset();
+    recordClawtiProactiveSendStateMock.mockReset();
     resetClawtiProactivePolicyMock.mockReset();
+    resetClawtiUnansweredProactiveBudgetMock.mockReset();
     setClawtiProactiveLastTriggerAtMock.mockReset();
     setClawtiProactiveTypingMock.mockReset();
     updateClawtiProactivePolicyMock.mockReset();
     applyClawtiProactivePolicyTemplateMock.mockReset();
+    applyUnansweredBudgetSuppressionMock.mockImplementation(({ runtimeState, nowIso, bootstrapMode }) => {
+      if (bootstrapMode === 'guest_light') {
+        return { allowed: true, updatedState: {}, consumesBudget: false };
+      }
+      const unansweredCount = runtimeState?.unanswered_proactive_count ?? 0;
+      const lastReplyAt = runtimeState?.last_user_reply_at;
+      if (unansweredCount >= 2 && lastReplyAt === '2026-03-20T00:00:00.000Z' && nowIso === '2026-03-20T12:00:00.000Z') {
+        return { allowed: false, reason: 'backoff_pending (12.0h / 24h)', updatedState: {}, consumesBudget: false };
+      }
+      return {
+        allowed: true,
+        updatedState: {
+          unanswered_proactive_count: unansweredCount + 1,
+          last_proactive_sent_at: nowIso,
+          unanswered_window_start_at: runtimeState?.unanswered_window_start_at ?? nowIso,
+        },
+        consumesBudget: bootstrapMode !== 'guest_light',
+      };
+    });
+    recordClawtiProactiveSendStateMock.mockResolvedValue(undefined);
+    resetClawtiUnansweredProactiveBudgetMock.mockResolvedValue(undefined);
     alanProfiles.set('ws-1', {
       agent_id: 'agent-ws-1',
       identity: '# Creator Twin',
@@ -764,5 +825,101 @@ describe('ClawtiEngine behavior/runtime integration', () => {
     expect(runSpy).toHaveBeenCalledTimes(3);
     expect(result.status).toBe('generated');
     expect(result.message?.content).toBe('Third attempt lands.');
+  });
+
+  it('skips proactive generation when the unanswered budget is exhausted before backoff is met', async () => {
+    const engine = new ClawtiEngine(makeConfig());
+    getClawtiProactivePolicyMock.mockResolvedValue({
+      template_id: 'companion_default',
+      cooldown_hours_by_type: {
+        emotion: 4,
+        idle: 8,
+        night_checkin: 12,
+        commitment_due: 2,
+      },
+      quiet_hours: {
+        enabled: true,
+        start_hour: 23,
+        end_hour: 7,
+        urgent_confidence: 0.92,
+        allow_types: ['commitment_due'],
+      },
+      updated_at: '2026-03-20T12:00:00.000Z',
+    });
+    getClawtiProactiveRuntimeStateMock.mockResolvedValue({
+      last_user_reply_at: '2026-03-20T00:00:00.000Z',
+      unanswered_proactive_count: 2,
+      unanswered_window_start_at: '2026-03-20T00:00:00.000Z',
+    });
+    setClawtiProactiveTypingMock.mockResolvedValue(undefined);
+
+    vi.spyOn(engine as any, 'getProactiveCharacterSettings').mockResolvedValue({
+      enabled: true,
+      expressiveness: 95,
+    });
+    vi.spyOn(engine, 'evaluateProactiveNow').mockResolvedValue({
+      now_iso: '2026-03-20T12:00:00.000Z',
+      local_hour: 20,
+      hours_since_last_interaction: 6,
+      due_commitments_count: 0,
+      winner: {
+        type: 'idle',
+        fired: true,
+        confidence: 0.8,
+        reason: 'idle gap=6.0h',
+        suggestedAction: 'message',
+        metadata: { trigger_rank: 1 },
+      },
+      candidates: [],
+      suppression_summary: {
+        total_suppressed: 0,
+        by_reason: {},
+        top_reason: null,
+      },
+      goal_context: {
+        user_id: 'user-a',
+        source: 'baseline',
+        primary_goal_id: 'user_delight',
+        priority_bias_by_type: {},
+        suppress_types: [],
+      },
+      policy: {
+        template_id: 'companion_default',
+        cooldown_hours_by_type: {
+          emotion: 4,
+          idle: 8,
+          night_checkin: 12,
+          commitment_due: 2,
+        },
+        quiet_hours: {
+          enabled: true,
+          start_hour: 23,
+          end_hour: 7,
+          urgent_confidence: 0.92,
+          allow_types: ['commitment_due'],
+        },
+        updated_at: '2026-03-20T12:00:00.000Z',
+      },
+    });
+
+    const runSpy = vi.spyOn(engine, 'run').mockResolvedValue({
+      reply: 'This should not be sent yet.',
+      actions: [],
+    } as any);
+
+    const result = await engine.runProactiveCheck({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+      character_id: 'char-a',
+      request: {
+        now_iso: '2026-03-20T12:00:00.000Z',
+        response_locale: 'en',
+      },
+    });
+
+    expect(result.status).toBe('skipped');
+    expect(result.reason).toMatch(/backoff_pending/i);
+    expect(runSpy).not.toHaveBeenCalled();
+    expect(enqueueClawtiProactiveMessageMock).not.toHaveBeenCalled();
   });
 });

@@ -70,7 +70,10 @@ import { createPgBackedRuntimeStateStore } from './behavior-state-pg.js';
 import { createPgPublicLifeStore } from './public-life-pg-store.js';
 import { buildControlPlaneDebugSummaryFromBootstrap } from '../../control-plane/debug.js';
 import { buildControlPlaneArtifactBundle, materializePackageForBootstrap } from '../../control-plane/bootstrap.js';
-import { persistClawtiChatTurn } from './clawti-chat-persistence.js';
+import {
+  persistClawtiChatTurn,
+  persistClawtiProactiveTurn,
+} from './clawti-chat-persistence.js';
 import { ClawtiFaultInjectionPgStore } from './clawti-faults-pg.js';
 import {
   appendCollectiveEvent,
@@ -134,6 +137,7 @@ import { buildRetellingContextSummary } from '../../server/behavior-kernel-retel
 import { recordLimitedRetellingHookConsumption } from '../../server/behavior-kernel-limited-retelling-hook-flow.js';
 import { buildBehaviorTraceStageEnvelope } from '../../server/behavior-trace-stage-envelope.js';
 import {
+  applyUnansweredBudgetSuppression,
   enqueueClawtiProactiveMessage,
   evaluateClawtiProactiveNow,
   getClawtiProactivePolicy,
@@ -145,7 +149,9 @@ import {
   listClawtiProactivePolicyTemplates,
   markClawtiProactiveRead,
   muteClawtiProactiveMessage,
+  recordClawtiProactiveSendState,
   resetClawtiProactivePolicy,
+  resetClawtiUnansweredProactiveBudget,
   setClawtiProactiveLastTriggerAt,
   setClawtiProactiveTyping,
   updateClawtiProactivePolicy,
@@ -442,6 +448,21 @@ const MIN_PROACTIVE_EXPRESSIVENESS = readCacheTtlMs(
   50,
 );
 const PROACTIVE_EMPTY_REPLY_MAX_ATTEMPTS = 3;
+
+function hasInlinePhotoMarkup(content: string): boolean {
+  return /!\[[^\]]*\]\([^)]+\)/.test(content);
+}
+
+function summarizeProactiveEpisode(content: string): string {
+  const normalized = content
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '[shared photo]')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (normalized.length === 0) {
+    return 'Proactively reached out to reopen contact with the user.';
+  }
+  return normalized.slice(0, 280);
+}
 
 function asJsonObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -921,6 +942,51 @@ export class AlanBotEngine {
         assistantModel: input.assistantModel,
         inputTokens: input.inputTokens,
         outputTokens: input.outputTokens,
+        traceId: input.traceId,
+      });
+      await client.query('COMMIT');
+      return resolvedSessionId;
+    } catch (err) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // Ignore rollback failure after original transaction error.
+      }
+      throw err;
+    } finally {
+      detachErrorGuard();
+      client.release();
+    }
+  }
+
+  private async persistProactiveTurn(input: {
+    workspaceKey: string;
+    userId: string;
+    sessionId: string;
+    sessionTimeoutHours: number;
+    proactiveMessage: string;
+    proactiveTimestamp: string;
+    proactiveModel?: string | null;
+    traceId?: string | null;
+  }): Promise<string> {
+    const client = await getClawtiPool().connect();
+    const detachErrorGuard = attachPgClientErrorGuard(
+      client as unknown as {
+        on: (event: 'error', listener: (err: Error) => void) => void;
+        off: (event: 'error', listener: (err: Error) => void) => void;
+      },
+      `persist-proactive:${input.workspaceKey}`,
+    );
+    try {
+      await client.query('BEGIN');
+      const resolvedSessionId = await persistClawtiProactiveTurn(client, {
+        workspaceKey: input.workspaceKey,
+        userId: input.userId,
+        sessionId: input.sessionId,
+        sessionTimeoutHours: input.sessionTimeoutHours,
+        proactiveMessage: input.proactiveMessage,
+        proactiveTimestamp: input.proactiveTimestamp,
+        proactiveModel: input.proactiveModel,
         traceId: input.traceId,
       });
       await client.query('COMMIT');
@@ -1436,6 +1502,17 @@ export class AlanBotEngine {
 
     // 8. Auto-close commitments from user message (before pipeline)
     maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
+
+    if (
+      runContext.userId
+      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
+    ) {
+      await resetClawtiUnansweredProactiveBudget({
+        workspace_key: workspaceKey,
+        user_id: runContext.userId,
+        timestamp: enrichedEvent.timestamp,
+      });
+    }
 
     if (isInternalOnlyMode(kernelEntry.entry_mode)) {
       const runtimeStore = runContext.userId && runContext.characterId
@@ -2909,6 +2986,7 @@ export class AlanBotEngine {
     message?: ProactiveMessage;
   }> {
     const responseLocale = input.request?.response_locale;
+    const bootstrapMode = input.request?.bootstrap_mode;
     const settings = await this.getProactiveCharacterSettings({
       workspace_key: input.workspace_key,
       locale: responseLocale,
@@ -2941,10 +3019,29 @@ export class AlanBotEngine {
       request: input.request,
     });
 
+    const runtimeState = await getClawtiProactiveRuntimeState(
+      input.workspace_key,
+      input.user_id,
+    );
+
     if (!evaluation.winner.fired || evaluation.winner.suggestedAction !== 'message') {
       return {
         status: 'skipped',
         reason: evaluation.winner.reason,
+        settings: resultSettings,
+        evaluation,
+      };
+    }
+
+    const unansweredBudget = applyUnansweredBudgetSuppression({
+      runtimeState,
+      nowIso: evaluation.now_iso,
+      bootstrapMode,
+    });
+    if (!unansweredBudget.allowed) {
+      return {
+        status: 'skipped',
+        reason: unansweredBudget.reason,
         settings: resultSettings,
         evaluation,
       };
@@ -2957,6 +3054,9 @@ export class AlanBotEngine {
     });
 
     try {
+      let successfulEngineResult:
+        | Awaited<ReturnType<AlanBotEngine['run']>>
+        | null = null;
       const proactiveEvent = {
         trigger: 'proactive_authorized' as const,
         content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}`,
@@ -2982,6 +3082,7 @@ export class AlanBotEngine {
           response_locale_policy: input.request?.locale_policy,
           explicit_language_override: input.request?.explicit_language_override,
           preferred_output_locale: input.request?.preferred_output_locale,
+          bootstrap_mode: bootstrapMode,
         },
       };
 
@@ -3002,6 +3103,7 @@ export class AlanBotEngine {
 
         reply = engineResult.reply?.trim() ?? '';
         if (reply) {
+          successfulEngineResult = engineResult;
           break;
         }
       }
@@ -3038,6 +3140,44 @@ export class AlanBotEngine {
             secondaryPromptHint: evaluation.goal_context.secondary_prompt_hint,
           },
         },
+      });
+
+      const persistedSessionId = await this.persistProactiveTurn({
+        workspaceKey: input.workspace_key,
+        userId: input.user_id,
+        sessionId: randomUUID(),
+        sessionTimeoutHours: this.baseConfig.session_timeout_hours,
+        proactiveMessage: reply,
+        proactiveTimestamp: evaluation.now_iso,
+        proactiveModel: 'proactive',
+        traceId: successfulEngineResult?.trace_id ?? null,
+      });
+
+      if (
+        successfulEngineResult?.artifact_bundle?.artifacts.some((artifact: { type: string }) => artifact.type === 'image')
+        || hasInlinePhotoMarkup(reply)
+      ) {
+        await this.withStructuredMemoryStore(
+          this.resolvePrivateStateScopeKey(input.workspace_key, input.user_id),
+          (store) => {
+            store.addEpisode(
+              `Proactively shared a photo-related moment in conversation ${persistedSessionId}: ${summarizeProactiveEpisode(reply)}`,
+              {
+                salience: 0.7,
+                tags: ['proactive', 'photo_sharing', evaluation.winner.type],
+                source: 'proactive_turn',
+                createdAt: evaluation.now_iso,
+              },
+            );
+          },
+        );
+      }
+
+      await recordClawtiProactiveSendState({
+        workspace_key: input.workspace_key,
+        user_id: input.user_id,
+        timestamp: evaluation.now_iso,
+        bootstrap_mode: bootstrapMode,
       });
 
       const commitmentId = evaluation.winner.metadata?.commitment_id;

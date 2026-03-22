@@ -1723,6 +1723,7 @@ describe('api-v1 routes', () => {
         user_id: 'user-a',
         product: 'soulvai2',
         response_locale: 'zh-CN',
+        bootstrap_mode: 'guest_light',
       }),
     });
     const payload = await res.json() as Envelope<{
@@ -1744,6 +1745,7 @@ describe('api-v1 routes', () => {
       character_id: 'char-a',
       request: expect.objectContaining({
         response_locale: 'zh',
+        bootstrap_mode: 'guest_light',
       }),
     });
   });

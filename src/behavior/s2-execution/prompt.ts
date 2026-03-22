@@ -129,6 +129,20 @@ function voiceExecutionRules(plan: ReplyBehaviorPlan): string {
   return lines.join('\n');
 }
 
+function proactiveUserCenteredRule(input: {
+  situationSummary: string;
+}): string | null {
+  if (!input.situationSummary.includes('Authorized proactive send:')) return null;
+
+  return [
+    'Proactive Guidance:',
+    'This is a proactive outreach turn, so you MUST center the user rather than performing your own emotions.',
+    'You MUST explore the user with one grounded angle at most, or share one concrete lived detail that could help the user answer.',
+    'If the user has not replied yet, you MUST change the angle or share a concrete experience instead of repeating the same ask.',
+    'You MUST NOT add theatrical filler, inflate the same beat, or turn the outreach into self-focused rambling.',
+  ].join('\n');
+}
+
 function compactJson(value: unknown): string {
   return JSON.stringify(value);
 }
@@ -395,6 +409,10 @@ export function buildS2SystemPrompt(input: {
     '',
     'Situation:',
     input.situation_summary,
+    '',
+    proactiveUserCenteredRule({
+      situationSummary: input.situation_summary,
+    }) ?? '',
     '',
     voiceExecutionRules(input.plan),
     '',

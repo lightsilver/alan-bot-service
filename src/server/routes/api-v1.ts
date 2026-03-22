@@ -216,6 +216,7 @@ type ProactiveEvaluateBody = {
   now_iso?: string;
   local_hour?: number;
   hours_since_last_interaction?: number;
+  bootstrap_mode?: 'guest_light';
   goal_user_id?: string;
   response_locale?: 'zh' | 'en' | 'ja';
   locale_policy?: 'follow_user_locale' | 'flexible';
@@ -1443,6 +1444,7 @@ export function apiV1Routes(
           now_iso: body.now_iso,
           local_hour: body.local_hour,
           hours_since_last_interaction: body.hours_since_last_interaction,
+          bootstrap_mode: body.bootstrap_mode,
           goal_user_id: body.goal_user_id,
           due_commitments: body.due_commitments,
           emotion_override: body.emotion_override,

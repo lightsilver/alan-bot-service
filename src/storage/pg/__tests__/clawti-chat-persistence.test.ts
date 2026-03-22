@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { closeClawtiPool } from '../clawti-pool.js';
-import { persistClawtiChatTurn } from '../clawti-chat-persistence.js';
+import {
+  persistClawtiChatTurn,
+  persistClawtiProactiveTurn,
+} from '../clawti-chat-persistence.js';
 
 describe('persistClawtiChatTurn', () => {
   const originalClawtiPgUrl = process.env.CLAWTI_PG_URL;
@@ -152,5 +155,44 @@ describe('persistClawtiChatTurn', () => {
     expect(query.mock.calls[2]?.[0]).toContain('INSERT INTO soulvai2.vibe_conversation');
     expect(query.mock.calls[3]?.[0]).toContain('INSERT INTO soulvai2.vibe_message');
     expect(query.mock.calls[4]?.[0]).toContain('INSERT INTO soulvai2.vibe_message');
+  });
+
+  it('persists proactive turns without inserting a fake user message', async () => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({
+        rows: [{ id: 'agent-1' }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{
+          id: 'session-existing',
+          last_message_at: '2026-03-09T10:05:00.000Z',
+          updated_at: '2026-03-09T10:05:00.000Z',
+        }],
+      })
+      .mockResolvedValue({ rows: [] });
+
+    const resolved = await persistClawtiProactiveTurn({ query } as any, {
+      workspaceKey: 'ws-1',
+      userId: 'user-a',
+      sessionId: 'session-new',
+      sessionTimeoutHours: 12,
+      proactiveMessage: 'I wanted to show you this view.',
+      proactiveTimestamp: '2026-03-09T10:06:00.000Z',
+      proactiveModel: 'proactive',
+      traceId: 'trace-proactive-1',
+      metadata: {
+        source: 'proactive',
+        trigger_type: 'idle',
+      },
+    });
+
+    expect(resolved).toBe('session-existing');
+    expect(query).toHaveBeenCalledTimes(4);
+    expect(query.mock.calls[0]?.[0]).toContain('FROM clawti.vibe_agent');
+    expect(query.mock.calls[1]?.[0]).toContain('FROM clawti.vibe_conversation');
+    expect(query.mock.calls[2]?.[0]).toContain('INSERT INTO clawti.vibe_conversation');
+    expect(query.mock.calls[3]?.[0]).toContain('INSERT INTO clawti.vibe_message');
+    expect(query.mock.calls[3]?.[1]?.[2]).toBe('assistant');
+    expect(query.mock.calls[3]?.[1]?.[3]).toBe('I wanted to show you this view.');
   });
 });
