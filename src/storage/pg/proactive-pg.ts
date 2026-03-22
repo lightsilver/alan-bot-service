@@ -372,6 +372,13 @@ export function applyUnansweredBudgetSuppression(input: {
 }
 
 function normalizeMessage(row: Record<string, unknown>): ProactiveMessage {
+  const triggerMetadata = row.trigger_metadata && typeof row.trigger_metadata === 'object'
+    ? row.trigger_metadata as Record<string, unknown>
+    : undefined;
+  const richPayload = triggerMetadata?.rich_payload
+    && typeof triggerMetadata.rich_payload === 'object'
+    ? triggerMetadata.rich_payload as ProactiveMessage['richPayload']
+    : undefined;
   const goalContext = row.goal_context && typeof row.goal_context === 'object'
     ? row.goal_context as ProactiveMessage['goalContext']
     : undefined;
@@ -390,10 +397,9 @@ function normalizeMessage(row: Record<string, unknown>): ProactiveMessage {
     triggerRank: typeof row.trigger_rank === 'number'
       ? row.trigger_rank
       : (typeof row.trigger_rank === 'string' ? Number(row.trigger_rank) : undefined),
-    triggerMetadata: row.trigger_metadata && typeof row.trigger_metadata === 'object'
-      ? row.trigger_metadata as Record<string, unknown>
-      : undefined,
+    triggerMetadata: triggerMetadata,
     goalContext,
+    richPayload,
   };
 }
 
@@ -561,6 +567,12 @@ export async function enqueueClawtiProactiveMessage(input: {
     isMuted: false,
     ...input.message,
   };
+  const triggerMetadata = entry.richPayload
+    ? {
+        ...(entry.triggerMetadata ?? {}),
+        rich_payload: entry.richPayload,
+      }
+    : (entry.triggerMetadata ?? null);
   await clawtiQuery(
     `INSERT INTO clawti.alan_proactive_user_messages (
        id, workspace_key, user_id, character_id, content, created_at, is_read, is_muted,
@@ -581,7 +593,7 @@ export async function enqueueClawtiProactiveMessage(input: {
       entry.triggerType ?? null,
       entry.triggerConfidence ?? null,
       entry.triggerRank ?? null,
-      JSON.stringify(entry.triggerMetadata ?? null),
+      JSON.stringify(triggerMetadata),
       JSON.stringify(entry.goalContext ?? null),
     ],
   );

@@ -47,6 +47,17 @@ export interface ProactiveMessage {
     primaryPromptHint?: string;
     secondaryPromptHint?: string;
   };
+  richPayload?: {
+    kind: 'proactive_share';
+    triggerType?: string;
+    shareLabel?: string;
+    narrative?: string;
+    replyHint?: string;
+    image?: {
+      url: string;
+      alt?: string;
+    };
+  };
 }
 
 export interface ProactiveStatus {
@@ -212,6 +223,7 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
         primaryPromptHint?: string;
         secondaryPromptHint?: string;
       };
+      richPayload?: ProactiveMessage['richPayload'];
     }>().catch(() => null);
 
     if (!body?.characterId || !body?.content) {
@@ -230,6 +242,7 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
       triggerRank: body.triggerRank,
       triggerMetadata: body.triggerMetadata,
       goalContext: body.goalContext,
+      richPayload: body.richPayload,
     });
 
     return c.json({ ok: true, data: msg }, 201);

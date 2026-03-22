@@ -1336,30 +1336,39 @@ describe('api-v1 routes', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         characterId: 'char-1',
-        content: 'I miss you.',
+        content: 'I miss you. ![photo](https://example.com/share.jpg)',
         triggerType: 'emotion',
         goalContext: {
           userId: 'client-abc',
           source: 'mission',
           primaryGoalId: 'user_delight',
         },
+        richPayload: {
+          kind: 'proactive_share',
+          image: {
+            url: 'https://example.com/share.jpg',
+          },
+        },
       }),
     });
     const createPayload = await createRes.json() as Envelope<{
       id: string;
       goalContext?: { userId?: string };
+      richPayload?: { kind?: string; image?: { url?: string } };
     }>;
     expect(createRes.status).toBe(201);
     expect(createPayload.ok).toBe(true);
     const messageId = createPayload.data.id;
     expect(typeof messageId).toBe('string');
     expect(createPayload.data.goalContext?.userId).toBe('client-abc');
+    expect(createPayload.data.richPayload?.kind).toBe('proactive_share');
 
     const listRes = await app.request('http://local/api/v1/proactive/messages?unread=true');
     const listPayload = await listRes.json() as Envelope<{
       messages: Array<{
         id: string;
         goalContext?: { userId?: string };
+        richPayload?: { kind?: string; image?: { url?: string } };
       }>;
     }>;
     expect(listRes.status).toBe(200);
@@ -1367,6 +1376,7 @@ describe('api-v1 routes', () => {
     expect(listPayload.data.messages.some((m) => m.id === messageId)).toBe(true);
     const createdMessage = listPayload.data.messages.find((m) => m.id === messageId);
     expect(createdMessage?.goalContext?.userId).toBe('client-abc');
+    expect(createdMessage?.richPayload?.image?.url).toBe('https://example.com/share.jpg');
 
     const statusRes = await app.request('http://local/api/v1/proactive/status');
     const statusPayload = await statusRes.json() as Envelope<{ unreadCount: number }>;

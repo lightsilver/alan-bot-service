@@ -464,6 +464,43 @@ function summarizeProactiveEpisode(content: string): string {
   return normalized.slice(0, 280);
 }
 
+function buildStructuredProactiveRichPayload(input: {
+  content: string;
+  triggerType?: string;
+}): {
+  kind: 'proactive_share';
+  triggerType?: string;
+  shareLabel?: string;
+  narrative?: string;
+  replyHint?: string;
+  image?: {
+    url: string;
+    alt?: string;
+  };
+} | undefined {
+  const match = input.content.match(/!\[([^\]]*)\]\(([^)]+)\)/);
+  if (!match) return undefined;
+  const alt = match[1]?.trim();
+  const url = match[2]?.trim();
+  if (!url) return undefined;
+  const isZh = /[\u4e00-\u9fff]/u.test(input.content);
+  return {
+    kind: 'proactive_share',
+    triggerType: input.triggerType,
+    shareLabel: isZh ? '她想和你分享这一刻' : 'Shared with you',
+    narrative: isZh
+      ? '她不是单纯发图，而是想借这一幕和你展开话题。'
+      : 'This is a lived moment she is using to open the conversation.',
+    replyHint: isZh
+      ? '你可以顺着这张照片问她刚才经历了什么。'
+      : 'You can ask her what this moment was like.',
+    image: {
+      url,
+      alt: alt || undefined,
+    },
+  };
+}
+
 function asJsonObject(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return null;
@@ -3139,6 +3176,10 @@ export class AlanBotEngine {
             primaryPromptHint: evaluation.goal_context.primary_prompt_hint,
             secondaryPromptHint: evaluation.goal_context.secondary_prompt_hint,
           },
+          richPayload: buildStructuredProactiveRichPayload({
+            content: reply,
+            triggerType: evaluation.winner.type,
+          }),
         },
       });
 

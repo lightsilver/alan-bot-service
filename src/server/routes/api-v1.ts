@@ -169,6 +169,17 @@ type ProactiveMessageBody = {
   triggerConfidence?: number;
   triggerRank?: number;
   triggerMetadata?: Record<string, unknown>;
+  richPayload?: {
+    kind: 'proactive_share';
+    triggerType?: string;
+    shareLabel?: string;
+    narrative?: string;
+    replyHint?: string;
+    image?: {
+      url: string;
+      alt?: string;
+    };
+  };
   goalContext?: {
     userId: string;
     source: 'baseline' | 'mission';
@@ -1583,6 +1594,7 @@ export function apiV1Routes(
             triggerConfidence: body.triggerConfidence,
             triggerRank: body.triggerRank,
             triggerMetadata: body.triggerMetadata,
+            richPayload: body.richPayload,
             goalContext: body.goalContext,
           },
         });

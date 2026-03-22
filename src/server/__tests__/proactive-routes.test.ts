@@ -124,6 +124,22 @@ describe('ProactiveMessageStore', () => {
     expect(msg.goalContext?.primaryGoalId).toBe('user_delight');
     expect(msg.goalContext?.secondaryGoalId).toBe('upsell_gift');
   });
+
+  it('preserves structured rich payload metadata', () => {
+    const msg = store.enqueue({
+      characterId: 'char-1',
+      content: '刚刚想把这一幕给你看看。![photo](https://example.com/share.jpg)',
+      richPayload: {
+        kind: 'proactive_share',
+        image: {
+          url: 'https://example.com/share.jpg',
+        },
+      },
+    });
+
+    expect(msg.richPayload?.kind).toBe('proactive_share');
+    expect(msg.richPayload?.image?.url).toBe('https://example.com/share.jpg');
+  });
 });
 
 describe('proactiveRoutes (HTTP)', () => {
