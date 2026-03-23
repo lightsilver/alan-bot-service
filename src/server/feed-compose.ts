@@ -30,6 +30,12 @@ export interface FeedComposeReplyInput {
   responseLocale?: 'zh' | 'en' | 'ja';
 }
 
+export interface FeedComposeCommentInput {
+  workspaceKey: string;
+  postContent: string;
+  responseLocale?: 'zh' | 'en' | 'ja';
+}
+
 export interface FeedComposePostResult {
   content: string;
   post_type: FeedPostType;
@@ -42,6 +48,13 @@ export interface FeedComposePostResult {
 }
 
 export interface FeedComposeReplyResult {
+  content: string;
+  model_name: string;
+  latency_ms: number;
+  source: 'alan-bot-service';
+}
+
+export interface FeedComposeCommentResult {
   content: string;
   model_name: string;
   latency_ms: number;
@@ -417,6 +430,75 @@ export async function composeFeedReply(
     }
     if (attempt === 1) {
       throw new Error('Feed reply LLM returned empty response');
+    }
+  }
+
+  return {
+    content: text,
+    model_name: modelName,
+    latency_ms: Date.now() - startedAt,
+    source: 'alan-bot-service',
+  };
+}
+
+export async function composeFeedComment(
+  config: AlanConfig,
+  input: FeedComposeCommentInput,
+): Promise<FeedComposeCommentResult> {
+  const startedAt = Date.now();
+  const profile = prepareProfileContext(
+    await loadClawtiWorkspaceProfile(input.workspaceKey, input.responseLocale),
+  );
+  if (!profile) {
+    throw new Error(
+      `Feed comment profile not found for workspace ${input.workspaceKey}`,
+    );
+  }
+
+  const locale = input.responseLocale ?? profile.locale;
+  const modelName = resolveFeedModel(config, 'feed_reply');
+  let text = '';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = await callLLMDetailed({
+      baseUrl: resolveFeedBaseUrl(config, 'feed_reply'),
+      apiKey: resolveFeedApiKey(config, 'feed_reply'),
+      model: modelName,
+      format: resolveFeedApiFormat(config, 'feed_reply'),
+      system: [
+        'You generate a short in-character public comment reacting to another character’s social feed post.',
+        `Write the final comment in ${LOCALE_LABELS[locale]}.`,
+        'This is a public comment, not an assistant reply. It must feel native to the character and socially specific.',
+        'Avoid generic praise, therapist tone, or safe chatbot politeness.',
+        'Prefer one memorable angle: a sly observation, a sharp joke, a weird detail, a knowing tease, or a line that deepens the post unexpectedly.',
+        'Length: one sentence preferred, two maximum.',
+        buildCharacterContext(profile),
+      ].join('\n\n'),
+      messages: [
+        {
+          role: 'user',
+          content: [
+            `Target Post:\n${input.postContent}`,
+            'Write the public comment this character would leave under that post.',
+            'Return only the comment text.',
+          ].join('\n\n'),
+        },
+      ],
+      maxTokens: 120,
+      timeoutMs: config.s2_timeout_ms ?? 20_000,
+    });
+
+    if (result.error) {
+      throw new Error(
+        `Feed comment upstream failed: ${formatFeedDiagnostic(result.error)}`,
+      );
+    }
+
+    text = extractText(result.result).replace(/^["']|["']$/g, '');
+    if (text) {
+      break;
+    }
+    if (attempt === 1) {
+      throw new Error('Feed comment LLM returned empty response');
     }
   }
 

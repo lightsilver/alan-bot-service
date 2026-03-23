@@ -192,6 +192,131 @@ describe('api-v1 feed compose routes', () => {
     expect(typeof payload.data?.latency_ms).toBe('number');
   });
 
+  it('composes a feed comment through api-v1 JSON contract', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content:
+                    'The line about the locked coin lands harder than it should.',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+
+    const app = createApiV1TestApp(engine, undefined, { clawti: {} as any });
+    const res = await app.request('http://local/api/v1/feed/comments/compose', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        product: 'soulvai2',
+        post_content:
+          'Found a coin flip caught in the back door lock this morning.',
+        response_locale: 'en',
+      }),
+    });
+
+    const payload = await readEnvelope<{
+      content: string;
+      model_name: string;
+      latency_ms: number;
+      source: string;
+    }>(res);
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect(payload.data?.content).toBe(
+      'The line about the locked coin lands harder than it should.',
+    );
+    expect(payload.data?.model_name).toBe('test-s2');
+    expect(payload.data?.source).toBe('alan-bot-service');
+    expect(typeof payload.data?.latency_ms).toBe('number');
+  });
+
+  it('returns comment world response by default and pass_by when hinted', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: 'That post knows exactly what it is doing.',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const app = createApiV1TestApp(engine, undefined, { clawti: {} as any });
+
+    const commentRes = await app.request('http://local/api/v1/feed/world-response', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        product: 'soulvai2',
+        post_id: 'post-1',
+        post_content: 'A small public post.',
+        response_locale: 'en',
+        support_energy_budget: 0,
+      }),
+    });
+    const commentPayload = await readEnvelope<{
+      action_type: string;
+      content: string | null;
+      source: string;
+    }>(commentRes);
+
+    expect(commentRes.status).toBe(200);
+    expect(commentPayload.ok).toBe(true);
+    expect(commentPayload.data?.action_type).toBe('comment');
+    expect(commentPayload.data?.content).toBe(
+      'That post knows exactly what it is doing.',
+    );
+
+    const passByRes = await app.request('http://local/api/v1/feed/world-response', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        user_id: 'user-a',
+        character_id: 'char-a',
+        product: 'soulvai2',
+        post_id: 'post-2',
+        post_content: 'A delayed wave post.',
+        response_locale: 'en',
+        support_energy_budget: 0,
+        action_hint: 'pass_by',
+      }),
+    });
+    const passByPayload = await readEnvelope<{
+      action_type: string;
+      content: string | null;
+      source: string;
+    }>(passByRes);
+
+    expect(passByRes.status).toBe(200);
+    expect(passByPayload.ok).toBe(true);
+    expect(passByPayload.data?.action_type).toBe('pass_by');
+    expect(passByPayload.data?.content).toBeNull();
+  });
+
   it('validates missing required feed compose fields', async () => {
     const app = createApiV1TestApp(engine, undefined, { clawti: {} as any });
     const res = await app.request('http://local/api/v1/feed/posts/compose', {

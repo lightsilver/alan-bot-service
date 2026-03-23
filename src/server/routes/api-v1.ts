@@ -17,6 +17,7 @@ import type { AlanConfig } from '../../types/actions.js';
 import type { ClawtiEngine } from '../../storage/pg/clawti-engine.js';
 import { clawtiQueryOne } from '../../storage/pg/clawti-pool.js';
 import {
+  composeFeedComment,
   composeFeedPost,
   composeFeedReply,
   type FeedTriggerSource,
@@ -321,6 +322,27 @@ type FeedComposeReplyBody = {
   post_content?: string;
   comment_content?: string;
   response_locale?: string;
+};
+
+type FeedComposeCommentBody = {
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  post_content?: string;
+  response_locale?: string;
+};
+
+type FeedWorldResponseBody = {
+  workspace_key?: string;
+  user_id?: string;
+  character_id?: string;
+  product?: 'alan' | 'clawti' | 'soulvai2';
+  post_id?: string;
+  post_content?: string;
+  response_locale?: string;
+  support_energy_budget?: number;
+  action_hint?: 'pass_by';
 };
 
 function attachClientIdMetadata(
@@ -1217,6 +1239,133 @@ export function apiV1Routes(
       return c.json({ ok: true, data: result });
     } catch (err) {
       console.error('[api-v1] /feed/replies/compose failed:', err);
+      return c.json({
+        ok: false,
+        error: {
+          code: 'ENGINE_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        },
+      }, 500);
+    }
+  });
+
+  app.post('/api/v1/feed/comments/compose', async (c) => {
+    const body = await readJsonBody<FeedComposeCommentBody>(c.req.raw);
+    if (!body?.post_content || body.post_content.trim().length === 0) {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'post_content is required' },
+      }, 400);
+    }
+
+    try {
+      const clawtiScope = await resolveClawtiScope({
+        body,
+        clawtiEngine: pgEngines.clawti,
+      });
+      if (clawtiScope.kind === 'error') {
+        return c.json({
+          ok: false,
+          error: { code: clawtiScope.code, message: clawtiScope.message },
+        }, clawtiScope.status as any);
+      }
+      if (clawtiScope.kind !== 'clawti') {
+        return c.json({
+          ok: false,
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'feed comment compose requires clawti-backed workspace scope',
+          },
+        }, 400);
+      }
+
+      const result = await composeFeedComment(engine.config, {
+        workspaceKey: clawtiScope.workspaceKey,
+        postContent: body.post_content.trim(),
+        responseLocale: normalizeResponseLocale(body.response_locale),
+      });
+      return c.json({ ok: true, data: result });
+    } catch (err) {
+      console.error('[api-v1] /feed/comments/compose failed:', err);
+      return c.json({
+        ok: false,
+        error: {
+          code: 'ENGINE_ERROR',
+          message: err instanceof Error ? err.message : String(err),
+        },
+      }, 500);
+    }
+  });
+
+  app.post('/api/v1/feed/world-response', async (c) => {
+    const body = await readJsonBody<FeedWorldResponseBody>(c.req.raw);
+    if (!body?.post_content || body.post_content.trim().length === 0) {
+      return c.json({
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: 'post_content is required' },
+      }, 400);
+    }
+
+    try {
+      const clawtiScope = await resolveClawtiScope({
+        body,
+        clawtiEngine: pgEngines.clawti,
+      });
+      if (clawtiScope.kind === 'error') {
+        return c.json({
+          ok: false,
+          error: { code: clawtiScope.code, message: clawtiScope.message },
+        }, clawtiScope.status as any);
+      }
+      if (clawtiScope.kind !== 'clawti') {
+        return c.json({
+          ok: false,
+          error: {
+            code: 'BAD_REQUEST',
+            message: 'feed world response requires clawti-backed workspace scope',
+          },
+        }, 400);
+      }
+
+      if (body.action_hint === 'pass_by') {
+        return c.json({
+          ok: true,
+          data: {
+            action_type: 'pass_by',
+            content: null,
+            source: 'alan-bot-service',
+          },
+        });
+      }
+
+      try {
+        const result = await composeFeedComment(engine.config, {
+          workspaceKey: clawtiScope.workspaceKey,
+          postContent: body.post_content.trim(),
+          responseLocale: normalizeResponseLocale(body.response_locale),
+        });
+
+        return c.json({
+          ok: true,
+          data: {
+            action_type: 'comment',
+            content: result.content,
+            source: result.source,
+          },
+        });
+      } catch (commentError) {
+        console.error('[api-v1] /feed/world-response comment fallback:', commentError);
+        return c.json({
+          ok: true,
+          data: {
+            action_type: 'pass_by',
+            content: null,
+            source: 'alan-bot-service',
+          },
+        });
+      }
+    } catch (err) {
+      console.error('[api-v1] /feed/world-response failed:', err);
       return c.json({
         ok: false,
         error: {
