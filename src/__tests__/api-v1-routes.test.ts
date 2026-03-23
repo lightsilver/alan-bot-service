@@ -1032,6 +1032,66 @@ describe('api-v1 routes', () => {
   });
 
 
+  it('returns display_segments in chat/messages JSON when inbox result carries marked narration', async () => {
+    const app = createApiV1TestApp(engine);
+    const originalSubmit = engine.inbox.submit.bind(engine.inbox);
+    (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
+      trace_id: 'trace-display',
+      decision: 'reply',
+      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      actions: [],
+      impulse: {
+        value: 0.5,
+        components: { base_impulse: 0.5, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 },
+        fire_threshold: 0.6,
+        fired: false,
+      },
+      emotion: {
+        current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: new Date().toISOString(),
+        session_start: new Date().toISOString(),
+      },
+      system1: {
+        event_classification: { type: 'casual', importance: 0.3 },
+        emotional_interpretation: {},
+        cognitive_projection: '',
+        wi_expansion: [],
+        impulse_narrative: '',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      metrics: {
+        timestamp: new Date().toISOString(),
+        trigger: 'user_message',
+        duration_ms: 10,
+        system1_ms: 5,
+        system2_ms: 5,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+    } as any);
+
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'show me display segments' }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(200);
+    expect(payload.ok).toBe(true);
+    expect((payload.data as any).display_segments).toEqual([
+      { type: 'narration', content: '她走近一步，' },
+      { type: 'narration', content: '轻轻握住你的手' },
+      { type: 'dialogue', content: '别紧张，我在这里。' },
+    ]);
+  });
+
   it('returns artifact_bundle in chat/messages JSON when inbox result carries it', async () => {
     const app = createApiV1TestApp(engine);
     const originalSubmit = engine.inbox.submit.bind(engine.inbox);
@@ -1091,6 +1151,66 @@ describe('api-v1 routes', () => {
     expect(payload.ok).toBe(true);
     expect((payload.data as any).artifact_bundle).toBeDefined();
     expect(((payload.data as any).artifact_bundle.artifacts[0]).type).toBe('image');
+  });
+
+  it('returns display_segments in chat/messages/stream done event when inbox result carries marked narration', async () => {
+    const app = createApiV1TestApp(engine);
+    const originalSubmit = engine.inbox.submit.bind(engine.inbox);
+    (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
+      trace_id: 'trace-display',
+      decision: 'reply',
+      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      actions: [],
+      impulse: {
+        value: 0.5,
+        components: { base_impulse: 0.5, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 },
+        fire_threshold: 0.6,
+        fired: false,
+      },
+      emotion: {
+        current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: new Date().toISOString(),
+        session_start: new Date().toISOString(),
+      },
+      system1: {
+        event_classification: { type: 'casual', importance: 0.3 },
+        emotional_interpretation: {},
+        cognitive_projection: '',
+        wi_expansion: [],
+        impulse_narrative: '',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      metrics: {
+        timestamp: new Date().toISOString(),
+        trigger: 'user_message',
+        duration_ms: 10,
+        system1_ms: 5,
+        system2_ms: 5,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+    } as any);
+
+    const res = await app.request('http://local/api/v1/chat/messages/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'stream display segments' }),
+    });
+    const body = await res.text();
+    const doneMatch = body.match(/event: done\ndata: (.+)\n/);
+    expect(doneMatch).not.toBeNull();
+    const doneData = JSON.parse(doneMatch![1]);
+    expect(doneData.display_segments).toEqual([
+      { type: 'narration', content: '她走近一步，' },
+      { type: 'narration', content: '轻轻握住你的手' },
+      { type: 'dialogue', content: '别紧张，我在这里。' },
+    ]);
   });
 
   it('returns artifact_bundle in chat/messages/stream done event when inbox result carries it', async () => {
@@ -1153,7 +1273,6 @@ describe('api-v1 routes', () => {
     expect(doneData.artifact_bundle).toBeDefined();
     expect(doneData.artifact_bundle.artifacts[0].type).toBe('voice_note');
   });
-
 
   it('includes kernel entry audit metadata in chat response payload', async () => {
     const app = createApiV1TestApp(engine);

@@ -6,6 +6,7 @@ import type { DomainProfile } from '../../../behavior/state/types.js';
 import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
+import { parseDisplaySegments } from '../../../action/adapters/display-segment-parser.js';
 import { extractProvidedKey } from '../../middleware/service-key-auth.js';
 import { MessageInbox } from '../../message-inbox.js';
 
@@ -450,6 +451,8 @@ export function createPgChatRoutes(input: {
         metadata: eventMetadata,
       });
 
+      const displaySegments = result.reply ? parseDisplaySegments(result.reply) : [];
+
       return c.json({
         reply: result.reply ?? '',
         trace_id: result.trace_id ?? null,
@@ -459,6 +462,7 @@ export function createPgChatRoutes(input: {
         impulse: result.impulse,
         merged_messages: result.merged_messages ?? 1,
         segments: result.segments ?? null,
+        display_segments: displaySegments.length > 0 ? displaySegments : null,
         delivery_mode: result.delivery_mode ?? null,
         kernel_entry: result.kernel_entry ?? null,
         public_life_bridge: result.public_life_bridge ?? null,
@@ -621,6 +625,8 @@ export function createPgChatRoutes(input: {
         }),
       });
 
+      const displaySegments = result.reply ? parseDisplaySegments(result.reply) : [];
+
       await stream.writeSSE({
         event: 'message_stop',
         data: JSON.stringify({
@@ -632,6 +638,7 @@ export function createPgChatRoutes(input: {
           impulse: result.impulse,
           merged_messages: result.merged_messages ?? 1,
           segments: result.segments ?? null,
+          display_segments: displaySegments.length > 0 ? displaySegments : null,
           delivery_mode: result.delivery_mode ?? null,
           kernel_entry: result.kernel_entry ?? null,
           public_life_bridge: result.public_life_bridge ?? null,
