@@ -11,6 +11,7 @@ const { Pool } = pg;
 let pool: pg.Pool | null = null;
 let cachedConnectionString: string | null = null;
 let cachedSchemaName: string | null = null;
+let cachedEnvSchemaName: string | null = null;
 const QUERY_RETRY_ATTEMPTS = 2;
 
 function resolveConnectionString(): string | null {
@@ -45,10 +46,11 @@ export function resolveClawtiSchemaName(connectionString: string): string {
       return validateSchemaName(schemaFromUrl);
     }
   } catch {
-    // Fall back to the legacy default when the URL cannot be parsed.
+    // Fall back to the canonical default when the URL cannot be parsed.
   }
 
-  return 'clawti';
+  console.warn('[clawti-pg] schema not configured; defaulting to canonical soulvai2 schema');
+  return 'soulvai2';
 }
 
 export function getClawtiSchemaName(): string {
@@ -57,9 +59,18 @@ export function getClawtiSchemaName(): string {
     throw new Error('CLAWTI_PG_URL or ALAN_PG_URL env var is required for clawti storage adapter');
   }
 
-  if (!cachedSchemaName || cachedConnectionString !== connectionString) {
+  const envSchema = process.env.CLAWTI_PG_SCHEMA?.trim() ?? null;
+  if (
+    !cachedSchemaName
+    || cachedConnectionString !== connectionString
+    || cachedEnvSchemaName !== envSchema
+  ) {
     cachedSchemaName = resolveClawtiSchemaName(connectionString);
     cachedConnectionString = connectionString;
+    cachedEnvSchemaName = envSchema;
+    if (cachedSchemaName !== 'soulvai2') {
+      console.warn(`[clawti-pg] non-canonical schema configured: ${cachedSchemaName}`);
+    }
   }
   return cachedSchemaName;
 }
@@ -140,6 +151,7 @@ export async function closeClawtiPool(): Promise<void> {
   }
   cachedConnectionString = null;
   cachedSchemaName = null;
+  cachedEnvSchemaName = null;
 }
 
 function isRetryablePgError(err: unknown): boolean {

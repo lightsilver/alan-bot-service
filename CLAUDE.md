@@ -62,15 +62,24 @@ push 到 GitHub 后代码**不会自动上线**。使用部署脚本：
 - **环境变量**: 服务器 `.env.server` 文件，不要提交到 git
 - **前端项目**: https://github.com/weykon/soulvai.git (port 3002)
 
+## PG / Schema 约定（强约束）
+
+- **测试环境**：Supabase，database = `soulvai2`
+- **生产环境**：PostgreSQL，database = `soulvai2`
+- **运行时 canonical schema**：`soulvai2`
+- 运行时 SQL **不得**再把 `clawti` 当成默认 schema。
+- `clawti.*` 只允许作为历史兼容字符串被重写，不能再作为默认落库目标；如需兼容回滚，只能显式配置 legacy `clawti` schema，并应视为告警状态。
+- 任何新代码、新脚本、新测试都必须显式遵循 `soulvai2` schema 约定；如果 schema 配置缺失，安全默认值也必须是 `soulvai2`。
+
 ## 存储架构
 
 当前是 **PG + 本地文件混合架构**：
 
 ### PG 管理的（source of truth）
-- Chat history（`clawti.vibe_message` / `vibe_conversation`）
-- Structured memory（`alan_memory_facts` / `episodes` / `affective_traces` / `commitments`）
-- Card data（`clawti.alan_profile` / `alan_profile_locale`）
-- World Info（`alan_wi_entry`，带 locale 支持）
+- Chat history（canonical: `soulvai2.vibe_message` / `soulvai2.vibe_conversation`）
+- Structured memory（canonical: `soulvai2.alan_memory_facts` / `alan_memory_episodes` / `alan_memory_affective_traces` / `alan_memory_commitments`）
+- Card data（canonical: `soulvai2.alan_profile` / `soulvai2.alan_profile_locale`）
+- World Info（canonical: `soulvai2.alan_wi_entry`，带 locale 支持）
 - Config overrides / Model registry（PG 镜像，文件优先）
 
 ### 文件管理的（无 PG 替代，丢文件 = 丢状态）
