@@ -143,6 +143,7 @@ type ChatMessageBody = {
   workspace_key?: string;
   user_id?: string;
   character_id?: string;
+  domain_profile?: DomainProfile;
   response_locale?: string;
   locale_policy?: string;
   explicit_language_override?: string;
@@ -299,6 +300,7 @@ type DebugSimulateBody = {
   workspace_key?: string;
   user_id?: string;
   character_id?: string;
+  domain_profile?: DomainProfile;
   response_locale?: string;
   locale_policy?: string;
   explicit_language_override?: string;
@@ -1016,7 +1018,7 @@ export function apiV1Routes(
             {
               userId: clawtiScope.userId,
               characterId: clawtiScope.characterId,
-              domainProfile: 'companion_safe',
+              domainProfile: body.domain_profile ?? 'companion_safe',
             },
           )
         : await engine.inbox.submit({
@@ -1436,7 +1438,7 @@ export function apiV1Routes(
             {
               userId: clawtiScope.userId,
               characterId: clawtiScope.characterId,
-              domainProfile: 'companion_safe',
+              domainProfile: body.domain_profile ?? 'companion_safe',
             },
           )
         : await engine.inbox.submit({
@@ -2834,7 +2836,7 @@ export function apiV1Routes(
           {
             userId: clawtiScope.userId,
             characterId: clawtiScope.characterId,
-            domainProfile: 'companion_safe',
+            domainProfile: body.domain_profile ?? 'companion_safe',
           },
         );
         return c.json({
