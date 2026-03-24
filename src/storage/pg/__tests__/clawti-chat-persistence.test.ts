@@ -44,6 +44,7 @@ describe('persistClawtiChatTurn', () => {
       assistantMessage: 'hello back',
       assistantTimestamp: '2026-03-09T10:00:02.000Z',
       assistantModel: 'Qwen/Qwen3-32B',
+      assistantDisplaySegments: [{ type: 'dialogue', content: 'hello back' }],
       inputTokens: 111,
       outputTokens: 22,
       traceId: 'trace-1',
@@ -71,6 +72,7 @@ describe('persistClawtiChatTurn', () => {
       'session-1',
       'assistant',
       'hello back',
+      [{ type: 'dialogue', content: 'hello back' }],
       'Qwen/Qwen3-32B',
       111,
       22,
@@ -179,6 +181,7 @@ describe('persistClawtiChatTurn', () => {
       proactiveMessage: 'I wanted to show you this view.',
       proactiveTimestamp: '2026-03-09T10:06:00.000Z',
       proactiveModel: 'proactive',
+      proactiveDisplaySegments: [{ type: 'dialogue', content: 'I wanted to show you this view.' }],
       traceId: 'trace-proactive-1',
       metadata: {
         source: 'proactive',
@@ -194,5 +197,6 @@ describe('persistClawtiChatTurn', () => {
     expect(query.mock.calls[3]?.[0]).toContain('INSERT INTO clawti.vibe_message');
     expect(query.mock.calls[3]?.[1]?.[2]).toBe('assistant');
     expect(query.mock.calls[3]?.[1]?.[3]).toBe('I wanted to show you this view.');
+    expect(query.mock.calls[3]?.[1]?.[4]).toEqual([{ type: 'dialogue', content: 'I wanted to show you this view.' }]);
   });
 });

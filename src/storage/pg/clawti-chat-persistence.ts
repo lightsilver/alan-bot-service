@@ -22,6 +22,7 @@ export interface PersistClawtiChatTurnInput {
   assistantMessage?: string | null;
   assistantTimestamp?: string | null;
   assistantModel?: string | null;
+  assistantDisplaySegments?: unknown[] | null;
   inputTokens?: number | null;
   outputTokens?: number | null;
   creditCost?: number | null;
@@ -36,6 +37,7 @@ export interface PersistClawtiProactiveTurnInput {
   proactiveMessage: string;
   proactiveTimestamp: string;
   proactiveModel?: string | null;
+  proactiveDisplaySegments?: unknown[] | null;
   traceId?: string | null;
   metadata?: Record<string, unknown> | null;
 }
@@ -166,14 +168,15 @@ export async function persistClawtiChatTurn(
 
   await client.query(
     rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
-       id, conversation_id, role, content, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
+       id, conversation_id, role, content, display_segments, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`),
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`),
     [
       randomUUID(),
       resolvedSessionId,
       'assistant',
       input.assistantMessage,
+      input.assistantDisplaySegments ?? null,
       input.assistantModel ?? null,
       input.inputTokens ?? null,
       input.outputTokens ?? null,
@@ -250,14 +253,15 @@ export async function persistClawtiProactiveTurn(
 
   await client.query(
     rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
-       id, conversation_id, role, content, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
+       id, conversation_id, role, content, display_segments, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`),
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`),
     [
       randomUUID(),
       resolvedSessionId,
       'assistant',
       input.proactiveMessage,
+      input.proactiveDisplaySegments ?? null,
       input.proactiveModel ?? 'proactive',
       null,
       null,

@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import { parseDisplaySegments } from '../../action/adapters/display-segment-parser.js';
 import type {
   AlanConfig,
   MonetizationEventSubtype,
@@ -953,6 +954,7 @@ export class AlanBotEngine {
     assistantMessage?: string | null;
     assistantTimestamp?: string | null;
     assistantModel?: string | null;
+    assistantDisplaySegments?: unknown[] | null;
     inputTokens?: number | null;
     outputTokens?: number | null;
     traceId?: string | null;
@@ -977,6 +979,7 @@ export class AlanBotEngine {
         assistantMessage: input.assistantMessage,
         assistantTimestamp: input.assistantTimestamp,
         assistantModel: input.assistantModel,
+        assistantDisplaySegments: input.assistantDisplaySegments,
         inputTokens: input.inputTokens,
         outputTokens: input.outputTokens,
         traceId: input.traceId,
@@ -1004,6 +1007,7 @@ export class AlanBotEngine {
     proactiveMessage: string;
     proactiveTimestamp: string;
     proactiveModel?: string | null;
+    proactiveDisplaySegments?: unknown[] | null;
     traceId?: string | null;
   }): Promise<string> {
     const client = await getClawtiPool().connect();
@@ -1024,6 +1028,7 @@ export class AlanBotEngine {
         proactiveMessage: input.proactiveMessage,
         proactiveTimestamp: input.proactiveTimestamp,
         proactiveModel: input.proactiveModel,
+        proactiveDisplaySegments: input.proactiveDisplaySegments,
         traceId: input.traceId,
       });
       await client.query('COMMIT');
@@ -2334,6 +2339,7 @@ export class AlanBotEngine {
           assistantMessage: result.reply ?? null,
           assistantTimestamp,
           assistantModel: config.system2_model,
+          assistantDisplaySegments: result.reply ? parseDisplaySegments(result.reply) : null,
           inputTokens: result.metrics?.token_usage?.s2_in ?? null,
           outputTokens: result.metrics?.token_usage?.s2_out ?? null,
           traceId: result.trace_id ?? null,
@@ -3245,6 +3251,7 @@ export class AlanBotEngine {
         proactiveMessage: reply,
         proactiveTimestamp: evaluation.now_iso,
         proactiveModel: 'proactive',
+        proactiveDisplaySegments: reply ? parseDisplaySegments(reply) : null,
         traceId: successfulEngineResult?.trace_id ?? null,
       });
 

@@ -24,6 +24,7 @@ import {
 } from '../feed-compose.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
+import { parseDisplaySegments } from '../../action/adapters/display-segment-parser.js';
 import {
   applyConfigOverridesToConfig,
   loadModelRegistry,
@@ -1027,6 +1028,8 @@ export function apiV1Routes(
             metadata: metadata,
           });
 
+      const derivedDisplaySegments = result.reply ? parseDisplaySegments(result.reply) : null;
+
       return c.json({
         ok: true,
         data: {
@@ -1034,7 +1037,7 @@ export function apiV1Routes(
           decision: result.decision,
           reply: result.reply ?? '',
           segments: result.segments,
-          display_segments: (result as { display_segments?: unknown }).display_segments ?? null,
+          display_segments: derivedDisplaySegments,
           delivery_mode: result.delivery_mode,
           merged_messages: result.merged_messages,
           artifact_bundle: result.artifact_bundle,
@@ -1485,6 +1488,7 @@ export function apiV1Routes(
         }
 
         const finalReply = reply || result.reply || '';
+        const derivedDisplaySegments = finalReply ? parseDisplaySegments(finalReply) : null;
         await sse.writeSSE({
           event: 'done',
           data: JSON.stringify({
@@ -1493,7 +1497,7 @@ export function apiV1Routes(
             decision: result.decision,
             reply: finalReply,
             segments: result.segments,
-            display_segments: (result as { display_segments?: unknown }).display_segments ?? null,
+            display_segments: derivedDisplaySegments,
             delivery_mode: result.delivery_mode,
             merged_messages: result.merged_messages,
             artifact_bundle: result.artifact_bundle,

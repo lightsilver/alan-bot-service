@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "skills": {
+    "root-cause-analysis": {
+      "source": "aj-geddes/useful-ai-prompts",
+      "sourceType": "github",
+      "computedHash": "679f25712ddfc7bf519a65b5440f960d9a8d5bc32e3e7208de6bb919267c2d5f"
+    },
+    "systematic-debugging": {
+      "source": "obra/superpowers",
+      "sourceType": "github",
+      "computedHash": "72e9ab72627e4fd8ed26a582e82309a98ecdc4f6e1c99418430ac05682c9e91d"
+    },
+    "verification-before-completion": {
+      "source": "sickn33/antigravity-awesome-skills",
+      "sourceType": "github",
+      "computedHash": "982bf06c3309938f89accc0c3c28f1cf98669c378edcf28d4153462511960de9"
+    }
+  }
+}
