@@ -70,6 +70,7 @@ push 到 GitHub 后代码**不会自动上线**。使用部署脚本：
 - 运行时 SQL **不得**再把 `clawti` 当成默认 schema。
 - `clawti.*` 只允许作为历史兼容字符串被重写，不能再作为默认落库目标；如需兼容回滚，只能显式配置 legacy `clawti` schema，并应视为告警状态。
 - 任何新代码、新脚本、新测试都必须显式遵循 `soulvai2` schema 约定；如果 schema 配置缺失，安全默认值也必须是 `soulvai2`。
+- 测试库中历史遗留的 `clawti` schema 数据不作为迁移目标，也不再作为验收依据；测试与回归只认 `soulvai2` schema 为权威源。
 
 ## 存储架构
 
