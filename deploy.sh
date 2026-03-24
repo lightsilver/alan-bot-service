@@ -130,6 +130,30 @@ sync_code() {
     --exclude '.codex' \
     --exclude '.claude' \
     --exclude '.serena' \
+    --exclude '.vscode' \
+    --exclude '.cursor' \
+    --exclude '.agents' \
+    --exclude '.codebuddy' \
+    --exclude '.commandcode' \
+    --exclude '.continue' \
+    --exclude '.crush' \
+    --exclude '.factory' \
+    --exclude '.goose' \
+    --exclude '.junie' \
+    --exclude '.kilocode' \
+    --exclude '.kode' \
+    --exclude '.mcpjam' \
+    --exclude '.mux' \
+    --exclude '.neovate' \
+    --exclude '.openhands' \
+    --exclude '.pi' \
+    --exclude '.pochi' \
+    --exclude '.qoder' \
+    --exclude '.qwen' \
+    --exclude '.roo' \
+    --exclude '.trae' \
+    --exclude '.windsurf' \
+    --exclude '.zencoder' \
     --exclude 'coverage' \
     --exclude 'test-workspace/manual-run' \
     "$ALAN_ROOT/" "$SERVER:$REMOTE_DIR/"
