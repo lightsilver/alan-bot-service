@@ -144,16 +144,8 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
       hasMarker = true;
       const before = part.slice(lastIndex, match.index).trim();
       if (before) {
-        const quotedBefore = parseQuotedDisplay(before);
-        if (quotedBefore) {
-          for (const segment of quotedBefore) {
-            pushSegment(result, segment);
-          }
-        } else {
-          pushSegment(result, {
-            type: looksLikeActionNarration(before) ? 'narration' : 'dialogue',
-            content: before,
-          });
+        for (const segment of classifyPlainText(before)) {
+          pushSegment(result, segment);
         }
       }
 
