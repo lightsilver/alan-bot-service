@@ -112,6 +112,7 @@ export interface CoordinatorMetrics {
     enabled: boolean;
     applied: string[];
   };
+  s2_finish_reason?: string;
 }
 
 // ============================================================

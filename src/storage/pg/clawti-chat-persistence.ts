@@ -48,6 +48,55 @@ function buildConversationTitle(message: string): string {
   return normalized.slice(0, 80);
 }
 
+function isGuestUserId(userId: string): boolean {
+  return userId.startsWith('guest_') && userId.length > 'guest_'.length;
+}
+
+function buildGuestUserEmail(userId: string): string {
+  return `${userId}@guest.soulvai.local`;
+}
+
+function stringifyJsonb(value: unknown): string {
+  return JSON.stringify(value ?? null);
+}
+
+async function ensureGuestConversationUserExists(
+  client: QueryableClient,
+  input: {
+    userId: string;
+    timestamp: string;
+  },
+): Promise<void> {
+  if (!isGuestUserId(input.userId)) {
+    return;
+  }
+
+  const guestEmail = buildGuestUserEmail(input.userId);
+  await client.query(
+    rewritePersistenceQuery(`INSERT INTO clawti."user" (
+       id, name, email, normalized_email, email_verified, image, created_at, updated_at, role, banned, ban_reason, ban_expires, customer_id, age_verified_at
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+     ON CONFLICT (id) DO NOTHING`),
+    [
+      input.userId,
+      'Guest User',
+      guestEmail,
+      guestEmail,
+      false,
+      null,
+      input.timestamp,
+      input.timestamp,
+      'guest',
+      false,
+      null,
+      null,
+      null,
+      null,
+    ],
+  );
+}
+
 function normalizeTimestamp(value: unknown): string | null {
   if (value == null) return null;
   if (value instanceof Date) return value.toISOString();
@@ -99,6 +148,12 @@ export async function persistClawtiChatTurn(
     ? (input.assistantTimestamp ?? userTimestamp)
     : null;
   const lastMessageAt = assistantTimestamp ?? userTimestamp;
+
+  await ensureGuestConversationUserExists(client, {
+    userId: input.userId,
+    timestamp: userTimestamp,
+  });
+
   const latestConversationResult = await client.query<{
     id: string;
     last_message_at: string | Date | null;
@@ -170,13 +225,13 @@ export async function persistClawtiChatTurn(
     rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
        id, conversation_id, role, content, display_segments, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`),
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11)`),
     [
       randomUUID(),
       resolvedSessionId,
       'assistant',
       input.assistantMessage,
-      input.assistantDisplaySegments ?? null,
+      stringifyJsonb(input.assistantDisplaySegments),
       input.assistantModel ?? null,
       input.inputTokens ?? null,
       input.outputTokens ?? null,
@@ -204,6 +259,11 @@ export async function persistClawtiProactiveTurn(
   if (!agentId) {
     throw new Error(`No clawti.vibe_agent found for workspace_key=${input.workspaceKey}`);
   }
+
+  await ensureGuestConversationUserExists(client, {
+    userId: input.userId,
+    timestamp: input.proactiveTimestamp,
+  });
 
   const latestConversationResult = await client.query<{
     id: string;
@@ -255,13 +315,13 @@ export async function persistClawtiProactiveTurn(
     rewritePersistenceQuery(`INSERT INTO clawti.vibe_message (
        id, conversation_id, role, content, display_segments, model, input_tokens, output_tokens, credit_cost, alan_message_id, created_at
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`),
+     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11)`),
     [
       randomUUID(),
       resolvedSessionId,
       'assistant',
       input.proactiveMessage,
-      input.proactiveDisplaySegments ?? null,
+      stringifyJsonb(input.proactiveDisplaySegments),
       input.proactiveModel ?? 'proactive',
       null,
       null,

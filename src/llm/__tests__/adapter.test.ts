@@ -264,6 +264,43 @@ describe('llm adapter (openai path)', () => {
     expect(result.text).toBe('Hello world');
   });
 
+
+  it('keeps reading openai stream after finish_reason until DONE so trailing deltas are not lost', async () => {
+    vi.stubGlobal('fetch', async () =>
+      new Response(
+        makeSSEBody([
+          'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":3}}\n\n',
+          'data: {"choices":[{"delta":{"content":" world"}}]}\n\n',
+          'data: [DONE]\n\n',
+        ]),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      ));
+
+    const result = await callLLMStream({
+      baseUrl: 'http://mock-openai.local',
+      model: 'gpt-4o-mini',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 64,
+    });
+
+    const chunks: Array<{ type: string; text?: string; usage?: { input_tokens: number; output_tokens: number } }> = [];
+    for await (const chunk of result.stream) {
+      chunks.push(chunk);
+    }
+
+    const deltas = chunks.filter((chunk) => chunk.type === 'text_delta');
+    expect(deltas.map((chunk) => chunk.text ?? '').join('')).toBe('Hello world');
+    expect(result.text).toBe('Hello world');
+    const stopChunks = chunks.filter((chunk) => chunk.type === 'stop');
+    expect(stopChunks).toHaveLength(1);
+    expect(stopChunks[0]?.usage).toEqual({ input_tokens: 11, output_tokens: 3 });
+  });
   it('uses max_completion_tokens and omits enable_thinking for gpt-5 streaming requests', async () => {
     let receivedBody: Record<string, unknown> | null = null;
     const previousThinkingOverride = process.env.ALAN_S2_ENABLE_THINKING;
@@ -280,7 +317,7 @@ describe('llm adapter (openai path)', () => {
         {
           status: 200,
           headers: { 'Content-Type': 'text/event-stream' },
-        },
+        }
       );
     });
 

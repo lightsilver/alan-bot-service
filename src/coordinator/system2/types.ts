@@ -26,10 +26,12 @@ export interface System2StreamChunk {
   type: 'text_delta' | 'reasoning_delta' | 'stop' | 'error';
   text?: string;
   usage?: { input_tokens: number; output_tokens: number };
+  finishReason?: string;
 }
 
 export interface System2Result {
   text: string;
   stream: AsyncIterable<System2StreamChunk>;
   usage: { input_tokens: number; output_tokens: number };
+  finishReason: string | undefined;
 }

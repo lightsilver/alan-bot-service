@@ -212,7 +212,7 @@ function mergeFailureAudit(validationErrors: string[], auditReason: string | nul
 }
 
 function makeInternalOnlySystem1Output(
-  triggerType: 'system_event' | 'social_notification' | 'monetization_event' = 'system_event',
+  triggerType: 'system_event' | 'social_notification' | 'monetization_event' | 'user_message' = 'system_event',
 ): import('../../types/index.js').System1Output {
   return {
     event_classification: { type: triggerType, importance: 0.3 },
@@ -440,6 +440,8 @@ function resolveResponseLanguage(
   return fallback;
 }
 
+const PROACTIVE_EMPTY_REPLY_MAX_ATTEMPTS = 3;
+
 /** TTL for semi-static data: card data, WI entries */
 const STATIC_CACHE_TTL_MS = readCacheTtlMs('CLAWTI_STATIC_CACHE_TTL_MS', 15 * 60 * 1000);
 /** TTL for hot runtime data: emotion, chat history, structured memory */
@@ -448,7 +450,7 @@ const MIN_PROACTIVE_EXPRESSIVENESS = readCacheTtlMs(
   'CLAWTI_MIN_PROACTIVE_EXPRESSIVENESS',
   50,
 );
-const PROACTIVE_EMPTY_REPLY_MAX_ATTEMPTS = 3;
+
 
 function hasInlinePhotoMarkup(content: string): boolean {
   return /!\[[^\]]*\]\([^)]+\)/.test(content);
@@ -463,6 +465,17 @@ function summarizeProactiveEpisode(content: string): string {
     return 'Proactively reached out to reopen contact with the user.';
   }
   return normalized.slice(0, 280);
+}
+
+function resolveGuestBootstrapProactiveReply(responseLocale: string | undefined): string {
+  const normalized = responseLocale?.trim().toLowerCase();
+  if (normalized === 'ja' || normalized?.startsWith('ja-')) {
+    return 'ふと思い出してた。';
+  }
+  if (normalized === 'en' || normalized?.startsWith('en-')) {
+    return 'You crossed my mind.';
+  }
+  return '刚刚想起你了。';
 }
 
 function buildStructuredProactiveRichPayload(input: {
@@ -1524,38 +1537,6 @@ export class AlanBotEngine {
         tracePreEventState = null;
       }
     }
-    const collectiveSnapshot = await loadCollectiveSnapshot(workspaceKey);
-
-    // 6. Create Pipeline with PG stores (duck typing via `as any`)
-    const pipeline = new Pipeline(
-      config,
-      wiStore as any,
-      chatHistory as any,
-      faultStore as any,
-      structuredMemoryStore as any,
-    );
-
-    // 7. Write emotion_state.md and IMPULSE.md for Pipeline to read
-    const currentSnapshot = emotionStore.read(stateScopeKey)!;
-    this.writeEmotionStateMd(workspacePath, currentSnapshot);
-    if (currentSnapshot.impulse_text) {
-      fs.writeFileSync(path.join(workspacePath, 'IMPULSE.md'), currentSnapshot.impulse_text, 'utf-8');
-    }
-
-    // 8. Auto-close commitments from user message (before pipeline)
-    maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
-
-    if (
-      runContext.userId
-      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
-    ) {
-      await resetClawtiUnansweredProactiveBudget({
-        workspace_key: workspaceKey,
-        user_id: runContext.userId,
-        timestamp: enrichedEvent.timestamp,
-      });
-    }
-
     if (kernelEntry.accepted === false) {
       const emotionSnapshot = emotionStore.read(stateScopeKey) ?? {
         current: makeEmotionState(0.5),
@@ -1608,6 +1589,38 @@ export class AlanBotEngine {
           delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
         },
       };
+    }
+
+    const collectiveSnapshot = await loadCollectiveSnapshot(workspaceKey);
+
+    // 6. Create Pipeline with PG stores (duck typing via `as any`)
+    const pipeline = new Pipeline(
+      config,
+      wiStore as any,
+      chatHistory as any,
+      faultStore as any,
+      structuredMemoryStore as any,
+    );
+
+    // 7. Write emotion_state.md and IMPULSE.md for Pipeline to read
+    const currentSnapshot = emotionStore.read(stateScopeKey)!;
+    this.writeEmotionStateMd(workspacePath, currentSnapshot);
+    if (currentSnapshot.impulse_text) {
+      fs.writeFileSync(path.join(workspacePath, 'IMPULSE.md'), currentSnapshot.impulse_text, 'utf-8');
+    }
+
+    // 8. Auto-close commitments from user message (before pipeline)
+    maybeCloseCommitmentFromEvent(structuredMemoryStore, enrichedEvent);
+
+    if (
+      runContext.userId
+      && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
+    ) {
+      await resetClawtiUnansweredProactiveBudget({
+        workspace_key: workspaceKey,
+        user_id: runContext.userId,
+        timestamp: enrichedEvent.timestamp,
+      });
     }
 
     if (isInternalOnlyMode(kernelEntry.entry_mode)) {
@@ -2157,11 +2170,12 @@ export class AlanBotEngine {
                 : action,
             )
           : result.actions;
+        const allowGuestBootstrapSafeTemplate = enrichedEvent.metadata?.bootstrap_mode === 'guest_light';
         const proactiveFailurePolicy = limitedS2.failure_reason
           ? resolveFailurePolicy({
               trigger: 'proactive_authorized',
               failure_node: limitedS2.failure_reason,
-              safe_template_fallback_enabled: true,
+              safe_template_fallback_enabled: allowGuestBootstrapSafeTemplate,
               safe_to_retry: false,
             })
           : null;
@@ -2422,7 +2436,11 @@ export class AlanBotEngine {
               content: enrichedEvent.content,
               timestamp: enrichedEvent.timestamp,
             },
-            s1_output: result.system1 as unknown as BehaviorPublicLifeBridgeInput['s1_output'],
+            s1_output: mapLegacySystem1ToBehaviorInterpretation({
+              trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+              system1: result.system1,
+              eventContent: enrichedEvent.content,
+            }),
           },
         });
       } catch (error) {
@@ -3206,12 +3224,16 @@ export class AlanBotEngine {
       }
 
       if (!reply) {
-        return {
-          status: 'skipped',
-          reason: 'empty_reply',
-          settings: resultSettings,
-          evaluation,
-        };
+        if (bootstrapMode === 'guest_light') {
+          reply = resolveGuestBootstrapProactiveReply(responseLocale);
+        } else {
+          return {
+            status: 'skipped',
+            reason: 'empty_reply',
+            settings: resultSettings,
+            evaluation,
+          };
+        }
       }
 
       const message = await enqueueClawtiProactiveMessage({

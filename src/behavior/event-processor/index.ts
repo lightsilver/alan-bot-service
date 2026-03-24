@@ -71,45 +71,52 @@ export function processIncomingEvent(input: {
 } {
   let next: RuntimeState = structuredClone(input.state);
 
-  const rel = input.s1Output.relationship_delta_hint;
+  const rel = input.s1Output.relationship_delta_hint ?? {
+    trust: 0,
+    safety: 0,
+    rupture_load: 0,
+    interaction_momentum: 0,
+    initiative_habit: 0,
+  };
   next.relationship_profile.trust_score = clamp(
-    next.relationship_profile.trust_score + clampRelationshipDelta('trust', rel.trust),
+    next.relationship_profile.trust_score + clampRelationshipDelta('trust', rel.trust ?? 0),
     0,
     100,
   );
   next.relationship_profile.safety_score = clamp(
-    next.relationship_profile.safety_score + clampRelationshipDelta('safety', rel.safety),
+    next.relationship_profile.safety_score + clampRelationshipDelta('safety', rel.safety ?? 0),
     0,
     100,
   );
   next.relationship_profile.rupture_load = clamp(
-    next.relationship_profile.rupture_load + clampRelationshipDelta('rupture_load', rel.rupture_load),
+    next.relationship_profile.rupture_load + clampRelationshipDelta('rupture_load', rel.rupture_load ?? 0),
     0,
     100,
   );
   next.temporal_context.interaction_momentum = clamp(
-    next.temporal_context.interaction_momentum + clampRelationshipDelta('interaction_momentum', rel.interaction_momentum),
+    next.temporal_context.interaction_momentum + clampRelationshipDelta('interaction_momentum', rel.interaction_momentum ?? 0),
     0,
     100,
   );
   next.relationship_profile.initiative_habit = clamp(
-    next.relationship_profile.initiative_habit + clampRelationshipDelta('initiative_habit', rel.initiative_habit),
+    next.relationship_profile.initiative_habit + clampRelationshipDelta('initiative_habit', rel.initiative_habit ?? 0),
     0,
     100,
   );
 
+  const affect = input.s1Output.affect_delta_hint ?? { valence: 0, arousal: 0, tags: {} };
   next.current_emotion_state.valence = clamp(
-    next.current_emotion_state.valence + input.s1Output.affect_delta_hint.valence,
+    next.current_emotion_state.valence + (affect.valence ?? 0),
     -100,
     100,
   );
   next.current_emotion_state.arousal = clamp(
-    next.current_emotion_state.arousal + input.s1Output.affect_delta_hint.arousal,
+    next.current_emotion_state.arousal + (affect.arousal ?? 0),
     0,
     100,
   );
 
-  for (const [tag, delta] of Object.entries(input.s1Output.affect_delta_hint.tags)) {
+  for (const [tag, delta] of Object.entries(affect.tags ?? {})) {
     next.current_emotion_state.sparse_tags[tag] = clamp((next.current_emotion_state.sparse_tags[tag] ?? 0) + delta, 0, 100);
   }
 

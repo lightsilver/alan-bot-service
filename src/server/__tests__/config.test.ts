@@ -43,18 +43,22 @@ describe('loadConfig workspace aliases', () => {
     delete process.env.ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE;
   });
 
-  it('takes S1 and S2 selection from env at boot', async () => {
-    process.env.ALAN_S1_BASE_URL = 'https://env-s1.example/v1';
-    process.env.ALAN_S1_MODEL = 'env-s1-model';
-    process.env.ALAN_S2_BASE_URL = 'https://env-s2.example/v1';
-    process.env.ALAN_S2_MODEL = 'env-s2-model';
+  it('floors S2 max tokens for gpt-5 openai runtime while keeping explicit thinking override untouched', async () => {
+    process.env.ALAN_S2_MODEL = 'gpt-5.4';
+    process.env.ALAN_S2_API_FORMAT = 'openai';
+    process.env.ALAN_S2_MAX_TOKENS = '800';
+    process.env.ALAN_S2_ENABLE_THINKING = 'false';
 
     const { loadConfig } = await import('../config.js');
     const config = loadConfig();
 
-    expect(config.system1_base_url).toBe('https://env-s1.example/v1');
-    expect(config.system1_model).toBe('env-s1-model');
-    expect(config.system2_base_url).toBe('https://env-s2.example/v1');
-    expect(config.system2_model).toBe('env-s2-model');
+    expect(config.system2_model).toBe('gpt-5.4');
+    expect(config.system2_api_format).toBe('openai');
+    expect(config.s2_max_tokens).toBe(4000);
+    expect(process.env.ALAN_S2_ENABLE_THINKING).toBe('false');
+
+    delete process.env.ALAN_S2_API_FORMAT;
+    delete process.env.ALAN_S2_MAX_TOKENS;
+    delete process.env.ALAN_S2_ENABLE_THINKING;
   });
 });

@@ -89,6 +89,7 @@ export async function callSystem2(
       yield { type: 'stop' as const, usage: { input_tokens: 0, output_tokens: 1 } };
     })(),
     usage: { input_tokens: 0, output_tokens: 1 },
+    finishReason: undefined,
   };
 }
 
@@ -121,5 +122,6 @@ async function doCall(
     get text() { return result.text; },
     stream: adaptStream(),
     get usage() { return result.usage; },
+    get finishReason() { return result.finishReason; },
   } as System2Result;
 }

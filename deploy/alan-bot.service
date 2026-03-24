@@ -8,6 +8,7 @@ Type=simple
 User=root
 WorkingDirectory=/root/p/alan-bot-service
 EnvironmentFile=/root/p/alan-bot-service/.env.server
+Environment=NODE_ENV=production
 ExecStart=/usr/bin/node /root/p/alan-bot-service/dist/server/index.js
 Restart=always
 RestartSec=5

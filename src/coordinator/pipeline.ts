@@ -504,6 +504,7 @@ export class Pipeline {
     let s2StreamChunks: import('./system2/types.js').System2StreamChunk[] = [];
     let s2BannedWordHits = 0;
     let s2BannedWordsFound: string[] = [];
+    let s2FinishReason: string | undefined;
     let assembled: { system: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> } | undefined;
 
     if (decision === 'reply') {
@@ -737,6 +738,7 @@ export class Pipeline {
         console.info(`[pipeline] pre-S2 overhead: ${Date.now() - startMs}ms (S1: ${s1Ms}ms)`);
         const s2Start = Date.now();
         let s2FirstTokenMs: number | null = null;
+        let streamedReply = '';
         try {
           const s2Result = await this.s2Queue.enqueue(async () => {
             return callSystem2(assembled!, s2Config);
@@ -747,6 +749,9 @@ export class Pipeline {
             if (s2FirstTokenMs === null && chunk.type === 'text_delta') {
               s2FirstTokenMs = Date.now() - s2Start;
             }
+            if (chunk.type === 'text_delta' && chunk.text) {
+              streamedReply += chunk.text;
+            }
             s2StreamChunks.push(chunk);
             if (hooks?.onSystem2Chunk) {
               try {
@@ -756,21 +761,47 @@ export class Pipeline {
                 console.warn('[pipeline] onSystem2Chunk hook failed:', hookError);
               }
             }
-            if (chunk.type === 'stop' && chunk.usage) {
-              s2Usage = chunk.usage;
+            if (chunk.type === 'stop') {
+              if (chunk.usage) {
+                s2Usage = chunk.usage;
+              }
+              if (chunk.finishReason) {
+                s2FinishReason = chunk.finishReason;
+              }
             }
           }
-          reply = s2Result.text;
+          reply = streamedReply || s2Result.text;
+          s2FinishReason = s2FinishReason ?? s2Result.finishReason;
+
+          // Log when the provider truncated output due to token budget
+          if (s2FinishReason === 'length') {
+            console.warn(
+              `[pipeline] S2 finish_reason=length — provider hit token ceiling (max_tokens=${maxOutputTokens}, output_tokens=${s2Usage?.output_tokens ?? '?'}, chars=${streamedReply.length}). Reply may be truncated.`,
+            );
+          }
         } catch (err) {
-          // Stream-level failures (e.g., AbortError during read) should degrade gracefully.
-          console.error('[pipeline] S2 stream failed, degrading to hesitate:', err);
-          reply = coldKaomoji[Math.floor(Math.random() * coldKaomoji.length)];
-          s2Usage = { input_tokens: 0, output_tokens: 1 };
-          s2StreamChunks.push({ type: 'text_delta', text: reply });
-          s2StreamChunks.push({
-            type: 'stop',
-            usage: { input_tokens: 0, output_tokens: 1 },
-          });
+          // Stream-level failures (e.g., AbortError, socket close mid-stream).
+          // If we already received partial content, use it instead of degrading to kaomoji.
+          if (streamedReply.length > 20) {
+            const isTimeout = err instanceof Error && (err.name === 'AbortError' || err.message.includes('aborted'));
+            console.warn(
+              `[pipeline] S2 stream interrupted after ${streamedReply.length} chars${isTimeout ? ' (timeout)' : ''}, using partial reply:`,
+              err instanceof Error ? err.message : String(err),
+            );
+            reply = streamedReply;
+            s2Usage = { input_tokens: 0, output_tokens: Math.ceil(streamedReply.length / 4) };
+            s2FinishReason = isTimeout ? 'timeout' : 'interrupted';
+          } else {
+            console.error('[pipeline] S2 stream failed, degrading to hesitate:', err);
+            reply = coldKaomoji[Math.floor(Math.random() * coldKaomoji.length)];
+            s2Usage = { input_tokens: 0, output_tokens: 1 };
+            s2StreamChunks.push({ type: 'text_delta', text: reply });
+            s2StreamChunks.push({
+              type: 'stop',
+              usage: { input_tokens: 0, output_tokens: 1 },
+            });
+            s2FinishReason = 'error';
+          }
         }
         s2Ms = Date.now() - s2Start;
         console.info(`[pipeline] S2 TTFT: ${s2FirstTokenMs ?? 'N/A'}ms, S2 total: ${s2Ms}ms, request total: ${Date.now() - startMs}ms`);
@@ -832,6 +863,7 @@ export class Pipeline {
       fault_injection: faultState.enabled || appliedFaults.length > 0
         ? { enabled: faultState.enabled, applied: appliedFaults }
         : undefined,
+      s2_finish_reason: s2FinishReason,
     };
     this.metricsWriter.write(metrics);
 

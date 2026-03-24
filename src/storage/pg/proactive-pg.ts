@@ -372,16 +372,11 @@ export function applyUnansweredBudgetSuppression(input: {
 }
 
 function normalizeMessage(row: Record<string, unknown>): ProactiveMessage {
-  const triggerMetadata = row.trigger_metadata && typeof row.trigger_metadata === 'object'
-    ? row.trigger_metadata as Record<string, unknown>
-    : undefined;
-  const richPayload = triggerMetadata?.rich_payload
-    && typeof triggerMetadata.rich_payload === 'object'
-    ? triggerMetadata.rich_payload as ProactiveMessage['richPayload']
-    : undefined;
-  const goalContext = row.goal_context && typeof row.goal_context === 'object'
-    ? row.goal_context as ProactiveMessage['goalContext']
-    : undefined;
+  const triggerMetadata = normalizeTriggerMetadataValue(row.trigger_metadata);
+  const richPayloadValue = triggerMetadata ? normalizeGoalContextValue(triggerMetadata.rich_payload) : null;
+  const richPayload = richPayloadValue as ProactiveMessage['richPayload'] | null;
+  const goalContextValue = normalizeGoalContextValue(row.goal_context);
+  const goalContext = goalContextValue as ProactiveMessage['goalContext'] | null;
   return {
     id: String(row.id),
     characterId: String(row.character_id),
@@ -397,10 +392,43 @@ function normalizeMessage(row: Record<string, unknown>): ProactiveMessage {
     triggerRank: typeof row.trigger_rank === 'number'
       ? row.trigger_rank
       : (typeof row.trigger_rank === 'string' ? Number(row.trigger_rank) : undefined),
-    triggerMetadata: triggerMetadata,
-    goalContext,
-    richPayload,
+    triggerMetadata: triggerMetadata ?? undefined,
+    goalContext: goalContext ?? undefined,
+    richPayload: richPayload ?? undefined,
   };
+}
+
+function stringifyJsonb(value: unknown): string {
+  return JSON.stringify(value ?? null);
+}
+
+function asJsonObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function normalizeTriggerMetadataValue(value: unknown): Record<string, unknown> | null {
+  if (typeof value === 'string') {
+    try {
+      return asJsonObject(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  return asJsonObject(value);
+}
+
+function normalizeGoalContextValue(value: unknown): Record<string, unknown> | null {
+  if (typeof value === 'string') {
+    try {
+      return asJsonObject(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  return asJsonObject(value);
 }
 
 function resolveNow(nowIso?: string): Date {
@@ -408,7 +436,6 @@ function resolveNow(nowIso?: string): Date {
   const parsed = new Date(nowIso);
   return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
-
 function buildEvaluationEmotion(
   nowIso: string,
   base: EmotionSnapshot,
@@ -493,7 +520,7 @@ async function upsertClawtiProactiveRuntimeState(input: {
      VALUES ($1, $2, $3::jsonb, NOW())
      ON CONFLICT (workspace_key, user_id)
      DO UPDATE SET state = EXCLUDED.state, updated_at = NOW()`,
-    [input.workspace_key, input.user_id, JSON.stringify(input.state)],
+    [input.workspace_key, input.user_id, stringifyJsonb(input.state)],
   );
 }
 
@@ -593,8 +620,8 @@ export async function enqueueClawtiProactiveMessage(input: {
       entry.triggerType ?? null,
       entry.triggerConfidence ?? null,
       entry.triggerRank ?? null,
-      JSON.stringify(triggerMetadata),
-      JSON.stringify(entry.goalContext ?? null),
+      stringifyJsonb(triggerMetadata),
+      stringifyJsonb(entry.goalContext),
     ],
   );
   return entry;
@@ -799,7 +826,7 @@ export async function getClawtiProactivePolicy(input: {
      VALUES ($1, $2::jsonb, NOW())
      ON CONFLICT (workspace_key)
      DO NOTHING`,
-    [input.workspace_key, JSON.stringify(policy)],
+    [input.workspace_key, stringifyJsonb(policy)],
   );
   return policy;
 }
@@ -831,7 +858,7 @@ async function appendClawtiProactivePolicyAudit(input: {
   await clawtiQuery(
     `INSERT INTO clawti.alan_proactive_policy_audit (id, workspace_key, entry, created_at)
      VALUES ($1, $2, $3::jsonb, NOW())`,
-    [record.id, input.workspace_key, JSON.stringify(record)],
+    [record.id, input.workspace_key, stringifyJsonb(record)],
   );
 }
 

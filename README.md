@@ -46,12 +46,19 @@ npm run typecheck    # tsc --noEmit
 |---|---|---|
 | `ALAN_PORT` | `7088` | API server port |
 | `ALAN_WORKSPACE` | `/home/node/.openclaw/workspace` (fallback: `./test-workspace/manual-run` if unwritable) | Workspace directory path |
+| `ALAN_WORKSPACE_ROOT` | _(alias of `ALAN_WORKSPACE`)_ | Preferred workspace root env for local/server boot |
 | `ALAN_S1_BASE_URL` | `http://127.0.0.1:8080` | System 1 LLM gateway URL |
-| `ALAN_S2_BASE_URL` | `http://127.0.0.1:8080` | System 2 LLM gateway URL |
 | `ALAN_S1_MODEL` | `gpt-5.4` | System 1 model name |
+| `ALAN_S1_API_FORMAT` | `anthropic` | System 1 API format (`anthropic`  `openai`) |
+| `ALAN_S1_API_KEY` | _(empty)_ | System 1 provider API key |
 | `ALAN_S1_TIMEOUT_MS` | `20000` | System 1 timeout in ms before degrade fallback |
+| `ALAN_S2_BASE_URL` | `http://127.0.0.1:8080` | System 2 LLM gateway URL |
 | `ALAN_S2_MODEL` | `gpt-5.4` | System 2 model name |
-| `ALAN_S2_TIMEOUT_MS` | `20000` | Timeout per System 2 attempt before retry/degrade |
+| `ALAN_S2_API_FORMAT` | `anthropic` | System 2 API format (`anthropic`  `openai`) |
+| `ALAN_S2_API_KEY` | _(empty)_ | System 2 provider API key |
+| `ALAN_S2_TIMEOUT_MS` | `60000` | Timeout per System 2 attempt before retry/degrade |
+| `ALAN_S2_MAX_TOKENS` | `4000` | Max output tokens for System 2 |
+| `ALAN_S2_DEGRADE_STYLE` | `legacy` | Degrade style when S2 fails (`legacy`  `kaomoji`) |
 | `ALAN_EMBEDDING_URL` | `http://127.0.0.1:8080` | Embedding proxy URL |
 | `ALAN_EVENT_BUS_URL` | _(empty)_ | Event Bus / social server URL |
 | `ALAN_EVENT_BUS_KEY` | _(empty)_ | Event Bus API key |
@@ -60,6 +67,12 @@ npm run typecheck    # tsc --noEmit
 | `ALAN_USER_MSG_INCREMENT` | `0.1` | Impulse increment per user message |
 | `ALAN_SESSION_TIMEOUT_HOURS` | `4` | Session timeout |
 | `ALAN_WI_THRESHOLD` | `0.5` | WI activation threshold |
+
+### Runtime model selection rule
+
+- Current live S1/S2 model selection is **env-authoritative**.
+- Change `.env.local` (local) or `.env.server` (server), then **restart** the service.
+- Workspace `internal/models.json` and legacy runtime registry entries must not override the live engine's S1/S2 config during startup/hydration.
 
 ## Status
 

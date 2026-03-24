@@ -410,12 +410,14 @@ export interface StreamChunk {
   type: 'text_delta' | 'reasoning_delta' | 'stop' | 'error';
   text?: string;
   usage?: { input_tokens: number; output_tokens: number };
+  finishReason?: string;
 }
 
 export interface StreamResult {
   text: string;
   stream: AsyncIterable<StreamChunk>;
   usage: { input_tokens: number; output_tokens: number };
+  finishReason: string | undefined;
 }
 
 export async function callLLMStream(opts: {
@@ -512,6 +514,7 @@ async function streamAnthropic(opts: {
 
   let fullText = '';
   let usage = { input_tokens: 0, output_tokens: 0 };
+  let finishReason: string | undefined;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
 
@@ -539,14 +542,19 @@ async function streamAnthropic(opts: {
               fullText += text;
               yield { type: 'text_delta', text };
             }
-            if (event.type === 'message_delta' && event.usage) {
-              usage.output_tokens = event.usage.output_tokens ?? usage.output_tokens;
+            if (event.type === 'message_delta') {
+              if (event.usage) {
+                usage.output_tokens = event.usage.output_tokens ?? usage.output_tokens;
+              }
+              if (typeof event.delta?.stop_reason === 'string') {
+                finishReason = event.delta.stop_reason;
+              }
             }
             if (event.type === 'message_start' && event.message?.usage) {
               usage.input_tokens = event.message.usage.input_tokens ?? 0;
             }
             if (event.type === 'message_stop') {
-              yield { type: 'stop', usage: { ...usage } };
+              yield { type: 'stop', usage: { ...usage }, finishReason };
               return;
             }
           } catch { /* skip malformed */ }
@@ -555,7 +563,7 @@ async function streamAnthropic(opts: {
     } finally {
       reader.releaseLock();
     }
-    yield { type: 'stop', usage: { ...usage } };
+    yield { type: 'stop', usage: { ...usage }, finishReason };
   }
 
   const stream = parseSSE();
@@ -563,6 +571,7 @@ async function streamAnthropic(opts: {
     get text() { return fullText; },
     stream,
     get usage() { return { ...usage }; },
+    get finishReason() { return finishReason; },
   } as StreamResult;
 }
 
@@ -622,6 +631,7 @@ async function streamOpenAI(opts: {
 
   let fullText = '';
   let usage = { input_tokens: 0, output_tokens: 0 };
+  let finishReason: string | undefined;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
 
@@ -638,13 +648,14 @@ async function streamOpenAI(opts: {
           if (!line.startsWith('data:')) continue;
           const data = line.slice(5).trim();
           if (data === '[DONE]') {
-            yield { type: 'stop', usage: { ...usage } };
+            yield { type: 'stop', usage: { ...usage }, finishReason };
             return;
           }
           try {
             const event = JSON.parse(data);
             // OpenAI streaming: choices[0].delta.content
-            const delta = event.choices?.[0]?.delta;
+            const choice = event.choices?.[0];
+            const delta = choice?.delta;
             if (typeof delta?.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
               yield { type: 'reasoning_delta', text: delta.reasoning_content };
             }
@@ -657,10 +668,11 @@ async function streamOpenAI(opts: {
               usage.input_tokens = event.usage.prompt_tokens ?? usage.input_tokens;
               usage.output_tokens = event.usage.completion_tokens ?? usage.output_tokens;
             }
-            // Finish reason
-            if (event.choices?.[0]?.finish_reason) {
-              yield { type: 'stop', usage: { ...usage } };
-              return;
+            // Capture finish_reason but do NOT terminate — some OpenAI-compatible providers
+            // emit finish_reason before trailing deltas or before the final [DONE] sentinel.
+            // Continue reading until [DONE] or EOF so fullText stays aligned with streamed text.
+            if (typeof choice?.finish_reason === 'string') {
+              finishReason = choice.finish_reason;
             }
           } catch { /* skip malformed */ }
         }
@@ -668,7 +680,7 @@ async function streamOpenAI(opts: {
     } finally {
       reader.releaseLock();
     }
-    yield { type: 'stop', usage: { ...usage } };
+    yield { type: 'stop', usage: { ...usage }, finishReason };
   }
 
   const stream = parseSSE();
@@ -676,5 +688,6 @@ async function streamOpenAI(opts: {
     get text() { return fullText; },
     stream,
     get usage() { return { ...usage }; },
+    get finishReason() { return finishReason; },
   } as StreamResult;
 }

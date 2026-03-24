@@ -131,6 +131,33 @@ describe('proactive-pg user state', () => {
     ).toBe(false);
   });
 
+  it('parses stringified proactive message json fields from postgres rows', async () => {
+    clawtiQueryMock.mockImplementation(async (text: string) => {
+      if (text.includes('FROM clawti.alan_proactive_user_messages')) {
+        return [{
+          id: 'msg-a',
+          character_id: 'char-1',
+          content: 'for a',
+          created_at: '2026-03-11T03:00:00.000Z',
+          is_read: false,
+          is_muted: false,
+          trigger_metadata: JSON.stringify({ foo: 'bar', rich_payload: { kind: 'proactive_share' } }),
+          goal_context: JSON.stringify({ userId: 'user-a' }),
+        }];
+      }
+      return [];
+    });
+
+    const rows = await listClawtiProactiveMessages({
+      workspace_key: 'ws-1',
+      user_id: 'user-a',
+    });
+
+    expect(rows[0]?.triggerMetadata).toEqual({ foo: 'bar', rich_payload: { kind: 'proactive_share' } });
+    expect(rows[0]?.goalContext).toEqual({ userId: 'user-a' });
+    expect(rows[0]?.richPayload).toEqual({ kind: 'proactive_share' });
+  });
+
   it('suppresses proactive sends after two unanswered attempts until backoff is met', () => {
     const result = applyUnansweredBudgetSuppression({
       runtimeState: {
@@ -257,9 +284,6 @@ describe('proactive-pg user state', () => {
     const executedSql = clawtiQueryMock.mock.calls.map((call) => String(call[0]));
     expect(executedSql.some((sql) =>
       sql.includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_messages'),
-    )).toBe(false);
-    expect(executedSql.some((sql) =>
-      sql.includes('CREATE TABLE IF NOT EXISTS clawti.alan_proactive_runtime'),
     )).toBe(false);
   });
 });

@@ -6,7 +6,9 @@ import { createServerAppRuntime } from './app.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-applyRepoLocalEnv({ startDir: __dirname });
+// Load .env.server in production, .env.local in development
+const envFileName = process.env.NODE_ENV === 'production' ? '.env.server' : '.env.local';
+applyRepoLocalEnv({ startDir: __dirname, envFileName });
 
 const runtime = createServerAppRuntime();
 

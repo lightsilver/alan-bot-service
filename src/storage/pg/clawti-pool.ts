@@ -12,7 +12,9 @@ let pool: pg.Pool | null = null;
 let cachedConnectionString: string | null = null;
 let cachedSchemaName: string | null = null;
 let cachedEnvSchemaName: string | null = null;
-const QUERY_RETRY_ATTEMPTS = 2;
+const QUERY_RETRY_ATTEMPTS = 3;
+let consecutivePoolErrors = 0;
+const POOL_RESET_THRESHOLD = 3;
 
 function resolveConnectionString(): string | null {
   const candidates = [
@@ -85,26 +87,52 @@ export function rewriteClawtiSchema(
   return text.replace(/\bclawti\./g, `${schemaName}.`);
 }
 
+function createPool(): pg.Pool {
+  const connectionString = resolveConnectionString();
+  if (!connectionString) {
+    throw new Error('CLAWTI_PG_URL or ALAN_PG_URL env var is required for clawti storage adapter');
+  }
+  const needsSsl = connectionString.includes('supabase.com') || connectionString.includes('sslmode=');
+  const newPool = new Pool({
+    connectionString,
+    max: 10,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 10_000,
+    allowExitOnIdle: true,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+    ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+  });
+  newPool.on('error', (err) => {
+    consecutivePoolErrors += 1;
+    console.warn(
+      `[clawti-pg] pool client error (${consecutivePoolErrors}): ${err instanceof Error ? err.message : String(err)}`,
+    );
+    // When errors cascade, proactively drain the pool so next query gets fresh connections
+    if (consecutivePoolErrors >= POOL_RESET_THRESHOLD) {
+      console.warn('[clawti-pg] too many consecutive pool errors, resetting pool');
+      resetPool();
+    }
+  });
+  return newPool;
+}
+
+function resetPool(): void {
+  if (pool) {
+    const stalePool = pool;
+    pool = null;
+    consecutivePoolErrors = 0;
+    // End stale pool in background — don't block callers
+    stalePool.end().catch((err) => {
+      console.warn('[clawti-pg] error ending stale pool:', err instanceof Error ? err.message : String(err));
+    });
+  }
+}
+
 export function getClawtiPool(): pg.Pool {
   if (!pool) {
-    const connectionString = resolveConnectionString();
-    if (!connectionString) {
-      throw new Error('CLAWTI_PG_URL or ALAN_PG_URL env var is required for clawti storage adapter');
-    }
-    // Detect SSL from connection string (Supabase pooler requires SSL)
-    const needsSsl = connectionString.includes('supabase.com') || connectionString.includes('sslmode=');
-    pool = new Pool({
-      connectionString,
-      max: 10,
-      connectionTimeoutMillis: 5000,
-      idleTimeoutMillis: 30_000,
-      ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
-    });
-    pool.on('error', (err) => {
-      console.warn(
-        `[clawti-pg] pool client error: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
+    pool = createPool();
+    consecutivePoolErrors = 0;
   }
   return pool;
 }
@@ -120,6 +148,7 @@ export async function clawtiQuery<T extends object = Record<string, unknown>>(
         rewriteClawtiSchema(text),
         params,
       );
+      consecutivePoolErrors = 0;
       return result.rows as T[];
     } catch (err) {
       lastError = err;
@@ -131,6 +160,8 @@ export async function clawtiQuery<T extends object = Record<string, unknown>>(
           err instanceof Error ? err.message : String(err)
         }`,
       );
+      // Reset pool before retry so we get fresh connections
+      resetPool();
     }
   }
   throw lastError;
@@ -165,5 +196,9 @@ function isRetryablePgError(err: unknown): boolean {
     || /timeout/i.test(message)
     || /timeout/i.test(cause)
     || /econnreset/i.test(message)
-    || /econnreset/i.test(cause);
+    || /econnreset/i.test(cause)
+    || /ssl routines/i.test(message)
+    || /ssl routines/i.test(cause)
+    || /bad record mac/i.test(message)
+    || /bad record mac/i.test(cause);
 }

@@ -34,8 +34,16 @@ export function getPgPool(): pg.Pool {
       connectionString,
       max: 10,
       connectionTimeoutMillis: 5000,
-      idleTimeoutMillis: 30_000,
+      idleTimeoutMillis: 10_000,
+      allowExitOnIdle: true,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
       ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
+    });
+    pool.on('error', (err) => {
+      console.warn(
+        `[alan-pg] pool client error: ${err instanceof Error ? err.message : String(err)}`,
+      );
     });
   }
   return pool;
@@ -91,5 +99,9 @@ function isRetryablePgError(err: unknown): boolean {
     || /timeout/i.test(message)
     || /timeout/i.test(cause)
     || /econnreset/i.test(message)
-    || /econnreset/i.test(cause);
+    || /econnreset/i.test(cause)
+    || /ssl routines/i.test(message)
+    || /ssl routines/i.test(cause)
+    || /bad record mac/i.test(message)
+    || /bad record mac/i.test(cause);
 }

@@ -55,6 +55,16 @@ function resolveWorkspacePath(): string {
   }
 }
 
+function resolveS2MaxTokens(): number {
+  const requested = envInt('ALAN_S2_MAX_TOKENS', 4000);
+  const model = env('ALAN_S2_MODEL', 'gpt-5.4');
+  const apiFormat = env('ALAN_S2_API_FORMAT', 'anthropic');
+  if (apiFormat === 'openai' && /^gpt-5(?:[.-]|$)/i.test(model)) {
+    return Math.max(requested, 4000);
+  }
+  return requested;
+}
+
 export function loadConfig(): AlanConfig {
   return {
     port: envInt('ALAN_PORT', 7088),
@@ -95,7 +105,7 @@ export function loadConfig(): AlanConfig {
     s2_api_key: process.env.ALAN_S2_API_KEY || undefined,
     s2_timeout_ms: envInt('ALAN_S2_TIMEOUT_MS', 60_000),
     s2_degrade_style: envS2DegradeStyle(),
-    s2_max_tokens: envInt('ALAN_S2_MAX_TOKENS', 4000),
+    s2_max_tokens: resolveS2MaxTokens(),
     character_language: (env('ALAN_CHARACTER_LANGUAGE', 'zh') as 'zh' | 'en' | 'ja'),
     import_llm_base_url: process.env.ALAN_IMPORT_LLM_BASE_URL
       || env('ALAN_S1_BASE_URL', 'http://127.0.0.1:8080'),
