@@ -297,13 +297,13 @@ npm run verify:soulvai2:dual-user-live-proof
 - PG proactive path 现在把 successful send 同步写入 `vibe_conversation` / `vibe_message`，因此 restart 后 chat/history 与 proactive queue 可以对齐回放
 - `applyUnansweredBudgetSuppression()` 当前会在 regular budget 用尽后要求 backoff；`bootstrap_mode='guest_light'` 是唯一显式 bypass
 - 如果 proactive reply 带 Markdown 图片，engine 会提取图片并下发结构化 share payload，而不是要求 caller 自己重新解析正文
-### 6.4 当前 PG-scope 仍存在的 domain debt
+### 6.4 PG-scope domain parity 现状
 
-- `/api/v1/chat/messages` 与 `/api/v1/chat/messages/stream` 当前直接以 `domainProfile: 'companion_safe'` 调 `AlanBotEngine.run(...)`
-- `/api/v1/debug/simulate` 当前同样直接以 `domainProfile: 'companion_safe'` 调 PG engine
+- `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 现已支持显式 `domain_profile` 传入，`companion_safe` 仅作为 fallback
 - PG-scope chat / simulate / proactive 已经会透传 `response_locale` 到 PG engine，并触发 locale-aware static materialization
 - `/api/v1/debug/control-plane/runtime` 与 `/api/v1/debug/behavior/public-life/simulate` 已支持显式 `domain_profile`
-- 因此 `/api/v1/*` 内部当前是“locale 已接通、domain 仍未 parity”的混合状态
+- `/soulvai2/*` PG-scope 路由已具备完整的 workspace-level domain resolution（含 PG metadata 绑定和缓存）
+- 仍有部分 admin helper 路径使用 `companion_safe` 默认值
 
 ### 6.5 当前仍保留 Alan fallback 的能力
 

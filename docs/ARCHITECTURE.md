@@ -425,8 +425,8 @@ Git 概念:
 
 ### 9.2 仍未完全收敛的部分
 
-1. `domain_profile` 还不是所有产品路径的一等输入
-2. `soulvai2` 主聊天路径已支持显式输入与 PG metadata 绑定，但 `/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 仍以 `companion_safe` 作为实现默认值
+1. `domain_profile` 现在已是主要产品路径的一等输入：`/soulvai2/*`（PG-scope）、`/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 均已支持显式 `domain_profile` 传入，`companion_safe` 仅作为最终 fallback
+2. 仍有部分 admin helper 和 legacy adapter 路径未完全收敛到统一 domain resolver
 3. `AlanEngine` 仍承担部分 fallback/admin/debug 宿主职责
 4. `SoulvaiEngine` 仍是 reduced-contract legacy adapter，不是完整 parity path
 5. 不是每条 `/api/v1/*` / admin helper 都已收敛到统一 product adapter
