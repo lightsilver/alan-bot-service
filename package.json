@@ -35,6 +35,7 @@
     "verify:soulvai2:private-state": "node --import tsx scripts/verify-soulvai2-private-state-cutover.ts",
     "verify:soulvai2:dual-user-live-proof": "node --import tsx scripts/verify-soulvai2-dual-user-live-proof.ts",
     "repair:soulvai2:domain-profiles": "node --import tsx scripts/init-soulvai2-domain-profiles.ts",
+    "audit:domain-profiles": "tsx scripts/audit-domain-profiles.ts",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "typecheck:eval-harness": "tsc --noEmit --project tsconfig.eval-harness.json",
