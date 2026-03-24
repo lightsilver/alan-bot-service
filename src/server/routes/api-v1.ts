@@ -629,12 +629,10 @@ export function apiV1Routes(
   const OVERRIDABLE_KEYS: ReadonlySet<keyof AlanConfig> = new Set([
     'fire_threshold', 'user_message_increment', 'session_timeout_hours',
     'wi_weights', 'wi_activation_threshold',
-    'system1_base_url', 'system2_base_url', 'system1_model', 'system2_model',
-    's1_api_key', 's1_timeout_ms', 's2_api_key', 's2_timeout_ms',
+    's1_timeout_ms', 's2_timeout_ms',
     's2_degrade_style', 's2_max_tokens',
     'character_language', 'output_style', 'companion_mode',
     'disabled_guards', 'sampling_preset',
-    'system1_api_format', 'system2_api_format',
     'debug_mode', 'merge_window_ms',
     'embedding_url', 'embedding_api_key', 'embedding_model',
     'proactive_base_minutes', 'proactive_timezone_offset_hours',

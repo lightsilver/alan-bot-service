@@ -358,28 +358,16 @@ export function modelRoutes(engine: AlanEngine) {
 
   // Set active model for a role
   app.put('/admin/models/active', async (c) => {
-    const body = await c.req.json<{ role: 's1' | 's2'; id: string }>();
+    const body = await c.req.json<{ role: 's1' | 's2'; id: string }>().catch(() => null);
 
-    if (!body.role || !body.id) {
+    if (!body?.role || !body.id) {
       return c.json({ error: 'role and id are required' }, 400);
     }
 
-    const registry = await loadModelRegistry(scope);
-    const model = registry.models.find(m => m.id === body.id);
-    if (!model) {
-      return c.json({ error: 'model not found' }, 404);
-    }
-    if (model.role !== body.role) {
-      return c.json({ error: `model "${model.label}" is role ${model.role}, not ${body.role}` }, 400);
-    }
-
-    registry.active[body.role] = body.id;
-    await saveModelRegistry(scope, registry);
-
-    // Apply to running engine
-    applyModelRegistryToEngine(engine, registry);
-
-    return c.json({ status: 'ok', active: registry.active });
+    return c.json({
+      error: 'Live model switching is disabled. Update ALAN_S1_* / ALAN_S2_* and restart the service.',
+      code: 'MODEL_SWITCH_REQUIRES_RESTART',
+    }, 409);
   });
 
   // Delete a model

@@ -15,6 +15,10 @@ describe('loadConfig workspace aliases', () => {
   afterEach(() => {
     delete process.env.ALAN_WORKSPACE;
     delete process.env.ALAN_WORKSPACE_ROOT;
+    delete process.env.ALAN_S1_BASE_URL;
+    delete process.env.ALAN_S1_MODEL;
+    delete process.env.ALAN_S2_BASE_URL;
+    delete process.env.ALAN_S2_MODEL;
     fs.rmSync(tempRoot, { recursive: true, force: true });
   });
 
@@ -37,5 +41,20 @@ describe('loadConfig workspace aliases', () => {
     expect(config.behavior_public_life_side_effects_mode).toBe('on');
 
     delete process.env.ALAN_BEHAVIOR_PUBLIC_LIFE_SIDE_EFFECTS_MODE;
+  });
+
+  it('takes S1 and S2 selection from env at boot', async () => {
+    process.env.ALAN_S1_BASE_URL = 'https://env-s1.example/v1';
+    process.env.ALAN_S1_MODEL = 'env-s1-model';
+    process.env.ALAN_S2_BASE_URL = 'https://env-s2.example/v1';
+    process.env.ALAN_S2_MODEL = 'env-s2-model';
+
+    const { loadConfig } = await import('../config.js');
+    const config = loadConfig();
+
+    expect(config.system1_base_url).toBe('https://env-s1.example/v1');
+    expect(config.system1_model).toBe('env-s1-model');
+    expect(config.system2_base_url).toBe('https://env-s2.example/v1');
+    expect(config.system2_model).toBe('env-s2-model');
   });
 });

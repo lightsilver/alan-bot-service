@@ -7,12 +7,9 @@ import { AlanEngine } from './engine.js';
 import type { ProactiveMessageSink } from './engine.js';
 import {
   applyConfigOverridesToConfig,
-  applyModelRegistryToEngine,
   loadConfigOverrides,
-  loadModelRegistry,
   opsStoreScopeForConfig,
   readConfigOverridesFromFile,
-  readModelRegistryFromFile,
 } from './ops-state.js';
 
 const tenantContext = new AsyncLocalStorage<string>();
@@ -75,15 +72,6 @@ function restoreConfigOverrides(config: AlanConfig): void {
   }
 }
 
-function restoreModelRegistry(engine: AlanEngine): void {
-  try {
-    const registry = readModelRegistryFromFile(engine.config.workspace_path);
-    applyModelRegistryToEngine(engine, registry);
-  } catch (err) {
-    console.warn('[alan] Failed to restore tenant model registry:', err);
-  }
-}
-
 export class TenantEngineManager {
   private engines = new Map<string, AlanEngine>();
   private hydrated = new Set<string>();
@@ -116,7 +104,6 @@ export class TenantEngineManager {
     const engine = new AlanEngine(tenantConfig, {
       proactiveSink: this.proactiveSink,
     });
-    restoreModelRegistry(engine);
     this.engines.set(normalized, engine);
     console.log(`[alan] tenant "${normalized}" workspace: ${workspacePath}`);
     return engine;
@@ -137,8 +124,6 @@ export class TenantEngineManager {
       const scope = opsStoreScopeForConfig(engine.config);
       const overrides = await loadConfigOverrides(scope);
       applyConfigOverridesToConfig(engine.config, overrides);
-      const registry = await loadModelRegistry(scope);
-      applyModelRegistryToEngine(engine, registry);
       this.hydrated.add(normalized);
     })().finally(() => {
       this.hydrationInFlight.delete(normalized);

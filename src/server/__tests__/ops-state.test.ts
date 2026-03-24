@@ -14,12 +14,11 @@ vi.mock('../../storage/pg/ops-pg.js', () => ({
 }));
 
 import {
+  applyConfigOverridesToConfig,
   loadConfigOverrides,
-  loadModelRegistry,
   saveConfigOverrides,
-  saveModelRegistry,
-  type ModelRegistry,
 } from '../ops-state.js';
+import type { AlanConfig } from '../../types/actions.js';
 
 let workspacePath: string;
 
@@ -27,6 +26,33 @@ function makeScope() {
   return {
     scopeKey: 'tenant-test-agent-default',
     workspacePath,
+  };
+}
+
+function makeConfig(): AlanConfig {
+  return {
+    port: 7090,
+    workspace_path: workspacePath,
+    system1_base_url: 'https://env-s1.example/v1',
+    system2_base_url: 'https://env-s2.example/v1',
+    system1_model: 'env-s1-model',
+    system2_model: 'env-s2-model',
+    embedding_url: '',
+    event_bus_url: '',
+    event_bus_key: '',
+    agent_id: 'ops-state-test',
+    fire_threshold: 0.15,
+    user_message_increment: 0.1,
+    session_timeout_hours: 4,
+    wi_weights: {
+      text_scanner: 0.4,
+      semantic_scorer: 0.3,
+      state_evaluator: 0.2,
+      temporal_evaluator: 0.1,
+    },
+    wi_activation_threshold: 0.5,
+    s2_max_tokens: 4000,
+    character_language: 'zh',
   };
 }
 
@@ -44,7 +70,7 @@ describe('ops-state', () => {
     fs.rmSync(workspacePath, { recursive: true, force: true });
   });
 
-  it('falls back to file-backed config and model registry when PG is unavailable', async () => {
+  it('falls back to file-backed config when PG is unavailable', async () => {
     hasOpsPgMock.mockReturnValue(false);
 
     fs.writeFileSync(
@@ -52,34 +78,8 @@ describe('ops-state', () => {
       JSON.stringify({ fire_threshold: 0.77 }, null, 2),
       'utf-8',
     );
-    fs.writeFileSync(
-      path.join(workspacePath, 'internal', 'models.json'),
-      JSON.stringify({
-        models: [{
-          id: 'model-s1',
-          label: 'S1',
-          base_url: 'http://s1.local',
-          model_id: 's1-model',
-          role: 's1',
-          added_at: '2026-03-09T00:00:00.000Z',
-        }],
-        active: { s1: 'model-s1' },
-      }, null, 2),
-      'utf-8',
-    );
 
     await expect(loadConfigOverrides(makeScope())).resolves.toEqual({ fire_threshold: 0.77 });
-    await expect(loadModelRegistry(makeScope())).resolves.toEqual({
-      models: [{
-        id: 'model-s1',
-        label: 'S1',
-        base_url: 'http://s1.local',
-        model_id: 's1-model',
-        role: 's1',
-        added_at: '2026-03-09T00:00:00.000Z',
-      }],
-      active: { s1: 'model-s1' },
-    });
   });
 
   it('prefers PG-backed config and mirrors it into the workspace cache', async () => {
@@ -97,7 +97,7 @@ describe('ops-state', () => {
     expect(mirrored).toEqual({ fire_threshold: 0.42, character_language: 'ja' });
   });
 
-  it('promotes file-backed config into PG when no row exists yet', async () => {
+  it('promotes file-backed config into soulvai2 PG overrides when no row exists yet', async () => {
     hasOpsPgMock.mockReturnValue(true);
     opsQueryOneMock.mockResolvedValue(null);
     fs.writeFileSync(
@@ -110,35 +110,11 @@ describe('ops-state', () => {
 
     expect(overrides).toEqual({ fire_threshold: 0.91 });
     expect(
-      opsQueryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO public.alan_config_overrides')),
+      opsQueryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO soulvai2.alan_config_overrides')),
     ).toBe(true);
-  });
-
-  it('saves model registry to PG and mirrors it to the workspace cache', async () => {
-    hasOpsPgMock.mockReturnValue(true);
-    const registry: ModelRegistry = {
-      models: [{
-        id: 'model-s2',
-        label: 'S2',
-        base_url: 'http://s2.local',
-        api_key: 'secret',
-        model_id: 's2-model',
-        api_format: 'openai',
-        role: 's2',
-        added_at: '2026-03-09T00:00:00.000Z',
-      }],
-      active: { s2: 'model-s2' },
-    };
-
-    await saveModelRegistry(makeScope(), registry);
-
-    const mirrored = JSON.parse(
-      fs.readFileSync(path.join(workspacePath, 'internal', 'models.json'), 'utf-8'),
-    ) as ModelRegistry;
-    expect(mirrored).toEqual(registry);
     expect(
-      opsQueryMock.mock.calls.some((call) => String(call[0]).includes('INSERT INTO public.alan_model_registry')),
-    ).toBe(true);
+      opsQueryMock.mock.calls.some((call) => String(call[0]).includes('public.alan_config_overrides')),
+    ).toBe(false);
   });
 
   it('saves config overrides to the workspace cache even when PG is disabled', async () => {
@@ -156,5 +132,23 @@ describe('ops-state', () => {
       fire_threshold: 0.55,
       output_style: 'casual',
     });
+  });
+
+  it('filters model-selection keys out of restored overrides so env stays authoritative', () => {
+    const config = makeConfig();
+
+    applyConfigOverridesToConfig(config, {
+      fire_threshold: 0.88,
+      system1_model: 'pg-s1-model',
+      system2_model: 'pg-s2-model',
+      system1_base_url: 'https://pg-s1.example/v1',
+      system2_base_url: 'https://pg-s2.example/v1',
+    });
+
+    expect(config.fire_threshold).toBe(0.88);
+    expect(config.system1_model).toBe('env-s1-model');
+    expect(config.system2_model).toBe('env-s2-model');
+    expect(config.system1_base_url).toBe('https://env-s1.example/v1');
+    expect(config.system2_base_url).toBe('https://env-s2.example/v1');
   });
 });

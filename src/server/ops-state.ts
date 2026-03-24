@@ -27,6 +27,16 @@ interface OpsStoreScope {
 
 const warnedMessages = new Set<string>();
 let ensureOpsTablesPromise: Promise<void> | null = null;
+const ENV_AUTHORITATIVE_CONFIG_KEYS = new Set<keyof AlanConfig>([
+  'system1_base_url',
+  'system2_base_url',
+  'system1_model',
+  'system2_model',
+  's1_api_key',
+  's2_api_key',
+  'system1_api_format',
+  'system2_api_format',
+]);
 
 function warnOnce(key: string, message: string, err?: unknown): void {
   if (warnedMessages.has(key)) return;
@@ -101,6 +111,12 @@ function hasNonEmptyModelRegistry(registry: ModelRegistry): boolean {
   return registry.models.length > 0 || !!registry.active.s1 || !!registry.active.s2;
 }
 
+function filterEnvAuthoritativeConfigKeys(overrides: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(overrides).filter(([key]) => !ENV_AUTHORITATIVE_CONFIG_KEYS.has(key as keyof AlanConfig))
+  );
+}
+
 export function opsStoreScopeForConfig(config: AlanConfig): OpsStoreScope {
   return {
     scopeKey: config.agent_id,
@@ -116,7 +132,9 @@ export function readConfigOverridesFromFile(workspacePath: string): Record<strin
   const fp = configFilePath(workspacePath);
   if (!fs.existsSync(fp)) return {};
   try {
-    return normalizeRecord(JSON.parse(fs.readFileSync(fp, 'utf-8')) as unknown);
+    return filterEnvAuthoritativeConfigKeys(
+      normalizeRecord(JSON.parse(fs.readFileSync(fp, 'utf-8')) as unknown)
+    );
   } catch {
     return {};
   }
@@ -125,7 +143,7 @@ export function readConfigOverridesFromFile(workspacePath: string): Record<strin
 export function writeConfigOverridesToFile(workspacePath: string, overrides: Record<string, unknown>): void {
   const fp = configFilePath(workspacePath);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(overrides, null, 2), 'utf-8');
+  fs.writeFileSync(fp, JSON.stringify(filterEnvAuthoritativeConfigKeys(overrides), null, 2), 'utf-8');
 }
 
 export function readModelRegistryFromFile(workspacePath: string): ModelRegistry {
@@ -149,18 +167,10 @@ async function ensureOpsTables(): Promise<void> {
   if (!ensureOpsTablesPromise) {
     ensureOpsTablesPromise = (async () => {
       await opsQuery(`
-        CREATE TABLE IF NOT EXISTS public.alan_config_overrides (
+        CREATE TABLE IF NOT EXISTS soulvai2.alan_config_overrides (
           scope_key TEXT PRIMARY KEY,
           workspace_path TEXT NOT NULL,
           config JSONB NOT NULL DEFAULT '{}'::jsonb,
-          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )
-      `);
-      await opsQuery(`
-        CREATE TABLE IF NOT EXISTS public.alan_model_registry (
-          scope_key TEXT PRIMARY KEY,
-          workspace_path TEXT NOT NULL,
-          registry JSONB NOT NULL DEFAULT '{"models":[],"active":{}}'::jsonb,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
       `);
@@ -179,11 +189,11 @@ export async function loadConfigOverrides(scope: OpsStoreScope): Promise<Record<
   try {
     await ensureOpsTables();
     const row = await opsQueryOne<{ config: unknown }>(
-      'SELECT config FROM public.alan_config_overrides WHERE scope_key = $1',
+      'SELECT config FROM soulvai2.alan_config_overrides WHERE scope_key = $1',
       [scope.scopeKey],
     );
     if (row?.config) {
-      const overrides = normalizeRecord(row.config);
+      const overrides = filterEnvAuthoritativeConfigKeys(normalizeRecord(row.config));
       writeConfigOverridesToFile(scope.workspacePath, overrides);
       return overrides;
     }
@@ -205,17 +215,18 @@ export async function saveConfigOverrides(
   scope: OpsStoreScope,
   overrides: Record<string, unknown>,
 ): Promise<void> {
-  writeConfigOverridesToFile(scope.workspacePath, overrides);
+  const filteredOverrides = filterEnvAuthoritativeConfigKeys(overrides);
+  writeConfigOverridesToFile(scope.workspacePath, filteredOverrides);
   if (!hasOpsPg()) return;
 
   try {
     await ensureOpsTables();
     await opsQuery(
-      `INSERT INTO public.alan_config_overrides (scope_key, workspace_path, config, updated_at)
+      `INSERT INTO soulvai2.alan_config_overrides (scope_key, workspace_path, config, updated_at)
        VALUES ($1, $2, $3::jsonb, NOW())
        ON CONFLICT (scope_key)
        DO UPDATE SET workspace_path = EXCLUDED.workspace_path, config = EXCLUDED.config, updated_at = NOW()`,
-      [scope.scopeKey, scope.workspacePath, JSON.stringify(overrides)],
+      [scope.scopeKey, scope.workspacePath, JSON.stringify(filteredOverrides)],
     );
   } catch (err) {
     warnOnce(
@@ -226,33 +237,8 @@ export async function saveConfigOverrides(
   }
 }
 
-export async function loadModelRegistry(scope: OpsStoreScope): Promise<ModelRegistry> {
-  const fallback = readModelRegistryFromFile(scope.workspacePath);
-  if (!hasOpsPg()) return fallback;
-
-  try {
-    await ensureOpsTables();
-    const row = await opsQueryOne<{ registry: unknown }>(
-      'SELECT registry FROM public.alan_model_registry WHERE scope_key = $1',
-      [scope.scopeKey],
-    );
-    if (row?.registry) {
-      const registry = normalizeModelRegistry(row.registry);
-      writeModelRegistryToFile(scope.workspacePath, registry);
-      return registry;
-    }
-    if (hasNonEmptyModelRegistry(fallback)) {
-      await saveModelRegistry(scope, fallback);
-    }
-  } catch (err) {
-    warnOnce(
-      'ops-models-load',
-      '[alan] Failed to load model registry from PG, using file cache:',
-      err,
-    );
-  }
-
-  return fallback;
+export async function loadModelRegistry(_scope: OpsStoreScope): Promise<ModelRegistry> {
+  return { models: [], active: {} };
 }
 
 export async function saveModelRegistry(
@@ -260,24 +246,6 @@ export async function saveModelRegistry(
   registry: ModelRegistry,
 ): Promise<void> {
   writeModelRegistryToFile(scope.workspacePath, registry);
-  if (!hasOpsPg()) return;
-
-  try {
-    await ensureOpsTables();
-    await opsQuery(
-      `INSERT INTO public.alan_model_registry (scope_key, workspace_path, registry, updated_at)
-       VALUES ($1, $2, $3::jsonb, NOW())
-       ON CONFLICT (scope_key)
-       DO UPDATE SET workspace_path = EXCLUDED.workspace_path, registry = EXCLUDED.registry, updated_at = NOW()`,
-      [scope.scopeKey, scope.workspacePath, JSON.stringify(registry)],
-    );
-  } catch (err) {
-    warnOnce(
-      'ops-models-save',
-      '[alan] Failed to persist model registry to PG, file cache remains authoritative for this run:',
-      err,
-    );
-  }
 }
 
 export function applyConfigOverridesToConfig(
@@ -287,6 +255,7 @@ export function applyConfigOverridesToConfig(
   const cfg = config as unknown as Record<string, unknown>;
   for (const [key, value] of Object.entries(overrides)) {
     if (key === 'port' || key === 'workspace_path' || key === 'agent_id') continue;
+    if (ENV_AUTHORITATIVE_CONFIG_KEYS.has(key as keyof AlanConfig)) continue;
     if (key in cfg) {
       cfg[key] = value;
     }
@@ -294,15 +263,8 @@ export function applyConfigOverridesToConfig(
 }
 
 export function applyModelRegistryToEngine(
-  engine: AlanEngine,
-  registry: ModelRegistry,
+  _engine: AlanEngine,
+  _registry: ModelRegistry,
 ): void {
-  for (const role of ['s1', 's2'] as const) {
-    const activeId = registry.active[role];
-    if (!activeId) continue;
-    const entry = registry.models.find((model) => model.id === activeId && model.role === role);
-    if (entry) {
-      engine.applyModelOverride(role, entry);
-    }
-  }
+  // Env + restart is authoritative for S1/S2 model selection.
 }

@@ -54,6 +54,10 @@ describe('TenantEngineManager hydration', () => {
     loadConfigOverridesMock.mockResolvedValue({
       fire_threshold: 0.85,
       character_language: 'ja',
+      system1_model: 'hydrated-s1-model',
+      system2_model: 'hydrated-s2-model',
+      system1_base_url: 'http://hydrated-s1.local',
+      system2_base_url: 'http://hydrated-s2.local',
     });
     loadModelRegistryMock.mockResolvedValue({
       models: [{
@@ -74,26 +78,30 @@ describe('TenantEngineManager hydration', () => {
     fs.rmSync(workspacePath, { recursive: true, force: true });
   });
 
-  it('hydrates PG-backed config and model registry into the live tenant engine once', async () => {
+  it('keeps env-loaded S1/S2 config authoritative while still hydrating non-model overrides once', async () => {
     const manager = new TenantEngineManager(makeConfig(workspacePath));
     const engine = manager.getEngine('user-a');
 
     expect(engine.config.fire_threshold).toBe(0.1);
     expect(engine.config.system1_model).toBe('test-s1');
+    expect(engine.config.system2_model).toBe('test-s2');
+    expect(engine.config.system1_base_url).toBe('http://localhost:19991');
+    expect(engine.config.system2_base_url).toBe('http://localhost:19992');
 
     await manager.ensureTenantHydrated('user-a');
 
     expect(engine.config.fire_threshold).toBe(0.85);
     expect(engine.config.character_language).toBe('ja');
-    expect(engine.config.system1_model).toBe('hydrated-s1-model');
-    expect(engine.config.system1_base_url).toBe('http://hydrated-s1.local');
-    expect(engine.config.s1_api_key).toBe('hydrated-key');
-    expect(engine.config.system1_api_format).toBe('openai');
+    expect(engine.config.system1_model).toBe('test-s1');
+    expect(engine.config.system2_model).toBe('test-s2');
+    expect(engine.config.system1_base_url).toBe('http://localhost:19991');
+    expect(engine.config.system2_base_url).toBe('http://localhost:19992');
+    expect(loadModelRegistryMock).not.toHaveBeenCalled();
 
     await manager.ensureTenantHydrated('user-a');
 
     expect(loadConfigOverridesMock).toHaveBeenCalledTimes(1);
-    expect(loadModelRegistryMock).toHaveBeenCalledTimes(1);
+    expect(loadModelRegistryMock).toHaveBeenCalledTimes(0);
 
     manager.destroyAll();
   });
