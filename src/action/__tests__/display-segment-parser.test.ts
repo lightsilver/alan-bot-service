@@ -12,6 +12,18 @@ describe('parseDisplaySegments', () => {
     ]);
   });
 
+  it('parses double-asterisk narration markers without leaking raw stars', () => {
+    expect(
+      parseDisplaySegments('**陆戾把桌上的冷茶推远了一点，杯底在木面上擦出一声轻响。**\n\n你要星星故事。行，但先把糖衣剥掉。')
+    ).toEqual([
+      {
+        type: 'narration',
+        content: '陆戾把桌上的冷茶推远了一点，杯底在木面上擦出一声轻响。',
+      },
+      { type: 'dialogue', content: '你要星星故事。行，但先把糖衣剥掉。' },
+    ]);
+  });
+
   it('keeps parsing narration and dialogue after a marked action', () => {
     expect(
       parseDisplaySegments('*轻笑着歪头看你* 她把声音压低：“你终于来了。”')

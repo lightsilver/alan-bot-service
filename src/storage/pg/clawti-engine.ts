@@ -1551,6 +1551,60 @@ export class AlanBotEngine {
       });
     }
 
+    if (kernelEntry.accepted === false) {
+      const emotionSnapshot = emotionStore.read(stateScopeKey) ?? {
+        current: makeEmotionState(0.5),
+        baseline: makeEmotionState(0.5),
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        memory_pools: { attachment_pool: 0, stress_pool: 0 },
+        custom_state: {},
+        last_interaction: enrichedEvent.timestamp,
+        session_start: enrichedEvent.timestamp,
+      };
+
+      return {
+        trace_id: randomUUID(),
+        decision: 'suppress',
+        actions: [],
+        reply: undefined,
+        segments: [],
+        delivery_mode: 'single',
+        metrics: {
+          timestamp: enrichedEvent.timestamp,
+          trigger: enrichedEvent.trigger,
+          duration_ms: 0,
+          system1_ms: 0,
+          system2_ms: 0,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: [],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: makeNeutralImpulse(),
+        emotion: emotionSnapshot,
+        system1: makeInternalOnlySystem1Output(
+          enrichedEvent.trigger === 'social_notification'
+            ? 'social_notification'
+            : enrichedEvent.trigger === 'monetization_event'
+              ? 'monetization_event'
+              : enrichedEvent.trigger === 'fact_sync'
+                ? 'system_event'
+                : enrichedEvent.trigger === 'system_event'
+                  ? 'system_event'
+                  : 'user_message'
+        ),
+        kernel_entry: {
+          ...kernelEntry,
+          run_kind: runKind,
+          debug_capability_level: debugCapabilityLevel,
+          trigger_class: enrichedEvent.trigger,
+          delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
+        },
+      };
+    }
+
     if (isInternalOnlyMode(kernelEntry.entry_mode)) {
       const runtimeStore = runContext.userId && runContext.characterId
         ? this.createBehaviorRuntimeStore({

@@ -59,6 +59,7 @@ function splitDisplayParts(content: string): string[] {
 function looksLikeActionNarration(text: string): boolean {
   const value = text.trim();
   if (!value) return false;
+  if (/^(?:你|我|我们|你们)/.test(value)) return false;
   if (/[?？!！]/.test(value)) return false;
   if (/[“”"「」『』]/.test(value)) return false;
   return /^(?:她|他|它|[\u4e00-\u9fff]{2,4})?.{0,24}(?:走|近|把|递|压|放|看|握|推|轻|低|笑|靠|望|垂|抬|伸|拿|端|拂|吹|绕|别回去|递给)/.test(
@@ -90,7 +91,10 @@ function parseQuotedDisplay(text: string): DisplaySegment[] | null {
 }
 
 function classifyPlainText(text: string): DisplaySegment[] {
-  const speechCue = splitChineseSpeechCue(text);
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+
+  const speechCue = splitChineseSpeechCue(trimmed);
   if (speechCue) {
     return [
       { type: 'narration', content: speechCue.narration },
@@ -98,13 +102,21 @@ function classifyPlainText(text: string): DisplaySegment[] {
     ];
   }
 
-  const quoted = parseQuotedDisplay(text);
+  const quoted = parseQuotedDisplay(trimmed);
   if (quoted) return quoted;
+
+  const paragraphs = trimmed
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (paragraphs.length > 1) {
+    return paragraphs.flatMap((paragraph) => classifyPlainText(paragraph));
+  }
 
   return [
     {
-      type: looksLikeActionNarration(text) ? 'narration' : 'dialogue',
-      content: text.trim(),
+      type: looksLikeActionNarration(trimmed) ? 'narration' : 'dialogue',
+      content: trimmed,
     },
   ];
 }
@@ -123,7 +135,7 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
       continue;
     }
 
-    const markerRegex = /\*([^*\n]+?)\*/g;
+    const markerRegex = /\*\*([^*\n]+?)\*\*|\*([^*\n]+?)\*/g;
     let lastIndex = 0;
     let match = markerRegex.exec(part);
     let hasMarker = false;
@@ -145,7 +157,7 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
         }
       }
 
-      const narration = match[1]?.trim();
+      const narration = (match[1] ?? match[2])?.trim();
       if (narration) {
         pushSegment(result, { type: 'narration', content: narration });
       }

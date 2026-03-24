@@ -1744,6 +1744,10 @@ describe('AlanEngine behavior runtime wiring', () => {
       timestamp: '2026-03-09T10:01:00.000Z',
     });
 
+    expect(result.decision).toBe('suppress');
+    expect(result.reply).toBeUndefined();
+    expect(result.actions).toEqual([]);
+    expect(result.segments ?? []).toEqual([]);
     expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',

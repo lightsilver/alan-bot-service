@@ -126,12 +126,8 @@ interface WorkspaceKeyCacheEntry {
 }
 
 const workspaceKeyCache = new Map<string, WorkspaceKeyCacheEntry>();
-const workspaceKeyValidationInFlight = new Map<string, Promise<void>>();
 const domainProfileCache = new Map<string, { value: DomainProfile; expiresAt: number }>();
 const WORKSPACE_KEY_TTL_MS = Number(process.env.CLAWTI_WORKSPACE_KEY_CACHE_TTL_MS ?? 30 * 60 * 1000);
-const TRUST_BODY_WORKSPACE_KEY_TTL_MS = Number(
-  process.env.CLAWTI_TRUST_BODY_WORKSPACE_KEY_TTL_MS ?? 30 * 60 * 1000,
-);
 const DOMAIN_PROFILE_TTL_MS = Number(
   process.env.CLAWTI_DOMAIN_PROFILE_CACHE_TTL_MS ?? 5 * 60 * 1000,
 );
@@ -155,44 +151,6 @@ function cacheWorkspaceKey(
   return entry;
 }
 
-function validateWorkspaceKeyCacheInBackground(
-  cacheKey: string,
-  characterId: string,
-  userId: string,
-  workspaceKey: string,
-  logLabel: string,
-): void {
-  if (workspaceKeyValidationInFlight.has(cacheKey)) return;
-  const validation = (async () => {
-    try {
-      const row = await clawtiQueryOne<{ workspace_key: string }>(
-        `SELECT workspace_key FROM clawti.vibe_agent
-         WHERE id = $1 AND owner_user_id = $2`,
-        [characterId, userId],
-      );
-      if (!row) {
-        console.warn(`[${logLabel}] workspace validation miss for ${cacheKey} body=${workspaceKey}`);
-        return;
-      }
-      if (row.workspace_key !== workspaceKey) {
-        console.warn(
-          `[${logLabel}] workspace validation mismatch for ${cacheKey} body=${workspaceKey} canonical=${row.workspace_key}`,
-        );
-      }
-      cacheWorkspaceKey(cacheKey, row.workspace_key, WORKSPACE_KEY_TTL_MS, 'db');
-    } catch (err) {
-      console.warn(
-        `[${logLabel}] workspace validation skipped for ${cacheKey}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    } finally {
-      workspaceKeyValidationInFlight.delete(cacheKey);
-    }
-  })();
-  workspaceKeyValidationInFlight.set(cacheKey, validation);
-}
-
 async function resolveWorkspaceKey(
   characterId: string,
   userId: string,
@@ -211,33 +169,15 @@ async function resolveWorkspaceKey(
     return { workspaceKey: cached.workspaceKey };
   }
 
-  if (bodyWorkspaceKey) {
-    if (!isSafeWorkspaceKey(bodyWorkspaceKey)) {
-      return { error: 'workspace_key contains unsafe characters', status: 400 };
-    }
-    if (cached && bodyWorkspaceKey !== cached.workspaceKey) {
-      return {
-        error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${cached.workspaceKey}`,
-        status: 400,
-      };
-    }
-    cacheWorkspaceKey(
-      cacheKey,
-      bodyWorkspaceKey,
-      cached?.source === 'db' ? WORKSPACE_KEY_TTL_MS : TRUST_BODY_WORKSPACE_KEY_TTL_MS,
-      cached?.source === 'db' ? 'db' : 'body',
-    );
-    if (!cached || cached.source !== 'db') {
-      validateWorkspaceKeyCacheInBackground(cacheKey, characterId, userId, bodyWorkspaceKey, logLabel);
-    }
-    return { workspaceKey: bodyWorkspaceKey };
-  }
-
   let row: { workspace_key: string } | null = null;
   try {
     row = await clawtiQueryOne<{ workspace_key: string }>(
       `SELECT workspace_key FROM clawti.vibe_agent
-       WHERE id = $1 AND owner_user_id = $2`,
+       WHERE id = $1
+         AND (
+           owner_user_id = $2
+           OR (is_public = true AND status = 'active')
+         )`,
       [characterId, userId],
     );
   } catch (err) {
@@ -257,11 +197,16 @@ async function resolveWorkspaceKey(
     return { error: 'Agent not found or owner mismatch', status: 404 };
   }
 
-  if (bodyWorkspaceKey && bodyWorkspaceKey !== row.workspace_key) {
-    return {
-      error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${row.workspace_key}`,
-      status: 400,
-    };
+  if (bodyWorkspaceKey) {
+    if (!isSafeWorkspaceKey(bodyWorkspaceKey)) {
+      return { error: 'workspace_key contains unsafe characters', status: 400 };
+    }
+    if (bodyWorkspaceKey !== row.workspace_key) {
+      return {
+        error: `workspace_key mismatch: body=${bodyWorkspaceKey}, canonical=${row.workspace_key}`,
+        status: 400,
+      };
+    }
   }
 
   cacheWorkspaceKey(cacheKey, row.workspace_key, WORKSPACE_KEY_TTL_MS, 'db');

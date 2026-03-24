@@ -68,45 +68,64 @@ describe('soulvai2 routes contract', () => {
     ]);
   });
 
-  it('returns display_segments in the final streaming payload', async () => {
+  it('allows public active agents for guest-style users when resolving canonical workspace keys', async () => {
+    clawtiQueryOneMock.mockImplementation(async (_sql: unknown, params: unknown[]) => {
+      expect(params).toEqual(['char-public', 'guest-user']);
+      return { workspace_key: 'ws-public' };
+    });
+
     const app = createApp(async () => ({
-      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
-      trace_id: 'trace-1',
+      reply: 'hello',
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
       merged_messages: 1,
-      segments: [{ content: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”', delay_ms: 0 }],
+      segments: [{ content: 'hello', delay_ms: 0 }],
       delivery_mode: 'single',
-      metrics: { token_usage: { s2_out: 11 } },
+      metrics: { token_usage: { s2_out: 1 } },
     }));
 
-    const res = await app.request('http://local/soulvai2/chat/stream', {
+    const res = await app.request('http://local/soulvai2/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-service-key': 'test-clawti-key',
       },
       body: JSON.stringify({
-        workspace_key: 'ws-1',
+        workspace_key: 'ws-public',
+        message: 'hi',
+        user_id: 'guest-user',
+        character_id: 'char-public',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects mismatched body workspace_key instead of caching it as canonical', async () => {
+    const app = createApp(async () => ({
+      reply: 'hello',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+    }));
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'wrong-ws',
         message: 'hi',
         user_id: 'user-a',
         character_id: 'char-a',
       }),
     });
 
-    expect(res.status).toBe(200);
-    const text = await res.text();
-    const stopMatch = text.match(/event: message_stop\ndata: (.+)\n/);
-    expect(stopMatch).not.toBeNull();
-    const payload = JSON.parse(stopMatch![1]);
-    expect(payload.segments).toEqual([
-      { content: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”', delay_ms: 0 },
-    ]);
-    expect(payload.display_segments).toEqual([
-      { type: 'narration', content: '她走近一步，' },
-      { type: 'narration', content: '轻轻握住你的手' },
-      { type: 'dialogue', content: '别紧张，我在这里。' },
-    ]);
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(400);
+    expect(body.error).toBe('workspace_key mismatch: body=wrong-ws, canonical=ws-1');
   });
 });

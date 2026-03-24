@@ -87,3 +87,6 @@ push 到 GitHub 后代码**不会自动上线**。使用部署脚本：
 - 修改 Pipeline 或 prompt-assembler 后要验证对话质量（不只是编译通过）
 - `card-data-pg.ts` 只传 `system_prompt`, `post_history_instructions`, `mes_example`, `character_name` 给 Pipeline — `personality` 和 `scenario` 列目前不生效
 - 一个角色可能和多个用户聊天，文件路径需要包含 user 维度隔离（当前 IMPULSE.md / emotion_state.md 存在多用户竞写风险）
+
+# Agent-hand context (auto-managed, do not remove)
+@.agent-hand-context.md

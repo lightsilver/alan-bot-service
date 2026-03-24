@@ -1589,28 +1589,25 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
     );
 
+    expect(pipelineRunMock).not.toHaveBeenCalled();
+    expect(runBehaviorPublicLifeBridgeMock).not.toHaveBeenCalled();
     expect(result.kernel_entry).toEqual(expect.objectContaining({
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['runtime_state_unavailable'],
+      delivery_audit: expect.objectContaining({
+        outcome: 'dropped_before_delivery',
+      }),
       domain_policy: expect.objectContaining({
         domain_profile: 'companion_safe',
         boundary_blocked: false,
       }),
     }));
-    expect(result.reply).toBe('Stay with me.');
-    expect(persistChatTurnMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
-      assistantMessage: 'Stay with me.',
-    }));
-    const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
-      traceRecord?: {
-        kernel_entry?: {
-          entry_mode: string;
-          reject_reasons?: string[];
-        };
-      } | null;
-    };
-    expect(persisted.traceRecord?.kernel_entry?.entry_mode).toBe('reject');
-    expect(persisted.traceRecord?.kernel_entry?.reject_reasons).toContain('runtime_state_unavailable');
+    expect(result.decision).toBe('suppress');
+    expect(result.reply).toBeUndefined();
+    expect(result.actions).toEqual([]);
+    expect(result.segments).toEqual([]);
+    expect(persistChatTurnMock).not.toHaveBeenCalled();
+    expect(persistObservabilityMock).not.toHaveBeenCalled();
   });
 });
