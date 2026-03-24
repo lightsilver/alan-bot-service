@@ -341,7 +341,8 @@ cli-bridge orchestration control plane
 - proactive rich payload metadata
 - collective snapshot / event log
 - traces / metrics / faults
-- config overrides / model registry
+- config overrides（仅限非模型 runtime 参数；当前若持久化到 PG，只允许 `soulvai2.alan_config_overrides`）
+- S1/S2 模型选择当前以 env + restart 为准；不再从 `internal/models.json` 或 `public/clawti` schema 恢复 runtime model registry
 
 ### 6.3 执行缓存
 

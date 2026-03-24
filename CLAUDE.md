@@ -81,7 +81,7 @@ push 到 GitHub 后代码**不会自动上线**。使用部署脚本：
 - Structured memory（canonical: `soulvai2.alan_memory_facts` / `alan_memory_episodes` / `alan_memory_affective_traces` / `alan_memory_commitments`）
 - Card data（canonical: `soulvai2.alan_profile` / `soulvai2.alan_profile_locale`）
 - World Info（canonical: `soulvai2.alan_wi_entry`，带 locale 支持）
-- Config overrides / Model registry（PG 镜像，文件优先）
+- Config overrides（PG 镜像，默认以 `soulvai2.alan_config_overrides` 为准；S1/S2 模型选择不允许被 runtime override 覆盖）
 
 ### 文件管理的（无 PG 替代，丢文件 = 丢状态）
 - `IMPULSE.md` — 每轮对话写入，角色内心独白状态

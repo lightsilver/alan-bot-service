@@ -332,7 +332,8 @@ npm run verify:soulvai2:dual-user-live-proof
 - proactive policy + user-scoped runtime/messages
 - collective snapshot / event log
 - traces / metrics / faults
-- config overrides / model registry
+- config overrides（仅限非模型 runtime 参数；当前若持久化到 PG，只允许 `soulvai2.alan_config_overrides`）
+- S1/S2 模型选择当前只认 `.env.local` / `.env.server` + restart；`internal/models.json` 仍可作为历史缓存文件存在，但启动与 hydration 不再用它恢复 active model
 
 ### 7.2 workspace 是执行缓存
 

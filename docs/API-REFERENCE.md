@@ -292,12 +292,12 @@ npm run verify:soulvai2:dual-user-live-proof
 | `POST` | `/api/v1/worldbooks/:id/activate` | 否 | `forward(worldbooksApp,/admin/worldbooks/:id/activate)` |
 | `POST` | `/api/v1/worldbooks/:id/enable` | 否 | `forward(worldbooksApp,/admin/worldbooks/:id/enable)` |
 | `POST` | `/api/v1/worldbooks/:id/disable` | 否 | `forward(worldbooksApp,/admin/worldbooks/:id/disable)` |
-| `GET` | `/api/v1/models` | 否 | `loadModelRegistry(ops scope)` |
+| `GET` | `/api/v1/models` | 否 | `returns inert registry payload; live S1/S2 selection is env + restart only` |
 | `POST` | `/api/v1/models/parse` | 否 | `forward(modelsApp,/models/parse)` |
 | `POST` | `/api/v1/models/probe` | 否 | `forward(modelsApp,/models/probe)` |
-| `POST` | `/api/v1/models` | 否 | `save model registry entry` |
-| `PUT` | `/api/v1/models/active` | 否 | `set active model in registry` |
-| `DELETE` | `/api/v1/models/:id` | 否 | `delete model registry entry` |
+| `POST` | `/api/v1/models` | 否 | `stores registry metadata only; does not affect live engine until a future explicit restart-based flow exists` |
+| `PUT` | `/api/v1/models/active` | 否 | `disabled for live runtime switching; env + restart is authoritative` |
+| `DELETE` | `/api/v1/models/:id` | 否 | `delete inert model registry entry` |
 
 ### 8.2.1 `POST /api/v1/cards/generate` 详细说明
 
