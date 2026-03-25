@@ -773,6 +773,10 @@ export class Pipeline {
           reply = streamedReply || s2Result.text;
           s2FinishReason = s2FinishReason ?? s2Result.finishReason;
 
+          console.info(
+            `[pipeline] S2 reply: chars=${reply.length} finish=${s2FinishReason ?? 'unknown'} chunks=${s2StreamChunks.length}`,
+          );
+
           // Log when the provider truncated output due to token budget
           if (s2FinishReason === 'length') {
             console.warn(

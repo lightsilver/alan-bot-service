@@ -50,6 +50,15 @@ export interface ActionList {
 
   /** Public-life bridge result when the current kernel entry permits side effects */
   public_life_bridge?: BehaviorPublicLifeBridgeResult;
+
+  /** S1 planner observability audit — surfaced via SSE for debugging */
+  planner_audit?: {
+    reply_length: string;
+    delivery_style: string;
+    act_type: string;
+    question_budget: number;
+    core_message_preview: string;
+  };
 }
 
 export interface PipelineRunHooks {

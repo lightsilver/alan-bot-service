@@ -216,6 +216,9 @@ export async function runBehaviorKernelLimitedEntry(input: {
     }),
     relationshipReturnWindow: decisionBasis.reciprocal_response_window || decisionBasis.user_initiated_return_window,
   });
+  console.info(
+    `[behavior-kernel] plan: reply_length=${plan.interaction_constraints.reply_length} delivery=${plan.speech_act_blueprint.delivery_style} act=${plan.speech_act_blueprint.act_type} core="${plan.content_strategy.core_message.substring(0, 80)}"`,
+  );
   const finalizedGoals = finalizeTurnGoals(settledState, { plan });
   assertOwnership(settledState, finalizedGoals.next_state, 'goal_manager');
   assertInvariants(settledState, finalizedGoals.next_state, 'goal_manager');

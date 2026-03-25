@@ -417,6 +417,7 @@ export function createPgChatRoutes(input: {
           public_life_bridge_executed: result.public_life_bridge != null,
         },
         metrics: result.metrics,
+        planner_audit: result.planner_audit ?? null,
       });
     } catch (err) {
       console.error(`[${input.logLabel}] pipeline error:`, err);
@@ -595,6 +596,13 @@ export function createPgChatRoutes(input: {
           metrics: result.metrics,
         }),
       });
+
+      if (result.planner_audit) {
+        await stream.writeSSE({
+          event: 'planner_audit',
+          data: JSON.stringify({ type: 'planner_audit', ...result.planner_audit }),
+        });
+      }
 
       await stream.write(encoder.encode('event: ping\ndata: {}\n\n'));
     });

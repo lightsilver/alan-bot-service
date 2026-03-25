@@ -1508,6 +1508,16 @@ export class AlanEngine {
       }
     }
 
+    if (limitedPlan && limitedPlan.status === 'ready') {
+      result.planner_audit = {
+        reply_length: limitedPlan.plan.interaction_constraints.reply_length,
+        delivery_style: limitedPlan.plan.speech_act_blueprint.delivery_style,
+        act_type: limitedPlan.plan.speech_act_blueprint.act_type,
+        question_budget: limitedPlan.plan.interaction_constraints.question_count_max,
+        core_message_preview: limitedPlan.plan.content_strategy.core_message.substring(0, 100),
+      };
+    }
+
     await runBehaviorKernelDeliveryOrchestration({
       dispatcher: this.dispatcher,
       result,
