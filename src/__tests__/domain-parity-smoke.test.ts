@@ -38,13 +38,13 @@ function makeRunSpy() {
   return { calls, impl };
 }
 
-function createSoulvai2App(runImpl: (...args: unknown[]) => Promise<unknown>) {
+function createSoulvai2App(runImpl: (...args: any[]) => Promise<any>) {
   const app = new Hono();
   app.route('/', soulvai2Routes({ run: runImpl } as any));
   return app;
 }
 
-function createApiV1AppWithClawti(clawtiRunImpl: (...args: unknown[]) => Promise<unknown>) {
+function createApiV1AppWithClawti(clawtiRunImpl: (...args: any[]) => Promise<any>) {
   const stubEngine = {
     config: { workspace_path: '/tmp/test-ws', debug_mode: false },
     inbox: { submit: vi.fn() },
