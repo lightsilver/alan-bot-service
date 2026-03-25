@@ -57,7 +57,12 @@ export interface ActionList {
     delivery_style: string;
     act_type: string;
     question_budget: number;
+    may_ask_question: boolean;
+    max_new_info_units: number;
+    emotional_tone: string;
     core_message_preview: string;
+    rule_id: string;
+    behavior_stance: string;
   };
 }
 

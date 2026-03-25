@@ -1514,7 +1514,12 @@ export class AlanEngine {
         delivery_style: limitedPlan.plan.speech_act_blueprint.delivery_style,
         act_type: limitedPlan.plan.speech_act_blueprint.act_type,
         question_budget: limitedPlan.plan.interaction_constraints.question_count_max,
+        may_ask_question: limitedPlan.plan.interaction_constraints.may_ask_question,
+        max_new_info_units: limitedPlan.plan.interaction_constraints.max_new_information_units,
+        emotional_tone: limitedPlan.plan.content_strategy.emotional_tone,
         core_message_preview: limitedPlan.plan.content_strategy.core_message.substring(0, 100),
+        rule_id: limitedPlan.rule_id,
+        behavior_stance: limitedPlan.behavior_stance,
       };
     }
 

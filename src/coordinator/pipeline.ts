@@ -323,6 +323,10 @@ export class Pipeline {
       appliedFaults.push('force_s1_degraded');
     }
     const s1Ms = Date.now() - s1StartMs;
+    const embeddingReady = queryEmbedding !== null;
+    console.info(
+      `[pipeline] S1 completed: ${s1Ms}ms, degraded=${s1Degraded}, embedding=${embeddingReady ? 'ok' : 'skipped'}, impulse="${system1Output.impulse_narrative.substring(0, 60)}"`,
+    );
 
     // Full pre-filter with embedding (for WI activation and trace)
     const candidates = preFilter(event.content, queryEmbedding, allWI, this.config.wi_weights);
@@ -565,6 +569,9 @@ export class Pipeline {
         }
       }
       wiActivatedIds = selectedWI.map(entry => entry.id);
+      console.info(
+        `[pipeline] WI: total=${allWI.length} candidates=${candidates.length} activated=${wiActivatedIds.length} s1_expansion=${validatedS1Ids.length}`,
+      );
 
       // Progressive disclosure: limit WI per turn, prefer novel entries
       const disclosedWI = applyDisclosure(
@@ -735,7 +742,7 @@ export class Pipeline {
         s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 0 } });
         appliedFaults.push('force_reply_text');
       } else {
-        console.info(`[pipeline] pre-S2 overhead: ${Date.now() - startMs}ms (S1: ${s1Ms}ms)`);
+        console.info(`[pipeline] pre-S2 overhead: ${Date.now() - startMs}ms (S1: ${s1Ms}ms, WI_activated: ${wiActivatedIds.length}, decision: ${decision})`);
         const s2Start = Date.now();
         let s2FirstTokenMs: number | null = null;
         let streamedReply = '';
@@ -774,7 +781,7 @@ export class Pipeline {
           s2FinishReason = s2FinishReason ?? s2Result.finishReason;
 
           console.info(
-            `[pipeline] S2 reply: chars=${reply.length} finish=${s2FinishReason ?? 'unknown'} chunks=${s2StreamChunks.length}`,
+            `[pipeline] S2 reply: chars=${reply.length} finish=${s2FinishReason ?? 'unknown'} chunks=${s2StreamChunks.length} TTFT=${s2FirstTokenMs ?? 'N/A'}ms total_s2=${Date.now() - s2Start}ms tokens_out=${s2Usage?.output_tokens ?? '?'}`,
           );
 
           // Log when the provider truncated output due to token budget
