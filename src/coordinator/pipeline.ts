@@ -255,9 +255,15 @@ export class Pipeline {
     let wiCandidateScores: TraceWIScore[] = [];
     let wiActivatedIds: string[] = [];
 
-    // (f) System 1 + embedding + social context — fired in parallel
-    //     Overlaps embedding (~100-500ms) and social (~50-200ms) with S1 (~2-8s)
+    // (f) System 1 + embedding + social context + S2 prep — fired in parallel
+    //     Overlaps embedding (~100-500ms), social (~50-200ms), and S2 prep reads with S1 (~2-8s)
     const s1StartMs = Date.now();
+
+    // Pre-fetch S2 inputs that don't depend on S1 output (saves ~5-20ms after S1 returns)
+    const soulMdPath = path.join(this.config.workspace_path, 'SOUL.md');
+    const prefetchedSoulMd = readFileOr(soulMdPath, '');
+    const prefetchedPreset = this.loadPreset();
+    const prefetchedBehavioralConfig = this.loadBehavioralConfig();
     const s1Config: System1Config = {
       baseUrl: this.config.system1_base_url,
       model: this.config.system1_model,
@@ -359,7 +365,7 @@ export class Pipeline {
       system1Output.impulse_narrative = s1Sanitized.sanitized;
     }
 
-    const behavioralConfig = this.loadBehavioralConfig();
+    const behavioralConfig = prefetchedBehavioralConfig;
 
     const customDeltas = sanitizeCustomDeltas(system1Output.custom_deltas, customDefs);
     const adjustedCustomDeltas = applyProfileGains(customDeltas, customProfile);
@@ -585,9 +591,8 @@ export class Pipeline {
       );
 
       // 4-layer prompt assembly
-      const soulMdPath = path.join(this.config.workspace_path, 'SOUL.md');
-      const soulMd = readFileOr(soulMdPath, '');
-      const preset = this.loadPreset();
+      const soulMd = prefetchedSoulMd;
+      const preset = prefetchedPreset;
 
       const charName = cardData?.character_name ?? '';
       const userName = (event.metadata?.user_name as string) ?? 'User';
@@ -742,7 +747,8 @@ export class Pipeline {
         s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 0 } });
         appliedFaults.push('force_reply_text');
       } else {
-        console.info(`[pipeline] pre-S2 overhead: ${Date.now() - startMs}ms (S1: ${s1Ms}ms, WI_activated: ${wiActivatedIds.length}, decision: ${decision})`);
+        const preS2Ms = Date.now() - startMs;
+        console.info(`[pipeline] pre-S2 overhead: ${preS2Ms}ms (S1: ${s1Ms}ms, post-S1: ${preS2Ms - s1Ms}ms, WI_activated: ${wiActivatedIds.length}, decision: ${decision}, directive: "${directiveResult.patternId}")`);
         const s2Start = Date.now();
         let s2FirstTokenMs: number | null = null;
         let streamedReply = '';

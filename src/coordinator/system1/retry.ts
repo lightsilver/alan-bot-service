@@ -84,9 +84,14 @@ export async function callSystem1WithRecovery(
 ): Promise<System1RecoveryResult> {
   let attemptCount = 0;
 
+  // First attempt: force tool_use (type: 'any') for faster TTFT.
+  // The model skips deliberation about whether to use the tool and goes straight
+  // to structured output, saving ~500-2000ms on the first call.
   try {
     attemptCount++;
-    const output = await callSystem1(params, config);
+    const output = await callSystem1(params, config, {
+      toolChoice: { type: 'any' },
+    });
     if (output) {
       return {
         output,
@@ -102,10 +107,11 @@ export async function callSystem1WithRecovery(
     }
   }
 
+  // Retry with auto (fallback if forced tool_use fails)
   try {
     attemptCount++;
     const output = await callSystem1(params, config, {
-      toolChoice: { type: 'any' },
+      toolChoice: { type: 'auto' },
     });
     if (output) {
       return {
