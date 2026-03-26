@@ -30,9 +30,13 @@ export function getPgPool(): pg.Pool {
       throw new Error('SOULVAI_PG_URL or ALAN_PG_URL or CLAWTI_PG_URL env var is required for PG storage adapter');
     }
     const needsSsl = connectionString.includes('supabase.com') || connectionString.includes('sslmode=');
+    // Strip sslmode= from URL to avoid conflicts with explicit ssl option
+    const cleanedConnectionString = connectionString.replace(/[?&]sslmode=[^&]*/g, (match) =>
+      match.startsWith('?') ? '?' : '',
+    ).replace(/\?$/, '').replace(/\?&/, '?');
     pool = new Pool({
-      connectionString,
-      max: 10,
+      connectionString: cleanedConnectionString,
+      max: 5,
       connectionTimeoutMillis: 5000,
       idleTimeoutMillis: 10_000,
       allowExitOnIdle: true,
@@ -40,6 +44,8 @@ export function getPgPool(): pg.Pool {
       keepAliveInitialDelayMillis: 10_000,
       ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
+    // CRITICAL: attach error handler immediately to prevent unhandled 'error' events
+    // from crashing the process when idle pool connections encounter SSL/network errors
     pool.on('error', (err) => {
       console.warn(
         `[alan-pg] pool client error: ${err instanceof Error ? err.message : String(err)}`,

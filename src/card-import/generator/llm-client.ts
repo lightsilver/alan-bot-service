@@ -233,7 +233,7 @@ async function callOpenAI(opts: {
     tool_choice: { type: 'function', function: { name: opts.toolName } },
   };
 
-  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const timeoutMs = opts.timeoutMs ?? 180_000;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 

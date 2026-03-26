@@ -92,10 +92,14 @@ function createPool(): pg.Pool {
   if (!connectionString) {
     throw new Error('CLAWTI_PG_URL or ALAN_PG_URL env var is required for clawti storage adapter');
   }
+  // Strip sslmode= from URL to avoid conflicts with the explicit ssl option
+  const cleanedConnectionString = connectionString.replace(/[?&]sslmode=[^&]*/g, (match) =>
+    match.startsWith('?') ? '?' : '',
+  ).replace(/\?$/, '').replace(/\?&/, '?');
   const needsSsl = connectionString.includes('supabase.com') || connectionString.includes('sslmode=');
   const newPool = new Pool({
-    connectionString,
-    max: 10,
+    connectionString: cleanedConnectionString,
+    max: 5,
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 10_000,
     allowExitOnIdle: true,
@@ -103,6 +107,8 @@ function createPool(): pg.Pool {
     keepAliveInitialDelayMillis: 10_000,
     ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   });
+  // CRITICAL: attach error handler immediately to prevent unhandled 'error' events
+  // from crashing the process when idle pool connections encounter SSL/network errors
   newPool.on('error', (err) => {
     consecutivePoolErrors += 1;
     console.warn(
