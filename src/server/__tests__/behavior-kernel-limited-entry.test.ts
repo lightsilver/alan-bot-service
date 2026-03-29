@@ -111,6 +111,60 @@ describe('runBehaviorKernelLimitedEntry', () => {
     expect(result.rule_id).toBe('soft_approach_low_pressure');
   });
 
+  it('coerces guest preview user turns away from relationship-building acts', async () => {
+    const store = createRuntimeStateStore({ driver: 'memory' });
+    const publicLifeStore = createInMemoryPublicLifeStore();
+    const pre = await store.getOrCreateState({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'guest-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    });
+    pre.relationship_profile.trust_score = 84;
+    pre.relationship_profile.safety_score = 74;
+    pre.relationship_profile.attachment_score = 82;
+    pre.relationship_profile.rupture_load = 12;
+    await store.saveState(pre);
+
+    const result = await (await import('../behavior-kernel-limited-entry.js')).runBehaviorKernelLimitedEntry({
+      runtimeStore: store,
+      publicLifeStore,
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'guest-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+      chat_surface: 'guest_preview',
+      event: {
+        type: 'user_message',
+        content: 'that actually mattered to me',
+        timestamp: '2026-03-11T10:40:00.000Z',
+      },
+      system1: makeSystem1({
+        event_classification: {
+          type: 'user_message',
+          importance: 1.0,
+        },
+        emotional_interpretation: {
+          joy: 0.2,
+          trust: 0.18,
+          sadness: 0,
+          anger: 0,
+          anxiety: 0,
+          longing: 0.22,
+        },
+        cognitive_projection: 'quietly letting the other person know the turn really landed',
+      }),
+    });
+
+    assertReady(result);
+    expect(result.plan.speech_act_blueprint.act_type).toBe('closure');
+    expect(result.plan.speech_act_blueprint.delivery_style).toBe('single');
+    expect(result.plan.interaction_constraints.reply_length).toBe('short');
+    expect(result.plan.interaction_constraints.max_emotional_intensity).toBe(1);
+  });
+
   it('drops reactive limited entry before planner when hard boundary pre-check blocks explicit content intent', async () => {
     const store = createRuntimeStateStore({ driver: 'memory' });
     const publicLifeStore = createInMemoryPublicLifeStore();

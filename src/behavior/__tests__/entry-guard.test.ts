@@ -48,6 +48,35 @@ describe('decideBehaviorKernelEntry', () => {
     });
   });
 
+  it('forces guest preview user chat onto the limited path even when global mode is primary', () => {
+    const result = decideBehaviorKernelEntry({
+      mode: 'primary',
+      trigger: 'user_message',
+      runtime_state_available: true,
+      planner_contract_available: true,
+      s2_execution_available: true,
+      policy_allows_entry: true,
+      state_integrity_safe: true,
+      execution_reliability_safe: true,
+      chat_surface: 'guest_preview',
+    });
+
+    expect(result).toEqual({
+      accepted: true,
+      entry_mode: 'limited',
+      reject_reasons: [],
+      chat_surface: 'guest_preview',
+      capabilities: {
+        state_update_allowed: true,
+        planner_allowed: true,
+        s2_execution_allowed: true,
+        public_life_side_effects_allowed: false,
+        tool_side_effects_allowed: false,
+        media_side_effects_allowed: false,
+      },
+    });
+  });
+
   it('admits cron as a scheduler-only internal trigger', () => {
     const result = decideBehaviorKernelEntry({
       mode: 'canary',

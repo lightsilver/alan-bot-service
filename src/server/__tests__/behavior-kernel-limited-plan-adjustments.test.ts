@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplyBehaviorPlan } from '../../behavior/planner/index.js';
 import {
+  applyGuestPreviewPlanOverrides,
   applyLimitedEntryPlanOverrides,
   applyReciprocityGuardToLowPressureWarmth,
   applyRetellingUserReturnAdjustments,
@@ -154,5 +155,58 @@ describe('behavior-kernel limited plan adjustments', () => {
 
     expect(result.speech_act_blueprint.delivery_style).toBe('short_split');
     expect(result.content_strategy.emotional_tone).toBe('shy_but_warm');
+  });
+
+  it('coerces guest preview plans into low-density single-turn preview behavior', () => {
+    const result = applyGuestPreviewPlanOverrides(makePlan({
+      speech_act_blueprint: {
+        act_type: 'emotional_bid',
+        delivery_style: 'short_split',
+      },
+      interaction_constraints: {
+        may_ask_question: false,
+        question_count_max: 0,
+        may_open_new_topic: false,
+        max_new_information_units: 2,
+        max_emotional_intensity: 3,
+        max_accusation_level: 1,
+        max_submission_level: 1,
+        ending_shape: 'soft_close',
+        reply_length: 'medium',
+      },
+    }));
+
+    expect(result.speech_act_blueprint.act_type).toBe('closure');
+    expect(result.speech_act_blueprint.delivery_style).toBe('single');
+    expect(result.interaction_constraints.reply_length).toBe('short');
+    expect(result.interaction_constraints.max_new_information_units).toBe(1);
+    expect(result.interaction_constraints.max_emotional_intensity).toBe(1);
+    expect(result.interaction_constraints.question_count_max).toBe(0);
+  });
+
+  it('preserves one grounded question for guest preview open-question turns', () => {
+    const result = applyGuestPreviewPlanOverrides(makePlan({
+      speech_act_blueprint: {
+        act_type: 'open_question',
+        delivery_style: 'short_split',
+      },
+      interaction_constraints: {
+        may_ask_question: true,
+        question_count_max: 1,
+        may_open_new_topic: true,
+        max_new_information_units: 2,
+        max_emotional_intensity: 2,
+        max_accusation_level: 0,
+        max_submission_level: 0,
+        ending_shape: 'await_reply',
+        reply_length: 'medium',
+      },
+    }));
+
+    expect(result.speech_act_blueprint.act_type).toBe('open_question');
+    expect(result.speech_act_blueprint.delivery_style).toBe('single');
+    expect(result.interaction_constraints.may_ask_question).toBe(true);
+    expect(result.interaction_constraints.question_count_max).toBe(1);
+    expect(result.interaction_constraints.reply_length).toBe('short');
   });
 });

@@ -788,6 +788,14 @@ export class AlanEngine {
         domain_profile: domainProfileForKernel,
       })
       : null;
+    const chatSurface =
+      event.trigger === 'user_message' || event.trigger === 'direct_message'
+        ? event.metadata?.chat_surface === 'guest_preview'
+          ? 'guest_preview'
+          : event.metadata?.chat_surface === 'member_private'
+            ? 'member_private'
+            : undefined
+        : undefined;
     const faultState = this.faultStore.get();
     const kernelEntry = decideBehaviorKernelEntry({
       mode: this.config.behavior_kernel_entry_mode ?? 'off',
@@ -818,6 +826,7 @@ export class AlanEngine {
         : undefined,
       domain_policy: domainPolicyAudit,
       trigger_details: triggerDetails,
+      chat_surface: chatSurface,
     });
 
     const enrichedEvent: CoordinatorEvent = {
@@ -830,6 +839,7 @@ export class AlanEngine {
         goal_source: goalStateBefore.source,
         goal_primary_hint: goalStateBefore.primary_prompt_hint,
         goal_secondary_hint: goalStateBefore.secondary_prompt_hint,
+        chat_surface: chatSurface,
         kernel_entry: kernelEntry,
       },
     };
@@ -1059,6 +1069,7 @@ export class AlanEngine {
         user_id: goalUserId,
         session_id: sessionIdForKernel,
         domain_profile: domainProfileForKernel,
+        chat_surface: chatSurface,
         event: {
           type: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
           content: enrichedEvent.content,

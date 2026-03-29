@@ -16,6 +16,7 @@ import type { System1Output } from '../types/index.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
 import { buildLimitedDecisionBasis } from './behavior-kernel-limited-decision-basis.js';
 import {
+  applyGuestPreviewPlanOverrides,
   applyLimitedEntryPlanOverrides,
   applyReciprocityGuardToLowPressureWarmth,
   applyRetellingUserReturnAdjustments,
@@ -66,6 +67,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
   user_id: string;
   session_id: string;
   domain_profile: DomainProfile;
+  chat_surface?: 'guest_preview' | 'member_private';
   event: {
     type: 'user_message' | 'direct_message';
     content: string;
@@ -205,7 +207,11 @@ export async function runBehaviorKernelLimitedEntry(input: {
       accepted_count: cognitiveModifierAudit.accepted.length,
     },
   });
-  const plan = applyReciprocityGuardToLowPressureWarmth({
+  const plan = (
+    input.chat_surface === 'guest_preview'
+      ? applyGuestPreviewPlanOverrides
+      : (plan: ReplyBehaviorPlan) => plan
+  )(applyReciprocityGuardToLowPressureWarmth({
     plan: applyRetellingUserReturnAdjustments({
       plan: applyLimitedEntryPlanOverrides(basePlan),
       hook: pendingRetellingHook
@@ -215,7 +221,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
       socialRetellingReturnBuffer: decisionBasis.social_retelling_return_buffer,
     }),
     relationshipReturnWindow: decisionBasis.reciprocal_response_window || decisionBasis.user_initiated_return_window,
-  });
+  }));
   console.info(
     `[behavior-kernel] plan: reply_length=${plan.interaction_constraints.reply_length} delivery=${plan.speech_act_blueprint.delivery_style} act=${plan.speech_act_blueprint.act_type} core="${plan.content_strategy.core_message.substring(0, 80)}"`,
   );
