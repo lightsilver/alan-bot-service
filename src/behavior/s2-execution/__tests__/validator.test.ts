@@ -128,6 +128,15 @@ describe('validateS2Output', () => {
     expect(result.errors).toContain('MALFORMED_OUTPUT');
   });
 
+  it('rejects degenerate ellipsis-only replies as malformed output', () => {
+    const plan = makePlan();
+    const result = validateS2Output(plan, '...');
+
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('expected validator to reject ellipsis-only reply');
+    expect(result.errors).toContain('MALFORMED_OUTPUT');
+  });
+
   it('rejects emotionally confessional replies when low_pressure_checkin needs a cleaner frame match', () => {
     const plan = makePlan({
       speech_act_blueprint: {
