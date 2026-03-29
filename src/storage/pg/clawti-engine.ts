@@ -1457,6 +1457,17 @@ export class AlanBotEngine {
               },
             }
         : undefined;
+    const explicitChatSurface = event.metadata?.chat_surface === 'guest_preview'
+      ? 'guest_preview'
+      : event.metadata?.chat_surface === 'member_private'
+        ? 'member_private'
+        : undefined;
+    const chatSurface =
+      event.trigger === 'user_message' || event.trigger === 'direct_message'
+        ? explicitChatSurface
+          ?? (runContext.userId?.startsWith('guest_') ? 'guest_preview' : undefined)
+        : undefined;
+
     const kernelEntry = decideBehaviorKernelEntry({
       mode: config.behavior_kernel_entry_mode ?? 'off',
       public_life_side_effects_mode:
@@ -1495,6 +1506,7 @@ export class AlanBotEngine {
         : undefined,
       domain_policy: domainPolicyAudit,
       trigger_details: triggerDetails,
+      chat_surface: chatSurface,
     });
     const enrichedEvent: CoordinatorEvent = {
       ...event,
@@ -1510,6 +1522,7 @@ export class AlanBotEngine {
               goal_secondary_hint: goalStateBefore.secondary_prompt_hint,
             }
           : {}),
+        chat_surface: chatSurface,
         kernel_entry: kernelEntry,
       },
     };
@@ -1909,21 +1922,31 @@ export class AlanBotEngine {
           decision_basis: limitedPlan.decision_basis,
           hook: limitedPlan.pending_retelling_hook,
         });
-        const limitedS2 = await runLimitedS2Execution({
-          state: limitedPlan.base_state,
-          plan: normalizedPlan,
-          situation_summary: `Latest user message: ${enrichedEvent.content}`,
-          interpretation: reactiveInterpretation,
-          domain_policy: domainPolicy,
-          retelling_context: retellingContext,
-          system2Config: buildLimitedS2System2Config(config),
-        });
-        const candidateReply = resolveLimitedCandidateReply({
-          resultReply: result.reply,
-          limitedReply: limitedS2.reply,
-          limitedEligible: limitedS2.eligible,
-          faultState,
-        });
+        const isGuestPreviewSurface = chatSurface === 'guest_preview';
+        const limitedS2 = isGuestPreviewSurface
+          ? {
+              eligible: false,
+              attempted: false,
+              reply: undefined,
+              failure_reason: undefined,
+            }
+          : await runLimitedS2Execution({
+              state: limitedPlan.base_state,
+              plan: normalizedPlan,
+              situation_summary: `Latest user message: ${enrichedEvent.content}`,
+              interpretation: reactiveInterpretation,
+              domain_policy: domainPolicy,
+              retelling_context: retellingContext,
+              system2Config: buildLimitedS2System2Config(config),
+            });
+        const candidateReply = isGuestPreviewSurface
+          ? result.reply
+          : resolveLimitedCandidateReply({
+              resultReply: result.reply,
+              limitedReply: limitedS2.reply,
+              limitedEligible: limitedS2.eligible,
+              faultState,
+            });
         const candidateActions = candidateReply
           ? result.actions.map((action) =>
               action.type === 'reply'
@@ -1931,7 +1954,14 @@ export class AlanBotEngine {
                 : action,
             )
           : result.actions;
-        const reactiveFailurePolicy = limitedS2.failure_reason
+        const reactiveFailurePolicy = isGuestPreviewSurface
+          ? resolveFailurePolicy({
+              trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
+              failure_node: 'S2_CONSTRAINT_VIOLATION',
+              safe_template_fallback_enabled: true,
+              safe_to_retry: false,
+            })
+          : limitedS2.failure_reason
           ? resolveFailurePolicy({
               trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
               failure_node: limitedS2.failure_reason,
