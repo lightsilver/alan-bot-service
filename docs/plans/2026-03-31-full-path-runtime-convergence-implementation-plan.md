@@ -40,8 +40,11 @@ Manual check:
 **Files:**
 - Modify: `src/coordinator/pipeline.ts`
 - Modify: `src/coordinator/prompt-assembler.ts`
-- Create: `src/coordinator/pipeline-runtime-contract.source.test.ts`
-- Create: `src/coordinator/prompt-assembler.source.test.ts`
+- Modify: `src/coordinator/full-path-context.ts`
+- Modify: `src/coordinator/__tests__/behavior-runtime-context-prompt.test.ts`
+- Modify: `src/server/__tests__/engine-full-path-variable-consumption.test.ts`
+- Modify: `src/types/actions.ts` (add `full_path_behavior_context_view` to AlanConfig)
+- Modify: `src/server/config.ts` (parse ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW env)
 
 **Step 1: Introduce an env gate**
 
@@ -122,8 +125,8 @@ unless the chat path is first verified to have those available and product-appro
 **Step 4: Write failing source tests for the gate and block format before implementation**
 
 **Files:**
-- Create: `src/coordinator/pipeline-runtime-contract.source.test.ts`
-- Create: `src/coordinator/prompt-assembler.source.test.ts`
+- Modify: `src/coordinator/__tests__/behavior-runtime-context-prompt.test.ts`
+- Modify: `src/server/__tests__/engine-full-path-variable-consumption.test.ts`
 
 Minimum assertions:
 
@@ -172,9 +175,8 @@ pnpm exec tsc --noEmit
 ### Task 3: Prove Variable Reach With Deterministic Evidence
 
 **Files:**
-- Modify: `src/storage/pg/__tests__/clawti-engine-kernel-entry.test.ts`
-- Modify: `src/coordinator/pipeline-runtime-contract.source.test.ts`
-- Modify: `src/coordinator/prompt-assembler.source.test.ts`
+- Modify: `src/server/__tests__/engine-full-path-variable-consumption.test.ts`
+- Modify: `src/coordinator/__tests__/behavior-runtime-context-prompt.test.ts`
 
 **Step 1: Write failing tests that assert on prompt/trace evidence**
 

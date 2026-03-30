@@ -83,11 +83,11 @@ Per current product-side request overlay, `soulvai2` may additionally provide:
 
 | Variable / Group | Status | Code Evidence |
 | --- | --- | --- |
-| `card_data.system_prompt` | fully used | `src/coordinator/prompt-assembler.ts:294-302` |
-| `card_data.post_history_instructions` | fully used | `src/coordinator/pipeline.ts:849-857`, `src/coordinator/prompt-assembler.ts:392-410` |
-| `card_data.mes_example` | fully used | `src/coordinator/pipeline.ts:844-848`, `src/coordinator/prompt-assembler.ts:309-317` |
-| `card_data.output_style` | fully used | `src/coordinator/pipeline.ts:809-823` |
-| `behavioral_engine.custom_emotions` | fully used | `src/coordinator/pipeline.ts:567-583`, `src/coordinator/pipeline.ts:1411-1443` |
+| `card_data.system_prompt` | fully used | `src/coordinator/prompt-assembler.ts:296-305` |
+| `card_data.post_history_instructions` | fully used | `src/coordinator/pipeline.ts:850-858`, `src/coordinator/prompt-assembler.ts:394-412` |
+| `card_data.mes_example` | fully used | `src/coordinator/pipeline.ts:845-849`, `src/coordinator/prompt-assembler.ts:311-319` |
+| `card_data.output_style` | fully used | `src/coordinator/pipeline.ts:810-824` |
+| `behavioral_engine.custom_emotions` | fully used | `src/coordinator/pipeline.ts:567-583`, `src/coordinator/pipeline.ts:1412-1444` |
 | `System1.emotional_interpretation` | fully used | `src/coordinator/pipeline.ts:585-598` |
 | `System1.custom_deltas` | fully used | `src/coordinator/pipeline.ts:569-576` |
 | `System1.impulse_narrative` | fully used | `src/coordinator/pipeline.ts:528-565`, `src/coordinator/pipeline.ts:713-716` |
@@ -101,7 +101,7 @@ Per current product-side request overlay, `soulvai2` may additionally provide:
 | --- | --- | --- |
 | `System1.event_classification.importance` | partially used | `src/coordinator/pipeline.ts:668-678` |
 | `System1.cognitive_projection` | trace-side / weak downstream use | carried through `system1_output_raw` in `src/coordinator/pipeline.ts:1124-1143`, but no strong execution branch in `Pipeline.run` |
-| `relationship_context.effective_level` | partially used | `src/coordinator/pipeline.ts:209-261`, `src/coordinator/prompt-assembler.ts:294-302` |
+| `relationship_context.effective_level` | partially used | `src/coordinator/pipeline.ts:209-261`, `src/coordinator/prompt-assembler.ts:296-305` |
 | `relationship_context.warmth_boosted` | partially used | `src/coordinator/pipeline.ts:209-261` |
 | `emotion_dials.intensity` | partially used | `src/coordinator/pipeline.ts:584-598` |
 | `emotion_dials.resilience` | partially used | `src/coordinator/pipeline.ts:584-598` |
