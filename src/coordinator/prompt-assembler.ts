@@ -295,6 +295,7 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     l1PreWI,
     params.systemPrompt,
     params.guardText,
+    params.relationshipContext,
     params.bannedWordText,
     l1PostWI,
   ].filter(Boolean);
@@ -322,7 +323,6 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     qualityBlock,
     params.reinforcement,
     params.goalContext,
-    params.relationshipContext,
     params.memoryContext,
     params.impulseMd,
     framedNarrative,

@@ -93,6 +93,20 @@ describe('Alan Assembler: full content', () => {
     expect(card.impulse_md).toContain('又是一个清澈的夜晚');
     expect(card.card_data.character_name).toBe('Luna');
     expect(card.card_data.detected_language).toBe('zh');
+    expect(card.card_data.relationship_context).toEqual({
+      xp: 0,
+      level: 1,
+      effective_level: 1,
+      warmth_boosted: false,
+      installed_skills: [],
+      active_scenario: null,
+    });
+    expect(card.card_data.emotion_dials).toEqual({
+      intensity: 50,
+      resilience: 50,
+      expressiveness: 50,
+      restraint: 50,
+    });
   });
 
   it('builds greetings array with first_mes + alternates', () => {

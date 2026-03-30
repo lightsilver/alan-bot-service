@@ -83,6 +83,31 @@ function normalizePreferredOutputLocale(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function splitBufferedReply(text: string): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+
+  const hasCjk = /[\u3040-\u30ff\u3400-\u9fff]/.test(trimmed);
+  const chunkLimit = hasCjk ? 2 : 6;
+  const chunks: string[] = [];
+  let current = '';
+
+  for (const char of trimmed) {
+    current += char;
+    const isBoundary = /[，。！？；：,.!?;:\s]/.test(char);
+    if (current.length >= chunkLimit || isBoundary) {
+      chunks.push(current);
+      current = '';
+    }
+  }
+
+  if (current) {
+    chunks.push(current);
+  }
+
+  return chunks;
+}
+
 function buildEventMetadata(
   metadata: unknown,
   responseLanguage: 'zh' | 'en' | 'ja' | undefined,
@@ -544,14 +569,17 @@ export function createPgChatRoutes(input: {
         console.info(
           `[${input.logLabel}] first visible token (buffered): ${firstTokenAt - reqStart}ms from request`,
         );
-        await stream.writeSSE({
-          event: 'content_block_delta',
-          data: JSON.stringify({
-            type: 'content_block_delta',
-            index: contentBlockIndex,
-            delta: { type: 'text_delta', text: result.reply },
-          }),
-        });
+        for (const chunk of splitBufferedReply(result.reply)) {
+          await stream.writeSSE({
+            event: 'content_block_delta',
+            data: JSON.stringify({
+              type: 'content_block_delta',
+              index: contentBlockIndex,
+              delta: { type: 'text_delta', text: chunk },
+            }),
+          });
+          await new Promise((resolve) => setTimeout(resolve, 12));
+        }
       }
 
       await stream.writeSSE({

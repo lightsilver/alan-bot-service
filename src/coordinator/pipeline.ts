@@ -102,11 +102,17 @@ function asBoolean(value: unknown): boolean | null {
 
 function buildRelationshipRuntimeContext(
   cardData: CardData | null,
+  eventMetadata: Record<string, unknown> | undefined,
   language: 'zh' | 'en' | 'ja',
 ): string | undefined {
-  const relationship = asObject(cardData?.relationship_context);
-  const dials = asObject(cardData?.emotion_dials);
-  if (!relationship && !dials) return undefined;
+  const metadataRelationship = asObject(eventMetadata?.relationship_context);
+  const metadataDials = asObject(eventMetadata?.emotion_dials);
+  const cardRelationship = asObject(cardData?.relationship_context);
+  const cardDials = asObject(cardData?.emotion_dials);
+  const relationship = metadataRelationship
+    ?? cardRelationship
+    ?? { level: 1, effective_level: 1, warmth_boosted: false, xp: 0 };
+  const dials = metadataDials ?? cardDials;
 
   const level = asNumber(relationship?.level);
   const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
@@ -126,6 +132,7 @@ function buildRelationshipRuntimeContext(
     const guidance = [
       '关系运行时规则：',
       JSON.stringify(summary),
+      '- 当这些关系阶段规则与角色卡里泛化的“主动、热情、推进关系”指令冲突时，优先遵守这里。',
       effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
         ? '- 当前仍是早期接触。不要把普通问候、轻微试探或直接表达误读成已有亲密关系。'
         : '- 当前关系允许比陌生阶段更自然的熟悉感，但仍要保持角色本身节奏。',
@@ -142,6 +149,7 @@ function buildRelationshipRuntimeContext(
   const guidance = [
     'Relationship Runtime Rule:',
     JSON.stringify(summary),
+    '- If these relationship-stage rules conflict with broad card instructions like "be proactive" or "intensify closeness," follow these rules first.',
     effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
       ? '- This is still early contact. Do not read ordinary greeting, mild probing, or direct wording as existing intimacy.'
       : '- The relationship can sound more at ease than stranger-level, but must still follow the character’s natural pace.',
@@ -418,6 +426,7 @@ export class Pipeline {
       previousImpulse: impulseMd || null,
       relationshipContext: buildRelationshipRuntimeContext(
         cardData,
+        event.metadata,
         this.config.character_language,
       ),
       customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
@@ -725,6 +734,7 @@ export class Pipeline {
       );
       const relationshipContext = buildRelationshipRuntimeContext(
         cardData,
+        event.metadata,
         this.config.character_language,
       );
       const writingDirective = [

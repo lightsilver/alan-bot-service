@@ -1777,7 +1777,20 @@ export class AlanBotEngine {
 
     // 9. Run the pipeline
     const pipelineStart = Date.now();
-    const result = await pipeline.run(enrichedEvent, hooks);
+    const shouldExposeRawSystem2Chunks = !(
+      hooks?.onSystem2Chunk
+      && kernelEntry.accepted === true
+      && kernelEntry.entry_mode === 'limited'
+      && (
+        enrichedEvent.trigger === 'user_message'
+        || enrichedEvent.trigger === 'direct_message'
+        || enrichedEvent.trigger === 'proactive_authorized'
+      )
+    );
+    const result = await pipeline.run(
+      enrichedEvent,
+      shouldExposeRawSystem2Chunks ? hooks : undefined,
+    );
     console.info(`[clawti-engine] pipeline.run: ${Date.now() - pipelineStart}ms`);
     result.kernel_entry = {
       ...kernelEntry,

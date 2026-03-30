@@ -13,6 +13,7 @@ const goalConfigs = new Map<string, Record<string, unknown>>();
 const goalStates = new Map<string, { users: Record<string, unknown> }>();
 const goalUserStates = new Map<string, Record<string, unknown>>();
 const hooks = new Map<string, Record<string, unknown>>();
+const proactiveUserRuntimeStates = new Map<string, Record<string, unknown>>();
 const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
@@ -288,6 +289,25 @@ async function handleBehaviorQuery(
     );
   }
 
+  if (sql.includes('create table if not exists clawti.alan_proactive_user_runtime')) {
+    return [];
+  }
+
+  if (sql.startsWith('insert into clawti.alan_proactive_user_runtime')) {
+    const workspaceKey = String(params[0] ?? '');
+    const userId = String(params[1] ?? '');
+    const state = JSON.parse(String(params[2] ?? '{}')) as Record<string, unknown>;
+    proactiveUserRuntimeStates.set(`${workspaceKey}:${userId}`, structuredClone(state));
+    return [];
+  }
+
+  if (sql.includes('from clawti.alan_proactive_user_runtime')) {
+    const workspaceKey = String(params[0] ?? '');
+    const userId = String(params[1] ?? '');
+    const state = proactiveUserRuntimeStates.get(`${workspaceKey}:${userId}`);
+    return state ? [{ state: structuredClone(state) }] : [];
+  }
+
   throw new Error(`Unhandled behavior-state query: ${text}`);
 }
 
@@ -521,8 +541,8 @@ vi.mock('../../../coordinator/pipeline.js', async () => {
         content: string;
         timestamp: string;
         metadata?: Record<string, unknown>;
-      }) {
-        return pipelineRunMock(this.config, event, TraceWriter);
+      }, runtimeHooks?: { onSystem2Chunk?: (chunk: unknown) => Promise<void> | void }) {
+        return pipelineRunMock(this.config, event, TraceWriter, runtimeHooks);
       }
     },
   };
@@ -598,6 +618,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     faultScopeKeys.length = 0;
     collectiveSnapshotKeys.length = 0;
     collectiveEvents.length = 0;
+    proactiveUserRuntimeStates.clear();
     persistChatTurnMock.mockImplementation(async (_client, input: {
       sessionId: string;
       assistantMessage?: string | null;
@@ -621,6 +642,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
         metadata?: Record<string, unknown>;
       },
       TraceWriterClass: typeof import('../../traces.js').TraceWriter,
+      _runtimeHooks?: { onSystem2Chunk?: (chunk: unknown) => Promise<void> | void },
     ) => {
       const presetPath = path.join(config.workspace_path, 'internal', 'preset.json');
       capturedWorkspaceMaterialization = {
@@ -888,6 +910,165 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');
     expect(persistedState?.await_contract.status).not.toBe('none');
+  });
+
+  it('does not leak raw System2 stream chunks before limited reply enforcement for user chat', async () => {
+    const streamedChunks: unknown[] = [];
+
+    pipelineRunMock.mockImplementationOnce(async (
+      config: { workspace_path: string },
+      event: {
+        trigger: 'user_message' | 'direct_message';
+        content: string;
+        timestamp: string;
+        metadata?: Record<string, unknown>;
+      },
+      TraceWriterClass: typeof import('../../traces.js').TraceWriter,
+      runtimeHooks?: { onSystem2Chunk?: (chunk: unknown) => Promise<void> | void },
+    ) => {
+      if (runtimeHooks?.onSystem2Chunk) {
+        await runtimeHooks.onSystem2Chunk({
+          type: 'text_delta',
+          text: 'A long raw draft that should never reach the client first.',
+        });
+      }
+
+      const traceWriter = new TraceWriterClass(config.workspace_path);
+      traceWriter.write({
+        trace_id: 'trace-limited-hook-1',
+        timestamp: event.timestamp,
+        event: {
+          trigger: event.trigger,
+          content: event.content,
+          metadata: event.metadata,
+        },
+        decision: 'reply',
+        actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+        action_types: ['reply'],
+        impulse: {
+          value: 0.5,
+          components: {
+            base_impulse: 0,
+            emotion_urgency: 0,
+            suppression_pressure: 0,
+            memory_pressure: 0,
+            time_pressure: 0,
+            event_importance: 0,
+            user_message_increment: 0,
+          },
+          fire_threshold: 0.5,
+          fired: true,
+        },
+        emotion_before: structuredClone(defaultEmotionSnapshot),
+        emotion_after: structuredClone(defaultEmotionSnapshot),
+        system1_output_raw: {
+          event_classification: { type: 'user_message', importance: 0.6 },
+          emotional_interpretation: { joy: 0.2, trust: 0.2 },
+          cognitive_projection: 'gentle reconnection',
+          wi_expansion: [],
+          impulse_narrative: 'warm',
+          memory_consolidation: { should_save: false, summary: '' },
+        },
+        wi: {
+          total_entries: 0,
+          candidate_ids: [],
+          activated_ids: [],
+          candidate_scores: [],
+        },
+        fault_injection: {
+          enabled: false,
+          applied: [],
+        },
+        metrics: {
+          timestamp: event.timestamp,
+          trigger: event.trigger,
+          duration_ms: 1,
+          system1_ms: 1,
+          system2_ms: 1,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: ['reply'],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        reply: 'Stay with me.',
+      });
+
+      return {
+        trace_id: 'trace-limited-hook-1',
+        decision: 'reply',
+        actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+        metrics: {
+          timestamp: event.timestamp,
+          trigger: event.trigger,
+          duration_ms: 1,
+          system1_ms: 1,
+          system2_ms: 1,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: ['reply'],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: {
+          value: 0.5,
+          components: {
+            base_impulse: 0,
+            emotion_urgency: 0,
+            suppression_pressure: 0,
+            memory_pressure: 0,
+            time_pressure: 0,
+            event_importance: 0,
+            user_message_increment: 0,
+          },
+          fire_threshold: 0.5,
+          fired: true,
+        },
+        emotion: structuredClone(defaultEmotionSnapshot),
+        system1: {
+          event_classification: { type: 'user_message', importance: 0.6 },
+          emotional_interpretation: { joy: 0.2, trust: 0.2 },
+          cognitive_projection: 'gentle reconnection',
+          wi_expansion: [],
+          impulse_narrative: 'warm',
+          memory_consolidation: { should_save: false, summary: '' },
+        },
+        reply: 'Stay with me.',
+      };
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['Stay with me.', '[SPLIT]', 'Please answer me.']),
+    );
+
+    const engine = new ClawtiEngine({
+      ...makeConfig(),
+      system2_api_format: 'openai',
+    });
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-10T10:00:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+      {
+        onSystem2Chunk(chunk) {
+          streamedChunks.push(chunk);
+        },
+      },
+    );
+
+    expect(streamedChunks).toEqual([]);
   });
 
   it('initializes first-run PG emotion state from card baseline instead of flat 0.5', async () => {

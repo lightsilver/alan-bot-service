@@ -4,7 +4,10 @@
  */
 
 import type { AlanCardV1, AlanCardWIEntry } from '../types.js';
-import type { CardData } from '../mapper.js';
+import {
+  applyCardRuntimeDefaults,
+  type CardData,
+} from '../mapper.js';
 import type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings, SoulWriterResult } from './types.js';
 
 /**
@@ -63,7 +66,7 @@ export function assembleAlanCard(
   const emotionStateMd = '';
 
   // Build card_data
-  const cardData: CardData = {
+  const cardData = applyCardRuntimeDefaults({
     system_prompt: fields.system_prompt || '',
     post_history_instructions: '',
     mes_example: greetings?.mes_example ?? '',
@@ -75,7 +78,7 @@ export function assembleAlanCard(
     occupation: fields.occupation || undefined,
     world: fields.scenario || undefined,
     tags: fields.tags,
-  };
+  });
 
   // Build greetings array: [first_mes, ...alternate_greetings]
   const firstMes = greetings?.first_mes?.trim()

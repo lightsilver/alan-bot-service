@@ -53,6 +53,55 @@ export interface MapResult {
   report: ImportReport;
 }
 
+export const DEFAULT_CARD_RELATIONSHIP_CONTEXT = {
+  xp: 0,
+  level: 1,
+  effective_level: 1,
+  warmth_boosted: false,
+  installed_skills: [] as string[],
+  active_scenario: null as null,
+};
+
+export const DEFAULT_CARD_EMOTION_DIALS = {
+  intensity: 50,
+  resilience: 50,
+  expressiveness: 50,
+  restraint: 50,
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function applyCardRuntimeDefaults(cardData: CardData): CardData {
+  const relationship = asRecord(cardData.relationship_context);
+  const dials = asRecord(cardData.emotion_dials);
+
+  return {
+    ...cardData,
+    relationship_context: {
+      ...DEFAULT_CARD_RELATIONSHIP_CONTEXT,
+      ...(relationship ?? {}),
+    },
+    emotion_dials: {
+      intensity:
+        asFiniteNumber(dials?.intensity) ?? DEFAULT_CARD_EMOTION_DIALS.intensity,
+      resilience:
+        asFiniteNumber(dials?.resilience) ?? DEFAULT_CARD_EMOTION_DIALS.resilience,
+      expressiveness:
+        asFiniteNumber(dials?.expressiveness) ?? DEFAULT_CARD_EMOTION_DIALS.expressiveness,
+      restraint:
+        asFiniteNumber(dials?.restraint) ?? DEFAULT_CARD_EMOTION_DIALS.restraint,
+    },
+  };
+}
+
 export function mapCard(card: STCardV2, workspacePath: string): MapResult {
   fs.mkdirSync(path.join(workspacePath, 'internal'), { recursive: true });
 
@@ -166,9 +215,11 @@ export function persistCardData(
     } : undefined,
   };
 
+  const normalized = applyCardRuntimeDefaults(data);
+
   fs.writeFileSync(
     path.join(internalDir, 'card-data.json'),
-    JSON.stringify(data, null, 2),
+    JSON.stringify(normalized, null, 2),
     'utf-8',
   );
 }
