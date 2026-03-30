@@ -22,6 +22,8 @@ export interface CardData {
   mes_example: string;
   character_name: string;
   detected_language: string;
+  relationship_context?: Record<string, unknown>;
+  emotion_dials?: Record<string, unknown>;
   personality?: string;
   scenario?: string;
   description?: string;

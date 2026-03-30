@@ -38,6 +38,7 @@ export function buildSystem1Prompt(params: System1PromptParams): System1PromptRe
     `- Write impulse_narrative in ${langLabel} — this is the character's current impulse state.`,
     '- Decide if this event is worth saving to long-term memory.',
     '- If social context is provided, you may optionally decide to post a moment or react via social_actions. Only post when genuinely motivated.',
+    '- Respect the relationship/runtime context if provided. Early-contact or non-boosted contexts should stay measured and should not be over-read as intimacy.',
     '',
     '## Output Quality',
     'For impulse_narrative:',
@@ -77,6 +78,10 @@ export function buildSystem1Prompt(params: System1PromptParams): System1PromptRe
   // c. Previous impulse narrative
   if (params.previousImpulse) {
     parts.push(`## Previous Impulse\n${params.previousImpulse}`);
+  }
+
+  if (params.relationshipContext) {
+    parts.push(`## Relationship Runtime Context\n${params.relationshipContext}`);
   }
 
   // d. WI directory index

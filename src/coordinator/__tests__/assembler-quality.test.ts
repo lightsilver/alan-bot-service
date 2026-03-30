@@ -123,4 +123,15 @@ describe('assembler quality block', () => {
     expect(result.system).toContain('当前目标上下文');
     expect(result.system).toContain('user_delight');
   });
+
+  it('injects relationship runtime context into system prompt', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      relationshipContext:
+        '关系运行时规则：\n{"level":1,"effective_level":1,"warmth_boosted":false}\n- 当前仍是早期接触。',
+    }));
+    expect(result.system).toContain('关系运行时规则');
+    expect(result.system).toContain('"effective_level":1');
+    expect(result.system).toContain('当前仍是早期接触');
+  });
 });

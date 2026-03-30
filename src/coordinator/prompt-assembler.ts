@@ -149,6 +149,8 @@ export interface AssemblyParams {
   memoryContext?: string;
   /** Active goal/mission context for L3 injection */
   goalContext?: string;
+  /** Relationship/runtime context for the current turn */
+  relationshipContext?: string;
 }
 
 interface AnthropicMessage {
@@ -320,6 +322,7 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     qualityBlock,
     params.reinforcement,
     params.goalContext,
+    params.relationshipContext,
     params.memoryContext,
     params.impulseMd,
     framedNarrative,

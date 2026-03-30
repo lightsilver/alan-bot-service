@@ -86,6 +86,67 @@ interface ProjectionResult {
   by_emotion: Record<string, Partial<Record<EmotionDimension, number>>>;
 }
 
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function asBoolean(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function buildRelationshipRuntimeContext(
+  cardData: CardData | null,
+  language: 'zh' | 'en' | 'ja',
+): string | undefined {
+  const relationship = asObject(cardData?.relationship_context);
+  const dials = asObject(cardData?.emotion_dials);
+  if (!relationship && !dials) return undefined;
+
+  const level = asNumber(relationship?.level);
+  const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
+  const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
+  const expressiveness = asNumber(dials?.expressiveness);
+  const restraint = asNumber(dials?.restraint);
+
+  const summary = {
+    level,
+    effective_level: effectiveLevel,
+    warmth_boosted: warmthBoosted,
+    expressiveness,
+    restraint,
+  };
+
+  if (language === 'zh') {
+    const guidance = [
+      '关系运行时规则：',
+      JSON.stringify(summary),
+      effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+        ? '- 当前仍是早期接触。不要把普通问候、轻微试探或直接表达误读成已有亲密关系。'
+        : '- 当前关系允许比陌生阶段更自然的熟悉感，但仍要保持角色本身节奏。',
+      '- 单轮默认保持克制、具体，不要自顾自展开成长篇独白。',
+      '- 单轮最多 2 个直接问题；默认 0-1 个，除非用户这轮明确需要双问。',
+    ];
+    return guidance.join('\n');
+  }
+
+  const guidance = [
+    'Relationship Runtime Rule:',
+    JSON.stringify(summary),
+    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+      ? '- This is still early contact. Do not read ordinary greeting, mild probing, or direct wording as existing intimacy.'
+      : '- The relationship can sound more at ease than stranger-level, but must still follow the character’s natural pace.',
+    '- Keep each turn restrained and concrete instead of opening into a monologue.',
+    '- Never exceed 2 direct questions in one turn; default to 0-1 unless the user clearly invites more.',
+  ];
+  return guidance.join('\n');
+}
+
 
 export class Pipeline {
   private mutex = new Mutex();
@@ -347,6 +408,10 @@ export class Pipeline {
       wiDirectory: wiDirectory,
       language: this.config.character_language,
       previousImpulse: impulseMd || null,
+      relationshipContext: buildRelationshipRuntimeContext(
+        cardData,
+        this.config.character_language,
+      ),
       customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
         name,
         current: customStateBefore[name],
@@ -650,6 +715,10 @@ export class Pipeline {
         event.metadata,
         this.config.character_language,
       );
+      const relationshipContext = buildRelationshipRuntimeContext(
+        cardData,
+        this.config.character_language,
+      );
       const writingDirective = [
         directiveResult.directive,
         responseLocaleDirective,
@@ -705,6 +774,7 @@ export class Pipeline {
         bannedWordText,
         reinforcement,
         goalContext,
+        relationshipContext,
         socialContext,
         memoryContext,
       });

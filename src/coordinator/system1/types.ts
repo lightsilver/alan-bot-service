@@ -29,6 +29,8 @@ export interface System1PromptParams {
   previousImpulse: string | null;
   /** Optional configured custom emotions and current values */
   customEmotions?: CustomEmotionPromptState[];
+  /** Current relationship/runtime guidance from card data */
+  relationshipContext?: string;
 }
 
 export interface System1CallParams extends System1PromptParams {

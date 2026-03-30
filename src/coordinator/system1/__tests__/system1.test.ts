@@ -129,6 +129,18 @@ describe('buildSystem1Prompt', () => {
     expect(result.messages[0].content).toContain('strong urge to reply');
   });
 
+  it('includes relationship runtime context when provided', () => {
+    const result = buildSystem1Prompt({
+      ...baseParams,
+      relationshipContext:
+        '{"level":1,"effective_level":1,"warmth_boosted":false}\n- 当前仍是早期接触。',
+    });
+
+    expect(result.messages[0].content).toContain('Relationship Runtime Context');
+    expect(result.messages[0].content).toContain('"effective_level":1');
+    expect(result.messages[0].content).toContain('当前仍是早期接触');
+  });
+
   it('omits previous impulse section when null', () => {
     const result = buildSystem1Prompt(baseParams);
     expect(result.messages[0].content).not.toContain('Previous Impulse');
