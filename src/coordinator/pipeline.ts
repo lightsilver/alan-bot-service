@@ -100,6 +100,20 @@ function asBoolean(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
+function isEarlyContactRuntime(
+  cardData: CardData | null,
+  eventMetadata: Record<string, unknown> | undefined,
+): boolean {
+  const relationship =
+    asObject(eventMetadata?.relationship_context)
+    ?? asObject(cardData?.relationship_context)
+    ?? { level: 1, effective_level: 1, warmth_boosted: false };
+  const level = asNumber(relationship?.level);
+  const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
+  const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
+  return effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted;
+}
+
 function buildRelationshipRuntimeContext(
   cardData: CardData | null,
   eventMetadata: Record<string, unknown> | undefined,
@@ -678,9 +692,12 @@ export class Pipeline {
 
       const charName = cardData?.character_name ?? '';
       const userName = (event.metadata?.user_name as string) ?? 'User';
+      const earlyContactRuntime = isEarlyContactRuntime(cardData, event.metadata);
 
       // Resolve output style: card-data > config > default
-      const resolvedOutputStyle = cardData?.output_style ?? this.config.output_style ?? 'default';
+      const resolvedOutputStyle = earlyContactRuntime
+        ? 'casual'
+        : cardData?.output_style ?? this.config.output_style ?? 'default';
 
       // Phase 1: Guard text and banned word text for L1 injection
       const guardResult = resolvedOutputStyle !== 'casual'
@@ -738,7 +755,7 @@ export class Pipeline {
         this.config.character_language,
       );
       const writingDirective = [
-        directiveResult.directive,
+        earlyContactRuntime ? null : directiveResult.directive,
         responseLocaleDirective,
       ]
         .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
@@ -750,7 +767,7 @@ export class Pipeline {
         mesExample: expandMacros(cardData?.mes_example ?? '', charName, userName),
         constantWI: constantEntries,
         impulseMd: newImpulseMd,
-        emotionNarrative,
+        emotionNarrative: earlyContactRuntime ? '' : emotionNarrative,
         activatedWI: disclosedWI,
         chatHistory: (() => {
           const historyLimit = (() => {
