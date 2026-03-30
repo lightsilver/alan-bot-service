@@ -1,7 +1,7 @@
 import type { ActionList, CoordinatorEvent } from '../coordinator/types.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
 import type { RuntimeState } from '../behavior/state/types.js';
-import type { TraceStageEnvelope } from '../types/debug.js';
+import type { FullPathEvidenceSnapshot, TraceStageEnvelope } from '../types/debug.js';
 
 export interface LimitedPlanTraceShape {
   rule_id: string;
@@ -117,6 +117,7 @@ export function buildBehaviorTraceStageEnvelope(input: {
   enrichedEvent: CoordinatorEvent;
   limitedPlan: LimitedPlanTraceShape | null;
   traceContext?: BehaviorTraceStageContext;
+  fullPathEvidence?: FullPathEvidenceSnapshot;
 }): TraceStageEnvelope {
   const preEventState = input.traceContext?.pre_event_state ?? null;
 
@@ -148,5 +149,6 @@ export function buildBehaviorTraceStageEnvelope(input: {
       decision: input.result.decision,
       reply: input.result.reply ?? null,
     },
+    full_path_evidence: input.fullPathEvidence ?? undefined,
   };
 }

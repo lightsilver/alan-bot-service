@@ -78,6 +78,16 @@ export interface DebugS2Request {
   retelling_context?: RetellingContextSummary | null;
 }
 
+export interface FullPathEvidenceSnapshot {
+  request_overlay?: Record<string, unknown> | null;
+  behavior_state_pre?: RuntimeState | null;
+  behavior_state_post?: RuntimeState | null;
+  prompt_context?: {
+    behavior_runtime_context?: string | null;
+  } | null;
+  consumed_fields?: string[];
+}
+
 export interface TraceStageEnvelope {
   stage: 'full' | 's1' | 'planner' | 's2';
   replay_source?: 'trace_id' | 'explicit_inputs';
@@ -90,6 +100,7 @@ export interface TraceStageEnvelope {
   t6_s2_execution?: unknown;
   t7_delivery?: unknown;
   t8_final_state?: unknown;
+  full_path_evidence?: FullPathEvidenceSnapshot;
 }
 
 export function resolveDebugCapabilityLevel(

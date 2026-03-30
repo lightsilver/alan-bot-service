@@ -1,5 +1,5 @@
 import type { ActionList, CoordinatorEvent } from '../coordinator/types.js';
-import type { DebugCapabilityLevel, DebugRunKind } from '../types/debug.js';
+import type { DebugCapabilityLevel, DebugRunKind, FullPathEvidenceSnapshot } from '../types/debug.js';
 import type { GoalAuditEntry, GoalRuntimeStore, GoalStack } from '../goals/runtime.js';
 import type { TraceWriter } from '../storage/traces.js';
 import type { ChatHistoryStore } from '../storage/chat-history.js';
@@ -18,6 +18,7 @@ export function finalizeBehaviorTurnStateSettlement(input: {
   debugCapabilityLevel: DebugCapabilityLevel;
   limitedPlan: LimitedPlanTraceShape | null;
   traceContext?: BehaviorTraceStageContext;
+  fullPathEvidence?: FullPathEvidenceSnapshot;
   traceWriter: Pick<TraceWriter, 'patchById'>;
   chatHistory: Pick<ChatHistoryStore, 'getOrCreateSession' | 'write'>;
   goalRuntimeStore: Pick<GoalRuntimeStore, 'applyEvent'>;
@@ -37,6 +38,7 @@ export function finalizeBehaviorTurnStateSettlement(input: {
         enrichedEvent: input.enrichedEvent,
         limitedPlan: input.limitedPlan,
         traceContext: input.traceContext,
+        fullPathEvidence: input.fullPathEvidence,
       }),
       actions: input.result.actions,
       action_types: input.result.actions.map((action) => action.type),

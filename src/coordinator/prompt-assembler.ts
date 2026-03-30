@@ -151,6 +151,8 @@ export interface AssemblyParams {
   goalContext?: string;
   /** Relationship/runtime context for the current turn */
   relationshipContext?: string;
+  /** Behavior runtime context for full-path L3 injection */
+  behaviorRuntimeContext?: string;
 }
 
 interface AnthropicMessage {
@@ -327,6 +329,7 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     params.impulseMd,
     framedNarrative,
     params.socialContext,
+    params.behaviorRuntimeContext,
     activatedWIText,
   ].filter(Boolean);
   const l3Budget = Math.min(L3_BUDGET_MAX, Math.max(L3_BUDGET_MIN, estimateTokens(l3Parts.join('\n\n'))));

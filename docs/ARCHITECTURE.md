@@ -422,6 +422,9 @@ Git 概念:
 10. `soulvai2.alan_profile_locale` 已作为 canonical localized profile source 建表并完成 source locale 回填
 11. successful proactive send 现在会同步进入 chat history / sessions 持久化
 12. proactive image-sharing reply 已具备结构化 `richPayload` 投影，不必再由 caller 从正文二次解析
+13. `entry_mode="full"` 是当前生产聊天的实际 fallthrough 路径，不是一个强分离的架构层级；`canary` 模式仍作为受控测试入口存在
+14. full-path prompt assembler 现在通过 `FullPathContextSnapshot` 接收 behavior runtime state 上下文，注入为 `behaviorRuntimeContext` L3 section（经 `event.metadata.__behavior_runtime_context` 流转）；`TraceStageEnvelope` 对应增加可选的 `full_path_evidence` 快照字段
+15. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
 
 ### 9.2 仍未完全收敛的部分
 
@@ -432,6 +435,7 @@ Git 概念:
 5. 不是每条 `/api/v1/*` / admin helper 都已收敛到统一 product adapter
 6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
 7. localized static materialization 已可运行，但 localized profile 的公开 authoring/admin contract 还没有正式收口
+8. `cognitive_modifiers` 与 `domain_extensions` 已在 behavior runtime context 中分类识别，但 phase-1 prompt assembly 阶段不消费它们，不应将其写入当前 prompt 输出
 
 ## 10. 主文档集合
 

@@ -922,6 +922,9 @@ export class Pipeline {
         relationshipContext,
         socialContext,
         memoryContext,
+        behaviorRuntimeContext: typeof event.metadata?.__behavior_runtime_context === 'string'
+          ? event.metadata.__behavior_runtime_context
+          : undefined,
       });
 
       // Phase 2: Resolve sampling preset (config preset → lookup, merged with card preset)

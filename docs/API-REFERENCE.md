@@ -555,6 +555,23 @@ PackageSourceRequest
 -> RuntimeBootstrapSource
 ```
 
+### 9.3 Full-Path Evidence and Behavior Runtime Context
+
+从 2026-03-31 起，`TraceStageEnvelope` 新增可选的 `full_path_evidence` 字段，类型为 `FullPathEvidenceSnapshot`。
+
+```typescript
+interface FullPathEvidenceSnapshot {
+  request_overlay: object       // 本次请求的 runtime overlay 快照
+  behavior_state_pre: object    // kernel 执行前的 behavior runtime state 切片
+  behavior_state_post: object   // kernel 执行后的 behavior runtime state 切片
+  prompt_context: object        // 传入 prompt assembler 的上下文快照
+}
+```
+
+- 该 snapshot 仅在 full-path 执行链路中填充（`entry_mode="full"` 路径），canary / fallback 路径不填充
+- full-path prompt assembler 现在接收一个 `behaviorRuntimeContext` L3 section，通过 `event.metadata.__behavior_runtime_context` 注入
+- trace 导出（`GET /api/v1/debug/traces/:id`）会在对应 stage envelope 里携带该 snapshot（如存在）
+
 ## 10. 请求示例
 
 ### 10.1 `soulvai2` 主聊天

@@ -16,6 +16,7 @@ import type {
 } from '../types/actions.js';
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
+import { buildFullPathContextSnapshot, buildBehaviorRuntimePromptContext } from '../coordinator/full-path-context.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
 import { DeliveryAdapter } from '../action/adapters/delivery.js';
 import { MemoryAdapter } from '../action/adapters/memory.js';
@@ -83,7 +84,7 @@ import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
 import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDecisionSummary, projectLimitedReasonFamily, projectLimitedStabilityBand } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
-import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug.js';
+import { resolveDebugCapabilityLevel, resolveDebugRunKind, type FullPathEvidenceSnapshot } from '../types/debug.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
 import { applyBehaviorKernelDeliveryPolicies, runBehaviorKernelDeliveryOrchestration } from './behavior-kernel-delivery-orchestration.js';
 import { finalizeBehaviorTurnStateSettlement } from './behavior-kernel-state-settlement.js';
@@ -848,6 +849,29 @@ export class AlanEngine {
       }
     }
 
+    // Build behavior runtime context for full-path prompt injection
+    if (kernelEntry.entry_mode === 'full' && traceContext.pre_event_state) {
+      const requestOverlay = event.metadata?.request_behavior_overlay as Record<string, unknown> | undefined;
+      const snapshot = buildFullPathContextSnapshot({
+        requestOverlay: requestOverlay ? {
+          relationship: requestOverlay.relationship as Record<string, unknown> | undefined,
+          installed_skills: Array.isArray(requestOverlay.installed_skills) ? requestOverlay.installed_skills as string[] : [],
+          active_scenario: requestOverlay.active_scenario as Record<string, unknown> | null ?? null,
+          emotion_dials: event.metadata?.emotion_dials as Record<string, unknown> | null ?? null,
+        } : undefined,
+        runtimeState: traceContext.pre_event_state as RuntimeState,
+      });
+      const behaviorRuntimeContext = buildBehaviorRuntimePromptContext(
+        snapshot,
+        (this.config.character_language ?? 'en') as 'zh' | 'en' | 'ja',
+      );
+      enrichedEvent.metadata = {
+        ...enrichedEvent.metadata,
+        __behavior_runtime_context: behaviorRuntimeContext,
+        __full_path_context_snapshot: snapshot,
+      };
+    }
+
     // Cold start detection
     if (!this.coldStartDone) {
       this.detectColdStart();
@@ -1533,6 +1557,33 @@ export class AlanEngine {
       committed_at: enrichedEvent.timestamp,
     });
 
+    // Capture full-path evidence for trace observability
+    let fullPathEvidence: FullPathEvidenceSnapshot | undefined;
+    if (kernelEntry.entry_mode === 'full') {
+      let behaviorStatePost: RuntimeState | null = null;
+      try {
+        behaviorStatePost = structuredClone(await this.behaviorRuntimeStore.getOrCreateState({
+          tenant_id: this.config.agent_id,
+          character_id: this.getBehaviorCharacterId(),
+          user_id: goalUserId,
+          session_id: sessionIdForKernel,
+          domain_profile: domainProfileForKernel,
+        }));
+      } catch {
+        behaviorStatePost = null;
+      }
+      fullPathEvidence = {
+        request_overlay: enrichedEvent.metadata?.request_behavior_overlay as Record<string, unknown> ?? null,
+        behavior_state_pre: (traceContext.pre_event_state as RuntimeState) ?? null,
+        behavior_state_post: behaviorStatePost,
+        prompt_context: {
+          behavior_runtime_context: typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
+            ? enrichedEvent.metadata.__behavior_runtime_context
+            : null,
+        },
+      };
+    }
+
     finalizeBehaviorTurnStateSettlement({
       result,
       enrichedEvent,
@@ -1542,6 +1593,7 @@ export class AlanEngine {
       debugCapabilityLevel,
       limitedPlan: limitedPlan && limitedPlan.status === 'ready' ? limitedPlan : null,
       traceContext,
+      fullPathEvidence,
       traceWriter: this.traceWriter,
       chatHistory: this.chatHistory,
       goalRuntimeStore: this.goalRuntimeStore,
