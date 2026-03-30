@@ -788,16 +788,13 @@ export class AlanEngine {
         domain_profile: domainProfileForKernel,
       })
       : null;
-    const explicitChatSurface =
-      event.metadata?.chat_surface === 'guest_preview'
-        ? 'guest_preview'
-        : event.metadata?.chat_surface === 'member_private'
-          ? 'member_private'
-          : undefined;
     const chatSurface =
       event.trigger === 'user_message' || event.trigger === 'direct_message'
-        ? explicitChatSurface ??
-          (goalUserId.startsWith('guest_') ? 'guest_preview' : undefined)
+        ? event.metadata?.chat_surface === 'guest_preview'
+          ? 'guest_preview'
+          : event.metadata?.chat_surface === 'member_private'
+            ? 'member_private'
+            : undefined
         : undefined;
     const faultState = this.faultStore.get();
     const kernelEntry = decideBehaviorKernelEntry({
@@ -1154,30 +1151,18 @@ export class AlanEngine {
           decision_basis: limitedPlan.decision_basis,
           hook: limitedPlan.pending_retelling_hook,
         });
-        const isGuestPreviewSurface = chatSurface === 'guest_preview';
-        const limitedS2 = isGuestPreviewSurface
-          ? {
-              eligible: false,
-              attempted: false,
-              reply: undefined,
-              failure_reason: undefined,
-            }
-          : await runLimitedS2Execution({
-              state: limitedPlan.base_state,
-              plan: normalizedPlan,
-              situation_summary: `Latest user message: ${enrichedEvent.content}`,
-              interpretation: reactiveInterpretation,
-              domain_policy: domainPolicy,
-              retelling_context: retellingContext,
-              character_voice_summary: this.buildCharacterVoiceSummary(),
-              style_envelope: extractStyleEnvelope(this.config.workspace_path),
-              system2Config: buildLimitedS2System2Config(this.config),
-            });
-        const candidateReply = isGuestPreviewSurface
-          ? result.reply
-          : limitedS2.eligible
-            ? limitedS2.reply
-            : result.reply;
+        const limitedS2 = await runLimitedS2Execution({
+          state: limitedPlan.base_state,
+          plan: normalizedPlan,
+          situation_summary: `Latest user message: ${enrichedEvent.content}`,
+          interpretation: reactiveInterpretation,
+          domain_policy: domainPolicy,
+          retelling_context: retellingContext,
+          character_voice_summary: this.buildCharacterVoiceSummary(),
+          style_envelope: extractStyleEnvelope(this.config.workspace_path),
+          system2Config: buildLimitedS2System2Config(this.config),
+        });
+        const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
         const candidateActions = candidateReply
           ? result.actions.map((action) =>
               action.type === 'reply'
@@ -1185,17 +1170,7 @@ export class AlanEngine {
                 : action,
             )
           : result.actions;
-        const reactiveFailurePolicy = isGuestPreviewSurface
-          ? resolveFailurePolicy({
-              trigger:
-                enrichedEvent.trigger === 'direct_message'
-                  ? 'direct_message'
-                  : 'user_message',
-              failure_node: 'S2_CONSTRAINT_VIOLATION',
-              safe_template_fallback_enabled: true,
-              safe_to_retry: false,
-            })
-          : limitedS2.failure_reason
+        const reactiveFailurePolicy = limitedS2.failure_reason
           ? resolveFailurePolicy({
               trigger: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
               failure_node: limitedS2.failure_reason,
@@ -1211,9 +1186,7 @@ export class AlanEngine {
           limited_s2_attempted: limitedS2.attempted,
           limited_s2_act_eligible: limitedS2.eligible,
           enforce_planner_delivery_style: limitedS2.eligible,
-          on_failure: reactiveFailurePolicy?.allow_safe_template_fallback
-            ? 'fallback'
-            : undefined,
+          on_failure: reactiveFailurePolicy?.allow_safe_template_fallback ? 'fallback' : undefined,
         });
         const reactiveEnforcementPolicy = reactiveFailurePolicy ?? (
           enforced.enforcement === 'safe_fallback' && enforced.validation_errors.length > 0
