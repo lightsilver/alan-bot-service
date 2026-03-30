@@ -83,7 +83,7 @@ import type { MemoryExtractionProfile } from '../memory/types.js';
 import { GoalRuntimeStore, resolveGoalUserId } from '../goals/runtime.js';
 import { decideBehaviorKernelEntry, projectLimitedContentFrame, projectLimitedDecisionSummary, projectLimitedReasonFamily, projectLimitedStabilityBand } from '../behavior/entry-guard.js';
 import type { EmotionSnapshot } from '../types/index.js';
-import { resolveDebugCapabilityLevel, resolveDebugRunKind, type DebugCapabilityLevel, type DebugRunKind } from '../types/debug.js';
+import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../types/debug.js';
 import { mapLegacySystem1ToBehaviorInterpretation } from './behavior-kernel-limited-s1-adapter.js';
 import { applyBehaviorKernelDeliveryPolicies, runBehaviorKernelDeliveryOrchestration } from './behavior-kernel-delivery-orchestration.js';
 import { finalizeBehaviorTurnStateSettlement } from './behavior-kernel-state-settlement.js';
@@ -126,17 +126,6 @@ function makeInternalOnlySystem1Output(
 ): import('../types/index.js').System1Output {
   return {
     event_classification: { type: triggerType, importance: 0.3 },
-    emotional_interpretation: {},
-    cognitive_projection: '',
-    wi_expansion: [],
-    impulse_narrative: '',
-    memory_consolidation: { should_save: false, summary: '' },
-  };
-}
-
-function makeDegradedReactiveSystem1Output(): import('../types/index.js').System1Output {
-  return {
-    event_classification: { type: 'user_message', importance: 0 },
     emotional_interpretation: {},
     cognitive_projection: '',
     wi_expansion: [],
@@ -193,11 +182,7 @@ function resolveMonetizationEventSubtype(metadata: Record<string, unknown> | und
 async function runInternalOnlySystem1(input: {
   config: AlanConfig;
   workspacePath: string;
-  trigger:
-    | 'system_event'
-    | 'social_notification'
-    | 'user_message'
-    | 'direct_message';
+  trigger: 'system_event' | 'social_notification';
   content: string;
   wiEntries: WIEntry[];
   emotionState: import('../types/index.js').EmotionState | undefined;
@@ -222,26 +207,6 @@ async function runInternalOnlySystem1(input: {
     customEmotions: [],
   }, system1Config, input.trigger);
   return result.output;
-}
-
-function makeQuickReplyStream(
-  text: string,
-): AsyncIterable<
-  | { type: 'text_delta'; text: string }
-  | { type: 'stop'; usage: { input_tokens: number; output_tokens: number } }
-> {
-  return (async function* () {
-    if (text.trim().length > 0) {
-      yield { type: 'text_delta' as const, text };
-    }
-    yield {
-      type: 'stop' as const,
-      usage: {
-        input_tokens: 0,
-        output_tokens: Math.max(1, Math.ceil(text.length / 4)),
-      },
-    };
-  })();
 }
 
 function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
@@ -1066,52 +1031,27 @@ export class AlanEngine {
       }
     }
 
-    const guestPreviewLimitedExecution =
-      chatSurface === 'guest_preview'
-      && kernelEntry.accepted === true
-      && kernelEntry.entry_mode === 'limited'
-      && kernelEntry.capabilities?.state_update_allowed === true
-      && (enrichedEvent.trigger === 'user_message'
-        || enrichedEvent.trigger === 'direct_message')
-        ? await this.runGuestPreviewLimitedResult({
-            enrichedEvent,
-            kernelEntry,
-            runKind,
-            debugCapabilityLevel,
-            goalUserId,
-            sessionIdForKernel,
-            domainProfileForKernel,
-            domainPolicy,
-          })
-        : null;
-
     // Run coordinator pipeline
-    const result =
-      guestPreviewLimitedExecution?.result ??
-      await this.pipeline.run(enrichedEvent);
+    const result = await this.pipeline.run(enrichedEvent);
     result.kernel_entry = {
       ...kernelEntry,
       run_kind: runKind,
       debug_capability_level: debugCapabilityLevel,
       trigger_class: enrichedEvent.trigger,
-      ...(guestPreviewLimitedExecution?.result.kernel_entry ?? {}),
     };
     applyBehaviorKernelDeliveryPolicies({
       trigger: enrichedEvent.trigger,
       result,
     });
 
-    let limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null =
-      guestPreviewLimitedExecution?.limitedPlan ?? null;
-    let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null =
-      guestPreviewLimitedExecution?.limitedDeliveryAttempt ?? null;
+    let limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null = null;
+    let limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null = null;
     let proactiveRetellingConsumption: {
       hook: Awaited<ReturnType<typeof runBehaviorKernelLimitedProactiveEntry>> extends infer T ? T extends { pending_retelling_hook: infer H } ? H : never : never;
       retelling_hook_consumed: boolean;
     } | null = null;
     if (
-      !guestPreviewLimitedExecution
-      && result.kernel_entry?.accepted === true
+      result.kernel_entry?.accepted === true
       && result.kernel_entry.entry_mode === 'limited'
       && result.kernel_entry.capabilities?.state_update_allowed === true
       && (enrichedEvent.trigger === 'user_message' || enrichedEvent.trigger === 'direct_message')
@@ -2282,332 +2222,6 @@ export class AlanEngine {
     } catch {
       return undefined;
     }
-  }
-
-  private async runGuestPreviewLimitedResult(input: {
-    enrichedEvent: CoordinatorEvent;
-    kernelEntry: ReturnType<typeof decideBehaviorKernelEntry>;
-    runKind: DebugRunKind;
-    debugCapabilityLevel: DebugCapabilityLevel;
-    goalUserId: string;
-    sessionIdForKernel: string;
-    domainProfileForKernel: DomainProfile;
-    domainPolicy: ReturnType<typeof resolveDomainPolicy>;
-  }): Promise<{
-    result: ActionList;
-    limitedPlan: Awaited<ReturnType<typeof runBehaviorKernelLimitedEntry>> | null;
-    limitedDeliveryAttempt: ReturnType<typeof beginDeliveryAttempt> | null;
-  }> {
-    const emotionSnapshot = this.emotionStore.read(this.config.workspace_path) ?? {
-      current: makeEmotionState(0.5),
-      baseline: makeEmotionState(0.5),
-      suppression: {
-        count: 0,
-        consecutive_hesitate: 0,
-        accumulated: 0,
-        last_suppress: null,
-      },
-      last_interaction: input.enrichedEvent.timestamp,
-      session_start: input.enrichedEvent.timestamp,
-    };
-
-    const system1StartedAt = Date.now();
-    const resolvedSystem1 = await runInternalOnlySystem1({
-      config: this.config,
-      workspacePath: this.config.workspace_path,
-      trigger:
-        input.enrichedEvent.trigger === 'direct_message'
-          ? 'direct_message'
-          : 'user_message',
-      content: input.enrichedEvent.content,
-      wiEntries: this.wiStore.getAllEntries(),
-      emotionState: emotionSnapshot.current,
-    });
-    const system1Output =
-      resolvedSystem1 ?? makeDegradedReactiveSystem1Output();
-    const reactiveInterpretation = mapLegacySystem1ToBehaviorInterpretation({
-      trigger:
-        input.enrichedEvent.trigger === 'direct_message'
-          ? 'direct_message'
-          : 'user_message',
-      system1: system1Output,
-      domain_policy: input.domainPolicy,
-      eventContent: input.enrichedEvent.content,
-    });
-
-    const result: ActionList = {
-      trace_id: randomUUID(),
-      decision: 'suppress',
-      actions: [],
-      metrics: {
-        timestamp: input.enrichedEvent.timestamp,
-        trigger: input.enrichedEvent.trigger,
-        duration_ms: Date.now() - system1StartedAt,
-        system1_ms: Date.now() - system1StartedAt,
-        system2_ms: 0,
-        emotion_delta: {},
-        wi_activated: 0,
-        wi_total: 0,
-        actions: [],
-        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
-        degraded: resolvedSystem1 == null,
-      },
-      impulse: this.makeNeutralImpulse(),
-      emotion: emotionSnapshot,
-      system1: system1Output,
-      kernel_entry: {
-        ...input.kernelEntry,
-        run_kind: input.runKind,
-        debug_capability_level: input.debugCapabilityLevel,
-        trigger_class: input.enrichedEvent.trigger,
-        s1_audit: buildKernelS1Audit(
-          reactiveInterpretation,
-          resolvedSystem1 == null,
-        ),
-        delivery_audit: buildKernelDeliveryAudit('not_attempted'),
-      },
-    };
-
-    const limitedPlan = await runBehaviorKernelLimitedEntry({
-      runtimeStore: this.behaviorRuntimeStore,
-      publicLifeStore: this.publicLifeStore,
-      tenant_id: this.config.agent_id,
-      character_id: this.getBehaviorCharacterId(),
-      user_id: input.goalUserId,
-      session_id: input.sessionIdForKernel,
-      domain_profile: input.domainProfileForKernel,
-      chat_surface: 'guest_preview',
-      event: {
-        type:
-          input.enrichedEvent.trigger === 'direct_message'
-            ? 'direct_message'
-            : 'user_message',
-        content: input.enrichedEvent.content,
-        timestamp: input.enrichedEvent.timestamp,
-      },
-      system1: system1Output,
-      domain_policy: input.domainPolicy,
-    });
-
-    if (limitedPlan.status !== 'ready') {
-      const currentKernelEntry = (
-        result.kernel_entry ?? input.kernelEntry
-      ) as NonNullable<ActionList['kernel_entry']>;
-      result.kernel_entry = {
-        ...currentKernelEntry,
-        limited_behavior_stance: limitedPlan.behavior_stance,
-        limited_rule_id: limitedPlan.rule_id,
-        limited_rule_summary: limitedPlan.rule_summary,
-        limited_decision_summary: projectLimitedDecisionSummary({
-          rule_id: limitedPlan.rule_id,
-          decision_basis: limitedPlan.decision_basis,
-        }),
-        limited_reason_family: projectLimitedReasonFamily({
-          rule_id: limitedPlan.rule_id,
-          decision_basis: limitedPlan.decision_basis,
-        }),
-        limited_stability_band: projectLimitedStabilityBand({
-          rule_id: limitedPlan.rule_id,
-          decision_basis: limitedPlan.decision_basis,
-        }),
-        limited_decision_basis: limitedPlan.decision_basis,
-        failure_policy: buildKernelFailurePolicyAudit(
-          'PRECHECK_FAILED',
-          {
-            strategy: 'DROP_AND_AUDIT',
-            surface_structured_error: false,
-            mark_degraded: false,
-            continue_without_tool_result: false,
-            audit_reason: 'hard_boundary_violation',
-            allow_safe_template_fallback: false,
-            allow_graceful_degraded_continue: false,
-            cleanup: {
-              prevent_ghost_await_contract: true,
-              prevent_false_last_character_message_at: true,
-              prevent_normal_s2_path: true,
-              discard_staged_tool_result_context: true,
-            },
-          },
-          'planner',
-        ),
-        delivery_audit: buildKernelDeliveryAudit('dropped_before_delivery'),
-        ownership_audit: buildKernelOwnershipAudit(
-          limitedPlan.ownership_stages,
-          true,
-        ),
-        limited_reply_enforcement: 'dropped',
-        limited_reply_validation_errors: [],
-        limited_s2_attempted: false,
-        limited_s2_act_eligible: false,
-        limited_s2_source: 'dropped',
-      };
-      return { result, limitedPlan: null, limitedDeliveryAttempt: null };
-    }
-
-    const plannerDeliveryMode = mapPlannerDeliveryStyleToDeliveryMode(
-      limitedPlan.plan.speech_act_blueprint.delivery_style,
-    );
-    const normalizedCognitiveModifiers = materializeCognitiveModifierProposals(
-      limitedPlan.plan.cognitive_modifier_proposals,
-    );
-    const normalizedPlan = {
-      ...limitedPlan.plan,
-      cognitive_modifier_proposals: normalizedCognitiveModifiers.accepted.map(
-        (item) => ({
-          tag: item.tag,
-          intensity: item.intensity,
-          ttl_hours: item.ttl_hours,
-          rationale: item.rationale,
-        }),
-      ),
-    };
-    const retellingContext = buildRetellingContextSummary({
-      plan: normalizedPlan,
-      decision_basis: limitedPlan.decision_basis,
-      hook: limitedPlan.pending_retelling_hook,
-    });
-
-    const system2StartedAt = Date.now();
-    const limitedS2 = await runLimitedS2Execution({
-      state: limitedPlan.base_state,
-      plan: normalizedPlan,
-      situation_summary: `Latest user message: ${input.enrichedEvent.content}`,
-      interpretation: reactiveInterpretation,
-      domain_policy: input.domainPolicy,
-      retelling_context: retellingContext,
-      character_voice_summary: this.buildCharacterVoiceSummary(),
-      style_envelope: extractStyleEnvelope(this.config.workspace_path),
-      system2Config: buildLimitedS2System2Config(this.config),
-    });
-    const reactiveFailurePolicy = limitedS2.failure_reason
-      ? resolveFailurePolicy({
-          trigger:
-            input.enrichedEvent.trigger === 'direct_message'
-              ? 'direct_message'
-              : 'user_message',
-          failure_node: limitedS2.failure_reason,
-          safe_template_fallback_enabled: true,
-          safe_to_retry: false,
-        })
-      : null;
-    const enforced = enforceLimitedReply({
-      reply: limitedS2.reply,
-      actions: limitedS2.reply
-        ? [{ type: 'reply', content: limitedS2.reply }]
-        : [],
-      plan: normalizedPlan,
-      language: this.config.character_language,
-      limited_s2_attempted: limitedS2.attempted,
-      limited_s2_act_eligible: limitedS2.eligible,
-      enforce_planner_delivery_style: limitedS2.eligible,
-      on_failure: reactiveFailurePolicy?.allow_safe_template_fallback
-        ? 'fallback'
-        : undefined,
-    });
-    const reactiveEnforcementPolicy = reactiveFailurePolicy ?? (
-      enforced.enforcement === 'safe_fallback' &&
-      enforced.validation_errors.length > 0
-        ? resolveFailurePolicy({
-            trigger:
-              input.enrichedEvent.trigger === 'direct_message'
-                ? 'direct_message'
-                : 'user_message',
-            failure_node: 'S2_CONSTRAINT_VIOLATION',
-            safe_template_fallback_enabled: true,
-            safe_to_retry: false,
-          })
-        : null
-    );
-
-    result.reply = enforced.reply;
-    result.decision = enforced.reply ? 'reply' : 'suppress';
-    result.actions = enforced.reply
-      ? enforced.actions.map((action) =>
-          action.type === 'reply'
-            ? { ...action, delivery_mode: plannerDeliveryMode }
-            : action,
-        )
-      : [];
-    result.stream = enforced.reply
-      ? makeQuickReplyStream(enforced.reply)
-      : undefined;
-    result.delivery_mode = plannerDeliveryMode;
-    result.metrics = {
-      ...result.metrics,
-      duration_ms: Date.now() - system1StartedAt,
-      system2_ms: Date.now() - system2StartedAt,
-      actions: result.actions.map((action) => action.type),
-    };
-    const currentKernelEntry = (
-      result.kernel_entry ?? input.kernelEntry
-    ) as NonNullable<ActionList['kernel_entry']>;
-    result.kernel_entry = {
-      ...currentKernelEntry,
-      limited_behavior_stance: limitedPlan.behavior_stance,
-      limited_act_type: normalizedPlan.speech_act_blueprint.act_type,
-      limited_rule_id: limitedPlan.rule_id,
-      limited_rule_summary: limitedPlan.rule_summary,
-      limited_decision_summary: projectLimitedDecisionSummary({
-        rule_id: limitedPlan.rule_id,
-        decision_basis: limitedPlan.decision_basis,
-      }),
-      limited_reason_family: projectLimitedReasonFamily({
-        rule_id: limitedPlan.rule_id,
-        decision_basis: limitedPlan.decision_basis,
-      }),
-      limited_stability_band: projectLimitedStabilityBand({
-        rule_id: limitedPlan.rule_id,
-        decision_basis: limitedPlan.decision_basis,
-      }),
-      limited_content_frame: projectLimitedContentFrame(normalizedPlan),
-      limited_decision_basis: limitedPlan.decision_basis,
-      failure_policy: reactiveEnforcementPolicy
-        ? buildKernelFailurePolicyAudit(
-            limitedS2.failure_reason ?? 'S2_CONSTRAINT_VIOLATION',
-            reactiveEnforcementPolicy,
-            's2',
-          )
-        : null,
-      ownership_audit: buildKernelOwnershipAudit(
-        limitedPlan.ownership_stages,
-        true,
-      ),
-      tool_blueprint_audit: buildKernelToolBlueprintAudit(normalizedPlan),
-      media_blueprint_audit: buildKernelMediaBlueprintAudit(
-        normalizedPlan,
-        false,
-      ),
-      cognitive_modifier_audit: buildKernelCognitiveModifierAudit(
-        normalizedCognitiveModifiers,
-      ),
-      retelling_audit: retellingContext
-        ? buildKernelRetellingAudit(retellingContext)
-        : undefined,
-      limited_reply_enforcement: enforced.enforcement,
-      limited_reply_validation_errors: enforced.validation_errors,
-      limited_s2_attempted: enforced.limited_s2_attempted,
-      limited_s2_act_eligible: enforced.limited_s2_act_eligible,
-      limited_s2_source: enforced.limited_s2_source,
-    };
-
-    const finalReplyText =
-      typeof result.reply === 'string' && result.reply.trim().length > 0
-        ? result.reply
-        : '';
-
-    return {
-      result,
-      limitedPlan,
-      limitedDeliveryAttempt:
-        finalReplyText.length > 0
-          ? beginDeliveryAttempt({
-              state: limitedPlan.base_state,
-              plan: normalizedPlan,
-              created_at: input.enrichedEvent.timestamp,
-              message_text: finalReplyText,
-            })
-          : null,
-    };
   }
 
   private loadProactivePolicy(): ProactiveRuntimePolicy {
