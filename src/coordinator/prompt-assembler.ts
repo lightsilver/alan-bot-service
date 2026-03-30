@@ -293,9 +293,9 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
   );
   const l1Parts = [
     l1PreWI,
+    params.relationshipContext,
     params.systemPrompt,
     params.guardText,
-    params.relationshipContext,
     params.bannedWordText,
     l1PostWI,
   ].filter(Boolean);

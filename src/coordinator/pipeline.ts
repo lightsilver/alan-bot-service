@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { EmotionDimension, EmotionSnapshot, MemoryPools, System1Output } from '../types/index.js';
+import type { EmotionDimension, EmotionSnapshot, EmotionState, MemoryPools, System1Output } from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
 import type { BehaviorKernelEntryRejectReason } from '../behavior/entry-guard.js';
 import type {
@@ -67,6 +67,7 @@ import { getBannedWordText } from '../quality/banned-words.js';
 import { scanForBannedWords, sanitizeS1Output } from '../quality/post-processor.js';
 import { resolveDeliveryMode } from '../action/adapters/delivery-modes.js';
 import type { StructuredMemoryStore } from '../memory/store.js';
+import type { DeliveryMode } from '../types/actions.js';
 import {
   clampGain,
   ensureEmotionProfileEntry,
@@ -100,6 +101,106 @@ function asBoolean(value: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null;
 }
 
+interface RuntimeEmotionDials {
+  intensity: number;
+  resilience: number;
+  expressiveness: number;
+  restraint: number;
+}
+
+function clampDial(value: number | null): number {
+  if (value === null) return 50;
+  return Math.max(0, Math.min(100, value));
+}
+
+function resolveRuntimeEmotionDials(
+  cardData: CardData | null,
+  eventMetadata: Record<string, unknown> | undefined,
+): RuntimeEmotionDials {
+  const dials =
+    asObject(eventMetadata?.emotion_dials)
+    ?? asObject(cardData?.emotion_dials)
+    ?? {};
+
+  return {
+    intensity: clampDial(asNumber(dials?.intensity)),
+    resilience: clampDial(asNumber(dials?.resilience)),
+    expressiveness: clampDial(asNumber(dials?.expressiveness)),
+    restraint: clampDial(asNumber(dials?.restraint)),
+  };
+}
+
+function isEarlyContactRuntime(
+  cardData: CardData | null,
+  eventMetadata: Record<string, unknown> | undefined,
+): boolean {
+  const relationship =
+    asObject(eventMetadata?.relationship_context)
+    ?? asObject(cardData?.relationship_context)
+    ?? { level: 1, effective_level: 1, warmth_boosted: false };
+  const level = asNumber(relationship?.level);
+  const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
+  const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
+  return effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted;
+}
+
+function dialMultiplier(value: number, span: number): number {
+  return 1 + ((value - 50) / 50) * span;
+}
+
+function applyEmotionDialAdjustments(
+  deltas: Partial<Record<EmotionDimension, number>>,
+  dials: RuntimeEmotionDials,
+): Partial<Record<EmotionDimension, number>> {
+  const intensityScale = dialMultiplier(dials.intensity, 0.28);
+  const resilienceScale = dialMultiplier(100 - dials.resilience, 0.18);
+  const adjusted: Partial<Record<EmotionDimension, number>> = {};
+
+  for (const [dimension, rawValue] of Object.entries(deltas) as Array<
+    [EmotionDimension, number | undefined]
+  >) {
+    if (typeof rawValue !== 'number' || !Number.isFinite(rawValue)) continue;
+    let value = rawValue * intensityScale;
+    if (value < 0) {
+      value *= resilienceScale;
+    }
+    adjusted[dimension] = Math.max(-0.3, Math.min(0.3, value));
+  }
+
+  return adjusted;
+}
+
+function makeDialAdjustedHalfLife(
+  dials: RuntimeEmotionDials,
+): Partial<Record<EmotionDimension, number>> {
+  const base = makeDefaultHalfLife();
+  const recoveryScale = dialMultiplier(100 - dials.resilience, 0.22);
+  return {
+    ...base,
+    sadness: base.sadness * recoveryScale,
+    anger: base.anger * recoveryScale,
+    anxiety: base.anxiety * recoveryScale,
+    longing: base.longing * recoveryScale,
+  };
+}
+
+function resolveRuntimeAwareDeliveryMode(
+  emotion: EmotionState,
+  dials: RuntimeEmotionDials,
+  earlyContact: boolean,
+): DeliveryMode {
+  if (earlyContact && dials.restraint >= 50) {
+    return 'single';
+  }
+  if (earlyContact && dials.expressiveness <= 45) {
+    return 'minimal';
+  }
+  if (dials.expressiveness <= 42 && dials.restraint >= 55) {
+    return 'single';
+  }
+  return resolveDeliveryMode(emotion);
+}
+
 function buildRelationshipRuntimeContext(
   cardData: CardData | null,
   eventMetadata: Record<string, unknown> | undefined,
@@ -119,6 +220,15 @@ function buildRelationshipRuntimeContext(
   const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
   const expressiveness = asNumber(dials?.expressiveness);
   const restraint = asNumber(dials?.restraint);
+  const earlyContact =
+    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted;
+  const maxDialogueUnits = earlyContact
+    ? (expressiveness !== null && expressiveness > 60 ? 3 : 2)
+    : 4;
+  const maxQuestions = earlyContact
+    ? (restraint !== null && restraint >= 55 ? 0 : 1)
+    : 2;
+  const narrationBudget = earlyContact ? 1 : 2;
 
   const summary = {
     level,
@@ -126,39 +236,46 @@ function buildRelationshipRuntimeContext(
     warmth_boosted: warmthBoosted,
     expressiveness,
     restraint,
+    max_dialogue_units: maxDialogueUnits,
+    max_questions: maxQuestions,
+    max_narration_beats: narrationBudget,
   };
 
   if (language === 'zh') {
     const guidance = [
-      '关系运行时规则：',
+      '本轮运行时合同（优先级高于角色卡里泛化的热情/主动/推进关系指令）：',
       JSON.stringify(summary),
-      '- 当这些关系阶段规则与角色卡里泛化的“主动、热情、推进关系”指令冲突时，优先遵守这里。',
-      effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+      earlyContact
         ? '- 当前仍是早期接触。不要把普通问候、轻微试探或直接表达误读成已有亲密关系。'
         : '- 当前关系允许比陌生阶段更自然的熟悉感，但仍要保持角色本身节奏。',
-      effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
-        ? '- 本轮先直接回应，再决定是否补一个很轻的追问。不要连续自白，不要多段铺陈，不要给用户抛问题清单。'
+      earlyContact
+        ? `- 本轮先直接回应，再决定是否补一句很轻的追问。总对白信息单元最多 ${maxDialogueUnits} 个，问题最多 ${maxQuestions} 个。`
         : '- 即使关系更熟，也要先回应当前问题，不要把一轮写成自顾自的长篇独白。',
-      effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
-        ? '- 早期接触默认最多 1 个直接问题；最多 1 个短旁白段，不要多段旁白+对白交替。'
+      earlyContact
+        ? `- 旁白最多 ${narrationBudget} 个短 beat；不要出现第二个场景铺垫，不要层层“that depends / if you mean / but”式展开。`
         : '- 单轮最多 2 个直接问题，默认仍以 0-1 个为主，不要连续逼问。',
+      earlyContact
+        ? '- 如果一句或两句就能答清，就在一句或两句内结束。优先自然口语，不要为了文学感扩写。'
+        : '- 保持角色节奏，但不要把回答写成自我沉浸式独白。',
     ];
     return guidance.join('\n');
   }
 
   const guidance = [
-    'Relationship Runtime Rule:',
+    'Turn Runtime Contract (higher priority than broad card instructions like proactive warmth or relationship acceleration):',
     JSON.stringify(summary),
-    '- If these relationship-stage rules conflict with broad card instructions like "be proactive" or "intensify closeness," follow these rules first.',
-    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+    earlyContact
       ? '- This is still early contact. Do not read ordinary greeting, mild probing, or direct wording as existing intimacy.'
       : '- The relationship can sound more at ease than stranger-level, but must still follow the character’s natural pace.',
-    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
-      ? '- In early contact, answer first, then add at most one light follow-up. Do not unfold into layered confession, serial probing, or a question menu.'
+    earlyContact
+      ? `- Answer first. Then, only if needed, add one light follow-up. Keep the turn within ${maxDialogueUnits} short dialogue units and no more than ${maxQuestions} question(s).`
       : '- Even in a warmer state, answer the current turn first and avoid sprawling monologues.',
-    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
-      ? '- Early contact default: at most 1 direct question, and at most 1 short narration beat.'
+    earlyContact
+      ? `- Use at most ${narrationBudget} short narration beat. Do not add a second scene beat. Do not branch into layered conditionals like "that depends" followed by multiple paths.`
       : '- Never exceed 2 direct questions in one turn; default to 0-1 unless the user clearly invites more.',
+    earlyContact
+      ? '- If one or two short sentences can answer cleanly, stop there. Prefer plain, grounded speech over literary expansion.'
+      : '- Keep the answer grounded and responsive to the current turn.',
   ];
   return guidance.join('\n');
 }
@@ -464,16 +581,18 @@ export class Pipeline {
       customProfile,
     );
     const projectedCustomDeltas = projectionResult.total;
-    const effectiveEmotionDeltas = mergeEmotionDeltas(
+    const runtimeEmotionDials = resolveRuntimeEmotionDials(cardData, event.metadata);
+    const effectiveEmotionDeltas = applyEmotionDialAdjustments(mergeEmotionDeltas(
       system1Output.emotional_interpretation,
       projectedCustomDeltas,
-    );
+    ), runtimeEmotionDials);
 
     // (g) Deterministic emotion calculation
+    const earlyContactRuntime = isEarlyContactRuntime(cardData, event.metadata);
     const emotionAfter = updateEmotion(
       emotionBefore.current,
       emotionBefore.baseline,
-      makeDefaultHalfLife(),
+      makeDialAdjustedHalfLife(runtimeEmotionDials),
       elapsedHours,
       effectiveEmotionDeltas,
     );
@@ -501,6 +620,14 @@ export class Pipeline {
       directiveHistory: emotionBefore.directive_history,
       sessionTimeoutHours: this.config.session_timeout_hours,
     });
+    if (earlyContactRuntime && runtimeEmotionDials.restraint >= 50) {
+      directiveResult.directive = this.config.character_language === 'zh'
+        ? '保持简洁、自然、克制。先回答，再停住。不要层层递进，不要抒情放大。'
+        : this.config.character_language === 'ja'
+          ? '簡潔で自然に、抑制して書く。先に答え、そこで止める。段階的に膨らませたり感傷的に増幅しない。'
+          : 'Keep it concise, natural, and restrained. Answer first, then stop. Do not layer, escalate, or poetically amplify.';
+      directiveResult.patternId = 'calm';
+    }
 
     // (i) Memory consolidation check
     const memoryActions: Array<{ type: 'update_memory'; content: string }> = [];
@@ -974,7 +1101,15 @@ export class Pipeline {
 
     // Build action list
     const actions: import('../types/actions.js').Action[] = decision === 'reply' && reply
-      ? [{ type: 'reply' as const, content: reply, delivery_mode: resolveDeliveryMode(emotionAfter) }, ...memoryActions, ...socialActions]
+      ? [{
+          type: 'reply' as const,
+          content: reply,
+          delivery_mode: resolveRuntimeAwareDeliveryMode(
+            emotionAfter,
+            runtimeEmotionDials,
+            earlyContactRuntime,
+          ),
+        }, ...memoryActions, ...socialActions]
       : [{ type: decision as 'hesitate' | 'suppress' }, ...memoryActions, ...socialActions];
 
     // Create replay stream from buffered chunks for SSE passthrough
