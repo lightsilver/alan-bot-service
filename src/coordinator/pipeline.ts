@@ -206,7 +206,6 @@ export class Pipeline {
     const now = new Date(event.timestamp);
     const faultState = this.getFaultState();
     const qualityProfile = this.config.companion_mode ? 'companion' : 'default';
-    const isGuestPreviewSurface = event.metadata?.chat_surface === 'guest_preview';
     const appliedFaults: string[] = [];
 
     if (faultState.enabled && faultState.extra_latency_ms > 0) {
@@ -721,24 +720,16 @@ export class Pipeline {
       // System 2 call via serial queue
       // Cap max_tokens to avoid excessively long generation times on shared API providers
       const rawMaxTokens = preset?.max_output_tokens ?? this.config.s2_max_tokens;
-      const maxOutputTokens = Math.min(
-        rawMaxTokens,
-        isGuestPreviewSurface ? 220 : 4096,
-      );
-      const sampler = isGuestPreviewSurface
-        ? SAMPLING_PRESETS.controlled
-        : resolvedSampler;
+      const maxOutputTokens = Math.min(rawMaxTokens, 4096);
       const s2Config: System2Config = {
         baseUrl: this.config.system2_base_url,
         model: this.config.system2_model,
         apiKey: this.config.s2_api_key,
         apiFormat: this.config.system2_api_format,
-        timeoutMs: isGuestPreviewSurface
-          ? Math.min(this.config.s2_timeout_ms ?? 20_000, 20_000)
-          : this.config.s2_timeout_ms,
+        timeoutMs: this.config.s2_timeout_ms,
         degradeStyle: this.config.s2_degrade_style,
         maxTokens: maxOutputTokens,
-        sampler,
+        sampler: resolvedSampler,
       };
       const coldKaomoji = ['( -_- )', '( ¯‿¯ )', '( -_- ) zzz', '( ￣^￣ )', '(╯-╰)', '( ×ω× )'];
       if (faultState.enabled && faultState.force_s2_degraded) {

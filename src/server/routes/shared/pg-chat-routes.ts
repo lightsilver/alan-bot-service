@@ -484,10 +484,6 @@ export function createPgChatRoutes(input: {
         body.character_id,
         effectiveDomainProfile,
       );
-      const chatSurface =
-        eventMetadata?.chat_surface === 'guest_preview'
-          ? 'guest_preview'
-          : undefined;
 
       const contentBlockIndex = 0;
       await stream.writeSSE({
@@ -516,37 +512,32 @@ export function createPgChatRoutes(input: {
         }),
       });
 
-      const result = await inbox.submit(
-        {
-          trigger: 'user_message',
-          content: body.message,
-          timestamp: body.timestamp ?? new Date().toISOString(),
-          metadata: eventMetadata,
+      const result = await inbox.submit({
+        trigger: 'user_message',
+        content: body.message,
+        timestamp: body.timestamp ?? new Date().toISOString(),
+        metadata: eventMetadata,
+      }, {
+        onSystem2Chunk(chunk) {
+          if (chunk.type !== 'text_delta' || !chunk.text) {
+            return Promise.resolve();
+          }
+          if (firstTokenAt === null) {
+            firstTokenAt = Date.now();
+            console.info(
+              `[${input.logLabel}] first visible token: ${firstTokenAt - reqStart}ms from request`,
+            );
+          }
+          return stream.writeSSE({
+            event: 'content_block_delta',
+            data: JSON.stringify({
+              type: 'content_block_delta',
+              index: contentBlockIndex,
+              delta: { type: 'text_delta', text: chunk.text },
+            }),
+          });
         },
-        chatSurface === 'guest_preview'
-          ? undefined
-          : {
-              onSystem2Chunk(chunk) {
-                if (chunk.type !== 'text_delta' || !chunk.text) {
-                  return Promise.resolve();
-                }
-                if (firstTokenAt === null) {
-                  firstTokenAt = Date.now();
-                  console.info(
-                    `[${input.logLabel}] first visible token: ${firstTokenAt - reqStart}ms from request`,
-                  );
-                }
-                return stream.writeSSE({
-                  event: 'content_block_delta',
-                  data: JSON.stringify({
-                    type: 'content_block_delta',
-                    index: contentBlockIndex,
-                    delta: { type: 'text_delta', text: chunk.text },
-                  }),
-                });
-              },
-            },
-      );
+      });
 
       if (firstTokenAt === null && result.reply) {
         firstTokenAt = Date.now();
