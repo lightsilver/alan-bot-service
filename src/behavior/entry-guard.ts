@@ -112,7 +112,6 @@ export interface BehaviorKernelEntryAudit {
   accepted: boolean;
   entry_mode: BehaviorKernelEntryDecisionMode;
   reject_reasons: BehaviorKernelEntryRejectReason[];
-  chat_surface?: 'guest_preview' | 'member_private';
   run_kind?: DebugRunKind;
   debug_capability_level?: DebugCapabilityLevel;
   trigger_class?: 'user_message' | 'direct_message' | 'proactive_authorized' | 'heartbeat' | 'cron' | 'fact_sync' | 'system_event' | 'social_notification' | 'monetization_event';
@@ -284,7 +283,6 @@ export function decideBehaviorKernelEntry(input: {
   proactive?: Partial<BehaviorKernelProactiveAudit>;
   domain_policy?: DomainPolicyAudit;
   trigger_details?: TriggerDetailsInput;
-  chat_surface?: 'guest_preview' | 'member_private';
 }): BehaviorKernelEntryDecision {
   const publicLifeMode = input.public_life_side_effects_mode ?? 'inherit';
   const proactiveAudit = input.trigger === 'proactive_authorized'
@@ -300,7 +298,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['mode_disabled'],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
     };
   }
@@ -312,7 +309,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: ['runtime_state_unavailable'],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         system_event_subtype: subtype,
       };
@@ -321,7 +317,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: subtype === 'state_update' ? 'state_only' : 's1_only',
       reject_reasons: [],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
       system_event_subtype: subtype,
       capabilities: {
@@ -343,7 +338,6 @@ export function decideBehaviorKernelEntry(input: {
           accepted: false,
           entry_mode: 'reject',
           reject_reasons: ['runtime_state_unavailable'],
-          chat_surface: input.chat_surface,
           domain_policy: input.domain_policy,
           social_notification_audit: socialAudit,
         };
@@ -352,7 +346,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: true,
         entry_mode: 'state_only',
         reject_reasons: [],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         social_notification_audit: socialAudit,
         capabilities: {
@@ -371,7 +364,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: ['policy_blocked'],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         social_notification_audit: socialAudit,
       };
@@ -390,7 +382,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: [...new Set(reasons)],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         social_notification_audit: socialAudit,
       };
@@ -400,7 +391,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'limited',
       reject_reasons: [],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
       social_notification_audit: socialAudit,
       capabilities: {
@@ -423,7 +413,6 @@ export function decideBehaviorKernelEntry(input: {
           accepted: false,
           entry_mode: 'reject',
           reject_reasons: ['runtime_state_unavailable'],
-          chat_surface: input.chat_surface,
           domain_policy: input.domain_policy,
           monetization_event_subtype: subtype,
           monetization_event_audit: monetizationAudit,
@@ -433,7 +422,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: true,
         entry_mode: 'state_only',
         reject_reasons: [],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         monetization_event_subtype: subtype,
         monetization_event_audit: monetizationAudit,
@@ -453,7 +441,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: ['policy_blocked'],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         monetization_event_subtype: subtype,
         monetization_event_audit: monetizationAudit,
@@ -473,7 +460,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: [...new Set(reasons)],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
         monetization_event_subtype: subtype,
         monetization_event_audit: monetizationAudit,
@@ -484,7 +470,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'limited',
       reject_reasons: [],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
       monetization_event_subtype: subtype,
       monetization_event_audit: monetizationAudit,
@@ -505,7 +490,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: ['runtime_state_unavailable'],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
       };
     }
@@ -513,7 +497,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'scheduler_only',
       reject_reasons: [],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
       capabilities: {
         state_update_allowed: true,
@@ -532,7 +515,6 @@ export function decideBehaviorKernelEntry(input: {
         accepted: false,
         entry_mode: 'reject',
         reject_reasons: ['runtime_state_unavailable'],
-        chat_surface: input.chat_surface,
         domain_policy: input.domain_policy,
       };
     }
@@ -540,7 +522,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'state_only',
       reject_reasons: [],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
       capabilities: {
         state_update_allowed: true,
@@ -558,7 +539,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
-      chat_surface: input.chat_surface,
       domain_policy: input.domain_policy,
     };
   }
@@ -568,7 +548,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['unsupported_trigger'],
-      chat_surface: input.chat_surface,
       proactive: proactiveAudit,
       domain_policy: input.domain_policy,
     };
@@ -579,7 +558,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: ['policy_blocked'],
-      chat_surface: input.chat_surface,
       proactive: proactiveAudit,
       domain_policy: input.domain_policy,
     };
@@ -606,31 +584,8 @@ export function decideBehaviorKernelEntry(input: {
       accepted: false,
       entry_mode: 'reject',
       reject_reasons: [...new Set(reasons)],
-      chat_surface: input.chat_surface,
       proactive: proactiveAudit,
       domain_policy: input.domain_policy,
-    };
-  }
-
-  if (
-    input.chat_surface === 'guest_preview'
-    && (input.trigger === 'user_message' || input.trigger === 'direct_message')
-  ) {
-    return {
-      accepted: true,
-      entry_mode: 'limited',
-      reject_reasons: [],
-      chat_surface: input.chat_surface,
-      proactive: proactiveAudit,
-      domain_policy: input.domain_policy,
-      capabilities: {
-        state_update_allowed: true,
-        planner_allowed: true,
-        s2_execution_allowed: true,
-        public_life_side_effects_allowed: false,
-        tool_side_effects_allowed: false,
-        media_side_effects_allowed: false,
-      },
     };
   }
 
@@ -640,7 +595,6 @@ export function decideBehaviorKernelEntry(input: {
       accepted: true,
       entry_mode: 'limited',
       reject_reasons: [],
-      chat_surface: input.chat_surface,
       proactive: proactiveAudit,
       domain_policy: input.domain_policy,
       capabilities: {
@@ -659,7 +613,6 @@ export function decideBehaviorKernelEntry(input: {
     accepted: true,
     entry_mode: 'full',
     reject_reasons: [],
-    chat_surface: input.chat_surface,
     proactive: proactiveAudit,
     domain_policy: input.domain_policy,
     capabilities: {
