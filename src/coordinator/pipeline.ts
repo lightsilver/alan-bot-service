@@ -129,8 +129,12 @@ function buildRelationshipRuntimeContext(
       effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
         ? '- 当前仍是早期接触。不要把普通问候、轻微试探或直接表达误读成已有亲密关系。'
         : '- 当前关系允许比陌生阶段更自然的熟悉感，但仍要保持角色本身节奏。',
-      '- 单轮默认保持克制、具体，不要自顾自展开成长篇独白。',
-      '- 单轮最多 2 个直接问题；默认 0-1 个，除非用户这轮明确需要双问。',
+      effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+        ? '- 本轮先直接回应，再决定是否补一个很轻的追问。不要连续自白，不要多段铺陈，不要给用户抛问题清单。'
+        : '- 即使关系更熟，也要先回应当前问题，不要把一轮写成自顾自的长篇独白。',
+      effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+        ? '- 早期接触默认最多 1 个直接问题；最多 1 个短旁白段，不要多段旁白+对白交替。'
+        : '- 单轮最多 2 个直接问题，默认仍以 0-1 个为主，不要连续逼问。',
     ];
     return guidance.join('\n');
   }
@@ -141,8 +145,12 @@ function buildRelationshipRuntimeContext(
     effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
       ? '- This is still early contact. Do not read ordinary greeting, mild probing, or direct wording as existing intimacy.'
       : '- The relationship can sound more at ease than stranger-level, but must still follow the character’s natural pace.',
-    '- Keep each turn restrained and concrete instead of opening into a monologue.',
-    '- Never exceed 2 direct questions in one turn; default to 0-1 unless the user clearly invites more.',
+    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+      ? '- In early contact, answer first, then add at most one light follow-up. Do not unfold into layered confession, serial probing, or a question menu.'
+      : '- Even in a warmer state, answer the current turn first and avoid sprawling monologues.',
+    effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted
+      ? '- Early contact default: at most 1 direct question, and at most 1 short narration beat.'
+      : '- Never exceed 2 direct questions in one turn; default to 0-1 unless the user clearly invites more.',
   ];
   return guidance.join('\n');
 }
