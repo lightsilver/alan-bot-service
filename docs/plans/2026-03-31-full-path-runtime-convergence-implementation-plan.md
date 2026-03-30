@@ -151,10 +151,11 @@ Only after the failing tests are real:
 - extend the existing runtime-contract block rather than adding a second one
 - keep the block in a budget-safe location with explicit priority
 
-Priority rule:
+Placement rule:
 
-- the gated behavior-context prose belongs in the same high-priority contract layer as the existing runtime contract, ahead of lower-priority literary/context blocks
-- do not place it in a shared low-priority L3 bucket where truncation can silently erase it
+- the gated behavior-context prose is injected into L3, alongside impulse, emotion narrative, and social context
+- L1 already contains the existing Turn Runtime Contract; L3 carries the supplementary behavior runtime context
+- this avoids crowding the L1 budget with conditional prose that may vary in length per turn
 
 **Step 6: Keep product semantics unchanged**
 

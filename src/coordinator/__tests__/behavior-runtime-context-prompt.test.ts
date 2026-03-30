@@ -222,7 +222,7 @@ describe('buildBehaviorRuntimePromptContext', () => {
 });
 
 describe('assemble with behaviorRuntimeContext', () => {
-  it('includes the behavior runtime context block in the system prompt L1', () => {
+  it('includes the behavior runtime context block in the system prompt L3', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: {
         temporal_context: {

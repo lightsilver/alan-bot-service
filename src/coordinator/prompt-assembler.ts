@@ -151,7 +151,7 @@ export interface AssemblyParams {
   goalContext?: string;
   /** Relationship/runtime context for the current turn */
   relationshipContext?: string;
-  /** Behavior runtime context supplement for full-path L1 injection (gated by ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW) */
+  /** Behavior runtime context supplement for full-path L3 injection (gated by ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW) */
   behaviorRuntimeContext?: string;
 }
 
@@ -296,7 +296,6 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
   const l1Parts = [
     l1PreWI,
     params.relationshipContext,
-    params.behaviorRuntimeContext,
     params.systemPrompt,
     params.guardText,
     params.bannedWordText,
@@ -330,6 +329,7 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     params.impulseMd,
     framedNarrative,
     params.socialContext,
+    params.behaviorRuntimeContext,
     activatedWIText,
   ].filter(Boolean);
   const l3Budget = Math.min(L3_BUDGET_MAX, Math.max(L3_BUDGET_MIN, estimateTokens(l3Parts.join('\n\n'))));
