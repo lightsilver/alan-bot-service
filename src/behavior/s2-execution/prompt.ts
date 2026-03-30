@@ -129,6 +129,19 @@ function voiceExecutionRules(plan: ReplyBehaviorPlan): string {
   return lines.join('\n');
 }
 
+function earlyRelationshipExecutionRule(state: RuntimeState): string | null {
+  if (relationshipDepth(state) !== 'early') return null;
+
+  return [
+    'Early Relationship Execution Rule:',
+    'You MUST answer plainly before anything else.',
+    'You MUST keep the reply compact and avoid layered branching such as "that depends" followed by multiple conditional paths.',
+    'You MUST use at most one short narration beat total.',
+    'You MUST NOT add a second scene beat, second hesitation beat, or decorative introspection.',
+    'You MUST NOT turn the turn into a gentle interview, a soft challenge, or a curiosity hook.',
+  ].join('\n');
+}
+
 function proactiveUserCenteredRule(input: {
   situationSummary: string;
 }): string | null {
@@ -415,6 +428,8 @@ export function buildS2SystemPrompt(input: {
     }) ?? '',
     '',
     voiceExecutionRules(input.plan),
+    '',
+    earlyRelationshipExecutionRule(input.state) ?? '',
     '',
     ...languageGuidanceBlock(input.situation_summary),
     '',

@@ -102,8 +102,6 @@ export function applyEarlyContactRuntimeAdjustments(input: {
     return input.plan;
   }
 
-  const allowSingleQuestion = input.plan.speech_act_blueprint.act_type === 'open_question';
-
   return {
     ...input.plan,
     speech_act_blueprint: {
@@ -118,9 +116,9 @@ export function applyEarlyContactRuntimeAdjustments(input: {
           : 'short',
       may_open_new_topic: false,
       max_new_information_units: 1,
-      may_ask_question: allowSingleQuestion,
-      question_count_max: allowSingleQuestion ? 1 : 0,
-      ending_shape: allowSingleQuestion ? 'await_reply' : 'soft_close',
+      may_ask_question: false,
+      question_count_max: 0,
+      ending_shape: 'soft_close',
     },
   };
 }
