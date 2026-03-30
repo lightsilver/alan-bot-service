@@ -1,5 +1,19 @@
 import type { ReplyBehaviorPlan } from '../behavior/planner/index.js';
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function asBoolean(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
 export function applyReciprocityGuardToLowPressureWarmth(input: {
   plan: ReplyBehaviorPlan;
   relationshipReturnWindow: boolean;
@@ -71,6 +85,42 @@ export function applyLimitedEntryPlanOverrides(basePlan: ReplyBehaviorPlan): Rep
       reply_length: basePlan.interaction_constraints.reply_length === 'long'
         ? 'medium'
         : basePlan.interaction_constraints.reply_length,
+    },
+  };
+}
+
+export function applyEarlyContactRuntimeAdjustments(input: {
+  plan: ReplyBehaviorPlan;
+  relationshipContext?: Record<string, unknown> | null;
+}): ReplyBehaviorPlan {
+  const relationship = asRecord(input.relationshipContext);
+  const effectiveLevel = asNumber(relationship?.effective_level)
+    ?? asNumber(relationship?.level);
+  const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
+
+  if (effectiveLevel === null || effectiveLevel > 1 || warmthBoosted) {
+    return input.plan;
+  }
+
+  const allowSingleQuestion = input.plan.speech_act_blueprint.act_type === 'open_question';
+
+  return {
+    ...input.plan,
+    speech_act_blueprint: {
+      ...input.plan.speech_act_blueprint,
+      delivery_style: 'single',
+    },
+    interaction_constraints: {
+      ...input.plan.interaction_constraints,
+      reply_length:
+        input.plan.interaction_constraints.reply_length === 'micro'
+          ? 'micro'
+          : 'short',
+      may_open_new_topic: false,
+      max_new_information_units: 1,
+      may_ask_question: allowSingleQuestion,
+      question_count_max: allowSingleQuestion ? 1 : 0,
+      ending_shape: allowSingleQuestion ? 'await_reply' : 'soft_close',
     },
   };
 }

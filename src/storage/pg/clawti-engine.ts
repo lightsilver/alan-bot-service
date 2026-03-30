@@ -1864,6 +1864,14 @@ export class AlanBotEngine {
           type: enrichedEvent.trigger === 'direct_message' ? 'direct_message' : 'user_message',
           content: enrichedEvent.content,
           timestamp: enrichedEvent.timestamp,
+          runtime_relationship_context:
+            enrichedEvent.metadata?.relationship_context
+            && typeof enrichedEvent.metadata.relationship_context === 'object'
+            && !Array.isArray(enrichedEvent.metadata.relationship_context)
+              ? {
+                  ...(enrichedEvent.metadata.relationship_context as Record<string, unknown>),
+                }
+              : undefined,
         },
         system1: result.system1,
         domain_policy: domainPolicy,

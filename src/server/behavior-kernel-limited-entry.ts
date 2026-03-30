@@ -16,6 +16,7 @@ import type { System1Output } from '../types/index.js';
 import { runTimeSync } from '../behavior/time-sync/index.js';
 import { buildLimitedDecisionBasis } from './behavior-kernel-limited-decision-basis.js';
 import {
+  applyEarlyContactRuntimeAdjustments,
   applyLimitedEntryPlanOverrides,
   applyReciprocityGuardToLowPressureWarmth,
   applyRetellingUserReturnAdjustments,
@@ -70,6 +71,7 @@ export async function runBehaviorKernelLimitedEntry(input: {
     type: 'user_message' | 'direct_message';
     content: string;
     timestamp: string;
+    runtime_relationship_context?: Record<string, unknown>;
   };
   system1: System1Output;
   domain_policy?: ResolvedDomainPolicy;
@@ -206,13 +208,16 @@ export async function runBehaviorKernelLimitedEntry(input: {
     },
   });
   const plan = applyReciprocityGuardToLowPressureWarmth({
-    plan: applyRetellingUserReturnAdjustments({
-      plan: applyLimitedEntryPlanOverrides(basePlan),
-      hook: pendingRetellingHook
-        ? { source_type: pendingRetellingHook.source_type, retelling_pressure: pendingRetellingHook.retelling_pressure }
-        : null,
-      userInitiatedRetellingReturnWindow: decisionBasis.user_initiated_retelling_return_window,
-      socialRetellingReturnBuffer: decisionBasis.social_retelling_return_buffer,
+    plan: applyEarlyContactRuntimeAdjustments({
+      plan: applyRetellingUserReturnAdjustments({
+        plan: applyLimitedEntryPlanOverrides(basePlan),
+        hook: pendingRetellingHook
+          ? { source_type: pendingRetellingHook.source_type, retelling_pressure: pendingRetellingHook.retelling_pressure }
+          : null,
+        userInitiatedRetellingReturnWindow: decisionBasis.user_initiated_retelling_return_window,
+        socialRetellingReturnBuffer: decisionBasis.social_retelling_return_buffer,
+      }),
+      relationshipContext: input.event.runtime_relationship_context,
     }),
     relationshipReturnWindow: decisionBasis.reciprocal_response_window || decisionBasis.user_initiated_return_window,
   });
