@@ -181,7 +181,7 @@ describe('full-path variable consumption regressions', () => {
 
   it('omits threshold overrides when empty', () => {
     const state = makeFullState();
-    state.threshold_overrides = {};
+    state.threshold_overrides = {} as typeof state.threshold_overrides;
     const snapshot = buildFullPathContextSnapshot({ runtimeState: state });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
     expect(ctx).not.toContain('Threshold');
