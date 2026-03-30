@@ -34,11 +34,6 @@ function hasMalformedWrapper(text: string): boolean {
   return trimmed.startsWith('```') || trimmed.startsWith('{') || trimmed.startsWith('[');
 }
 
-function isDegenerateReply(text: string): boolean {
-  const trimmed = text.trim();
-  return trimmed.length === 0 || /^[.…\s]+$/u.test(trimmed);
-}
-
 function normalizeText(value: string): string {
   return value.trim().toLowerCase();
 }
@@ -425,7 +420,7 @@ export function validateS2Output(
   const errors: string[] = [];
   const trimmed = output.trim();
 
-  if (isDegenerateReply(trimmed) || hasMalformedWrapper(trimmed)) {
+  if (!trimmed || hasMalformedWrapper(trimmed)) {
     errors.push('MALFORMED_OUTPUT');
   }
 
