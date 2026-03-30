@@ -300,4 +300,6 @@ export interface AlanConfig {
   proactive_quiet_hours_end?: number;
   /** Quiet-hours urgent confidence threshold (default 0.92) */
   proactive_quiet_hours_urgent_confidence?: number;
+  /** When true, inject behavior runtime context into the full-path L1 runtime contract (default false) */
+  full_path_behavior_context_view?: boolean;
 }

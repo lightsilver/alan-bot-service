@@ -37,13 +37,8 @@ function makeParams(overrides: Record<string, unknown> = {}) {
 }
 
 describe('buildBehaviorRuntimePromptContext', () => {
-  it('formats a concise human-readable block', () => {
+  it('emits conditional prose lines based on noteworthy values', () => {
     const snapshot = buildFullPathContextSnapshot({
-      requestOverlay: {
-        relationship: { effective_level: 4, warmth_boosted: true },
-        installed_skills: ['writing-assistant'],
-        active_scenario: { slug: 'date-together', remaining_messages: 3 },
-      },
       runtimeState: {
         temporal_context: {
           last_user_message_at: null,
@@ -56,7 +51,7 @@ describe('buildBehaviorRuntimePromptContext', () => {
         },
         relationship_profile: {
           trust_score: 82,
-          rupture_load: 6,
+          rupture_load: 18,
           familiarity_score: 80,
           safety_score: 80,
           attachment_score: 70,
@@ -80,28 +75,109 @@ describe('buildBehaviorRuntimePromptContext', () => {
 
     const block = buildBehaviorRuntimePromptContext(snapshot, 'en');
 
-    expect(block).toContain('Behavior Runtime Context');
-    expect(block).toContain('effective relationship level: 4');
-    expect(block).toContain('installed skills: writing-assistant');
-    expect(block).toContain('turn count: 12');
-    expect(block).toContain('await contract: active open_question toward user');
-    expect(block).toContain('rupture load: 6');
-    expect(block).toContain('trust score: 82');
-    expect(block).toContain('expressivity: 71');
-    expect(block).toContain('active turn goals: repair_bid');
-    expect(block).toContain('current emotion tags: hurt=10');
-    expect(block).toContain('threshold overrides: reply_length_soft_cap=2');
+    expect(block).toContain('Behavior runtime supplement');
+    expect(block).toContain('rupture_load=18');
+    expect(block).toContain('prioritize repair');
+    expect(block).toContain('Turn goals: repair_bid');
+    expect(block).toContain('Await contract active (open_question)');
+    expect(block).toContain('reply_length_soft_cap=2');
+    expect(block).toContain('Personality leans expressive');
+    expect(block).toContain('turn 12');
+  });
+
+  it('omits lines when values are below thresholds', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: {
+        temporal_context: {
+          last_user_message_at: null,
+          last_character_message_at: null,
+          last_state_settled_at: null,
+          turn_count: 0,
+          awaiting_reply_from: 'none',
+          cadence_baseline_hours: 6,
+          interaction_momentum: 0,
+        },
+        relationship_profile: {
+          trust_score: 60,
+          rupture_load: 5,
+          familiarity_score: 50,
+          safety_score: 80,
+          attachment_score: 50,
+          initiative_habit: 20,
+          power_dynamic: 50,
+        },
+        personality_profile: {
+          expressivity: 50,
+          inhibition: 50,
+          initiative: 50,
+          attachment_need: 50,
+          boundary_sensitivity: 50,
+          conflict_reactivity: 50,
+        },
+        goal_stack: { domain_goals: [], character_goals: [], turn_goals: [] },
+        current_emotion_state: { valence: 0.5, arousal: 0.3, sparse_tags: {} },
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+
+    const block = buildBehaviorRuntimePromptContext(snapshot, 'en');
+
+    expect(block).toContain('Behavior runtime supplement');
+    expect(block).not.toContain('rupture');
+    expect(block).not.toContain('trust');
+    expect(block).not.toContain('Await');
+    expect(block).not.toContain('Turn goals');
+    expect(block).not.toContain('expressive');
+  });
+
+  it('emits zh locale output', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: {
+        temporal_context: {
+          last_user_message_at: null,
+          last_character_message_at: null,
+          last_state_settled_at: null,
+          turn_count: 5,
+          awaiting_reply_from: 'user',
+          cadence_baseline_hours: 6,
+          interaction_momentum: 10,
+        },
+        relationship_profile: {
+          trust_score: 30,
+          rupture_load: 15,
+          familiarity_score: 50,
+          safety_score: 80,
+          attachment_score: 50,
+          initiative_habit: 20,
+          power_dynamic: 50,
+        },
+        personality_profile: {
+          expressivity: 50,
+          inhibition: 50,
+          initiative: 50,
+          attachment_need: 50,
+          boundary_sensitivity: 50,
+          conflict_reactivity: 50,
+        },
+        goal_stack: { domain_goals: [], character_goals: [], turn_goals: [] },
+        current_emotion_state: { valence: 0.5, arousal: 0.3, sparse_tags: {} },
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+
+    const block = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+
+    expect(block).toContain('行为运行时补充');
+    expect(block).toContain('rupture_load=15');
+    expect(block).toContain('trust=30');
   });
 });
 
 describe('assemble with behaviorRuntimeContext', () => {
-  it('includes the behavior runtime context block in the system prompt', () => {
+  it('includes the behavior runtime context block in the system prompt L1', () => {
     const snapshot = buildFullPathContextSnapshot({
-      requestOverlay: {
-        relationship: { effective_level: 4, warmth_boosted: true },
-        installed_skills: ['writing-assistant'],
-        active_scenario: { slug: 'date-together', remaining_messages: 3 },
-      },
       runtimeState: {
         temporal_context: {
           last_user_message_at: null,
@@ -114,7 +190,7 @@ describe('assemble with behaviorRuntimeContext', () => {
         },
         relationship_profile: {
           trust_score: 82,
-          rupture_load: 6,
+          rupture_load: 18,
           familiarity_score: 80,
           safety_score: 80,
           attachment_score: 70,
@@ -137,13 +213,10 @@ describe('assemble with behaviorRuntimeContext', () => {
     });
 
     const behaviorRuntimeContext = buildBehaviorRuntimePromptContext(snapshot, 'en');
-
     const result = assemble(makeParams({ behaviorRuntimeContext }));
 
-    expect(result.system).toContain('Behavior Runtime Context');
-    expect(result.system).toContain('effective relationship level: 4');
-    expect(result.system).toContain('installed skills: writing-assistant');
-    expect(result.system).toContain('turn count: 12');
-    expect(result.system).toContain('await contract: active');
+    expect(result.system).toContain('Behavior runtime supplement');
+    expect(result.system).toContain('rupture_load=18');
+    expect(result.system).toContain('Await contract active');
   });
 });

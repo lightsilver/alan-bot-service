@@ -79,71 +79,55 @@ const DEFAULT_EMOTION_STATE: RuntimeState['current_emotion_state'] = {
 };
 
 /**
- * Format a FullPathContextSnapshot into concise human-readable prompt text.
- * Used by the prompt assembler's L3 layer.
+ * Format a FullPathContextSnapshot into prose-like budget lines
+ * that extend the existing L1 Turn Runtime Contract.
+ *
+ * Excludes installed_skills and active_scenario from prompt output
+ * (those remain in the snapshot for trace observability only).
  */
 export function buildBehaviorRuntimePromptContext(
   snapshot: FullPathContextSnapshot,
-  _language: 'zh' | 'en' | 'ja' = 'en',
+  language: 'zh' | 'en' | 'ja' = 'en',
 ): string {
-  const lines: string[] = ['## Behavior Runtime Context'];
-
-  // Request overlay
-  const rel = snapshot.request_overlay.relationship;
-  if (rel) {
-    lines.push(`- effective relationship level: ${rel.effective_level ?? 'unknown'}`);
-    lines.push(`- warmth boost: ${rel.warmth_boosted ? 'active' : 'inactive'}`);
-  }
-  const skills = snapshot.request_overlay.installed_skills;
-  if (skills.length > 0) {
-    lines.push(`- installed skills: ${skills.join(', ')}`);
-  }
-  const scenario = snapshot.request_overlay.active_scenario;
-  if (scenario && typeof scenario === 'object') {
-    const slug = (scenario as Record<string, unknown>).slug ?? (scenario as Record<string, unknown>).name ?? 'unknown';
-    const remaining = (scenario as Record<string, unknown>).remaining_messages;
-    lines.push(`- active scenario: ${slug}${typeof remaining === 'number' ? ` (${remaining} turns left)` : ''}`);
-  }
-
-  // Temporal context
-  lines.push(`- awaiting reply from: ${snapshot.temporal_context.awaiting_reply_from}`);
-  lines.push(`- turn count: ${snapshot.temporal_context.turn_count}`);
-  if (snapshot.temporal_context.interaction_momentum > 0) {
-    lines.push(`- interaction momentum: ${snapshot.temporal_context.interaction_momentum}`);
-  }
-
-  // Relationship profile
-  lines.push(`- rupture load: ${snapshot.relationship_profile.rupture_load}`);
-  lines.push(`- trust score: ${snapshot.relationship_profile.trust_score}`);
-
-  // Personality profile
-  lines.push(`- expressivity: ${snapshot.personality_profile.expressivity}`);
-
-  // Goal stack
-  const turnGoals = snapshot.goal_stack.turn_goals;
-  if (turnGoals.length > 0) {
-    lines.push(`- active turn goals: ${turnGoals.join(', ')}`);
-  }
-
-  // Emotion state
-  const tags = snapshot.current_emotion_state.sparse_tags;
-  const tagEntries = Object.entries(tags).filter(([, v]) => v > 0);
-  if (tagEntries.length > 0) {
-    lines.push(`- current emotion tags: ${tagEntries.map(([k, v]) => `${k}=${v}`).join(', ')}`);
-  }
-
-  // Threshold overrides
-  const overrides = Object.entries(snapshot.threshold_overrides);
-  if (overrides.length > 0) {
-    lines.push(`- threshold overrides: ${overrides.map(([k, v]) => `${k}=${v}`).join(', ')}`);
-  }
-
-  // Await contract
+  const rp = snapshot.relationship_profile;
+  const pp = snapshot.personality_profile;
+  const gs = snapshot.goal_stack;
+  const es = snapshot.current_emotion_state;
   const ac = snapshot.await_contract;
-  if (ac.status !== 'none') {
-    lines.push(`- await contract: ${ac.status} ${ac.kind} toward ${ac.target}`);
+  const to = snapshot.threshold_overrides;
+  const tc = snapshot.temporal_context;
+
+  const highRupture = rp.rupture_load >= 12;
+  const lowTrust = rp.trust_score < 40;
+  const highExpressivity = pp.expressivity >= 65;
+  const hasTurnGoals = gs.turn_goals.length > 0;
+  const hasActiveAwait = ac.status !== 'none';
+  const hasOverrides = Object.keys(to).length > 0;
+  const emotionTags = Object.entries(es.sparse_tags).filter(([, v]) => v > 0);
+  const hasStrongEmotion = emotionTags.some(([, v]) => v >= 15);
+
+  if (language === 'zh') {
+    const lines: string[] = ['行为运行时补充（与上方合同并列，不覆盖）：'];
+    if (highRupture) lines.push(`- 当前关系压力较高（rupture_load=${rp.rupture_load}），优先修复而非推进。`);
+    if (lowTrust) lines.push(`- 信任偏低（trust=${rp.trust_score}），保持温和、不逼问。`);
+    if (hasTurnGoals) lines.push(`- 本轮目标：${gs.turn_goals.join('、')}。`);
+    if (hasActiveAwait) lines.push(`- 等待合约仍在进行（${ac.kind}），不要开启新话题。`);
+    if (hasStrongEmotion) lines.push(`- 当前情绪信号：${emotionTags.map(([k, v]) => `${k}=${v}`).join('、')}。`);
+    if (hasOverrides) lines.push(`- 阈值覆盖：${Object.entries(to).map(([k, v]) => `${k}=${v}`).join('、')}。`);
+    if (highExpressivity) lines.push('- 人格偏向表达丰富，可多用一个短旁白 beat。');
+    if (tc.turn_count > 0) lines.push(`- 本轮对话已进行 ${tc.turn_count} 轮。`);
+    return lines.join('\n');
   }
 
+  const lines: string[] = ['Behavior runtime supplement (alongside the above contract, not overriding):'];
+  if (highRupture) lines.push(`- Relationship under pressure (rupture_load=${rp.rupture_load}): prioritize repair over advancement.`);
+  if (lowTrust) lines.push(`- Trust is low (trust=${rp.trust_score}): stay gentle, avoid pressing.`);
+  if (hasTurnGoals) lines.push(`- Turn goals: ${gs.turn_goals.join(', ')}.`);
+  if (hasActiveAwait) lines.push(`- Await contract active (${ac.kind}): do not open a new topic.`);
+  if (hasStrongEmotion) lines.push(`- Current emotion signals: ${emotionTags.map(([k, v]) => `${k}=${v}`).join(', ')}.`);
+  if (hasOverrides) lines.push(`- Threshold overrides: ${Object.entries(to).map(([k, v]) => `${k}=${v}`).join(', ')}.`);
+  if (highExpressivity) lines.push('- Personality leans expressive: allow one extra short narration beat.');
+  if (tc.turn_count > 0) lines.push(`- Conversation has reached turn ${tc.turn_count}.`);
   return lines.join('\n');
 }
 

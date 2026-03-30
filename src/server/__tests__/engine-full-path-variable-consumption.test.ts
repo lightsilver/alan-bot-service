@@ -2,7 +2,10 @@
  * Deterministic regression tests for full-path variable consumption.
  *
  * These verify that each in-scope variable from the audit ends up in
- * the prompt context string produced by buildBehaviorRuntimePromptContext.
+ * the prompt context string produced by buildBehaviorRuntimePromptContext
+ * as actionable prose lines. Variables are only surfaced when they
+ * cross thresholds that should change behavior.
+ *
  * Assertions are on prompt evidence, not on stochastic LLM replies.
  */
 import { describe, expect, it } from 'vitest';
@@ -83,31 +86,56 @@ function makeFullOverlay() {
 }
 
 describe('full-path variable consumption regressions', () => {
-  it('records rupture_load in prompt context', () => {
+  it('surfaces high rupture_load as actionable repair guidance', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('rupture load: 18');
+    expect(ctx).toContain('rupture_load=18');
+    expect(ctx).toContain('prioritize repair');
   });
 
-  it('records trust_score in prompt context', () => {
+  it('omits rupture guidance when rupture_load is low', () => {
+    const state = makeFullState();
+    state.relationship_profile.rupture_load = 4;
     const snapshot = buildFullPathContextSnapshot({
-      runtimeState: makeFullState(),
+      runtimeState: state,
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('trust score: 82');
+    expect(ctx).not.toContain('rupture_load');
   });
 
-  it('records active await contract in prompt context', () => {
+  it('surfaces low trust_score as gentle-mode guidance', () => {
+    const state = makeFullState();
+    state.relationship_profile.trust_score = 30;
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: state,
+      requestOverlay: makeFullOverlay(),
+    });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('trust=30');
+    expect(ctx).toContain('stay gentle');
+  });
+
+  it('omits trust guidance when trust is healthy', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('await contract: active open_question toward user');
+    expect(ctx).not.toContain('Trust is low');
+  });
+
+  it('surfaces active await contract in prompt context', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: makeFullState(),
+      requestOverlay: makeFullOverlay(),
+    });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Await contract active');
+    expect(ctx).toContain('open_question');
   });
 
   it('omits await contract line when status is none', () => {
@@ -118,73 +146,60 @@ describe('full-path variable consumption regressions', () => {
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).not.toContain('await contract:');
+    expect(ctx).not.toContain('Await contract');
   });
 
-  it('records goal_stack.turn_goals in prompt context', () => {
+  it('surfaces goal_stack.turn_goals as actionable turn goals', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('active turn goals: repair_bid');
+    expect(ctx).toContain('Turn goals: repair_bid');
   });
 
-  it('records temporal_context.turn_count in prompt context', () => {
+  it('omits turn goals line when turn_goals is empty', () => {
+    const state = makeFullState();
+    state.goal_stack.turn_goals = [];
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: state,
+      requestOverlay: makeFullOverlay(),
+    });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).not.toContain('Turn goals');
+  });
+
+  it('surfaces turn_count in prompt context', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('turn count: 12');
+    expect(ctx).toContain('turn 12');
   });
 
-  it('records temporal_context.awaiting_reply_from in prompt context', () => {
+  it('does not surface installed_skills or active_scenario in prompt', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('awaiting reply from: user');
+    expect(ctx).not.toContain('installed skills');
+    expect(ctx).not.toContain('writing-assistant');
+    expect(ctx).not.toContain('active scenario');
+    expect(ctx).not.toContain('date-together');
   });
 
-  it('records request overlay effective_level in prompt context', () => {
+  it('preserves installed_skills and active_scenario in snapshot for trace', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
-    const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('effective relationship level: 4');
+    expect(snapshot.request_overlay.installed_skills).toEqual(['writing-assistant']);
+    expect(snapshot.request_overlay.active_scenario).toEqual({ slug: 'date-together', remaining_messages: 3 });
   });
 
-  it('records request overlay installed_skills in prompt context', () => {
-    const snapshot = buildFullPathContextSnapshot({
-      runtimeState: makeFullState(),
-      requestOverlay: makeFullOverlay(),
-    });
-    const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('installed skills: writing-assistant');
-  });
-
-  it('records request overlay active_scenario in prompt context', () => {
-    const snapshot = buildFullPathContextSnapshot({
-      runtimeState: makeFullState(),
-      requestOverlay: makeFullOverlay(),
-    });
-    const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('active scenario: date-together (3 turns left)');
-  });
-
-  it('records warmth boost status from overlay relationship', () => {
-    const snapshot = buildFullPathContextSnapshot({
-      runtimeState: makeFullState(),
-      requestOverlay: makeFullOverlay(),
-    });
-    const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('warmth boost: active');
-  });
-
-  it('records warmth boost bundle mode when emotion_dials present', () => {
+  it('records warmth boost bundle mode in snapshot when emotion_dials present', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
@@ -192,39 +207,43 @@ describe('full-path variable consumption regressions', () => {
     expect(snapshot.request_overlay.emotion_dials_mode).toBe('warmth_boost_bundle');
   });
 
-  it('records current emotion sparse tags in prompt context', () => {
+  it('surfaces strong emotion sparse tags', () => {
+    const state = makeFullState();
+    state.current_emotion_state.sparse_tags = { hurt: 20 };
     const snapshot = buildFullPathContextSnapshot({
-      runtimeState: makeFullState(),
+      runtimeState: state,
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('current emotion tags: hurt=10');
+    expect(ctx).toContain('hurt=20');
   });
 
-  it('records threshold overrides in prompt context', () => {
+  it('surfaces threshold overrides in prompt context', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('threshold overrides: reply_length_soft_cap=2');
+    expect(ctx).toContain('reply_length_soft_cap=2');
   });
 
-  it('records expressivity from personality profile', () => {
+  it('surfaces high expressivity as narration allowance', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('expressivity: 71');
+    expect(ctx).toContain('Personality leans expressive');
   });
 
-  it('records interaction momentum in prompt context', () => {
+  it('omits expressivity line when expressivity is moderate', () => {
+    const state = makeFullState();
+    state.personality_profile.expressivity = 45;
     const snapshot = buildFullPathContextSnapshot({
-      runtimeState: makeFullState(),
+      runtimeState: state,
       requestOverlay: makeFullOverlay(),
     });
     const ctx = buildBehaviorRuntimePromptContext(snapshot);
-    expect(ctx).toContain('interaction momentum: 42');
+    expect(ctx).not.toContain('expressive');
   });
 });

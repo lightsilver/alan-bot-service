@@ -922,7 +922,8 @@ export class Pipeline {
         relationshipContext,
         socialContext,
         memoryContext,
-        behaviorRuntimeContext: typeof event.metadata?.__behavior_runtime_context === 'string'
+        behaviorRuntimeContext: this.config.full_path_behavior_context_view
+          && typeof event.metadata?.__behavior_runtime_context === 'string'
           ? event.metadata.__behavior_runtime_context
           : undefined,
       });
