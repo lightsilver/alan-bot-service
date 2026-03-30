@@ -89,6 +89,7 @@ export function buildBehaviorRuntimePromptContext(
   snapshot: FullPathContextSnapshot,
   language: 'zh' | 'en' | 'ja' = 'en',
 ): string {
+  const ro = snapshot.request_overlay;
   const rp = snapshot.relationship_profile;
   const pp = snapshot.personality_profile;
   const gs = snapshot.goal_stack;
@@ -106,8 +107,14 @@ export function buildBehaviorRuntimePromptContext(
   const emotionTags = Object.entries(es.sparse_tags).filter(([, v]) => v > 0);
   const hasStrongEmotion = emotionTags.some(([, v]) => v >= 15);
 
+  const effectiveLevel =
+    ro.relationship && typeof (ro.relationship as Record<string, unknown>).effective_level !== 'undefined'
+      ? (ro.relationship as Record<string, unknown>).effective_level
+      : undefined;
+
   if (language === 'zh') {
     const lines: string[] = ['行为运行时补充（与上方合同并列，不覆盖）：'];
+    if (effectiveLevel !== undefined) lines.push(`- 有效关系等级：${effectiveLevel}`);
     if (highRupture) lines.push(`- 当前关系压力较高（rupture_load=${rp.rupture_load}），优先修复而非推进。`);
     if (lowTrust) lines.push(`- 信任偏低（trust=${rp.trust_score}），保持温和、不逼问。`);
     if (hasTurnGoals) lines.push(`- 本轮目标：${gs.turn_goals.join('、')}。`);
@@ -120,6 +127,7 @@ export function buildBehaviorRuntimePromptContext(
   }
 
   const lines: string[] = ['Behavior runtime supplement (alongside the above contract, not overriding):'];
+  if (effectiveLevel !== undefined) lines.push(`- Effective relationship level: ${effectiveLevel}`);
   if (highRupture) lines.push(`- Relationship under pressure (rupture_load=${rp.rupture_load}): prioritize repair over advancement.`);
   if (lowTrust) lines.push(`- Trust is low (trust=${rp.trust_score}): stay gentle, avoid pressing.`);
   if (hasTurnGoals) lines.push(`- Turn goals: ${gs.turn_goals.join(', ')}.`);

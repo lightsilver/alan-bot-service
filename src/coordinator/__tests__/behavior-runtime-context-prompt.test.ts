@@ -85,6 +85,52 @@ describe('buildBehaviorRuntimePromptContext', () => {
     expect(block).toContain('turn 12');
   });
 
+  it('emits effective_level when request overlay relationship has it', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      requestOverlay: {
+        relationship: { effective_level: 3, warmth_boosted: true },
+      },
+      runtimeState: {
+        temporal_context: {
+          last_user_message_at: null,
+          last_character_message_at: null,
+          last_state_settled_at: null,
+          turn_count: 0,
+          awaiting_reply_from: 'none',
+          cadence_baseline_hours: 6,
+          interaction_momentum: 0,
+        },
+        relationship_profile: {
+          trust_score: 60,
+          rupture_load: 5,
+          familiarity_score: 50,
+          safety_score: 80,
+          attachment_score: 50,
+          initiative_habit: 20,
+          power_dynamic: 50,
+        },
+        personality_profile: {
+          expressivity: 50,
+          inhibition: 50,
+          initiative: 50,
+          attachment_need: 50,
+          boundary_sensitivity: 50,
+          conflict_reactivity: 50,
+        },
+        goal_stack: { domain_goals: [], character_goals: [], turn_goals: [] },
+        current_emotion_state: { valence: 0.5, arousal: 0.3, sparse_tags: {} },
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+
+    const enBlock = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(enBlock).toContain('Effective relationship level: 3');
+
+    const zhBlock = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(zhBlock).toContain('有效关系等级：3');
+  });
+
   it('omits lines when values are below thresholds', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: {
