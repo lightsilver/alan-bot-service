@@ -222,6 +222,105 @@ describe('buildBehaviorRuntimePromptContext', () => {
     expect(enBlock).toContain('Interaction momentum: 42');
   });
 
+  it('emits cognitive modifiers when runtime state carries them', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: {
+        temporal_context: {
+          last_user_message_at: null,
+          last_character_message_at: null,
+          last_state_settled_at: null,
+          turn_count: 1,
+          awaiting_reply_from: 'none',
+          cadence_baseline_hours: 6,
+          interaction_momentum: 0,
+        },
+        relationship_profile: {
+          trust_score: 60,
+          rupture_load: 5,
+          familiarity_score: 50,
+          safety_score: 80,
+          attachment_score: 50,
+          initiative_habit: 20,
+          power_dynamic: 50,
+        },
+        personality_profile: {
+          expressivity: 50,
+          inhibition: 50,
+          initiative: 50,
+          attachment_need: 50,
+          boundary_sensitivity: 50,
+          conflict_reactivity: 50,
+        },
+        goal_stack: { domain_goals: [], character_goals: [], turn_goals: [] },
+        current_emotion_state: { valence: 0.5, arousal: 0.3, sparse_tags: {} },
+        cognitive_modifiers: [
+          { tag: 'honeymoon_phase', intensity: 65, ttl_hours: 12 },
+          { tag: 'feeling_ignored', intensity: 40, ttl_hours: 6 },
+        ],
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+
+    const enBlock = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(enBlock).toContain('Cognitive modifiers: honeymoon_phase(65), feeling_ignored(40)');
+
+    const zhBlock = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(zhBlock).toContain('认知修饰器：honeymoon_phase(65)、feeling_ignored(40)');
+  });
+
+  it('emits creator_adult domain extensions when present', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: {
+        temporal_context: {
+          last_user_message_at: null,
+          last_character_message_at: null,
+          last_state_settled_at: null,
+          turn_count: 1,
+          awaiting_reply_from: 'none',
+          cadence_baseline_hours: 6,
+          interaction_momentum: 0,
+        },
+        relationship_profile: {
+          trust_score: 60,
+          rupture_load: 5,
+          familiarity_score: 50,
+          safety_score: 80,
+          attachment_score: 50,
+          initiative_habit: 20,
+          power_dynamic: 50,
+        },
+        personality_profile: {
+          expressivity: 50,
+          inhibition: 50,
+          initiative: 50,
+          attachment_need: 50,
+          boundary_sensitivity: 50,
+          conflict_reactivity: 50,
+        },
+        goal_stack: { domain_goals: [], character_goals: [], turn_goals: [] },
+        current_emotion_state: { valence: 0.5, arousal: 0.3, sparse_tags: {} },
+        domain_extensions: {
+          creator_adult: {
+            intimacy_score: 45,
+            sexual_tension: 38,
+            intimate_openness: 52,
+            erotic_confidence: 34,
+          },
+        },
+        cognitive_modifiers: [],
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+
+    const enBlock = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(enBlock).toContain('Adult domain state: intimacy=45, tension=38, openness=52, confidence=34');
+
+    const zhBlock = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(zhBlock).toContain('成人域状态：亲密度=45、张力=38、开放度=52、自信=34');
+  });
+
   it('omits lines when values are below thresholds', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: {
@@ -270,6 +369,8 @@ describe('buildBehaviorRuntimePromptContext', () => {
     expect(block).not.toContain('Active scenario');
     expect(block).not.toContain('Awaiting reply from');
     expect(block).not.toContain('Interaction momentum');
+    expect(block).not.toContain('Cognitive modifiers');
+    expect(block).not.toContain('Adult domain state');
   });
 
   it('emits zh locale output', () => {

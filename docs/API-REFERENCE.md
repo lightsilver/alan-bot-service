@@ -573,6 +573,7 @@ interface FullPathEvidenceSnapshot {
 - full-path prompt assembler 现在接收一个 `behaviorRuntimeContext` L3 section，通过 `event.metadata.__behavior_runtime_context` 注入
 - `request_overlay.relationship`、`installed_skills`、`active_scenario` 当前都会进入该 prompt section；`full_path_evidence.request_overlay` 继续保留原始 request overlay 取证
 - 当前 formatter 还会补入部分 `temporal_context` 提示，例如 `awaiting_reply_from` 与显著的 `interaction_momentum`
+- 当前 formatter 也会补入 `cognitive_modifiers` 和 `domain_extensions.creator_adult` 的摘要；这两类字段不再只是 trace-only 分类
 - trace 导出（`GET /api/v1/debug/traces/:id`）会在对应 stage envelope 里携带该 snapshot（如存在）
 
 ## 10. 请求示例

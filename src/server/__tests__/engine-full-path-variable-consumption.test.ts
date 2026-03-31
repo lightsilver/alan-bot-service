@@ -227,6 +227,32 @@ describe('full-path variable consumption regressions', () => {
     expect(ctx).toContain('Interaction momentum: 42');
   });
 
+  it('emits cognitive modifiers when present', () => {
+    const state = makeFullState();
+    state.cognitive_modifiers = [
+      { tag: 'honeymoon_phase', intensity: 65, ttl_hours: 12 },
+      { tag: 'feeling_ignored', intensity: 40, ttl_hours: 6 },
+    ];
+    const snapshot = buildFullPathContextSnapshot({ runtimeState: state });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Cognitive modifiers: honeymoon_phase(65), feeling_ignored(40)');
+  });
+
+  it('emits creator_adult domain extension values when present', () => {
+    const state = makeFullState();
+    state.domain_extensions = {
+      creator_adult: {
+        intimacy_score: 45,
+        sexual_tension: 38,
+        intimate_openness: 52,
+        erotic_confidence: 34,
+      },
+    };
+    const snapshot = buildFullPathContextSnapshot({ runtimeState: state });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Adult domain state: intimacy=45, tension=38, openness=52, confidence=34');
+  });
+
   it('zh locale produces Chinese output', () => {
     const snapshot = buildFullPathContextSnapshot({ runtimeState: makeFullState() });
     const ctx = buildBehaviorRuntimePromptContext(snapshot, 'zh');

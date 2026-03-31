@@ -12,6 +12,8 @@ export interface FullPathContextSnapshot {
   personality_profile: RuntimeState['personality_profile'];
   goal_stack: RuntimeState['goal_stack'];
   current_emotion_state: RuntimeState['current_emotion_state'];
+  domain_extensions: RuntimeState['domain_extensions'];
+  cognitive_modifiers: RuntimeState['cognitive_modifiers'];
   threshold_overrides: RuntimeState['threshold_overrides'];
   await_contract: RuntimeState['await_contract'];
 }
@@ -31,6 +33,8 @@ export interface BuildFullPathContextSnapshotInput {
       | 'personality_profile'
       | 'goal_stack'
       | 'current_emotion_state'
+      | 'domain_extensions'
+      | 'cognitive_modifiers'
       | 'threshold_overrides'
       | 'await_contract'
     >
@@ -94,6 +98,8 @@ export function buildBehaviorRuntimePromptContext(
   const pp = snapshot.personality_profile;
   const gs = snapshot.goal_stack;
   const es = snapshot.current_emotion_state;
+  const de = snapshot.domain_extensions;
+  const cm = snapshot.cognitive_modifiers;
   const ac = snapshot.await_contract;
   const to = snapshot.threshold_overrides;
   const tc = snapshot.temporal_context;
@@ -111,6 +117,9 @@ export function buildBehaviorRuntimePromptContext(
   const awaitingReplyFrom =
     tc.awaiting_reply_from !== 'none' ? tc.awaiting_reply_from : null;
   const hasMomentumLine = tc.interaction_momentum >= 20;
+  const hasCognitiveModifiers = cm.length > 0;
+  const adultExt = de?.creator_adult;
+  const hasAdultDomainState = adultExt !== undefined;
 
   const effectiveLevel =
     ro.relationship && typeof (ro.relationship as Record<string, unknown>).effective_level !== 'undefined'
@@ -128,6 +137,12 @@ export function buildBehaviorRuntimePromptContext(
     if (hasActiveAwait) lines.push(`- 等待合约仍在进行（${ac.kind}），不要开启新话题。`);
     if (awaitingReplyFrom) lines.push(`- 当前在等 ${awaitingReplyFrom === 'user' ? '用户' : '角色'} 回复。`);
     if (hasMomentumLine) lines.push(`- 互动动量：${tc.interaction_momentum}。`);
+    if (hasAdultDomainState) {
+      lines.push(
+        `- 成人域状态：亲密度=${adultExt.intimacy_score}、张力=${adultExt.sexual_tension}、开放度=${adultExt.intimate_openness}、自信=${adultExt.erotic_confidence}`
+      );
+    }
+    if (hasCognitiveModifiers) lines.push(`- 认知修饰器：${cm.map((item) => `${item.tag}(${item.intensity})`).join('、')}`);
     if (hasStrongEmotion) lines.push(`- 当前情绪信号：${emotionTags.map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (hasOverrides) lines.push(`- 阈值覆盖：${Object.entries(to).map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (highExpressivity) lines.push('- 人格偏向表达丰富，可多用一个短旁白 beat。');
@@ -145,6 +160,12 @@ export function buildBehaviorRuntimePromptContext(
   if (hasActiveAwait) lines.push(`- Await contract active (${ac.kind}): do not open a new topic.`);
   if (awaitingReplyFrom) lines.push(`- Awaiting reply from: ${awaitingReplyFrom}`);
   if (hasMomentumLine) lines.push(`- Interaction momentum: ${tc.interaction_momentum}`);
+  if (hasAdultDomainState) {
+    lines.push(
+      `- Adult domain state: intimacy=${adultExt.intimacy_score}, tension=${adultExt.sexual_tension}, openness=${adultExt.intimate_openness}, confidence=${adultExt.erotic_confidence}`
+    );
+  }
+  if (hasCognitiveModifiers) lines.push(`- Cognitive modifiers: ${cm.map((item) => `${item.tag}(${item.intensity})`).join(', ')}`);
   if (hasStrongEmotion) lines.push(`- Current emotion signals: ${emotionTags.map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (hasOverrides) lines.push(`- Threshold overrides: ${Object.entries(to).map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (highExpressivity) lines.push('- Personality leans expressive: allow one extra short narration beat.');
@@ -170,6 +191,8 @@ export function buildFullPathContextSnapshot(
     personality_profile: state?.personality_profile ?? DEFAULT_PERSONALITY_PROFILE,
     goal_stack: state?.goal_stack ?? DEFAULT_GOAL_STACK,
     current_emotion_state: state?.current_emotion_state ?? DEFAULT_EMOTION_STATE,
+    domain_extensions: state?.domain_extensions,
+    cognitive_modifiers: state?.cognitive_modifiers ?? [],
     threshold_overrides: state?.threshold_overrides ?? {},
     await_contract: state?.await_contract ?? { status: 'none' },
   };
