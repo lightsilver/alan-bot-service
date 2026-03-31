@@ -213,7 +213,7 @@ function buildRelationshipRuntimeContext(
   const cardDials = asObject(cardData?.emotion_dials);
   const relationship = metadataRelationship
     ?? cardRelationship
-    ?? { level: 1, effective_level: 1, warmth_boosted: false, xp: 0 };
+    ?? { level: 1, effective_level: 1, warmth_boosted: false };
   const dials = metadataDials ?? cardDials;
 
   const level = asNumber(relationship?.level);
