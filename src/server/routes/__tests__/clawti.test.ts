@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { DISPLAY_SEGMENT_SAMPLES } from '../../../action/__tests__/fixtures/display-segment-samples.js';
 
 const clawtiQueryOneMock = vi.fn();
 const clawtiQueryMock = vi.fn();
@@ -151,5 +152,133 @@ describe('clawti routes contract', () => {
     expect(text).toContain('"kernel_entry"');
     expect(text).toContain('"entry_mode":"limited"');
     expect(text).toContain('"display_segments"');
+  });
+
+  it('returns corpus-backed display_segments for narration marker plus plain dialogue continuation', async () => {
+    const sample = DISPLAY_SEGMENT_SAMPLES.find(
+      (entry) =>
+        entry.name === 'double-asterisk narration followed by plain dialogue continuation'
+    );
+    expect(sample).toBeDefined();
+
+    const app = createApp(async () => ({
+      reply: sample!.input,
+      trace_id: 'trace-corpus-2',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: sample!.input, delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 8 } },
+    }));
+
+    const res = await app.request('http://local/clawti/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(200);
+    expect(body.display_segments).toEqual(sample!.expected);
+  });
+
+  it('emits segments_complete SSE event after message_stop in streaming', async () => {
+    const app = createApp(async () => ({
+      reply: '**她抬头看了看窗外。**\n\n你说得对。',
+      trace_id: 'trace-sse-seg',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: '**她抬头看了看窗外。**\n\n你说得对。', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 8 } },
+    }));
+
+    const res = await app.request('http://local/clawti/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+
+    // segments_complete must appear after message_stop
+    const messageStopIdx = text.indexOf('event: message_stop');
+    const segmentsCompleteIdx = text.indexOf('event: segments_complete');
+    expect(messageStopIdx).toBeGreaterThan(-1);
+    expect(segmentsCompleteIdx).toBeGreaterThan(messageStopIdx);
+
+    // Verify the segments_complete payload
+    const segLine = text.split('\n').find(l => l.includes('"segments_complete"') && l.startsWith('data:'));
+    expect(segLine).toBeDefined();
+    const segData = JSON.parse(segLine!.replace('data: ', ''));
+    expect(segData.type).toBe('segments_complete');
+    expect(segData.segment_source).toBe('parser_fallback');
+    expect(segData.display_segments).toEqual([
+      { type: 'narration', content: '她抬头看了看窗外。' },
+      { type: 'dialogue', content: '你说得对。' },
+    ]);
+  });
+
+  it('uses pipeline display_segments and marks source as explicit in segments_complete', async () => {
+    const explicitSegs = [
+      { type: 'narration', content: 'She paused.' },
+      { type: 'dialogue', content: 'Okay.' },
+    ];
+
+    const app = createApp(async () => ({
+      reply: '*She paused.* "Okay."',
+      trace_id: 'trace-explicit-sse',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: '*She paused.* "Okay."', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 4 } },
+      display_segments: explicitSegs,
+    }));
+
+    const res = await app.request('http://local/clawti/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const segLine = text.split('\n').find(l => l.includes('"segments_complete"') && l.startsWith('data:'));
+    expect(segLine).toBeDefined();
+    const segData = JSON.parse(segLine!.replace('data: ', ''));
+    expect(segData.segment_source).toBe('explicit');
+    expect(segData.display_segments).toEqual(explicitSegs);
   });
 });

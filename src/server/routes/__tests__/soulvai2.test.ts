@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
+import { DISPLAY_SEGMENT_SAMPLES } from '../../../action/__tests__/fixtures/display-segment-samples.js';
 
 const clawtiQueryOneMock = vi.fn();
 const clawtiQueryMock = vi.fn();
@@ -169,5 +170,118 @@ describe('soulvai2 routes contract', () => {
     });
 
     expect(res.status).toBe(200);
+  });
+
+  it('returns corpus-backed display_segments for dialogue-first mixed output', async () => {
+    const sample = DISPLAY_SEGMENT_SAMPLES.find(
+      (entry) => entry.name === 'dialogue-first line followed by third-person action line'
+    );
+    expect(sample).toBeDefined();
+
+    const app = createApp(async () => ({
+      reply: sample!.input,
+      trace_id: 'trace-corpus-1',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: sample!.input, delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 9 } },
+    }));
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(200);
+    expect(body.display_segments).toEqual(sample!.expected);
+  });
+
+  it('prefers pipeline-produced display_segments over parser fallback', async () => {
+    const explicitSegments = [
+      { type: 'narration', content: 'She looked up.' },
+      { type: 'dialogue', content: 'Hey there.' },
+    ];
+
+    const app = createApp(async () => ({
+      reply: 'She looked up. "Hey there."',
+      trace_id: 'trace-explicit',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: 'She looked up. "Hey there."', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 6 } },
+      // Pipeline already produced canonical segments
+      display_segments: explicitSegments,
+    }));
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(200);
+    // Should use the pipeline-produced segments, not re-parse
+    expect(body.display_segments).toEqual(explicitSegments);
+  });
+
+  it('falls back to parser when pipeline display_segments is absent', async () => {
+    const app = createApp(async () => ({
+      reply: '你好，今天过得怎么样？',
+      trace_id: 'trace-fallback',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: '你好，今天过得怎么样？', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 5 } },
+      // No display_segments — pipeline didn't produce them (gate off)
+    }));
+
+    const res = await app.request('http://local/soulvai2/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    const body = await res.json() as Record<string, unknown>;
+    expect(res.status).toBe(200);
+    // Parser fallback should still produce segments
+    expect(body.display_segments).toEqual([
+      { type: 'dialogue', content: '你好，今天过得怎么样？' },
+    ]);
   });
 });
