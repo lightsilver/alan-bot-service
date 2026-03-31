@@ -1,0 +1,220 @@
+# Spec Implementation Status, Missing Features, and Known Bugs
+
+Date: 2026-03-31
+Source spec: `docs/debug/specs/alan-behavior-engine-dev-spec.md`
+Source docs: `docs/API-REFERENCE.md`, `docs/ARCHITECTURE.md`, `docs/INTEGRATION-GUIDE.md`, `docs/CARD-GENERATION-GUIDE.md`
+Audit basis: alan-bot-service main branch + soulvai2 codex/soulvai-integration
+
+---
+
+## Part 1: Spec Section Implementation Status
+
+### Section 4: Runtime State Schema
+
+| Spec Requirement | Implemented? | Evidence | Notes |
+|---|---|---|---|
+| `identity.*` (tenant, character, user, session) | YES | `behavior/state/types.ts`, `behavior/state/store.ts` | Full keying strategy implemented |
+| `temporal_context.*` | YES | `behavior/time-sync/index.ts`, `behavior/state/cadence-learner.ts` | All 6 fields present and updated |
+| `relationship_profile.*` (7 fields) | YES (schema), PARTIAL (consumers) | `behavior/event-processor/index.ts:81-118` | `power_dynamic` has no runtime consumer; rest are live in limited path |
+| `personality_profile.*` (6 fields) | YES (schema), WEAK (consumers) | `behavior/state/bootstrap-from-package.ts` | `initiative`, `attachment_need`, `conflict_reactivity` have zero runtime consumers. `inhibition`, `expressivity`, `boundary_sensitivity` are side-effect-only (public-life bridge) |
+| `goal_stack.*` | YES | `behavior/state/turn-goals.ts`, `behavior/planner/index.ts` | All 3 sub-fields have real consumers |
+| `current_emotion_state.*` | YES | `behavior/time-sync/index.ts`, `behavior/event-processor/index.ts` | valence/arousal used in time-sync; sparse_tags used in threshold-overrides |
+| `cognitive_modifiers[*]` | YES (schema + lifecycle) | `behavior/time-sync/index.ts:50-85` | Decayed and added on breach; LIVE-STATE but not reply-grounded |
+| `threshold_overrides.*` | YES | `behavior/state/threshold-overrides.ts` | `trigger_initiative` and `trigger_repair` fully consumed; `trigger_protest`/`trigger_closure` half-connected |
+| `await_contract` | YES | `behavior/await-contract/manager.ts`, `behavior/delivery/commit.ts` | Full lifecycle: staged → active → resolved/expired |
+| `power_dynamic` phase-1 optional (spec 4.13 Q2) | Deferred | Type exists, no consumer | Spec explicitly allowed deferral |
+
+### Section 5: Field Ownership
+
+| Spec Requirement | Implemented? | Evidence |
+|---|---|---|
+| Single-writer per field | YES | Event processor owns relationship/emotion, time-sync owns decay, planner owns await blueprint |
+| No module both interprets and delivers | YES | S1 is read-only; S2 is read-only; delivery only commits |
+| Write discipline rules (5.4) | YES | Enforced by module separation |
+
+### Section 6: Trigger Policy Matrix
+
+| Trigger | Implemented? | Evidence | Missing |
+|---|---|---|---|
+| `user_message` | YES | Full pipeline: time-sync → S1 → planner → S2 → delivery | — |
+| `direct_message` | YES | Same pipeline as user_message | — |
+| `proactive_authorized` | YES | `engine.ts` proactive path + planner + delivery | — |
+| `heartbeat_tick` | YES | Scheduler integration exists | — |
+| `social_notification` | YES | `clawti-engine.ts` social notification handling | — |
+| `system_event` | PARTIAL | Entry guard accepts it; state-only path exists | No dedicated handler beyond entry guard |
+| `fact_sync` | PARTIAL | Type exists in `actions.ts`; entry guard recognizes it | No dedicated sync pipeline beyond trigger acceptance |
+| `cron` | YES | Scheduler integration | — |
+| `monetization_event` | PARTIAL | Type exists in `actions.ts`; entry guard recognizes it | No dedicated monetization handler; just trigger acceptance |
+
+### Section 7: Domain Policy Layer
+
+| Spec Requirement | Implemented? | Evidence |
+|---|---|---|
+| Domain profile routing | YES | `behavior/entry-guard.ts` domain policy checks |
+| Domain-specific capability gating | YES | `behavior/__tests__/domain-policy.test.ts` — extensive test coverage |
+| Hard boundary enforcement | YES | Guard system + banned word scanning |
+
+### Section 8: Reply Behavior Planner
+
+| Spec Requirement | Implemented? | Evidence | Missing |
+|---|---|---|---|
+| `action_decision` | YES | `planner/index.ts:46-50` | — |
+| `speech_act_blueprint` | YES | `planner/index.ts:51-54` | — |
+| `content_strategy` | YES | `planner/index.ts:34-45` | — |
+| `interaction_constraints` | YES | `planner/index.ts:24-33` | — |
+| `tool_orchestration_blueprint` | YES (schema) | `planner/index.ts:55-61` | Tool execution is plumbed but limited to photo regen; no general tool routing yet |
+| `media_payload_blueprint` | YES (schema) | `planner/index.ts:62-70` | Schema present; actual media delivery is limited |
+| `outing_offer_blueprint` | YES | `planner/index.ts:71-84` | Full outing offer logic with safety gates |
+| `await_contract_blueprint` | YES | `planner/index.ts:85-90` | Full lifecycle through await-contract manager |
+
+### Section 9: S2 Execution Contract
+
+| Spec Requirement | Implemented? | Evidence | Missing |
+|---|---|---|---|
+| Fixed prompt skeleton (7 slots) | YES (limited path) | `behavior/s2-execution/prompt.ts` | Full(primary) path uses legacy assemble() without structured blueprint |
+| Double reinforcement | YES (limited path) | Planner fields + natural language constraints | Full(primary) lacks planner contract entirely |
+| Character grounding snapshot | YES (limited path) | `prompt.ts:163-215` — relationship + emotion + personality snapshot | — |
+| Interaction constraints enforcement | YES (limited path) | Question budget, ending shape, accusation ceiling | — |
+
+### Section 10: Test and Regression Cases
+
+| Spec Requirement | Implemented? | Evidence |
+|---|---|---|
+| Golden regression cases | YES | `behavior/regression/cases.ts` + `golden-cases.test.ts` |
+| BDD-oriented format | PARTIAL | Tests use structured assertions but not full YAML format |
+| Multi-layer validation | YES | Tests validate state flow + planning + execution together |
+
+### Section 11: Failure Policy Matrix
+
+| Spec Requirement | Implemented? | Evidence |
+|---|---|---|
+| `recover_then_error` | YES | `behavior/failure-policy/index.ts` |
+| `recover_then_drop` | YES | Proactive path drops on failure |
+| `state_only` | YES | System events path |
+| `scheduler_skip` | YES | Heartbeat/cron path |
+| `retry_lite_then_drop` | PARTIAL | Social notification retry exists |
+
+### Section 12: Observability & Debugging
+
+| Spec Requirement | Implemented? | Evidence | Missing |
+|---|---|---|---|
+| Trace contract (t0-t8) | YES | `types/debug.ts` TraceStageEnvelope | `full_path_evidence` added but only on engine.ts path, not PG adapter |
+| `POST /debug/s1` | YES | `routes/debug.ts:254` | — |
+| `POST /debug/planner` | YES | `routes/debug.ts:279` | — |
+| `POST /debug/s2` | YES | `routes/debug.ts:300` | — |
+| `POST /debug/replay` | YES | `routes/debug.ts:338` | — |
+| `POST /debug/replay/:stage` | YES | `routes/debug.ts:355` | — |
+
+### Section 13: Character Compilation & Import
+
+| Spec Requirement | Implemented? | Evidence |
+|---|---|---|
+| Card import pipeline | YES | `card-import/mapper.ts` |
+| Personality profile derivation | YES | `behavior/state/bootstrap-from-package.ts` |
+| Behavior profile generation | YES | But `behavior_profile` field itself is dead in runtime |
+
+### Section 14: Public Life, Moments, Plaza
+
+| Spec Requirement | Implemented? | Evidence | Missing |
+|---|---|---|---|
+| Bubble episode model | YES | `public-life/` module | — |
+| Retelling hook | YES | `behavior-kernel-limited-plan-adjustments.ts`, `behavior-kernel-limited-s2-execution.ts` | — |
+| Outing offer workflow | YES | Planner outing blueprint + delivery | — |
+| Dispatch types | PARTIAL | `public_dispatch` works; `private_outing` less tested | — |
+| Plaza topology | NOT IMPLEMENTED | No plaza hub routing | Entire plaza system is spec-only |
+
+---
+
+## Part 2: Features Implemented Well
+
+| Feature | Why It's Good |
+|---|---|
+| **Await contract lifecycle** | Full schema, manager, planner blueprint, delivery commit, temporal bounds, breach penalty — closest to spec of any state object |
+| **Time-sync module** | Clean separation: decay, momentum, cognitive modifier TTL, breach detection — exactly as spec §5 ownership rules require |
+| **Event processor** | Bounded delta application with clamping, per-field ownership, audit trail |
+| **Trigger policy matrix** | All 9 trigger types recognized; failure policies implemented per spec |
+| **Debug/replay APIs** | All 5 spec-required debug endpoints exist and work |
+| **Planner output schema** | All 7 spec blueprint sections implemented with normalization |
+| **Golden regression cases** | Real BDD-style cases covering delayed repair, protest, closure, etc. |
+| **S1 canonical output** | Structured tool_use contract with 7 output fields, all consumed by pipeline |
+| **Field ownership discipline** | No module violates the single-writer rule from spec §5.4 |
+| **Card/package layer** | system_prompt, PHI, mes_example, output_style, custom_emotions all healthy end-to-end |
+
+---
+
+## Part 3: Features Still Missing
+
+| Feature | Spec Section | Severity | Notes |
+|---|---|---|---|
+| **Full(primary) behavior state integration** | §4, §5, §8, §9 | CRITICAL | Full(primary) runs Pipeline.run without planner, without structured S2 blueprint, without state settlement. All behavior-state variables are inert in this mode. |
+| **PG adapter prompt convergence** | §9, §12 | CRITICAL | `clawti-engine.ts` never builds `__behavior_runtime_context` or `FullPathContextSnapshot`. The non-PG engine.ts has it; production PG path does not. |
+| **Plaza topology** | §14.6 | HIGH | Spec defines coarse-grained archetypal hubs. No implementation exists. |
+| **General tool orchestration** | §8.5 tool_orchestration_blueprint | MEDIUM | Schema exists in planner but execution is limited to photo regen. No general tool routing to stronger models. |
+| **Media payload delivery** | §8.5 media_payload_blueprint | MEDIUM | Schema exists in planner but actual media attachment beyond photo regen is not implemented. |
+| **personality_profile runtime consumers** | §4.6 | MEDIUM | 3 of 6 personality fields (`initiative`, `attachment_need`, `conflict_reactivity`) have zero runtime consumers. Spec says they should shape interpretation and behavior. |
+| **cognitive_modifiers → reply grounding** | §4.9 | MEDIUM | Spec says they should "provide S1 with structured, durable context." Time-sync maintains them but they don't feed S1 or S2 prompt in full path. |
+| **Monetization event handler** | §6.4 | LOW | Trigger type accepted but no dedicated handler pipeline. |
+| **Fact sync pipeline** | §6.4 | LOW | Trigger type accepted but no sync implementation. |
+| **`power_dynamic` consumer** | §4.5 | LOW | Spec explicitly deferred to phase 2; no consumer exists. |
+
+---
+
+## Part 4: Known Bugs
+
+| # | Bug | Severity | Location | Impact |
+|---|---|---|---|---|
+| 1 | **Full(primary) does no state settlement** | CRITICAL | `clawti-engine.ts:1838-1840` — limited kernel block only runs when `entry_mode === 'limited'` | In production primary mode, behavior state never evolves after bootstrap. relationship_profile, emotion_state, threshold_overrides, await_contract are all frozen. |
+| 2 | **PG adapter missing behavior context injection** | CRITICAL | `clawti-engine.ts` has no equivalent of `engine.ts:852-872` | `behaviorRuntimeContext` never reaches pipeline.ts in production, even if gate is enabled |
+| 3 | **`xp` produced but dead on consumer** | MEDIUM | `pipeline.ts:216` — read into object then dropped | Wasted request metadata; soulvai2 queries DB for xp but alan-bot-service ignores it |
+| 4 | **`behavior_profile` stored but never read** | LOW | `card-import/mapper.ts:33` — typed, stored in extensions.json, never consumed by pipeline | Dead field in CardData; behavior routing goes through WI + PHI instead |
+| 5 | **`installed_skills` / `active_scenario` carried but not consumed** | MEDIUM | soulvai2 fetches from DB (route.ts:816-818), packages into metadata, but PG adapter has no consumer | DB queries executed every chat request for data that reaches nothing |
+| 6 | **soulvai2 docs claim PG parity exists** | MEDIUM | `soulvai2/INTEGRATION-GUIDE.md:64-67`, `soulvai2/ARCHITECTURE.md:117-121` | Documentation claims convergence work is live; code shows it is not |
+| 7 | **`trigger_protest` / `trigger_closure` computed but no act-rule** | LOW | `behavior/state/threshold-overrides.ts` computes them; `planner/index.ts` has no matching rule | Computation overhead with no behavioral effect |
+| 8 | **custom_deltas double-clamped** | LOW | `system1/client.ts` clamps ±0.5, then `pipeline.ts` re-clamps ±0.3 | First clamp is redundant; no bug but wasted computation |
+| 9 | **`ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` defaults to false** | INFO | `config.ts:155` | Even after PG parity is built, the gate must be explicitly enabled |
+
+---
+
+## Part 5: Architecture Gap — Full(primary) vs Limited(canary)
+
+This is the single most important finding and deserves its own section.
+
+**The spec describes ONE unified behavior pipeline**: Time Sync → Event Processor → S1 → Planner → S2 → Delivery → State Settlement.
+
+**The implementation has TWO divergent paths**:
+
+```
+Full(primary) = ALAN_BEHAVIOR_KERNEL_ENTRY_MODE=primary
+  Pipeline.run (legacy full path):
+    - S1 call (emotion + impulse + WI)
+    - Legacy prompt assembly (L1-L4)
+    - S2 call (raw LLM generation)
+    - NO planner
+    - NO structured S2 blueprint
+    - NO state settlement
+    - NO behavior-state evolution
+
+Limited(canary) = ALAN_BEHAVIOR_KERNEL_ENTRY_MODE=canary
+  Pipeline.run (same legacy full path) PLUS:
+    - Limited kernel entry
+    - Event processor (state deltas)
+    - Time sync (decay + breach)
+    - Planner (structured blueprint)
+    - Limited S2 (constrained execution with blueprint)
+    - State settlement (relationship, emotion, thresholds, await)
+    - Public life bridge
+```
+
+**The spec's "Behavior Kernel V1" is ONLY implemented in the Limited(canary) path.**
+
+If production runs `primary`, then:
+- 15+ behavior-state variables are frozen at bootstrap defaults
+- The planner never runs
+- S2 never receives a structured blueprint
+- Await contracts are never materialized
+- Relationship scores never evolve
+- The spec's core value proposition (controllable, auditable, state-driven behavior) does not apply
+
+**This is not a bug in the code** — it's an architectural split where the spec describes the target state and Limited(canary) is the implementation, while Full(primary) is the legacy path that hasn't been migrated.
+
+**The real question is**: should production switch to `canary` mode to get the spec's behavior, or should Full(primary) be upgraded to include planner + state settlement? This is a product architecture decision.
