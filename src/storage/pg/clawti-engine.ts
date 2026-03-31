@@ -1532,23 +1532,27 @@ export class AlanBotEngine {
         kernel_entry: kernelEntry,
       },
     };
+    // Create the runtime store once and reuse for pre-state, limited entry, and
+    // post-state reads. Previously each created a new store + separate PG query.
+    const sharedRuntimeStore = runContext.userId && runContext.characterId
+      ? this.createBehaviorRuntimeStore({
+          workspaceKey,
+          workspacePath,
+          characterId: runContext.characterId,
+        })
+      : null;
+
     let tracePreEventState: RuntimeState | null = null;
     if (
       kernelEntry.accepted
       && kernelEntry.capabilities?.state_update_allowed === true
-      && runContext.userId
-      && runContext.characterId
+      && sharedRuntimeStore
     ) {
       try {
-        const traceRuntimeStore = this.createBehaviorRuntimeStore({
-          workspaceKey,
-          workspacePath,
-          characterId: runContext.characterId,
-        });
-        tracePreEventState = structuredClone(await traceRuntimeStore.getOrCreateState({
+        tracePreEventState = structuredClone(await sharedRuntimeStore.getOrCreateState({
           tenant_id: workspaceKey,
-          character_id: runContext.characterId,
-          user_id: runContext.userId,
+          character_id: runContext.characterId!,
+          user_id: runContext.userId!,
           session_id: sessionIdForKernel,
           domain_profile: effectiveDomainProfile,
         }));
@@ -2542,18 +2546,13 @@ export class AlanBotEngine {
 
     if (result.trace_id) {
       let fullPathEvidence: FullPathEvidenceSnapshot | undefined;
-      if (kernelEntry.entry_mode === 'full' && runContext.userId && runContext.characterId) {
+      if (kernelEntry.entry_mode === 'full' && sharedRuntimeStore) {
         let behaviorStatePost: RuntimeState | null = null;
         try {
-          const traceRuntimeStore = this.createBehaviorRuntimeStore({
-            workspaceKey,
-            workspacePath,
-            characterId: runContext.characterId,
-          });
-          behaviorStatePost = structuredClone(await traceRuntimeStore.getOrCreateState({
+          behaviorStatePost = structuredClone(await sharedRuntimeStore.getOrCreateState({
             tenant_id: workspaceKey,
-            character_id: runContext.characterId,
-            user_id: runContext.userId,
+            character_id: runContext.characterId!,
+            user_id: runContext.userId!,
             session_id: sessionIdForKernel,
             domain_profile: effectiveDomainProfile,
           }));
