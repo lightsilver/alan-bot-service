@@ -1675,7 +1675,14 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           content: 'hello public life',
           timestamp: '2026-03-10T10:06:00.000Z',
         },
-        s1_output: result.system1,
+        s1_output: expect.objectContaining({
+          event_interpretation: expect.objectContaining({
+            primary_meaning: 'gentle reconnection',
+          }),
+          behavior_hint: expect.objectContaining({
+            stance: 'soft_approach',
+          }),
+        }),
       },
     });
     const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
@@ -1684,6 +1691,97 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       } | null;
     };
     expect(persisted.traceRecord?.public_life_bridge).toEqual(result.public_life_bridge);
+  });
+
+  it('persists full_path_evidence for PG full-path chat', async () => {
+    const engine = new ClawtiEngine({
+      ...makePrimaryConfig(),
+      full_path_behavior_context_view: true,
+    });
+
+    const result = await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'stay with me for a bit',
+        timestamp: '2026-03-31T10:00:00.000Z',
+        metadata: {
+          request_behavior_overlay: {
+            relationship: {
+              effective_level: 4,
+              warmth_boosted: true,
+              xp: 120,
+              level: 2,
+            },
+            installed_skills: ['writing-assistant'],
+            active_scenario: { id: 'date-together', name: 'date-together' },
+          },
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-full-path-evidence',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
+      traceRecord?: {
+        stage_envelope?: {
+          full_path_evidence?: unknown;
+        };
+      } | null;
+    };
+
+    expect(result.kernel_entry?.entry_mode).toBe('full');
+    expect(persisted.traceRecord?.stage_envelope?.full_path_evidence).toBeDefined();
+  });
+
+  it('records behavior_runtime_context in PG full_path_evidence prompt context', async () => {
+    const engine = new ClawtiEngine({
+      ...makePrimaryConfig(),
+      full_path_behavior_context_view: true,
+    });
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'stay with me for a bit',
+        timestamp: '2026-03-31T10:00:00.000Z',
+        metadata: {
+          request_behavior_overlay: {
+            relationship: {
+              effective_level: 4,
+              warmth_boosted: true,
+              xp: 120,
+              level: 2,
+            },
+          },
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-full-path-context',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
+      traceRecord?: {
+        stage_envelope?: {
+          full_path_evidence?: {
+            prompt_context?: { behavior_runtime_context?: string | null };
+          };
+        };
+      } | null;
+    };
+
+    expect(
+      persisted.traceRecord?.stage_envelope?.full_path_evidence?.prompt_context?.behavior_runtime_context,
+    ).toContain('Behavior runtime supplement');
   });
 
   it('can run the public-life bridge from canary mode when explicitly enabled', async () => {

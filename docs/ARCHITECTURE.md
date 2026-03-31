@@ -424,7 +424,9 @@ Git 概念:
 12. proactive image-sharing reply 已具备结构化 `richPayload` 投影，不必再由 caller 从正文二次解析
 13. `entry_mode="full"` 是当前生产聊天的实际 fallthrough 路径，不是一个强分离的架构层级；`canary` 模式仍作为受控测试入口存在
 14. full-path prompt assembler 现在通过 `FullPathContextSnapshot` 接收 behavior runtime state 上下文，注入为 `behaviorRuntimeContext` L3 section（经 `event.metadata.__behavior_runtime_context` 流转）；`TraceStageEnvelope` 对应增加可选的 `full_path_evidence` 快照字段
-15. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
+15. 对 `soulvai2` 登录态产品聊天，当前真正承接这条链的是 PG-backed `AlanBotEngine`（legacy export name: `ClawtiEngine`），不是旧的非 PG host
+16. `request_behavior_overlay.relationship` 当前会进入 `behaviorRuntimeContext`；`installed_skills` 和 `active_scenario` 目前只作为 trace-observable request overlay 字段保留，不直接进入 LLM 可见 formatter
+17. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
 
 ### 9.2 仍未完全收敛的部分
 

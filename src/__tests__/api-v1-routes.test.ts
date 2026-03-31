@@ -603,6 +603,17 @@ describe('api-v1 routes', () => {
       trace_id: 'trace-pg',
       timestamp: '2026-03-09T12:00:00.000Z',
       event: { content: 'hello trace' },
+      stage_envelope: {
+        stage: 'full',
+        full_path_evidence: {
+          request_overlay: {
+            relationship: { effective_level: 4 },
+          },
+          prompt_context: {
+            behavior_runtime_context: 'Behavior runtime supplement',
+          },
+        },
+      },
     });
     const app = createApiV1TestApp(engine, undefined, {
       clawti: {
@@ -633,6 +644,17 @@ describe('api-v1 routes', () => {
     const tracePayload = await traceRes.json() as Envelope<{
       trace_id: string;
       event: { content: string };
+      stage_envelope?: {
+        stage?: string;
+        full_path_evidence?: {
+          request_overlay?: {
+            relationship?: { effective_level?: number };
+          };
+          prompt_context?: {
+            behavior_runtime_context?: string;
+          };
+        };
+      };
     }>;
 
     expect(metricsRes.status).toBe(200);
@@ -649,6 +671,13 @@ describe('api-v1 routes', () => {
     expect(tracePayload.ok).toBe(true);
     expect(tracePayload.data.trace_id).toBe('trace-pg');
     expect(tracePayload.data.event.content).toBe('hello trace');
+    expect(tracePayload.data.stage_envelope?.stage).toBe('full');
+    expect(
+      tracePayload.data.stage_envelope?.full_path_evidence?.request_overlay?.relationship?.effective_level,
+    ).toBe(4);
+    expect(
+      tracePayload.data.stage_envelope?.full_path_evidence?.prompt_context?.behavior_runtime_context,
+    ).toContain('Behavior runtime supplement');
 
     expect(clawtiListMetrics).toHaveBeenCalledWith({
       workspace_key: 'ws-1',

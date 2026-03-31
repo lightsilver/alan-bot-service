@@ -29,8 +29,16 @@ import type {
   ActionList,
   PipelineRunHooks,
 } from '../../coordinator/types.js';
+import {
+  buildBehaviorRuntimePromptContext,
+  buildFullPathContextSnapshot,
+} from '../../coordinator/full-path-context.js';
 import type { EmotionSnapshot } from '../../types/index.js';
-import { resolveDebugCapabilityLevel, resolveDebugRunKind } from '../../types/debug.js';
+import {
+  resolveDebugCapabilityLevel,
+  resolveDebugRunKind,
+  type FullPathEvidenceSnapshot,
+} from '../../types/debug.js';
 import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { DEFAULT_FAULTS } from '../../storage/faults.js';
@@ -1537,6 +1545,31 @@ export class AlanBotEngine {
         tracePreEventState = null;
       }
     }
+    if (kernelEntry.entry_mode === 'full' && tracePreEventState) {
+      const requestOverlay = event.metadata?.request_behavior_overlay as Record<string, unknown> | undefined;
+      const snapshot = buildFullPathContextSnapshot({
+        requestOverlay: requestOverlay
+          ? {
+              relationship: requestOverlay.relationship as Record<string, unknown> | undefined,
+              installed_skills: Array.isArray(requestOverlay.installed_skills)
+                ? requestOverlay.installed_skills as string[]
+                : [],
+              active_scenario: (requestOverlay.active_scenario as Record<string, unknown> | null) ?? null,
+              emotion_dials: (event.metadata?.emotion_dials as Record<string, unknown> | null) ?? null,
+            }
+          : undefined,
+        runtimeState: tracePreEventState,
+      });
+      const behaviorRuntimeContext = buildBehaviorRuntimePromptContext(
+        snapshot,
+        (config.character_language ?? 'en') as 'zh' | 'en' | 'ja',
+      );
+      enrichedEvent.metadata = {
+        ...enrichedEvent.metadata,
+        __behavior_runtime_context: behaviorRuntimeContext,
+        __full_path_context_snapshot: snapshot,
+      };
+    }
     if (kernelEntry.accepted === false) {
       const emotionSnapshot = emotionStore.read(stateScopeKey) ?? {
         current: makeEmotionState(0.5),
@@ -2493,6 +2526,37 @@ export class AlanBotEngine {
     }
 
     if (result.trace_id) {
+      let fullPathEvidence: FullPathEvidenceSnapshot | undefined;
+      if (kernelEntry.entry_mode === 'full' && runContext.userId && runContext.characterId) {
+        let behaviorStatePost: RuntimeState | null = null;
+        try {
+          const traceRuntimeStore = this.createBehaviorRuntimeStore({
+            workspaceKey,
+            workspacePath,
+            characterId: runContext.characterId,
+          });
+          behaviorStatePost = structuredClone(await traceRuntimeStore.getOrCreateState({
+            tenant_id: workspaceKey,
+            character_id: runContext.characterId,
+            user_id: runContext.userId,
+            session_id: sessionIdForKernel,
+            domain_profile: effectiveDomainProfile,
+          }));
+        } catch {
+          behaviorStatePost = null;
+        }
+        fullPathEvidence = {
+          request_overlay: enrichedEvent.metadata?.request_behavior_overlay as Record<string, unknown> ?? null,
+          behavior_state_pre: tracePreEventState,
+          behavior_state_post: behaviorStatePost,
+          prompt_context: {
+            behavior_runtime_context:
+              typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
+                ? enrichedEvent.metadata.__behavior_runtime_context
+                : null,
+          },
+        };
+      }
       const traceWriter = new TraceWriter(workspacePath);
       traceWriter.patchById(result.trace_id, {
         trace_version: 2,
@@ -2505,6 +2569,7 @@ export class AlanBotEngine {
           traceContext: {
             pre_event_state: tracePreEventState,
           },
+          fullPathEvidence,
         }),
         actions: result.actions,
         action_types: result.actions.map((action) => action.type),
