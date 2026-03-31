@@ -2407,7 +2407,7 @@ export class AlanBotEngine {
           assistantMessage: result.reply ?? null,
           assistantTimestamp,
           assistantModel: config.system2_model,
-          assistantDisplaySegments: result.reply ? parseDisplaySegments(result.reply) : null,
+          assistantDisplaySegments: result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null),
           inputTokens: result.metrics?.token_usage?.s2_in ?? null,
           outputTokens: result.metrics?.token_usage?.s2_out ?? null,
           traceId: result.trace_id ?? null,
@@ -3359,7 +3359,7 @@ export class AlanBotEngine {
         proactiveMessage: reply,
         proactiveTimestamp: evaluation.now_iso,
         proactiveModel: 'proactive',
-        proactiveDisplaySegments: reply ? parseDisplaySegments(reply) : null,
+        proactiveDisplaySegments: successfulEngineResult?.display_segments ?? (reply ? parseDisplaySegments(reply) : null),
         traceId: successfulEngineResult?.trace_id ?? null,
       });
 

@@ -421,7 +421,9 @@ export function createPgChatRoutes(input: {
         metadata: eventMetadata,
       });
 
-      const displaySegments = result.reply ? parseDisplaySegments(result.reply) : [];
+      // Prefer pipeline-produced canonical segments; fall back to route-level parser
+      const displaySegments = result.display_segments
+        ?? (result.reply ? parseDisplaySegments(result.reply) : []);
 
       return c.json({
         reply: result.reply ?? '',
@@ -599,7 +601,10 @@ export function createPgChatRoutes(input: {
         }),
       });
 
-      const displaySegments = result.reply ? parseDisplaySegments(result.reply) : [];
+      // Prefer pipeline-produced canonical segments; fall back to route-level parser
+      const displaySegments = result.display_segments
+        ?? (result.reply ? parseDisplaySegments(result.reply) : []);
+      const segmentSource = result.display_segments ? 'explicit' : 'parser_fallback';
 
       await stream.writeSSE({
         event: 'message_stop',
@@ -629,6 +634,18 @@ export function createPgChatRoutes(input: {
         await stream.writeSSE({
           event: 'planner_audit',
           data: JSON.stringify({ type: 'planner_audit', ...result.planner_audit }),
+        });
+      }
+
+      // Post-completion explicit segment event
+      if (displaySegments.length > 0) {
+        await stream.writeSSE({
+          event: 'segments_complete',
+          data: JSON.stringify({
+            type: 'segments_complete',
+            segment_source: segmentSource,
+            display_segments: displaySegments,
+          }),
         });
       }
 

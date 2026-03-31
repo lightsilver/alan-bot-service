@@ -302,4 +302,6 @@ export interface AlanConfig {
   proactive_quiet_hours_urgent_confidence?: number;
   /** When true, inject behavior runtime context into the full-path L1 runtime contract (default false) */
   full_path_behavior_context_view?: boolean;
+  /** When true, pipeline produces canonical display_segments instead of leaving segmentation to routes (default false) */
+  explicit_segment_contract?: boolean;
 }

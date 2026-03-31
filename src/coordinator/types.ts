@@ -6,6 +6,7 @@ import type { TriggerType, Action, ArtifactBundle, BehaviorDecision, Coordinator
 import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/index.js';
 import type { System2StreamChunk } from './system2/types.js';
 import type { Segment } from '../action/adapters/message-splitter.js';
+import type { DisplaySegment } from '../action/adapters/display-segment-parser.js';
 import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
 import type { GoalAuditEntry, GoalStack } from '../goals/runtime.js';
 import type { BehaviorPublicLifeBridgeResult } from '../server/behavior-public-life-bridge.js';
@@ -29,6 +30,8 @@ export interface ActionList {
   stream?: AsyncIterable<System2StreamChunk>;
   /** Structured message segments with staggered delays */
   segments?: Segment[];
+  /** Canonical display segments from Alan-owned projection point (when explicit_segment_contract is enabled) */
+  display_segments?: DisplaySegment[];
   /** Active delivery mode for this reply */
   delivery_mode?: DeliveryMode;
   /** Number of user messages merged into this pipeline run (Feature 2) */

@@ -69,6 +69,8 @@ function makeFullState() {
     },
     threshold_overrides: { reply_length_soft_cap: 2 },
     await_contract: validAwaitContract,
+    cognitive_modifiers: [] as Array<{ tag: string; intensity: number; ttl_hours: number }>,
+    domain_extensions: undefined as undefined | { creator_adult?: { intimacy_score: number; sexual_tension: number; intimate_openness: number; erotic_confidence: number } },
   };
 }
 

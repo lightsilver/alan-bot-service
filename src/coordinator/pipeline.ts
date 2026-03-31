@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import type { EmotionDimension, EmotionSnapshot, EmotionState, MemoryPools, System1Output } from '../types/index.js';
 import type { AlanConfig, CoordinatorMetrics, WIEntry } from '../types/actions.js';
 import type { BehaviorKernelEntryRejectReason } from '../behavior/entry-guard.js';
+import { parseDisplaySegments } from '../action/adapters/display-segment-parser.js';
 import type {
   CoordinatorEvent,
   ActionList,
@@ -1213,6 +1214,11 @@ export class Pipeline {
       })(),
     });
 
+    // Canonical display segment projection — Alan-owned, one parse point
+    const display_segments = this.config.explicit_segment_contract && reply
+      ? parseDisplaySegments(reply)
+      : undefined;
+
     return {
       trace_id: traceId,
       decision,
@@ -1223,6 +1229,7 @@ export class Pipeline {
       system1: system1Output,
       reply,
       stream: replayStream,
+      display_segments,
     };
   }
 }

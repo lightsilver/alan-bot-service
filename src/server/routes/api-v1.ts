@@ -1028,7 +1028,7 @@ export function apiV1Routes(
             metadata: metadata,
           });
 
-      const derivedDisplaySegments = result.reply ? parseDisplaySegments(result.reply) : null;
+      const derivedDisplaySegments = result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
 
       return c.json({
         ok: true,
@@ -1488,7 +1488,7 @@ export function apiV1Routes(
         }
 
         const finalReply = reply || result.reply || '';
-        const derivedDisplaySegments = finalReply ? parseDisplaySegments(finalReply) : null;
+        const derivedDisplaySegments = result.display_segments ?? (finalReply ? parseDisplaySegments(finalReply) : null);
         await sse.writeSSE({
           event: 'done',
           data: JSON.stringify({
