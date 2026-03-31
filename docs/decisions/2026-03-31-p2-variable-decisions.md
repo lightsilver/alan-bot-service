@@ -2,13 +2,13 @@
 
 Date: 2026-03-31
 
-## 1. cognitive_modifiers[*]: Remain state-only (P2 — no code change)
+## 1. cognitive_modifiers[*]: Now prompt-visible (STALE — superseded by code)
 
-**Decision**: Keep as state-only. Do NOT feed into reply grounding in this phase.
+**Original decision**: Keep as state-only. Do NOT feed into reply grounding.
 
-**Rationale**: cognitive_modifiers are real state — time-sync decays them and adds `feeling_ignored` on breach. But making them reply-grounded requires a product design decision about what behavior they should actually produce. That's a feature decision, not a bug fix.
+**Current code reality**: Another agent has already added `cognitive_modifiers` to `buildBehaviorRuntimePromptContext` in `full-path-context.ts:103,180`. They are now rendered as prose (e.g., "Cognitive modifiers: honeymoon_phase(65), feeling_ignored(40)") when the gate is enabled.
 
-**Future**: If/when the product wants cognitive modifiers to shape replies (e.g., "honeymoon_phase → warmer tone"), add them to `buildBehaviorRuntimePromptContext` at that time.
+**Updated status**: cognitive_modifiers are now prompt-visible, not state-only. The original decision is superseded by implementation.
 
 ## 2. trigger_protest / trigger_closure: Demote to audit-only (P2)
 

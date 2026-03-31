@@ -44,11 +44,11 @@ export const PROCESS_EVENT_TOOL = {
       custom_deltas: {
         type: 'object' as const,
         description:
-          'Optional deltas for custom emotions from behavioral_engine.custom_emotions. Keys should match custom emotion names.',
+          'Optional deltas for custom emotions from behavioral_engine.custom_emotions. Keys should match custom emotion names. Each value must be between -0.3 and 0.3.',
         additionalProperties: {
           type: 'number' as const,
-          minimum: -0.5,
-          maximum: 0.5,
+          minimum: -0.3,
+          maximum: 0.3,
         },
       },
       cognitive_projection: {
