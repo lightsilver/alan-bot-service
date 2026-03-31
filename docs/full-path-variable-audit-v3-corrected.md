@@ -144,7 +144,7 @@ Primary evidence:
 | `mes_example` | `S,R,I` | LIVE | LIVE | Healthy | Injected at L2 after truncation. |
 | `output_style` | `S,R,C` | LIVE | LIVE | Healthy | Gates quality block, guard text, banned-word text, ending rules. |
 | `custom_emotions` | `S,R,C` | LIVE | LIVE | Healthy | Read from `behavioral_engine.custom_emotions`, passed into S1, then projected. |
-| `card_data.behavior_profile` | `S` | DEAD | DEAD | Weak/dead | Typed and stored, but not read by pipeline or limited kernel. Remove or document as metadata-only. |
+| `card_data.behavior_profile` | `S` | AUTHORING_METADATA_ONLY | AUTHORING_METADATA_ONLY | Upstream/compile-time metadata | Used by behavior-contract generation, but not by runtime consumers. Keep as authoring metadata unless a real runtime consumer is added. |
 
 ## Layer 2: Request Runtime
 
@@ -367,7 +367,7 @@ Evidence of drift:
 
 | Layer | Verdict |
 | --- | --- |
-| `card/package` | Mostly healthy, except `card_data.behavior_profile` |
+| `card/package` | Mostly healthy, with `card_data.behavior_profile` remaining authoring/compile-time metadata rather than a runtime field |
 | `request runtime` | Healthy for relationship and dial fields; weak for `installed_skills`, `active_scenario`, `xp` |
 | `behavior state` | Mode-dependent and not fully healthy; `Limited(canary)` is materially ahead of `Full(primary)` |
 | `S1` | Mostly healthy |
@@ -385,7 +385,7 @@ Evidence of drift:
 | `P3` | Clarify `power_dynamic` semantics; either add real consumers or stop exposing it as if it mattered | Current state is prompt leakage without grounded behavior rules |
 | `P2` | Wire `trigger_protest` and `trigger_closure` into planner rules or demote them to audit-only | Computed but not fully decision-active |
 | `P2` | Add real consumers for `personality_profile.initiative`, `attachment_need`, `conflict_reactivity` or remove them | These fields currently do not justify their runtime footprint |
-| `P3` | Remove or document `card_data.behavior_profile` as metadata-only | Current runtime does not read it |
+| `P3` | Keep `card_data.behavior_profile` clearly documented as authoring/compile-time metadata unless a real runtime consumer is introduced | It is not a direct runtime field, but it does have upstream generation value |
 
 ## Short Conclusion
 

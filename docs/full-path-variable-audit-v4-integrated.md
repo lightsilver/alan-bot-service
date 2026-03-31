@@ -119,7 +119,7 @@ These v3 conclusions remain correct:
 4. `trigger_repair` is fully consumed; `trigger_protest` and `trigger_closure` are only half-connected.
 5. `installed_skills` and `active_scenario` are no longer trace-only; they are prompt-visible in gated full-path prose, but still have no dedicated planner / delivery consumer.
 6. `xp` is still dead on the consumer side.
-7. `card_data.behavior_profile` is dead in runtime.
+7. `card_data.behavior_profile` is not a runtime consumer field; it is best treated as authoring / compile-time metadata unless a real runtime use is later introduced.
 8. several personality fields are not really runtime drivers.
 9. `soulvai2` docs are ahead of reality and currently over-claim PG parity.
 
@@ -355,7 +355,6 @@ Reason:
 
 Dead:
 
-- `card_data.behavior_profile`
 - `personality_profile.initiative`
 - `personality_profile.attachment_need`
 - `personality_profile.conflict_reactivity`
@@ -464,7 +463,7 @@ This is a product architecture decision, not only a plumbing task.
 
 ### P3
 
-11. `card_data.behavior_profile` is dead.
+11. `card_data.behavior_profile` remains compile-time metadata without a runtime consumer.
 12. `power_dynamic` is effectively dead-exposed.
 13. `fact_sync` and `monetization_event` remain partial.
 
@@ -480,7 +479,7 @@ This is a product architecture decision, not only a plumbing task.
 | `P2` | Add planner consumers for `trigger_protest` / `trigger_closure`, or downgrade them to audit-only | Currently half-connected |
 | `P2` | Clean up personality profile runtime semantics: add consumers or remove dead fields | Current schema is stronger than current behavior semantics |
 | `P2` | Continue spec-gap work for tool orchestration, media payload delivery, and plaza topology | These remain real spec deltas |
-| `P3` | Remove or document `card_data.behavior_profile` as metadata-only | No runtime consumer |
+| `P3` | Keep `card_data.behavior_profile` clearly documented as authoring / compile-time metadata unless a real runtime consumer is introduced | It has upstream behavior-contract value even though runtime does not read it directly |
 | `P3` | Remove or quarantine `power_dynamic` until it has intentional semantics | Currently schema weight without grounded behavior |
 
 ## Short Conclusion

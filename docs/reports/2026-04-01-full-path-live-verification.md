@@ -231,4 +231,4 @@ Interpretation:
 
 - `collective_snapshot` was the only immediate release-gate data defect and has been repaired
 - `relationship_context` and `emotion_dials` remain optional authoring/runtime-enrichment fields; they should be handled by a separate backfill policy rather than emergency repair
-- `behavior_profile` is deprecated metadata-only and should not be treated as a required live-data field
+- `behavior_profile` should be treated as authoring / compile-time metadata, not as a required live runtime field

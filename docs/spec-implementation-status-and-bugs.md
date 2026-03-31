@@ -115,7 +115,7 @@ Status note:
 |---|---|---|
 | Card import pipeline | YES | `card-import/mapper.ts` |
 | Personality profile derivation | YES | `behavior/state/bootstrap-from-package.ts` |
-| Behavior profile generation | YES | But `behavior_profile` field itself is dead in runtime |
+| Behavior profile generation | YES | `behavior_profile` itself is best treated as authoring / compile-time metadata, not a direct runtime consumer field |
 
 ### Section 14: Public Life, Moments, Plaza
 
@@ -169,7 +169,7 @@ Status note:
 |---|---|---|---|---|
 | 1 | **Full(primary) lacks the spec-aligned kernel lifecycle** | CRITICAL | `clawti-engine.ts:1840-2045`, `clawti-engine.ts:2480-2560`, `behavior-public-life-bridge.ts:94-139` | `primary` still does not run the limited planner / limited-S2 / threshold-refresh lifecycle. It now has gated behaviorRuntimeContext prompt injection and partial post-reply state updates through the public-life bridge, but not the full spec path. |
 | 2 | **`xp` produced but dead on consumer** | MEDIUM | `pipeline.ts:216` — read into object then dropped | Wasted request metadata; soulvai2 queries DB for xp but alan-bot-service ignores it |
-| 3 | **`behavior_profile` stored but never read** | LOW | `card-import/mapper.ts:33` — typed, stored in extensions.json, never consumed by pipeline | Dead field in CardData; behavior routing goes through WI + PHI instead |
+| 3 | **`behavior_profile` has no direct runtime consumer** | LOW | `card-import/mapper.ts:33`, `card-import/behavior-contract.ts:329-371` | It still has upstream value in behavior-contract generation and WI/PHI shaping, so it should be treated as authoring metadata rather than a pure dead field |
 | 4 | **`installed_skills` / `active_scenario` lack dedicated execution consumers** | MEDIUM | They are now prompt-visible in gated `behaviorRuntimeContext`, but still do not directly affect planner act resolution or delivery mode | Runtime cost exists, but semantics remain weak and partially documentary |
 | 5 | **soulvai2 docs claim PG parity exists** | MEDIUM | `soulvai2/INTEGRATION-GUIDE.md:64-67`, `soulvai2/ARCHITECTURE.md:117-121` | Documentation claims convergence work is live; code shows it is not |
 | 6 | **`trigger_protest` / `trigger_closure` computed but no act-rule** | LOW | `behavior/state/threshold-overrides.ts` computes them; `planner/index.ts` has no matching rule | Computation overhead with no behavioral effect |
