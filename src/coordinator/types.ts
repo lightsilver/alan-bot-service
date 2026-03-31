@@ -32,6 +32,8 @@ export interface ActionList {
   segments?: Segment[];
   /** Canonical display segments from Alan-owned projection point (when explicit_segment_contract is enabled) */
   display_segments?: DisplaySegment[];
+  /** Provenance for display_segments when present */
+  display_segment_source?: 'explicit' | 'parser_fallback';
   /** Active delivery mode for this reply */
   delivery_mode?: DeliveryMode;
   /** Number of user messages merged into this pipeline run (Feature 2) */

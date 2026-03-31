@@ -32,6 +32,7 @@ function splitChineseSpeechCue(content: string): {
     .replace(/^(?:说|问|提醒|告诉你|告诉|道|着)?[:：，,\s]*/, '')
     .trim();
   if (!narration || !dialogue) return null;
+  if (!/[A-Za-z0-9\u4e00-\u9fff]/.test(dialogue)) return null;
   return { narration, dialogue };
 }
 
@@ -62,7 +63,7 @@ function looksLikeActionNarration(text: string): boolean {
   if (/^(?:你|我|我们|你们)/.test(value)) return false;
   if (/[?？!！]/.test(value)) return false;
   if (/[“”"「」『』]/.test(value)) return false;
-  return /^(?:她|他|它|[\u4e00-\u9fff]{2,4})?.{0,24}(?:走|近|把|递|压|放|看|握|推|轻|低|笑|靠|望|垂|抬|伸|拿|端|拂|吹|绕|别回去|递给)/.test(
+  return /^(?:(?:她|他|它|[\u4e00-\u9fff]{2,4})?(?:把|将|在|轻轻|轻声|低声|轻笑|低笑|抬眼|抬手|伸手|看着|看向|望向|垂眼|低头|靠近|走近|推开|推远|放下|压低|递给|拿起|端起|拂开|吹散|指尖|手指|目光|眉梢|声音))/.test(
     value
   );
 }
@@ -104,6 +105,23 @@ function classifyPlainText(text: string): DisplaySegment[] {
 
   const quoted = parseQuotedDisplay(trimmed);
   if (quoted) return quoted;
+
+  const lines = trimmed
+    .split(/\n+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (lines.length > 1) {
+    const lineSegments = lines.map((line) => classifyPlainText(line));
+    const hasNarrationLine = lineSegments.some((segments) =>
+      segments.some((segment) => segment.type === 'narration')
+    );
+    const hasDialogueLine = lineSegments.some((segments) =>
+      segments.some((segment) => segment.type === 'dialogue')
+    );
+    if (hasNarrationLine && hasDialogueLine) {
+      return lineSegments.flat();
+    }
+  }
 
   const paragraphs = trimmed
     .split(/\n{2,}/)

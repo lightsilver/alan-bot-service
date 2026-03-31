@@ -2395,6 +2395,10 @@ export class AlanBotEngine {
     );
     const assistantTimestamp = new Date().toISOString();
     let persistedSessionId = proposedSessionId;
+    const resolvedAssistantDisplaySegments =
+      result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
+    const resolvedAssistantSegmentSource =
+      result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
     if (runContext.userId) {
       try {
         persistedSessionId = await this.persistChatTurn({
@@ -2407,7 +2411,7 @@ export class AlanBotEngine {
           assistantMessage: result.reply ?? null,
           assistantTimestamp,
           assistantModel: config.system2_model,
-          assistantDisplaySegments: result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null),
+          assistantDisplaySegments: resolvedAssistantDisplaySegments,
           inputTokens: result.metrics?.token_usage?.s2_in ?? null,
           outputTokens: result.metrics?.token_usage?.s2_out ?? null,
           traceId: result.trace_id ?? null,
@@ -2554,6 +2558,10 @@ export class AlanBotEngine {
               typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
                 ? enrichedEvent.metadata.__behavior_runtime_context
                 : null,
+          },
+          delivery_projection: {
+            segment_source: resolvedAssistantSegmentSource,
+            display_segments: resolvedAssistantDisplaySegments,
           },
         };
       }
@@ -3351,6 +3359,9 @@ export class AlanBotEngine {
         },
       });
 
+      const resolvedProactiveDisplaySegments =
+        successfulEngineResult?.display_segments ?? (reply ? parseDisplaySegments(reply) : null);
+
       const persistedSessionId = await this.persistProactiveTurn({
         workspaceKey: input.workspace_key,
         userId: input.user_id,
@@ -3359,7 +3370,7 @@ export class AlanBotEngine {
         proactiveMessage: reply,
         proactiveTimestamp: evaluation.now_iso,
         proactiveModel: 'proactive',
-        proactiveDisplaySegments: successfulEngineResult?.display_segments ?? (reply ? parseDisplaySegments(reply) : null),
+        proactiveDisplaySegments: resolvedProactiveDisplaySegments,
         traceId: successfulEngineResult?.trace_id ?? null,
       });
 

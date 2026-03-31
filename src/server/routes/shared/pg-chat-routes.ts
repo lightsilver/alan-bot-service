@@ -604,7 +604,7 @@ export function createPgChatRoutes(input: {
       // Prefer pipeline-produced canonical segments; fall back to route-level parser
       const displaySegments = result.display_segments
         ?? (result.reply ? parseDisplaySegments(result.reply) : []);
-      const segmentSource = result.display_segments ? 'explicit' : 'parser_fallback';
+      const segmentSource = result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
 
       await stream.writeSSE({
         event: 'message_stop',
@@ -638,7 +638,7 @@ export function createPgChatRoutes(input: {
       }
 
       // Post-completion explicit segment event
-      if (displaySegments.length > 0) {
+      if (result.display_segment_source === 'explicit' && displaySegments.length > 0) {
         await stream.writeSSE({
           event: 'segments_complete',
           data: JSON.stringify({

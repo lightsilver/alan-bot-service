@@ -1218,6 +1218,7 @@ export class Pipeline {
     const display_segments = this.config.explicit_segment_contract && reply
       ? parseDisplaySegments(reply)
       : undefined;
+    const display_segment_source = display_segments ? 'explicit' as const : undefined;
 
     return {
       trace_id: traceId,
@@ -1230,6 +1231,7 @@ export class Pipeline {
       reply,
       stream: replayStream,
       display_segments,
+      display_segment_source,
     };
   }
 }

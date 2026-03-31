@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseDisplaySegments } from '../../../action/adapters/display-segment-parser.js';
 import type { RuntimeState } from '../../../behavior/state/types.js';
 import {
   DEFAULT_WI_ACTIVATION_THRESHOLD,
@@ -634,7 +635,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
       },
     });
     pipelineRunMock.mockImplementation(async (
-      config: { workspace_path: string },
+      config: { workspace_path: string; explicit_segment_contract?: boolean },
       event: {
         trigger: 'user_message' | 'direct_message';
         content: string;
@@ -721,10 +722,15 @@ describe('ClawtiEngine kernel-entry convergence', () => {
         reply: 'Stay with me.',
       });
 
+      const reply = 'Stay with me.';
+      const displaySegments = config.explicit_segment_contract
+        ? parseDisplaySegments(reply)
+        : undefined;
+
       return {
         trace_id: 'trace-limited-1',
         decision: 'reply',
-        actions: [{ type: 'reply', content: 'Stay with me.', delivery_mode: 'single' }],
+        actions: [{ type: 'reply', content: reply, delivery_mode: 'single' }],
         metrics: {
           timestamp: event.timestamp,
           trigger: event.trigger,
@@ -761,7 +767,9 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           impulse_narrative: 'warm',
           memory_consolidation: { should_save: false, summary: '' },
         },
-        reply: 'Stay with me.',
+        reply,
+        display_segments: displaySegments,
+        display_segment_source: displaySegments ? 'explicit' : undefined,
       };
     });
   });
@@ -1697,6 +1705,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const engine = new ClawtiEngine({
       ...makePrimaryConfig(),
       full_path_behavior_context_view: true,
+      explicit_segment_contract: true,
     });
 
     const result = await engine.run(
@@ -1729,13 +1738,16 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
       traceRecord?: {
         stage_envelope?: {
-          full_path_evidence?: unknown;
+          full_path_evidence?: {
+            delivery_projection?: { segment_source?: string | null };
+          };
         };
       } | null;
     };
 
     expect(result.kernel_entry?.entry_mode).toBe('full');
     expect(persisted.traceRecord?.stage_envelope?.full_path_evidence).toBeDefined();
+    expect(persisted.traceRecord?.stage_envelope?.full_path_evidence?.delivery_projection?.segment_source).toBe('explicit');
   });
 
   it('records behavior_runtime_context in PG full_path_evidence prompt context', async () => {

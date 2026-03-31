@@ -1489,6 +1489,16 @@ export function apiV1Routes(
 
         const finalReply = reply || result.reply || '';
         const derivedDisplaySegments = result.display_segments ?? (finalReply ? parseDisplaySegments(finalReply) : null);
+        if (result.display_segment_source === 'explicit' && result.display_segments?.length) {
+          await sse.writeSSE({
+            event: 'segments_complete',
+            data: JSON.stringify({
+              type: 'segments_complete',
+              segment_source: result.display_segment_source,
+              display_segments: result.display_segments,
+            }),
+          });
+        }
         await sse.writeSSE({
           event: 'done',
           data: JSON.stringify({

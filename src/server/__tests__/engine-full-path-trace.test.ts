@@ -94,6 +94,10 @@ describe('full-path trace evidence envelope', () => {
         await_contract: { status: 'none' },
       },
       behavior_state_post: null,
+      delivery_projection: {
+        segment_source: 'explicit',
+        display_segments: [{ type: 'dialogue', content: 'hello' }],
+      },
     };
 
     const envelope = buildBehaviorTraceStageEnvelope({
@@ -110,6 +114,7 @@ describe('full-path trace evidence envelope', () => {
       }),
     );
     expect(envelope.full_path_evidence?.behavior_state_pre?.relationship_profile.trust_score).toBe(50);
+    expect(envelope.full_path_evidence?.delivery_projection?.segment_source).toBe('explicit');
   });
 
   it('omits full_path_evidence when not provided', () => {

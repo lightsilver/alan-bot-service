@@ -1240,6 +1240,72 @@ describe('api-v1 routes', () => {
       { type: 'narration', content: '轻轻握住你的手' },
       { type: 'dialogue', content: '别紧张，我在这里。' },
     ]);
+    expect(body).not.toContain('event: segments_complete');
+  });
+
+  it('emits segments_complete in chat/messages/stream when inbox result carries explicit display_segments', async () => {
+    const app = createApiV1TestApp(engine);
+    const originalSubmit = engine.inbox.submit.bind(engine.inbox);
+    (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
+      trace_id: 'trace-explicit-segments',
+      decision: 'reply',
+      reply: '*She paused.* "Okay."',
+      display_segments: [
+        { type: 'narration' as const, content: 'She paused.' },
+        { type: 'dialogue' as const, content: 'Okay.' },
+      ],
+      display_segment_source: 'explicit' as const,
+      actions: [],
+      impulse: {
+        value: 0.5,
+        components: { base_impulse: 0.5, emotion_urgency: 0, suppression_pressure: 0, memory_pressure: 0, time_pressure: 0, event_importance: 0, user_message_increment: 0 },
+        fire_threshold: 0.6,
+        fired: false,
+      },
+      emotion: {
+        current: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        baseline: { joy: 0.5, sadness: 0.1, anger: 0.1, anxiety: 0.1, longing: 0.1, trust: 0.5 },
+        suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+        last_interaction: new Date().toISOString(),
+        session_start: new Date().toISOString(),
+      },
+      system1: {
+        event_classification: { type: 'casual', importance: 0.3 },
+        emotional_interpretation: {},
+        cognitive_projection: '',
+        wi_expansion: [],
+        impulse_narrative: '',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      metrics: {
+        timestamp: new Date().toISOString(),
+        trigger: 'user_message',
+        duration_ms: 10,
+        system1_ms: 5,
+        system2_ms: 5,
+        emotion_delta: {},
+        wi_activated: 0,
+        wi_total: 0,
+        actions: ['reply'],
+        token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+        degraded: false,
+      },
+    } as any);
+
+    const res = await app.request('http://local/api/v1/chat/messages/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'stream explicit segments' }),
+    });
+    const body = await res.text();
+    const segMatch = body.match(/event: segments_complete\ndata: (.+)\n/);
+    expect(segMatch).not.toBeNull();
+    const segData = JSON.parse(segMatch![1]);
+    expect(segData.segment_source).toBe('explicit');
+    expect(segData.display_segments).toEqual([
+      { type: 'narration', content: 'She paused.' },
+      { type: 'dialogue', content: 'Okay.' },
+    ]);
   });
 
   it('returns artifact_bundle in chat/messages/stream done event when inbox result carries it', async () => {

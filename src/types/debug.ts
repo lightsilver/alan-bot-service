@@ -85,6 +85,10 @@ export interface FullPathEvidenceSnapshot {
   prompt_context?: {
     behavior_runtime_context?: string | null;
   } | null;
+  delivery_projection?: {
+    segment_source?: 'explicit' | 'parser_fallback' | null;
+    display_segments?: unknown[] | null;
+  } | null;
   consumed_fields?: string[];
 }
 

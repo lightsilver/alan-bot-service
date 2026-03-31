@@ -17,6 +17,7 @@ import type {
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { buildFullPathContextSnapshot, buildBehaviorRuntimePromptContext } from '../coordinator/full-path-context.js';
+import { parseDisplaySegments } from '../action/adapters/display-segment-parser.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
 import { DeliveryAdapter } from '../action/adapters/delivery.js';
 import { MemoryAdapter } from '../action/adapters/memory.js';
@@ -1572,6 +1573,11 @@ export class AlanEngine {
       } catch {
         behaviorStatePost = null;
       }
+      const resolvedDisplaySegments =
+        result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
+      const resolvedSegmentSource =
+        result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
+
       fullPathEvidence = {
         request_overlay: enrichedEvent.metadata?.request_behavior_overlay as Record<string, unknown> ?? null,
         behavior_state_pre: (traceContext.pre_event_state as RuntimeState) ?? null,
@@ -1580,6 +1586,10 @@ export class AlanEngine {
           behavior_runtime_context: typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
             ? enrichedEvent.metadata.__behavior_runtime_context
             : null,
+        },
+        delivery_projection: {
+          segment_source: resolvedSegmentSource,
+          display_segments: resolvedDisplaySegments,
         },
       };
     }
