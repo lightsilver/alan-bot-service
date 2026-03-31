@@ -195,6 +195,38 @@ describe('full-path variable consumption regressions', () => {
     expect(snapshot.request_overlay.emotion_dials_mode).toBe('warmth_boost_bundle');
   });
 
+  it('emits installed skills when request overlay includes them', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: makeFullState(),
+      requestOverlay: { installed_skills: ['writing-assistant', 'cooking'] },
+    });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Installed skills: writing-assistant, cooking');
+  });
+
+  it('emits active scenario when request overlay includes it', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: makeFullState(),
+      requestOverlay: {
+        active_scenario: { id: 'date-together', name: 'date-together' },
+      },
+    });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Active scenario: date-together');
+  });
+
+  it('emits awaiting reply line when temporal context is active', () => {
+    const snapshot = buildFullPathContextSnapshot({ runtimeState: makeFullState() });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Awaiting reply from: user');
+  });
+
+  it('emits interaction momentum when above threshold', () => {
+    const snapshot = buildFullPathContextSnapshot({ runtimeState: makeFullState() });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Interaction momentum: 42');
+  });
+
   it('zh locale produces Chinese output', () => {
     const snapshot = buildFullPathContextSnapshot({ runtimeState: makeFullState() });
     const ctx = buildBehaviorRuntimePromptContext(snapshot, 'zh');

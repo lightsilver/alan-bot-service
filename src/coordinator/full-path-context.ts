@@ -82,8 +82,8 @@ const DEFAULT_EMOTION_STATE: RuntimeState['current_emotion_state'] = {
  * Format a FullPathContextSnapshot into prose-like budget lines
  * that extend the existing L1 Turn Runtime Contract.
  *
- * Excludes installed_skills and active_scenario from prompt output
- * (those remain in the snapshot for trace observability only).
+ * Phase-2 scope promotes installed_skills, active_scenario, and selected
+ * temporal pacing signals into prompt-visible context lines.
  */
 export function buildBehaviorRuntimePromptContext(
   snapshot: FullPathContextSnapshot,
@@ -106,6 +106,11 @@ export function buildBehaviorRuntimePromptContext(
   const hasOverrides = Object.keys(to).length > 0;
   const emotionTags = Object.entries(es.sparse_tags).filter(([, v]) => v > 0);
   const hasStrongEmotion = emotionTags.some(([, v]) => v >= 15);
+  const hasInstalledSkills = ro.installed_skills.length > 0;
+  const hasActiveScenario = ro.active_scenario !== null;
+  const awaitingReplyFrom =
+    tc.awaiting_reply_from !== 'none' ? tc.awaiting_reply_from : null;
+  const hasMomentumLine = tc.interaction_momentum >= 20;
 
   const effectiveLevel =
     ro.relationship && typeof (ro.relationship as Record<string, unknown>).effective_level !== 'undefined'
@@ -115,10 +120,14 @@ export function buildBehaviorRuntimePromptContext(
   if (language === 'zh') {
     const lines: string[] = ['行为运行时补充（与上方合同并列，不覆盖）：'];
     if (effectiveLevel !== undefined) lines.push(`- 有效关系等级：${effectiveLevel}`);
+    if (hasInstalledSkills) lines.push(`- 已安装技能：${ro.installed_skills.join('、')}`);
+    if (hasActiveScenario) lines.push(`- 当前场景：${String(ro.active_scenario?.name ?? ro.active_scenario?.id ?? 'unknown')}`);
     if (highRupture) lines.push(`- 当前关系压力较高（rupture_load=${rp.rupture_load}），优先修复而非推进。`);
     if (lowTrust) lines.push(`- 信任偏低（trust=${rp.trust_score}），保持温和、不逼问。`);
     if (hasTurnGoals) lines.push(`- 本轮目标：${gs.turn_goals.join('、')}。`);
     if (hasActiveAwait) lines.push(`- 等待合约仍在进行（${ac.kind}），不要开启新话题。`);
+    if (awaitingReplyFrom) lines.push(`- 当前在等 ${awaitingReplyFrom === 'user' ? '用户' : '角色'} 回复。`);
+    if (hasMomentumLine) lines.push(`- 互动动量：${tc.interaction_momentum}。`);
     if (hasStrongEmotion) lines.push(`- 当前情绪信号：${emotionTags.map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (hasOverrides) lines.push(`- 阈值覆盖：${Object.entries(to).map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (highExpressivity) lines.push('- 人格偏向表达丰富，可多用一个短旁白 beat。');
@@ -128,10 +137,14 @@ export function buildBehaviorRuntimePromptContext(
 
   const lines: string[] = ['Behavior runtime supplement (alongside the above contract, not overriding):'];
   if (effectiveLevel !== undefined) lines.push(`- Effective relationship level: ${effectiveLevel}`);
+  if (hasInstalledSkills) lines.push(`- Installed skills: ${ro.installed_skills.join(', ')}`);
+  if (hasActiveScenario) lines.push(`- Active scenario: ${String(ro.active_scenario?.name ?? ro.active_scenario?.id ?? 'unknown')}`);
   if (highRupture) lines.push(`- Relationship under pressure (rupture_load=${rp.rupture_load}): prioritize repair over advancement.`);
   if (lowTrust) lines.push(`- Trust is low (trust=${rp.trust_score}): stay gentle, avoid pressing.`);
   if (hasTurnGoals) lines.push(`- Turn goals: ${gs.turn_goals.join(', ')}.`);
   if (hasActiveAwait) lines.push(`- Await contract active (${ac.kind}): do not open a new topic.`);
+  if (awaitingReplyFrom) lines.push(`- Awaiting reply from: ${awaitingReplyFrom}`);
+  if (hasMomentumLine) lines.push(`- Interaction momentum: ${tc.interaction_momentum}`);
   if (hasStrongEmotion) lines.push(`- Current emotion signals: ${emotionTags.map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (hasOverrides) lines.push(`- Threshold overrides: ${Object.entries(to).map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (highExpressivity) lines.push('- Personality leans expressive: allow one extra short narration beat.');

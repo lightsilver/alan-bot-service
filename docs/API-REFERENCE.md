@@ -571,7 +571,8 @@ interface FullPathEvidenceSnapshot {
 - 该 snapshot 仅在 full-path 执行链路中填充（`entry_mode="full"` 路径），canary / fallback 路径不填充
 - PG-backed 产品主链当前也会填充该 snapshot；`soulvai2` 登录态聊天的 live trace 现在应通过 `AlanBotEngine` / `ClawtiEngine` 适配层看到它
 - full-path prompt assembler 现在接收一个 `behaviorRuntimeContext` L3 section，通过 `event.metadata.__behavior_runtime_context` 注入
-- `request_overlay.relationship` 当前会进入该 prompt section；`installed_skills` 和 `active_scenario` 目前仍只保留在 `full_path_evidence.request_overlay` 里做 trace observability，不直接进入 LLM 可见 formatter
+- `request_overlay.relationship`、`installed_skills`、`active_scenario` 当前都会进入该 prompt section；`full_path_evidence.request_overlay` 继续保留原始 request overlay 取证
+- 当前 formatter 还会补入部分 `temporal_context` 提示，例如 `awaiting_reply_from` 与显著的 `interaction_momentum`
 - trace 导出（`GET /api/v1/debug/traces/:id`）会在对应 stage envelope 里携带该 snapshot（如存在）
 
 ## 10. 请求示例
