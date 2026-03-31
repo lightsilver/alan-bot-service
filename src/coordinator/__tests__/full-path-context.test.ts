@@ -85,4 +85,19 @@ describe('buildFullPathContextSnapshot', () => {
 
     expect(snapshot.request_overlay.emotion_dials_mode).toBe('warmth_boost_bundle');
   });
+
+  it('preserves explicit emotion dials in the request overlay snapshot', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      requestOverlay: {
+        emotion_dials: { intensity: 72, resilience: 35, expressiveness: 81, restraint: 24 },
+      },
+    });
+
+    expect(snapshot.request_overlay.emotion_dials).toEqual({
+      intensity: 72,
+      resilience: 35,
+      expressiveness: 81,
+      restraint: 24,
+    });
+  });
 });

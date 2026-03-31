@@ -5,6 +5,7 @@ export interface FullPathContextSnapshot {
     relationship?: Record<string, unknown>;
     installed_skills: string[];
     active_scenario: Record<string, unknown> | null;
+    emotion_dials?: Record<string, unknown> | null;
     emotion_dials_mode: 'warmth_boost_bundle' | 'none';
   };
   temporal_context: RuntimeState['temporal_context'];
@@ -114,6 +115,7 @@ export function buildBehaviorRuntimePromptContext(
   const hasStrongEmotion = emotionTags.some(([, v]) => v >= 15);
   const hasInstalledSkills = ro.installed_skills.length > 0;
   const hasActiveScenario = ro.active_scenario !== null;
+  const explicitEmotionDials = ro.emotion_dials;
   const awaitingReplyFrom =
     tc.awaiting_reply_from !== 'none' ? tc.awaiting_reply_from : null;
   const hasMomentumLine = tc.interaction_momentum >= 20;
@@ -129,6 +131,11 @@ export function buildBehaviorRuntimePromptContext(
   if (language === 'zh') {
     const lines: string[] = ['行为运行时补充（与上方合同并列，不覆盖）：'];
     if (effectiveLevel !== undefined) lines.push(`- 有效关系等级：${effectiveLevel}`);
+    if (explicitEmotionDials) {
+      lines.push(
+        `- 情绪旋钮：intensity=${String(explicitEmotionDials.intensity ?? '?')}、resilience=${String(explicitEmotionDials.resilience ?? '?')}、expressiveness=${String(explicitEmotionDials.expressiveness ?? '?')}、restraint=${String(explicitEmotionDials.restraint ?? '?')}`
+      );
+    }
     if (hasInstalledSkills) lines.push(`- 已安装技能：${ro.installed_skills.join('、')}`);
     if (hasActiveScenario) lines.push(`- 当前场景：${String(ro.active_scenario?.name ?? ro.active_scenario?.id ?? 'unknown')}`);
     if (highRupture) lines.push(`- 当前关系压力较高（rupture_load=${rp.rupture_load}），优先修复而非推进。`);
@@ -152,6 +159,11 @@ export function buildBehaviorRuntimePromptContext(
 
   const lines: string[] = ['Behavior runtime supplement (alongside the above contract, not overriding):'];
   if (effectiveLevel !== undefined) lines.push(`- Effective relationship level: ${effectiveLevel}`);
+  if (explicitEmotionDials) {
+    lines.push(
+      `- Emotion dials: intensity=${String(explicitEmotionDials.intensity ?? '?')}, resilience=${String(explicitEmotionDials.resilience ?? '?')}, expressiveness=${String(explicitEmotionDials.expressiveness ?? '?')}, restraint=${String(explicitEmotionDials.restraint ?? '?')}`
+    );
+  }
   if (hasInstalledSkills) lines.push(`- Installed skills: ${ro.installed_skills.join(', ')}`);
   if (hasActiveScenario) lines.push(`- Active scenario: ${String(ro.active_scenario?.name ?? ro.active_scenario?.id ?? 'unknown')}`);
   if (highRupture) lines.push(`- Relationship under pressure (rupture_load=${rp.rupture_load}): prioritize repair over advancement.`);
@@ -184,6 +196,7 @@ export function buildFullPathContextSnapshot(
       relationship: overlay?.relationship ?? undefined,
       installed_skills: overlay?.installed_skills ?? [],
       active_scenario: overlay?.active_scenario ?? null,
+      emotion_dials: overlay?.emotion_dials ?? null,
       emotion_dials_mode: overlay?.emotion_dials ? 'warmth_boost_bundle' : 'none',
     },
     temporal_context: state?.temporal_context ?? DEFAULT_TEMPORAL_CONTEXT,

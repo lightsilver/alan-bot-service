@@ -195,6 +195,17 @@ describe('full-path variable consumption regressions', () => {
     expect(snapshot.request_overlay.emotion_dials_mode).toBe('warmth_boost_bundle');
   });
 
+  it('emits explicit emotion dials when present', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      runtimeState: makeFullState(),
+      requestOverlay: {
+        emotion_dials: { intensity: 72, resilience: 35, expressiveness: 81, restraint: 24 },
+      },
+    });
+    const ctx = buildBehaviorRuntimePromptContext(snapshot);
+    expect(ctx).toContain('Emotion dials: intensity=72, resilience=35, expressiveness=81, restraint=24');
+  });
+
   it('emits installed skills when request overlay includes them', () => {
     const snapshot = buildFullPathContextSnapshot({
       runtimeState: makeFullState(),
