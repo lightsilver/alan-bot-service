@@ -670,9 +670,7 @@ async function queryTargets(client: Client, latest: number): Promise<TargetRow[]
     `,
     [latest],
   );
-  return result.rows.filter((row) =>
-    hasMissingCoreFields(row.profile_card_data) || hasMissingCoreFields(row.source_locale_card_data),
-  );
+  return result.rows;
 }
 
 async function queryExistingSourceWiEntries(
