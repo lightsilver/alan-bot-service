@@ -232,7 +232,7 @@ describe('sanitizeOutput', () => {
     expect('fake_emotion' in result.emotional_interpretation).toBe(false);
   });
 
-  it('sanitizes custom_deltas to finite numbers in [-0.5, 0.5] and validates key length', () => {
+  it('sanitizes custom_deltas to finite numbers in [-0.3, 0.3] and validates key length', () => {
     const raw = {
       event_classification: { type: 'heartbeat', importance: 0.3 },
       emotional_interpretation: {},
@@ -243,6 +243,6 @@ describe('sanitizeOutput', () => {
       custom_deltas: { jealousy: 0.9, calmness: -0.8, invalid: 'x', nan: NaN, '': 0.1 },
     };
     const result = sanitizeOutput(raw);
-    expect(result.custom_deltas).toEqual({ jealousy: 0.5, calmness: -0.5 });
+    expect(result.custom_deltas).toEqual({ jealousy: 0.3, calmness: -0.3 });
   });
 });

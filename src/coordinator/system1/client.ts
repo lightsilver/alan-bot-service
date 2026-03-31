@@ -50,7 +50,7 @@ export function sanitizeOutput(raw: Record<string, unknown>): System1Output {
   for (const [k, v] of Object.entries(rawCustomDeltas)) {
     if (typeof v !== 'number' || !Number.isFinite(v)) continue;
     if (k.length === 0 || k.length > 64) continue;
-    customDeltas[k] = clamp(-0.5, 0.5, v);
+    customDeltas[k] = clamp(-0.3, 0.3, v);
   }
 
   const rawSocial = (raw.social_actions ?? {}) as Record<string, unknown>;
