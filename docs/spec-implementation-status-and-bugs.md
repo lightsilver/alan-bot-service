@@ -147,12 +147,12 @@ Audit basis: alan-bot-service main branch + soulvai2 codex/soulvai-integration
 | Feature | Spec Section | Severity | Notes |
 |---|---|---|---|
 | **Full(primary) behavior state integration** | §4, §5, §8, §9 | CRITICAL | Full(primary) runs Pipeline.run without planner, without structured S2 blueprint, without state settlement. All behavior-state variables are inert in this mode. |
-| **PG adapter prompt convergence** | §9, §12 | CRITICAL | `clawti-engine.ts` never builds `__behavior_runtime_context` or `FullPathContextSnapshot`. The non-PG engine.ts has it; production PG path does not. |
+| **Full(primary) unified behavior-state convergence** | §9, §12 | CRITICAL | PG adapter prompt convergence is now present, but `primary` still lacks the full spec-aligned planner / state-settlement lifecycle. |
 | **Plaza topology** | §14.6 | HIGH | Spec defines coarse-grained archetypal hubs. No implementation exists. |
 | **General tool orchestration** | §8.5 tool_orchestration_blueprint | MEDIUM | Schema exists in planner but execution is limited to photo regen. No general tool routing to stronger models. |
 | **Media payload delivery** | §8.5 media_payload_blueprint | MEDIUM | Schema exists in planner but actual media attachment beyond photo regen is not implemented. |
 | **personality_profile runtime consumers** | §4.6 | MEDIUM | 3 of 6 personality fields (`initiative`, `attachment_need`, `conflict_reactivity`) have zero runtime consumers. Spec says they should shape interpretation and behavior. |
-| **cognitive_modifiers → reply grounding** | §4.9 | MEDIUM | Spec says they should "provide S1 with structured, durable context." Time-sync maintains them but they don't feed S1 or S2 prompt in full path. |
+| **cognitive_modifiers → first-class structured grounding** | §4.9 | MEDIUM | Time-sync maintains them as real state, and they are now prompt-visible in gated full-path prose, but they are still not planner/S1 first-class structured inputs. |
 | **Monetization event handler** | §6.4 | LOW | Trigger type accepted but no dedicated handler pipeline. |
 | **Fact sync pipeline** | §6.4 | LOW | Trigger type accepted but no sync implementation. |
 | **`power_dynamic` consumer** | §4.5 | LOW | Spec explicitly deferred to phase 2; no consumer exists. |
@@ -163,15 +163,13 @@ Audit basis: alan-bot-service main branch + soulvai2 codex/soulvai-integration
 
 | # | Bug | Severity | Location | Impact |
 |---|---|---|---|---|
-| 1 | **Full(primary) does no state settlement** | CRITICAL | `clawti-engine.ts:1838-1840` — limited kernel block only runs when `entry_mode === 'limited'` | In production primary mode, behavior state never evolves after bootstrap. relationship_profile, emotion_state, threshold_overrides, await_contract are all frozen. |
-| 2 | **PG adapter missing behavior context injection** | CRITICAL | `clawti-engine.ts` has no equivalent of `engine.ts:852-872` | `behaviorRuntimeContext` never reaches pipeline.ts in production, even if gate is enabled |
-| 3 | **`xp` produced but dead on consumer** | MEDIUM | `pipeline.ts:216` — read into object then dropped | Wasted request metadata; soulvai2 queries DB for xp but alan-bot-service ignores it |
-| 4 | **`behavior_profile` stored but never read** | LOW | `card-import/mapper.ts:33` — typed, stored in extensions.json, never consumed by pipeline | Dead field in CardData; behavior routing goes through WI + PHI instead |
-| 5 | **`installed_skills` / `active_scenario` carried but not consumed** | MEDIUM | soulvai2 fetches from DB (route.ts:816-818), packages into metadata, but PG adapter has no consumer | DB queries executed every chat request for data that reaches nothing |
-| 6 | **soulvai2 docs claim PG parity exists** | MEDIUM | `soulvai2/INTEGRATION-GUIDE.md:64-67`, `soulvai2/ARCHITECTURE.md:117-121` | Documentation claims convergence work is live; code shows it is not |
-| 7 | **`trigger_protest` / `trigger_closure` computed but no act-rule** | LOW | `behavior/state/threshold-overrides.ts` computes them; `planner/index.ts` has no matching rule | Computation overhead with no behavioral effect |
-| 8 | **custom_deltas double-clamped** | LOW | `system1/client.ts` clamps ±0.5, then `pipeline.ts` re-clamps ±0.3 | First clamp is redundant; no bug but wasted computation |
-| 9 | **`ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` defaults to false** | INFO | `config.ts:155` | Even after PG parity is built, the gate must be explicitly enabled |
+| 1 | **Full(primary) lacks the spec-aligned kernel lifecycle** | CRITICAL | `clawti-engine.ts:1840-2045`, `clawti-engine.ts:2480-2560`, `behavior-public-life-bridge.ts:94-139` | `primary` still does not run the limited planner / limited-S2 / threshold-refresh lifecycle. It now has gated behaviorRuntimeContext prompt injection and partial post-reply state updates through the public-life bridge, but not the full spec path. |
+| 2 | **`xp` produced but dead on consumer** | MEDIUM | `pipeline.ts:216` — read into object then dropped | Wasted request metadata; soulvai2 queries DB for xp but alan-bot-service ignores it |
+| 3 | **`behavior_profile` stored but never read** | LOW | `card-import/mapper.ts:33` — typed, stored in extensions.json, never consumed by pipeline | Dead field in CardData; behavior routing goes through WI + PHI instead |
+| 4 | **`installed_skills` / `active_scenario` lack dedicated execution consumers** | MEDIUM | They are now prompt-visible in gated `behaviorRuntimeContext`, but still do not directly affect planner act resolution or delivery mode | Runtime cost exists, but semantics remain weak and partially documentary |
+| 5 | **soulvai2 docs claim PG parity exists** | MEDIUM | `soulvai2/INTEGRATION-GUIDE.md:64-67`, `soulvai2/ARCHITECTURE.md:117-121` | Documentation claims convergence work is live; code shows it is not |
+| 6 | **`trigger_protest` / `trigger_closure` computed but no act-rule** | LOW | `behavior/state/threshold-overrides.ts` computes them; `planner/index.ts` has no matching rule | Computation overhead with no behavioral effect |
+| 7 | **`ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` has split truth between code defaults and checked-in env** | INFO | `config.ts:155`, `.env.local:79`, `.env.server:81` | Code default is `false`, but checked-in env sets it to `true`; target deployment truth still needs explicit verification |
 
 ---
 
@@ -191,8 +189,8 @@ Full(primary) = ALAN_BEHAVIOR_KERNEL_ENTRY_MODE=primary
     - S2 call (raw LLM generation)
     - NO planner
     - NO structured S2 blueprint
-    - NO state settlement
-    - NO behavior-state evolution
+    - NO spec-aligned kernel state lifecycle
+    - partial post-reply state updates can still occur through public-life bridge
 
 Limited(canary) = ALAN_BEHAVIOR_KERNEL_ENTRY_MODE=canary
   Pipeline.run (same legacy full path) PLUS:
@@ -208,12 +206,11 @@ Limited(canary) = ALAN_BEHAVIOR_KERNEL_ENTRY_MODE=canary
 **The spec's "Behavior Kernel V1" is ONLY implemented in the Limited(canary) path.**
 
 If production runs `primary`, then:
-- 15+ behavior-state variables are frozen at bootstrap defaults
-- The planner never runs
-- S2 never receives a structured blueprint
-- Await contracts are never materialized
-- Relationship scores never evolve
-- The spec's core value proposition (controllable, auditable, state-driven behavior) does not apply
+- The planner still never runs on the main reply path
+- S2 still does not receive a structured planner blueprint
+- `behaviorRuntimeContext` prose can now be injected, but this does not replace planner/state-settlement parity
+- some state can still evolve post-reply through the public-life bridge
+- the spec's core value proposition (controllable, auditable, state-driven behavior) still does not apply uniformly across the actual product chat path
 
 **This is not a bug in the code** — it's an architectural split where the spec describes the target state and Limited(canary) is the implementation, while Full(primary) is the legacy path that hasn't been migrated.
 

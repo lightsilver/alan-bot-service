@@ -428,7 +428,7 @@ Git 概念:
     - 当前 repo-shipped `.env.local` / `.env.server` 设为 `primary`。
 14. full-path prompt assembler 可选接收 `behaviorRuntimeContext` L3 section（经 `event.metadata.__behavior_runtime_context` 流转），受 `ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` 门控。PG adapter（`clawti-engine.ts`）和非 PG host（`engine.ts`）都具备构建该上下文的能力。`TraceStageEnvelope` 对应增加可选的 `full_path_evidence` 快照字段。
 15. 对 `soulvai2` 登录态产品聊天，当前真正承接这条链的是 PG-backed `AlanBotEngine`（legacy export name: `ClawtiEngine`），不是旧的非 PG host
-16. `installed_skills` 和 `active_scenario` 通过 `request_behavior_overlay` 透传并出现在 trace evidence 中，但目前没有独立的执行分支消费者（不影响 planner 决策或 delivery mode）。`behaviorRuntimeContext` prose 块基于 behavior runtime state 生成条件式补充（高 rupture → 修复优先、低 trust → 温和模式等），但 `installed_skills` / `active_scenario` 被明确排除在 prompt 输出之外。
+16. `installed_skills` 和 `active_scenario` 通过 `request_behavior_overlay` 透传并出现在 trace evidence 中；在 `ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW=true` 且对应值非空时，它们也会进入 `behaviorRuntimeContext` 的条件式 prose 行。但它们仍没有独立的 planner / delivery 消费者，不会直接改变 act resolution 或 delivery mode。
 17. full-path formatter 还可消费部分 `temporal_context` 提示（`awaiting_reply_from`、`interaction_momentum`）以及 `cognitive_modifiers` / `domain_extensions.creator_adult` 的摘要——这些均为门控后的条件式输出，不是无条件注入。
 18. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
 
@@ -441,7 +441,7 @@ Git 概念:
 5. 不是每条 `/api/v1/*` / admin helper 都已收敛到统一 product adapter
 6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
 7. localized static materialization 已可运行，但 localized profile 的公开 authoring/admin contract 还没有正式收口
-8. `cognitive_modifiers` 与 `domain_extensions` 已在 behavior runtime context 中分类识别，但 phase-1 prompt assembly 阶段不消费它们，不应将其写入当前 prompt 输出
+8. `cognitive_modifiers` 与 `domain_extensions` 当前已进入门控后的 `behaviorRuntimeContext` 条件式输出；它们不是 planner 的一等结构化输入，但在 full-path prompt prose 中已可见
 
 ## 10. 主文档集合
 

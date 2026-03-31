@@ -1564,6 +1564,18 @@ export class AlanBotEngine {
         snapshot,
         (config.character_language ?? 'en') as 'zh' | 'en' | 'ja',
       );
+      const promptLineCount = behaviorRuntimeContext
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .length;
+      console.info(
+        `[clawti-engine] full-path-context-built workspace=${workspaceKey} character=${runContext.characterId ?? 'unknown'} ` +
+        `skills=${snapshot.request_overlay.installed_skills.length} ` +
+        `scenario=${snapshot.request_overlay.active_scenario ? '1' : '0'} ` +
+        `cognitive_modifiers=${snapshot.cognitive_modifiers.length} ` +
+        `adult_domain=${snapshot.domain_extensions?.creator_adult ? '1' : '0'} ` +
+        `prompt_lines=${promptLineCount}`,
+      );
       enrichedEvent.metadata = {
         ...enrichedEvent.metadata,
         __behavior_runtime_context: behaviorRuntimeContext,

@@ -137,6 +137,15 @@ export async function runBehaviorPublicLifeBridge(input: {
   assertOwnership(processed.next_state, settledState, 'event_settlement');
   assertInvariants(processed.next_state, settledState, 'event_settlement');
   await input.runtimeStore.saveState(settledState);
+  console.info(
+    `[behavior-public-life-bridge] state-saved character=${input.payload.character_id} ` +
+    `trust=${settledState.relationship_profile.trust_score} ` +
+    `safety=${settledState.relationship_profile.safety_score} ` +
+    `rupture=${settledState.relationship_profile.rupture_load} ` +
+    `momentum=${settledState.temporal_context.interaction_momentum} ` +
+    `await=${settledState.await_contract.status} ` +
+    `emotion_tags=${Object.keys(settledState.current_emotion_state.sparse_tags).length}`,
+  );
 
   if (!canMaterializePublicLife(input.payload.commissioning_state)) {
     return emptyPublicLifeResult({
