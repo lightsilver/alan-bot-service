@@ -501,10 +501,13 @@ export function createPgChatRoutes(input: {
     let firstTokenAt: number | null = null;
 
     return streamSSE(c, async (stream) => {
-      const effectiveDomainProfile = await resolveDomainProfileForWorkspace(
+      // resolveDomainProfileForWorkspace is a PG query — run it while
+      // getInbox (which triggers engine preload) also starts.
+      const domainProfilePromise = resolveDomainProfileForWorkspace(
         workspaceKey,
         domainProfile,
       );
+      const effectiveDomainProfile = await domainProfilePromise;
       const inbox = getInbox(
         workspaceKey,
         body.user_id,

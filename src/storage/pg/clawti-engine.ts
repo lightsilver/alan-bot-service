@@ -1282,13 +1282,24 @@ export class AlanBotEngine {
       requiredPreloadTasks.push(cardPreloadPromise);
     }
 
-    await Promise.all(requiredPreloadTasks);
+    // Run ALL preload tasks in one batch — required and optional together.
+    // Previously these were two sequential awaits, adding an extra PG roundtrip.
+    const allPreloadTasks = [
+      ...requiredPreloadTasks,
+      ...optionalPreloadTasks.map((entry) => entry.task),
+    ];
+    const allResults = await Promise.allSettled(allPreloadTasks);
+    // Required tasks are the first N entries
+    for (let i = 0; i < requiredPreloadTasks.length; i++) {
+      if (allResults[i].status === 'rejected') {
+        throw (allResults[i] as PromiseRejectedResult).reason;
+      }
+    }
     if (cardPreloadPromise) {
       preparedCardProfile = await cardPreloadPromise;
     }
-    const optionalPreloadResults = await Promise.allSettled(
-      optionalPreloadTasks.map((entry) => entry.task)
-    );
+    // Optional tasks follow after required tasks in the results array
+    const optionalPreloadResults = allResults.slice(requiredPreloadTasks.length);
     const optionalPreloadSucceeded = new Set<
       'emotion' | 'history' | 'memory' | 'faults'
     >();
