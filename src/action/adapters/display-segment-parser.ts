@@ -62,10 +62,16 @@ function looksLikeActionNarration(text: string): boolean {
   if (!value) return false;
   if (/^(?:你|我|我们|你们)/.test(value)) return false;
   if (/[?？!！]/.test(value)) return false;
-  if (/[“”"「」『』]/.test(value)) return false;
-  return /^(?:(?:她|他|它|[\u4e00-\u9fff]{2,4})?(?:把|将|在|轻轻|轻声|低声|轻笑|低笑|抬眼|抬手|伸手|看着|看向|望向|垂眼|低头|靠近|走近|推开|推远|放下|压低|递给|拿起|端起|拂开|吹散|指尖|手指|目光|眉梢|声音))/.test(
-    value
-  );
+  if (/[“””「」『』]/.test(value)) return false;
+  // Chinese third-person action patterns
+  if (/^(?:(?:她|他|它|[\u4e00-\u9fff]{2,4})?(?:把|将|在|轻轻|轻声|低声|轻笑|低笑|抬眼|抬手|伸手|看着|看向|望向|垂眼|低头|靠近|走近|推开|推远|放下|压低|递给|拿起|端起|拂开|吹散|指尖|手指|目光|眉梢|声音))/.test(value)) {
+    return true;
+  }
+  // English third-person action patterns
+  if (/^(?:She|He|It|They|The)\s/.test(value) && !/[?!]/.test(value)) {
+    return true;
+  }
+  return false;
 }
 
 function parseQuotedDisplay(text: string): DisplaySegment[] | null {
@@ -153,9 +159,15 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
       continue;
     }
 
+    // Skip marker extraction if the entire part is wrapped in quotes
+    const quoteTrimmed = part.trim();
+    const startsWithQuote = /^["""「『]/.test(quoteTrimmed);
+    const endsWithQuote = /["""」』]$/.test(quoteTrimmed);
+    const isFullyQuoted = startsWithQuote && endsWithQuote;
+
     const markerRegex = /\*\*([^*\n]+?)\*\*|\*([^*\n]+?)\*/g;
     let lastIndex = 0;
-    let match = markerRegex.exec(part);
+    let match = isFullyQuoted ? null : markerRegex.exec(part);
     let hasMarker = false;
 
     while (match !== null) {
