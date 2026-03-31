@@ -7,6 +7,10 @@ Audit basis: alan-bot-service main branch + soulvai2 codex/soulvai-integration
 
 ---
 
+Status note:
+- For the latest integrated interpretation across variable audit + spec gap + runtime mode reality, read `docs/full-path-variable-audit-v4-integrated.md`.
+- For the latest field-by-field export, read `reports/full-path-field-utilization-2026-04-01.{json,csv,xml}`.
+
 ## Part 1: Spec Section Implementation Status
 
 ### Section 4: Runtime State Schema

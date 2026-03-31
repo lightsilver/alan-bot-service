@@ -1,0 +1,52 @@
+layer,field,actions,full_status,limited_status,production_status,verified_by,evidence,live_data_backfill,notes,todo
+card/package,system_prompt,"S,R,I(L1)",LIVE,LIVE,LIVE,"code,test,local,prod-backend,prod-site-auth",pipeline.ts + prompt-assembler.ts + remote/site chat,0,healthy,
+card/package,post_history_instructions,"S,R,I(L4)",LIVE,LIVE,LIVE,"code,test,trace",prompt assembler and trace,0,some active cards still omit it,optional content backfill only where desired
+card/package,mes_example,"S,R,I(L2)",LIVE,LIVE,LIVE,"code,test,trace",prompt assembler,10,some active cards omit it,optional content backfill only where desired
+card/package,output_style,"S,R,C",LIVE,LIVE,LIVE,"code,trace",pipeline metrics output_style,0,falls back safely,
+card/package,custom_emotions,"R,C",LIVE,LIVE,LIVE,"code,test",pipeline custom emotion flow,0,optional by card,
+card/package,card_data.behavior_profile,S(metadata only),DEAD,DEAD,DEAD,code,typed/stored only,37,deprecated metadata-only,keep deprecated or remove from contracts
+request-runtime,effective_level,"C,T -> R,C,I",LIVE,LIVE,LIVE,"code,trace,local,prod-backend,prod-site-auth",relationship runtime contract + full_path_evidence,0,healthy,
+request-runtime,warmth_boosted,"C,T -> R,C",LIVE,LIVE,LIVE,"code,trace",relationship runtime contract,0,healthy,
+request-runtime,intensity,"C,T -> R,C,I",LIVE,LIVE,LIVE,"code,trace,prod-site-auth",emotion_dials in prompt_context,34,public/auth path can default to 50 bundle,optional card-data backfill for richer authoring
+request-runtime,resilience,"C,T -> R,C,I",LIVE,LIVE,LIVE,"code,trace,prod-site-auth",emotion_dials in prompt_context,34,same as intensity,
+request-runtime,expressiveness,"C,T -> R,C,I",LIVE,LIVE,LIVE,"code,trace,prod-site-auth",emotion_dials in prompt_context,34,same as intensity,
+request-runtime,restraint,"C,T -> R,C,I",LIVE,LIVE,LIVE,"code,trace,prod-site-auth",emotion_dials in prompt_context,34,same as intensity,
+request-runtime,installed_skills,"C,T -> I(prose)",PROMPT_VISIBLE_EXECUTION_LIGHT,CARRIED,PROMPT_VISIBLE_EXECUTION_LIGHT,"code,test,local,prod-backend",full-path-context.ts + trace + remote log skills=1,0,visible in full-path prose only; no planner consumer,decide whether to keep documentary or add execution semantics
+request-runtime,active_scenario,"C,T -> I(prose)",PROMPT_VISIBLE_EXECUTION_LIGHT,CARRIED,PROMPT_VISIBLE_EXECUTION_LIGHT,"code,test,local,prod-backend",full-path-context.ts + trace + remote log scenario=1,0,visible in full-path prose only; no planner consumer,decide whether to keep documentary or add execution semantics
+request-runtime,xp,"C,T",CARRIED,CARRIED,CARRIED,code,"request only, no downstream use",0,dead request baggage,remove from overlay unless real consumer is added
+request-runtime,level,"C,T -> R",LIVE,LIVE,LIVE,"code,trace",fallback for effective_level,0,healthy,
+behavior-state,relationship_profile.familiarity_score,"R,I",PROMPT_VISIBLE_NO_MAIN_CONSUMER,LIVE,PROMPT_VISIBLE_NO_MAIN_CONSUMER,"code,trace",prompt snapshot and decision basis in limited,0,main reply path still lacks planner consumer in primary,primary state lifecycle convergence
+behavior-state,relationship_profile.trust_score,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,prod-backend,logs",behavior_state_post + bridge state-saved trust,0,partial evolution in primary via bridge,primary state lifecycle convergence
+behavior-state,relationship_profile.attachment_score,"R,I",PROMPT_VISIBLE_NO_MAIN_CONSUMER,LIVE,PROMPT_VISIBLE_NO_MAIN_CONSUMER,"code,trace",prompt snapshot,0,same pattern as familiarity,primary state lifecycle convergence
+behavior-state,relationship_profile.safety_score,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,prod-backend,logs",behavior_state_post + bridge state-saved safety,0,partial evolution in primary via bridge,primary state lifecycle convergence
+behavior-state,relationship_profile.initiative_habit,"R,W,C,I",PROMPT_VISIBLE_NO_MAIN_CONSUMER,LIVE,PROMPT_VISIBLE_NO_MAIN_CONSUMER,"code,trace",prompt snapshot,0,limited path live; primary mostly documentary,primary state lifecycle convergence
+behavior-state,relationship_profile.rupture_load,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,prod-backend,trace",prompt lines + state post,0,partial evolution in primary via bridge,primary state lifecycle convergence
+behavior-state,relationship_profile.power_dynamic,"S,prompt-exposed",DEAD_EXPOSED,DEAD_EXPOSED,DEAD_EXPOSED,"code,trace",schema + prompt snapshot only,0,deprecated,keep deprecated or remove
+behavior-state,personality_profile.initiative,S only,DEAD,DEAD,DEAD,code,deprecated in types,0,no runtime consumer,remove or add real consumer
+behavior-state,personality_profile.inhibition,R side-effect + I prose snapshot,SIDE,SIDE,SIDE,"code,trace",public-life bridge + snapshot,0,not main reply driver,
+behavior-state,personality_profile.expressivity,R side-effect + I prose snapshot,SIDE,SIDE,SIDE,"code,trace",public-life bridge + snapshot,0,not request dial expressiveness,
+behavior-state,personality_profile.attachment_need,S only,DEAD,DEAD,DEAD,code,deprecated in types,0,no runtime consumer,remove or add real consumer
+behavior-state,personality_profile.boundary_sensitivity,R side-effect + I prose snapshot,SIDE,SIDE,SIDE,"code,trace",public-life bridge + snapshot,0,not main reply driver,
+behavior-state,personality_profile.conflict_reactivity,S only,DEAD,DEAD,DEAD,code,deprecated in types,0,no runtime consumer,remove or add real consumer
+behavior-state,goal_stack.domain_goals,"R,W snapshot/limited",PROMPT_VISIBLE_NO_MAIN_CONSUMER,LIVE,PROMPT_VISIBLE_NO_MAIN_CONSUMER,"code,trace,local",full_path_evidence.goal_stack,0,limited path healthy,primary state lifecycle convergence
+behavior-state,goal_stack.character_goals,"R,W snapshot/limited",PROMPT_VISIBLE_NO_MAIN_CONSUMER,LIVE,PROMPT_VISIBLE_NO_MAIN_CONSUMER,"code,trace,local",full_path_evidence.goal_stack,0,limited path healthy,primary state lifecycle convergence
+behavior-state,goal_stack.turn_goals,"R,W snapshot/limited",PROMPT_VISIBLE_NO_MAIN_CONSUMER,LIVE,PROMPT_VISIBLE_NO_MAIN_CONSUMER,"code,trace,local",full_path_evidence.goal_stack,0,limited path healthy,primary state lifecycle convergence
+behavior-state,current_emotion_state.valence,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,trace",behavior_state_post current_emotion_state,0,healthy but primary lacks full planner loop,
+behavior-state,current_emotion_state.arousal,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,trace",behavior_state_post current_emotion_state,0,same as valence,
+behavior-state,current_emotion_state.sparse_tags,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,trace,logs",tags in prompt + state post + bridge log emotion_tags,0,anxiety/hurt have strongest rules,optionally extend rule grounding for more tags
+behavior-state,cognitive_modifiers[*],"R,W,C,I(prose)",PROMPT_VISIBLE_STATEFUL,LIVE_STATE,PROMPT_VISIBLE_STATEFUL,"code,test,local",prompt lines + tests + time-sync,0,not first-class structured planner input,decide whether to keep prose-only or add structured semantics
+behavior-state,threshold_overrides.trigger_initiative,"C,R,I",PROMPT_VISIBLE,LIVE,PROMPT_VISIBLE,"code,local,trace",prompt line + planner consumer,0,healthy,
+behavior-state,threshold_overrides.trigger_repair,"C,R,I",PROMPT_VISIBLE,LIVE,PROMPT_VISIBLE,"code,local,trace",prompt line + planner consumer,0,healthy,
+behavior-state,threshold_overrides.trigger_protest,"C,I",PROMPT_VISIBLE_AUDIT_ONLY,HALF,PROMPT_VISIBLE_AUDIT_ONLY,"code,local,trace",prompt line + no planner consumer,0,audit-only today,add planner consumer or keep audit-only
+behavior-state,threshold_overrides.trigger_closure,"C,I",PROMPT_VISIBLE_AUDIT_ONLY,HALF,PROMPT_VISIBLE_AUDIT_ONLY,"code,trace",computed + no planner consumer,0,audit-only today,add planner consumer or keep audit-only
+behavior-state,await_contract,"R,W,C,I",PROMPT_VISIBLE_PARTIAL_EVOLUTION,LIVE,PROMPT_VISIBLE_PARTIAL_EVOLUTION,"code,local,trace",prompt line + resolved status in state post,0,primary path partial; limited path healthy,primary state lifecycle convergence
+S1,emotional_interpretation,"R,C,W",LIVE,LIVE,LIVE,"code,trace",system1_output_raw,0,healthy,
+S1,custom_deltas,"R,C,W",LIVE,LIVE,LIVE,"code,test",schema/prompt/parser now aligned to ±0.3,0,healthy after fix,
+S1,wi_expansion,"R,C,I",LIVE,LIVE,LIVE,"code,trace",wi.activated_ids + raw s1 output,0,healthy,
+S1,memory_consolidation,"R,C -> update_memory",LIVE,LIVE,LIVE,"code,trace",action_types include update_memory,0,healthy,
+S1,social_actions,"R,C -> post/react",LIVE,LIVE,LIVE,code,pipeline mapping,0,not triggered in sampled chats,
+S1,cognitive_projection,"R,C",LIVE,LIVE,LIVE,"code,trace",system1_output_raw.cognitive_projection,0,used in full prompt and limited adapter,
+S1,event_classification.importance,"R,C",LIVE,LIVE,LIVE,"code,trace",system1_output_raw.event_classification.importance,0,healthy,
+transport,display_segments,"R,C,T",LIVE,LIVE,LIVE,"local,prod-backend,prod-site-auth",display_segments in local and remote traces; SSE/site output,0,healthy,
+transport,chunk_streaming,T,LIVE,LIVE,LIVE,prod-site-auth,authenticated site SSE stream,0,healthy,
+transport,first_visible_token,C metric,LIVE,LIVE,LIVE,logs,pipeline TTFT log lines,0,still text-delta biased,optional metric split for first-any-chunk vs first-visible-text

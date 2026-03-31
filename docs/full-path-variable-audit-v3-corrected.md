@@ -19,6 +19,7 @@ Post-v3 update note:
 - `cognitive_modifiers[*]` are now prompt-visible in gated `behaviorRuntimeContext` prose, not purely state-only
 - `custom_deltas` schema / prompt / parser are now aligned to `±0.3`
 - the canonical production-path decision is now accepted as "keep primary, upgrade incrementally"
+- the latest field-by-field runtime export lives in `reports/full-path-field-utilization-2026-04-01.{json,csv,xml}`
 
 Audit basis:
 - `alan-bot-service` current workspace code
