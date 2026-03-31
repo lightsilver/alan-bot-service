@@ -2,9 +2,9 @@ import type { RuntimeState } from './types.js';
 
 type ThresholdOverrideKey =
   | 'trigger_initiative'
-  | 'trigger_protest'
+  | 'trigger_protest' // audit-only: computed but no planner act-rule consumer yet
   | 'trigger_repair'
-  | 'trigger_closure';
+  | 'trigger_closure'; // audit-only: computed but no planner act-rule consumer yet
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(value)));

@@ -71,14 +71,18 @@ export interface RuntimeState {
     safety_score: number;
     initiative_habit: number;
     rupture_load: number;
+    /** @deprecated Dead-exposed — no intentional planner or state-machine consumer. Phase 2+ future use. */
     power_dynamic: number;
   };
   personality_profile: {
+    /** @deprecated No runtime consumer — compiled from character data but never read by planner or execution. */
     initiative: number;
     inhibition: number;
     expressivity: number;
+    /** @deprecated No runtime consumer — compiled from character data but never read by planner or execution. */
     attachment_need: number;
     boundary_sensitivity: number;
+    /** @deprecated No runtime consumer — compiled from character data but never read by planner or execution. */
     conflict_reactivity: number;
   };
   goal_stack: GoalStack;
