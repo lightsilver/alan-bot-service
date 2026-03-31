@@ -422,13 +422,15 @@ Git 概念:
 10. `soulvai2.alan_profile_locale` 已作为 canonical localized profile source 建表并完成 source locale 回填
 11. successful proactive send 现在会同步进入 chat history / sessions 持久化
 12. proactive image-sharing reply 已具备结构化 `richPayload` 投影，不必再由 caller 从正文二次解析
-13. `entry_mode="full"` 是当前生产聊天的实际 fallthrough 路径，不是一个强分离的架构层级；`canary` 模式仍作为受控测试入口存在
-14. full-path prompt assembler 现在通过 `FullPathContextSnapshot` 接收 behavior runtime state 上下文，注入为 `behaviorRuntimeContext` L3 section（经 `event.metadata.__behavior_runtime_context` 流转）；`TraceStageEnvelope` 对应增加可选的 `full_path_evidence` 快照字段
+13. 当前存在两条运行时路径，由 `ALAN_BEHAVIOR_KERNEL_ENTRY_MODE` 控制：
+    - `primary` → `entry_mode="full"`：legacy Pipeline.run 为主回复路径。不运行 planner、不生成结构化 S2 blueprint、不执行 spec 对齐的 kernel state lifecycle。但在 `public_life_side_effects_allowed=true` 时，仍通过 public-life bridge 进行部分回复后状态更新。
+    - `canary` → `entry_mode="limited"`：在 legacy Pipeline.run 之上叠加完整的 limited kernel：event processor → time sync → planner → limited S2 → state settlement → public life bridge。这条路径与行为引擎 spec 对齐度最高。
+    - 当前 repo-shipped `.env.local` / `.env.server` 设为 `primary`。
+14. full-path prompt assembler 可选接收 `behaviorRuntimeContext` L3 section（经 `event.metadata.__behavior_runtime_context` 流转），受 `ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` 门控。PG adapter（`clawti-engine.ts`）和非 PG host（`engine.ts`）都具备构建该上下文的能力。`TraceStageEnvelope` 对应增加可选的 `full_path_evidence` 快照字段。
 15. 对 `soulvai2` 登录态产品聊天，当前真正承接这条链的是 PG-backed `AlanBotEngine`（legacy export name: `ClawtiEngine`），不是旧的非 PG host
-16. `request_behavior_overlay.relationship`、`installed_skills`、`active_scenario` 当前都会进入 `behaviorRuntimeContext`；同时 trace 仍保留 `full_path_evidence.request_overlay` 做原始 overlay 取证
-17. full-path formatter 当前还会消费部分 `temporal_context` 提示，例如 `awaiting_reply_from` 与显著的 `interaction_momentum`
-18. full-path formatter 当前也会消费 `cognitive_modifiers` 与 `domain_extensions.creator_adult` 的摘要；这两类字段不再只是 trace-only 分类
-19. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
+16. `installed_skills` 和 `active_scenario` 通过 `request_behavior_overlay` 透传并出现在 trace evidence 中，但目前没有独立的执行分支消费者（不影响 planner 决策或 delivery mode）。`behaviorRuntimeContext` prose 块基于 behavior runtime state 生成条件式补充（高 rupture → 修复优先、低 trust → 温和模式等），但 `installed_skills` / `active_scenario` 被明确排除在 prompt 输出之外。
+17. full-path formatter 还可消费部分 `temporal_context` 提示（`awaiting_reply_from`、`interaction_momentum`）以及 `cognitive_modifiers` / `domain_extensions.creator_adult` 的摘要——这些均为门控后的条件式输出，不是无条件注入。
+18. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
 
 ### 9.2 仍未完全收敛的部分
 
