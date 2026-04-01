@@ -353,6 +353,8 @@ function applyPowerDynamicAdjustments(plan: ReplyBehaviorPlan, state: RuntimeSta
   const actType = plan.speech_act_blueprint.act_type;
   if (actType === 'withdrawal_marker' || actType === 'protest_bid') return plan;
   const pd = state.relationship_profile.power_dynamic;
+  // Treat 0 (uninitialized) and the middle band as neutral — no adjustment
+  if (pd === 0) return plan;
   if (pd <= 40) {
     // Submissive: soften assertiveness, cap accusation, allow more yielding
     return {
