@@ -158,4 +158,34 @@ describe('field audit witnesses', () => {
     expect(logs.some((line) => line.includes('relationship_profile.power_dynamic'))).toBe(true);
     expect(logs.some((line) => line.includes('threshold_overrides.trigger_closure'))).toBe(true);
   });
+
+  it('does not over-report undefined optional fields as verified', () => {
+    const report = buildFieldAuditReport({
+      mode: 'verbose',
+      eventTimestamp: '2026-04-02T04:00:00.000Z',
+      behaviorStatePre: makeState(),
+      behaviorStatePost: makeState(),
+      requestOverlay: {
+        relationship: {
+          xp: 120,
+          effective_level: 4,
+        },
+      },
+      promptContext: {
+        behavior_runtime_context: 'Behavior runtime supplement',
+      },
+      system1: {
+        cognitive_projection: 'inner monologue',
+      } as Record<string, unknown>,
+      cardData: {},
+      displaySegments: [{ type: 'text', text: 'hello' }],
+      displaySegmentSource: 'explicit',
+      metrics: {},
+    });
+
+    expect(report.witnesses.find((w) => w.field === 'card_data.custom_emotions')?.verdict).toBe('expected_empty');
+    expect(report.witnesses.find((w) => w.field === 's1.custom_deltas')?.verdict).toBe('expected_empty');
+    expect(report.witnesses.find((w) => w.field === 's1.social_actions')?.verdict).toBe('expected_empty');
+    expect(report.witnesses.find((w) => w.field === 'transport.first_visible_token')?.verdict).toBe('missing_evidence');
+  });
 });

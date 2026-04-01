@@ -137,6 +137,13 @@ function buildWitness(input: {
     || input.post_value !== undefined
     || consumedBy.length > 0
     || observations.length > 0;
+  const hasMaterialSignal =
+    input.pre_value !== undefined
+    || input.input_value !== undefined
+    || input.computed_value !== undefined
+    || input.post_value !== undefined
+    || consumedBy.length > 0
+    || observations.some((obs) => obs.value !== undefined);
 
   let verdict: FieldAuditWitness['verdict'] = 'missing_evidence';
   const postIsEmptyObject = input.post_value && typeof input.post_value === 'object' && !Array.isArray(input.post_value) && Object.keys(input.post_value as Record<string, unknown>).length === 0;
@@ -145,7 +152,7 @@ function buildWitness(input: {
     verdict = 'expected_empty';
   } else if ((postIsEmptyArray || postIsEmptyObject || input.post_value === undefined) && input.computed_value === 0) {
     verdict = 'expected_empty';
-  } else if (hasSignal) {
+  } else if (hasMaterialSignal || (hasSignal && input.computed_value !== undefined)) {
     verdict = 'verified';
   }
   if (
@@ -295,6 +302,7 @@ export function buildFieldAuditReport(input: FieldAuditInput): FieldAuditReport 
     layer: 'card/package',
     source: ['card_data.behavioral_engine.custom_emotions'],
     input_value: getPath(cardData, 'behavioral_engine.custom_emotions'),
+    expected_empty: getPath(cardData, 'behavioral_engine.custom_emotions') === undefined,
     observations: [buildObservation('read', 'field-audit', 'card data custom emotions captured', getPath(cardData, 'behavioral_engine.custom_emotions'))],
   }));
 
@@ -527,6 +535,7 @@ export function buildFieldAuditReport(input: FieldAuditInput): FieldAuditReport 
     layer: 'S1',
     source: ['system1.custom_deltas'],
     input_value: system1?.custom_deltas,
+    expected_empty: system1?.custom_deltas === undefined,
     observations: [buildObservation('read', 'field-audit', 'system1 custom_deltas captured', system1?.custom_deltas)],
   }));
   add(buildWitness({
@@ -534,6 +543,7 @@ export function buildFieldAuditReport(input: FieldAuditInput): FieldAuditReport 
     layer: 'S1',
     source: ['system1.social_actions'],
     input_value: system1?.social_actions,
+    expected_empty: system1?.social_actions === undefined,
     observations: [buildObservation('read', 'field-audit', 'system1 social_actions captured', system1?.social_actions)],
   }));
   add(buildWitness({
