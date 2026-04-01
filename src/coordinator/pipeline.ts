@@ -219,22 +219,26 @@ function buildRelationshipRuntimeContext(
   const level = asNumber(relationship?.level);
   const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
   const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
+  const xp = asNumber(relationship?.xp) ?? 0;
+  const progressionTier = xp < 100 ? 'newcomer' : xp < 500 ? 'familiar' : xp < 2000 ? 'companion' : 'bonded';
   const expressiveness = asNumber(dials?.expressiveness);
   const restraint = asNumber(dials?.restraint);
   const earlyContact =
     effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted;
   const maxDialogueUnits = earlyContact
     ? (expressiveness !== null && expressiveness > 60 ? 3 : 2)
-    : 4;
+    : progressionTier === 'bonded' ? 5 : 4;
   const maxQuestions = earlyContact
     ? (restraint !== null && restraint >= 55 ? 0 : 1)
-    : 2;
-  const narrationBudget = earlyContact ? 1 : 2;
+    : progressionTier === 'bonded' ? 3 : 2;
+  const narrationBudget = earlyContact ? 1 : progressionTier === 'bonded' ? 3 : 2;
 
   const summary = {
     level,
     effective_level: effectiveLevel,
     warmth_boosted: warmthBoosted,
+    xp,
+    progression_tier: progressionTier,
     expressiveness,
     restraint,
     max_dialogue_units: maxDialogueUnits,
@@ -258,7 +262,12 @@ function buildRelationshipRuntimeContext(
       earlyContact
         ? '- 如果一句或两句就能答清，就在一句或两句内结束。优先自然口语，不要为了文学感扩写。'
         : '- 保持角色节奏，但不要把回答写成自我沉浸式独白。',
-    ];
+      progressionTier === 'bonded'
+        ? '- 深度羁绊：可引用共同记忆、使用私密梗、更主动推进。'
+        : progressionTier === 'companion'
+          ? '- 已建立陪伴：可自然提及过往话题，舒适直接。'
+          : '',
+    ].filter(Boolean);
     return guidance.join('\n');
   }
 
@@ -277,7 +286,12 @@ function buildRelationshipRuntimeContext(
     earlyContact
       ? '- If one or two short sentences can answer cleanly, stop there. Prefer plain, grounded speech over literary expansion.'
       : '- Keep the answer grounded and responsive to the current turn.',
-  ];
+    progressionTier === 'bonded'
+      ? '- Deep bond: may reference shared history, use private jokes, and take more initiative.'
+      : progressionTier === 'companion'
+        ? '- Established companion: comfortable directness, recall past topics naturally.'
+        : '',
+  ].filter(Boolean);
   return guidance.join('\n');
 }
 

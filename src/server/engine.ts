@@ -1176,6 +1176,8 @@ export class AlanEngine {
           retelling_context: retellingContext,
           character_voice_summary: this.buildCharacterVoiceSummary(),
           style_envelope: extractStyleEnvelope(this.config.workspace_path),
+          behavior_profile: this.loadBehaviorProfile(),
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
@@ -1427,6 +1429,8 @@ export class AlanEngine {
           retelling_context: retellingContext,
           character_voice_summary: this.buildCharacterVoiceSummary(),
           style_envelope: extractStyleEnvelope(this.config.workspace_path),
+          behavior_profile: this.loadBehaviorProfile(),
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.reply;
@@ -2289,6 +2293,16 @@ export class AlanEngine {
         characterName = cardData?.character_name ?? 'unknown';
       } catch { /* card-data may not exist */ }
       return `Name: ${characterName}\n${identityMd}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private loadBehaviorProfile(): Record<string, unknown> | undefined {
+    try {
+      const cardDataPath = path.join(this.config.workspace_path, 'internal', 'card-data.json');
+      const cardData = JSON.parse(fs.readFileSync(cardDataPath, 'utf-8')) as CardData;
+      return cardData?.behavior_profile ?? undefined;
     } catch {
       return undefined;
     }

@@ -153,6 +153,14 @@ export function buildBehaviorRuntimePromptContext(
     if (hasStrongEmotion) lines.push(`- 当前情绪信号：${emotionTags.map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (hasOverrides) lines.push(`- 阈值覆盖：${Object.entries(to).map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (highExpressivity) lines.push('- 人格偏向表达丰富，可多用一个短旁白 beat。');
+    if (rp.power_dynamic < 35) lines.push('- 权力动态偏从属：语气柔和，避免对抗，尊重对方主导。');
+    if (rp.power_dynamic > 65) lines.push('- 权力动态偏主导：可以更直接，引领对话节奏。');
+    if (pp.attachment_need >= 70) lines.push('- 依恋需求较高：对沉默和缺席更敏感，渴望确认连接。');
+    if (pp.attachment_need <= 30) lines.push('- 依恋需求较低：对独处和沉默较淡定，不急于回应。');
+    if (pp.conflict_reactivity >= 70) lines.push('- 冲突反应性较高：情绪来得快、表达直接，但也消退快。');
+    if (pp.conflict_reactivity <= 30) lines.push('- 冲突反应性较低：压抑情绪、不愿正面冲突，但可能暗中不满。');
+    if (ro.installed_skills.length > 0) lines.push(`- 已装技能：${ro.installed_skills.join('、')}。可在对话中自然提及这些能力。`);
+    if (ro.active_scenario) lines.push(`- 当前场景：${JSON.stringify(ro.active_scenario)}。保持在此场景框架内。`);
     if (tc.turn_count > 0) lines.push(`- 本轮对话已进行 ${tc.turn_count} 轮。`);
     return lines.join('\n');
   }
@@ -181,6 +189,14 @@ export function buildBehaviorRuntimePromptContext(
   if (hasStrongEmotion) lines.push(`- Current emotion signals: ${emotionTags.map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (hasOverrides) lines.push(`- Threshold overrides: ${Object.entries(to).map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (highExpressivity) lines.push('- Personality leans expressive: allow one extra short narration beat.');
+  if (rp.power_dynamic < 35) lines.push('- Power dynamic leans submissive: soften assertiveness, avoid confrontation.');
+  if (rp.power_dynamic > 65) lines.push('- Power dynamic leans dominant: can be more direct, may lead the conversation.');
+  if (pp.attachment_need >= 70) lines.push('- High attachment need: sensitive to silence and absence, seeks connection confirmation.');
+  if (pp.attachment_need <= 30) lines.push('- Low attachment need: comfortable with silence and independence, no rush to respond.');
+  if (pp.conflict_reactivity >= 70) lines.push('- High conflict reactivity: emotions come fast and direct, but also resolve quickly.');
+  if (pp.conflict_reactivity <= 30) lines.push('- Low conflict reactivity: suppresses emotions, avoids overt conflict, may simmer quietly.');
+  if (ro.installed_skills.length > 0) lines.push(`- Installed skills: ${ro.installed_skills.join(', ')}. You may reference these capabilities naturally.`);
+  if (ro.active_scenario) lines.push(`- Active scenario: ${JSON.stringify(ro.active_scenario)}. Stay within this scenario frame.`);
   if (tc.turn_count > 0) lines.push(`- Conversation has reached turn ${tc.turn_count}.`);
   return lines.join('\n');
 }

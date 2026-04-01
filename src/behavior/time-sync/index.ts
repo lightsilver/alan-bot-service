@@ -71,14 +71,16 @@ export function runTimeSync(state: RuntimeState, input: { now: string }): TimeSy
     }
 
     if (breachLevel === 'hard') {
+      // Scale emotional impact by attachment_need: 1.0 at 50, 1.4 at 70, 0.6 at 30
+      const attachmentScale = state.personality_profile.attachment_need / 50;
       next.relationship_profile.safety_score = clamp(state.relationship_profile.safety_score - 16, 0, 100);
       next.relationship_profile.trust_score = clamp(state.relationship_profile.trust_score - 3, 0, 100);
       next.relationship_profile.rupture_load = clamp(state.relationship_profile.rupture_load + 16, 0, 100);
       next.temporal_context.interaction_momentum = clamp(state.temporal_context.interaction_momentum - 22, 0, 100);
-      next.current_emotion_state.sparse_tags.anxiety = clamp((next.current_emotion_state.sparse_tags.anxiety ?? 0) + 29, 0, 100);
-      next.current_emotion_state.sparse_tags.hurt = clamp((next.current_emotion_state.sparse_tags.hurt ?? 0) + 18, 0, 100);
-      next.current_emotion_state.valence = clamp(state.current_emotion_state.valence - 18, -100, 100);
-      next.current_emotion_state.arousal = clamp(state.current_emotion_state.arousal + 22, 0, 100);
+      next.current_emotion_state.sparse_tags.anxiety = clamp((next.current_emotion_state.sparse_tags.anxiety ?? 0) + Math.round(29 * attachmentScale), 0, 100);
+      next.current_emotion_state.sparse_tags.hurt = clamp((next.current_emotion_state.sparse_tags.hurt ?? 0) + Math.round(18 * attachmentScale), 0, 100);
+      next.current_emotion_state.valence = clamp(state.current_emotion_state.valence - Math.round(18 * attachmentScale), -100, 100);
+      next.current_emotion_state.arousal = clamp(state.current_emotion_state.arousal + Math.round(22 * attachmentScale), 0, 100);
       if (!next.cognitive_modifiers.some((modifier) => modifier.tag === 'feeling_ignored')) {
         next.cognitive_modifiers.push({
           tag: 'feeling_ignored',

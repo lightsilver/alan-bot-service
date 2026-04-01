@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFullPathContextSnapshot } from '../full-path-context.js';
+import { buildFullPathContextSnapshot, buildBehaviorRuntimePromptContext } from '../full-path-context.js';
 
 const validAwaitContract = {
   status: 'active' as const,
@@ -99,5 +99,97 @@ describe('buildFullPathContextSnapshot', () => {
       expressiveness: 81,
       restraint: 24,
     });
+  });
+});
+
+describe('buildBehaviorRuntimePromptContext', () => {
+  function makeSnapshot(overrides?: Partial<Parameters<typeof buildBehaviorRuntimePromptContext>[0]>) {
+    return buildFullPathContextSnapshot({
+      requestOverlay: {
+        installed_skills: overrides?.request_overlay?.installed_skills ?? [],
+        active_scenario: overrides?.request_overlay?.active_scenario ?? null,
+      },
+      runtimeState: {
+        relationship_profile: overrides?.relationship_profile ?? {
+          familiarity_score: 50, trust_score: 50, attachment_score: 50,
+          safety_score: 80, initiative_habit: 20, rupture_load: 0, power_dynamic: 50,
+        },
+        personality_profile: overrides?.personality_profile ?? {
+          initiative: 50, inhibition: 50, expressivity: 50,
+          attachment_need: 50, boundary_sensitivity: 50, conflict_reactivity: 50,
+        },
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+  }
+
+  it('includes power_dynamic submissive guidance when pd < 35', () => {
+    const snapshot = makeSnapshot({
+      relationship_profile: {
+        familiarity_score: 50, trust_score: 50, attachment_score: 50,
+        safety_score: 80, initiative_habit: 20, rupture_load: 0, power_dynamic: 20,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    const zh = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(en).toContain('submissive');
+    expect(zh).toContain('从属');
+  });
+
+  it('includes power_dynamic dominant guidance when pd > 65', () => {
+    const snapshot = makeSnapshot({
+      relationship_profile: {
+        familiarity_score: 50, trust_score: 50, attachment_score: 50,
+        safety_score: 80, initiative_habit: 20, rupture_load: 0, power_dynamic: 80,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('dominant');
+  });
+
+  it('includes high attachment_need guidance', () => {
+    const snapshot = makeSnapshot({
+      personality_profile: {
+        initiative: 50, inhibition: 50, expressivity: 50,
+        attachment_need: 80, boundary_sensitivity: 50, conflict_reactivity: 50,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('attachment need');
+  });
+
+  it('includes conflict_reactivity guidance', () => {
+    const snapshot = makeSnapshot({
+      personality_profile: {
+        initiative: 50, inhibition: 50, expressivity: 50,
+        attachment_need: 50, boundary_sensitivity: 50, conflict_reactivity: 80,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('conflict reactivity');
+  });
+
+  it('includes installed_skills in prompt when present', () => {
+    const snapshot = makeSnapshot({
+      request_overlay: {
+        installed_skills: ['cooking', 'writing'],
+        active_scenario: null,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('cooking');
+    expect(en).toContain('writing');
+  });
+
+  it('includes active_scenario in prompt when present', () => {
+    const snapshot = makeSnapshot({
+      request_overlay: {
+        installed_skills: [],
+        active_scenario: { slug: 'coffee-date' },
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('coffee-date');
   });
 });

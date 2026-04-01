@@ -95,6 +95,53 @@ describe('threshold override manager', () => {
     expect(Object.keys(overrides).length).toBeGreaterThan(0);
   });
 
+  it('high attachment_need lowers trigger_protest threshold (easier to protest)', () => {
+    const base = makeState();
+    base.relationship_profile.rupture_load = 30;
+    base.current_emotion_state.sparse_tags.hurt = 30;
+    const baseOverrides = deriveThresholdOverrides(base);
+
+    const highAttachment = makeState();
+    highAttachment.relationship_profile.rupture_load = 30;
+    highAttachment.current_emotion_state.sparse_tags.hurt = 30;
+    highAttachment.personality_profile.attachment_need = 80;
+    const highOverrides = deriveThresholdOverrides(highAttachment);
+
+    expect(highOverrides.trigger_protest ?? 0).toBeLessThan(baseOverrides.trigger_protest ?? 0);
+  });
+
+  it('high conflict_reactivity lowers trigger_protest and raises trigger_closure', () => {
+    const base = makeState();
+    base.relationship_profile.rupture_load = 30;
+    base.current_emotion_state.sparse_tags.hurt = 30;
+    const baseOverrides = deriveThresholdOverrides(base);
+
+    const highReactivity = makeState();
+    highReactivity.relationship_profile.rupture_load = 30;
+    highReactivity.current_emotion_state.sparse_tags.hurt = 30;
+    highReactivity.personality_profile.conflict_reactivity = 80;
+    const highOverrides = deriveThresholdOverrides(highReactivity);
+
+    expect(highOverrides.trigger_protest ?? 0).toBeLessThan(baseOverrides.trigger_protest ?? 0);
+    expect(highOverrides.trigger_closure ?? 0).toBeGreaterThan(baseOverrides.trigger_closure ?? 0);
+  });
+
+  it('low conflict_reactivity raises trigger_protest and lowers trigger_closure', () => {
+    const base = makeState();
+    base.relationship_profile.rupture_load = 30;
+    base.current_emotion_state.sparse_tags.hurt = 30;
+    const baseOverrides = deriveThresholdOverrides(base);
+
+    const lowReactivity = makeState();
+    lowReactivity.relationship_profile.rupture_load = 30;
+    lowReactivity.current_emotion_state.sparse_tags.hurt = 30;
+    lowReactivity.personality_profile.conflict_reactivity = 20;
+    const lowOverrides = deriveThresholdOverrides(lowReactivity);
+
+    expect(lowOverrides.trigger_protest ?? 0).toBeGreaterThan(baseOverrides.trigger_protest ?? 0);
+    expect(lowOverrides.trigger_closure ?? 0).toBeLessThan(baseOverrides.trigger_closure ?? 0);
+  });
+
   it('writes the derived sparse map back into runtime state', () => {
     const state = makeState();
     state.relationship_profile.safety_score = 34;
