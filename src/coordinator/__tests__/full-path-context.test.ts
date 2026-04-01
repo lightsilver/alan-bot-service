@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFullPathContextSnapshot } from '../full-path-context.js';
+import { buildFullPathContextSnapshot, buildBehaviorRuntimePromptContext } from '../full-path-context.js';
 
 const validAwaitContract = {
   status: 'active' as const,
@@ -99,5 +99,172 @@ describe('buildFullPathContextSnapshot', () => {
       expressiveness: 81,
       restraint: 24,
     });
+  });
+});
+
+describe('buildBehaviorRuntimePromptContext', () => {
+  function makeSnapshot(overrides?: Partial<Parameters<typeof buildBehaviorRuntimePromptContext>[0]>) {
+    return buildFullPathContextSnapshot({
+      requestOverlay: {
+        installed_skills: overrides?.request_overlay?.installed_skills ?? [],
+        active_scenario: overrides?.request_overlay?.active_scenario ?? null,
+      },
+      runtimeState: {
+        relationship_profile: overrides?.relationship_profile ?? {
+          familiarity_score: 50, trust_score: 50, attachment_score: 50,
+          safety_score: 80, initiative_habit: 20, rupture_load: 0, power_dynamic: 50,
+        },
+        personality_profile: overrides?.personality_profile ?? {
+          initiative: 50, inhibition: 50, expressivity: 50,
+          attachment_need: 50, boundary_sensitivity: 50, conflict_reactivity: 50,
+        },
+        threshold_overrides: {},
+        await_contract: { status: 'none' },
+      },
+    });
+  }
+
+  it('includes power_dynamic submissive guidance when pd < 35', () => {
+    const snapshot = makeSnapshot({
+      relationship_profile: {
+        familiarity_score: 50, trust_score: 50, attachment_score: 50,
+        safety_score: 80, initiative_habit: 20, rupture_load: 0, power_dynamic: 20,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    const zh = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(en).toContain('submissive');
+    expect(zh).toContain('从属');
+  });
+
+  it('includes initiative_habit guidance when initiative tendency is high', () => {
+    const snapshot = makeSnapshot({
+      relationship_profile: {
+        familiarity_score: 50, trust_score: 50, attachment_score: 50,
+        safety_score: 80, initiative_habit: 40, rupture_load: 0, power_dynamic: 50,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    const zh = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(en).toContain('Initiative habit is high');
+    expect(zh).toContain('主动习惯偏高');
+  });
+
+  it('includes power_dynamic dominant guidance when pd > 65', () => {
+    const snapshot = makeSnapshot({
+      relationship_profile: {
+        familiarity_score: 50, trust_score: 50, attachment_score: 50,
+        safety_score: 80, initiative_habit: 20, rupture_load: 0, power_dynamic: 80,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('dominant');
+  });
+
+  it('includes high attachment_need guidance', () => {
+    const snapshot = makeSnapshot({
+      personality_profile: {
+        initiative: 50, inhibition: 50, expressivity: 50,
+        attachment_need: 80, boundary_sensitivity: 50, conflict_reactivity: 50,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('attachment need');
+  });
+
+  it('includes conflict_reactivity guidance', () => {
+    const snapshot = makeSnapshot({
+      personality_profile: {
+        initiative: 50, inhibition: 50, expressivity: 50,
+        attachment_need: 50, boundary_sensitivity: 50, conflict_reactivity: 80,
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('conflict reactivity');
+  });
+
+  it('includes broader relationship, goal, emotion, and personality guidance when those fields are active', () => {
+    const snapshot = buildFullPathContextSnapshot({
+      requestOverlay: {
+        installed_skills: ['calendar'],
+        active_scenario: { slug: 'rooftop-night' },
+      },
+      runtimeState: {
+        temporal_context: {
+          last_user_message_at: null,
+          last_character_message_at: null,
+          last_state_settled_at: null,
+          awaiting_reply_from: 'user',
+          turn_count: 8,
+          cadence_baseline_hours: 6,
+          interaction_momentum: 72,
+        },
+        relationship_profile: {
+          familiarity_score: 82,
+          trust_score: 78,
+          attachment_score: 76,
+          safety_score: 84,
+          initiative_habit: 27,
+          rupture_load: 3,
+          power_dynamic: 61,
+        },
+        personality_profile: {
+          initiative: 72,
+          inhibition: 28,
+          expressivity: 70,
+          attachment_need: 74,
+          boundary_sensitivity: 68,
+          conflict_reactivity: 72,
+        },
+        goal_stack: {
+          domain_goals: ['maintain_engagement'],
+          character_goals: ['keep_thread_alive'],
+          turn_goals: ['invite_small_follow_up'],
+        },
+        current_emotion_state: {
+          valence: 0.7,
+          arousal: 68,
+          sparse_tags: { anxiety: 18 },
+        },
+        cognitive_modifiers: [{ tag: 'feeling_ignored', intensity: 42, ttl_hours: 12 }],
+        threshold_overrides: { trigger_initiative: -4 },
+        await_contract: validAwaitContract,
+      },
+    });
+    const zh = buildBehaviorRuntimePromptContext(snapshot, 'zh');
+    expect(zh).toContain('熟悉度较高');
+    expect(zh).toContain('情感投入较高');
+    expect(zh).toContain('域目标');
+    expect(zh).toContain('角色目标');
+    expect(zh).toContain('当前整体情绪偏正向');
+    expect(zh).toContain('当前唤醒度偏高');
+    expect(zh).toContain('人格主动性较高');
+    expect(zh).toContain('人格抑制较低');
+    expect(zh).toContain('边界敏感度较高');
+  });
+
+  it('includes installed_skills in prompt when present', () => {
+    const snapshot = makeSnapshot({
+      request_overlay: {
+        installed_skills: ['cooking', 'writing'],
+        active_scenario: null,
+        emotion_dials_mode: 'none',
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('cooking');
+    expect(en).toContain('writing');
+  });
+
+  it('includes active_scenario in prompt when present', () => {
+    const snapshot = makeSnapshot({
+      request_overlay: {
+        installed_skills: [],
+        active_scenario: { slug: 'coffee-date' },
+        emotion_dials_mode: 'none',
+      },
+    });
+    const en = buildBehaviorRuntimePromptContext(snapshot, 'en');
+    expect(en).toContain('coffee-date');
   });
 });

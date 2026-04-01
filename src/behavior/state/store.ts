@@ -1,4 +1,7 @@
-import { bootstrapRuntimeStateFromPackage } from './bootstrap-from-package.js';
+import {
+  bootstrapRuntimeStateFromPackage,
+  deriveInitialRelationshipDisposition,
+} from './bootstrap-from-package.js';
 import type { CanonicalCharacterPackage } from '../../character-compilation/types.js';
 import type { RuntimeState, RuntimeStateIdentity } from './types.js';
 
@@ -20,6 +23,15 @@ function keyOf(identity: Pick<RuntimeStateIdentity, 'tenant_id' | 'character_id'
 }
 
 function makeDefaultState(identity: RuntimeStateIdentity, bootstrap?: RuntimeState | RuntimeStateBootstrap): RuntimeState {
+  const bootstrapPersonality = bootstrap?.personality_profile ?? {
+    initiative: 50,
+    inhibition: 50,
+    expressivity: 50,
+    attachment_need: 50,
+    boundary_sensitivity: 50,
+    conflict_reactivity: 50,
+  };
+  const bootstrapDisposition = deriveInitialRelationshipDisposition(bootstrapPersonality);
   return {
     schema_version: 1,
     identity: { ...identity },
@@ -37,19 +49,12 @@ function makeDefaultState(identity: RuntimeStateIdentity, bootstrap?: RuntimeSta
       trust_score: 50,
       attachment_score: 0,
       safety_score: 50,
-      initiative_habit: 0,
+      initiative_habit: bootstrapDisposition.initiative_habit,
       rupture_load: 0,
-      power_dynamic: 0,
+      power_dynamic: bootstrapDisposition.power_dynamic,
       ...bootstrap?.relationship_profile,
     },
-    personality_profile: bootstrap?.personality_profile ?? {
-      initiative: 50,
-      inhibition: 50,
-      expressivity: 50,
-      attachment_need: 50,
-      boundary_sensitivity: 50,
-      conflict_reactivity: 50,
-    },
+    personality_profile: bootstrapPersonality,
     goal_stack: bootstrap?.goal_stack ?? {
       domain_goals: [],
       character_goals: [],

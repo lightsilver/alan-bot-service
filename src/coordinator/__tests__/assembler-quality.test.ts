@@ -134,4 +134,18 @@ describe('assembler quality block', () => {
     expect(result.system).toContain('"effective_level":1');
     expect(result.system).toContain('当前仍是早期接触');
   });
+
+  it('injects behavior profile and cognitive projection into L3 when present', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      behaviorProfileContext:
+        '角色行为画像（来自角色卡，作为写法约束而非用户可见内容）：\n{"speech_style":"dry_builder"}',
+      cognitiveProjectionContext:
+        '当前认知投影（只用于措辞和情绪着色，不要原样暴露给用户）：\n先轻一点，但别显得冷。',
+    }));
+    expect(result.system).toContain('角色行为画像');
+    expect(result.system).toContain('"speech_style":"dry_builder"');
+    expect(result.system).toContain('当前认知投影');
+    expect(result.system).toContain('先轻一点，但别显得冷');
+  });
 });

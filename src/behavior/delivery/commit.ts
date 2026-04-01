@@ -1,7 +1,7 @@
 import { activateAwaitContractInState, materializeAwaitContract } from '../await-contract/manager.js';
 import { buildArtifactBundle, type ArtifactBundle } from '../artifacts/types.js';
 import type { ReplyBehaviorPlan } from '../planner/index.js';
-import type { RuntimeState } from '../state/types.js';
+import type { CognitiveModifier, RuntimeState } from '../state/types.js';
 import { assertInvariants, assertOwnership } from '../state/ownership.js';
 import { learnCadenceBaseline } from '../state/cadence-learner.js';
 
@@ -34,6 +34,24 @@ export function beginDeliveryAttempt(input: {
     sleep_pause_enabled: true,
     target: 'user',
   });
+
+  // Apply accepted cognitive_modifier_proposals into state.cognitive_modifiers.
+  // Proposals with a tag already present replace the existing modifier;
+  // new tags are appended.
+  if (input.plan.cognitive_modifier_proposals.length > 0) {
+    const existing = new Map(
+      nextState.cognitive_modifiers.map((m) => [m.tag, m]),
+    );
+    for (const proposal of input.plan.cognitive_modifier_proposals) {
+      const modifier: CognitiveModifier = {
+        tag: proposal.tag,
+        intensity: proposal.intensity,
+        ttl_hours: proposal.ttl_hours,
+      };
+      existing.set(proposal.tag, modifier);
+    }
+    nextState.cognitive_modifiers = Array.from(existing.values());
+  }
 
   return {
     base_state: structuredClone(input.state),

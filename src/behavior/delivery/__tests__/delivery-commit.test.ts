@@ -183,6 +183,50 @@ describe('delivery commit safety', () => {
     expect(rolledBack.next_state.temporal_context.awaiting_reply_from).toBe('none');
   });
 
+  it('applies accepted cognitive_modifier_proposals into next_state', () => {
+    const state = makeState();
+    state.cognitive_modifiers = [
+      { tag: 'feeling_ignored', intensity: 40, ttl_hours: 12 },
+    ];
+    const plan = makePlan();
+    plan.cognitive_modifier_proposals = [
+      { tag: 'feeling_ignored', intensity: 72, ttl_hours: 24, rationale: 'escalation' },
+      { tag: 'anxious_attachment', intensity: 55, ttl_hours: 8, rationale: 'new modifier' },
+    ];
+    const attempt = beginDeliveryAttempt({
+      state,
+      plan,
+      created_at: '2026-03-07T12:00:00.000Z',
+      message_text: '今天有点安静。',
+    });
+
+    expect(attempt.next_state.cognitive_modifiers).toEqual([
+      { tag: 'feeling_ignored', intensity: 72, ttl_hours: 24 },
+      { tag: 'anxious_attachment', intensity: 55, ttl_hours: 8 },
+    ]);
+    // base_state should be unaffected
+    expect(attempt.base_state.cognitive_modifiers).toEqual([
+      { tag: 'feeling_ignored', intensity: 40, ttl_hours: 12 },
+    ]);
+  });
+
+  it('leaves cognitive_modifiers unchanged when proposals are empty', () => {
+    const state = makeState();
+    state.cognitive_modifiers = [
+      { tag: 'feeling_ignored', intensity: 40, ttl_hours: 12 },
+    ];
+    const attempt = beginDeliveryAttempt({
+      state,
+      plan: makePlan(),
+      created_at: '2026-03-07T12:00:00.000Z',
+      message_text: '今天有点安静。',
+    });
+
+    expect(attempt.next_state.cognitive_modifiers).toEqual([
+      { tag: 'feeling_ignored', intensity: 40, ttl_hours: 12 },
+    ]);
+  });
+
   it('fails fast if delivery flow carries a forbidden protected-field mutation', () => {
     const state = makeState();
     const attempt = beginDeliveryAttempt({

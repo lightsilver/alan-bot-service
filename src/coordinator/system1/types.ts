@@ -31,6 +31,8 @@ export interface System1PromptParams {
   customEmotions?: CustomEmotionPromptState[];
   /** Current relationship/runtime guidance from card data */
   relationshipContext?: string;
+  /** Optional recent social/feed context available to S1 */
+  socialContext?: string;
 }
 
 export interface System1CallParams extends System1PromptParams {

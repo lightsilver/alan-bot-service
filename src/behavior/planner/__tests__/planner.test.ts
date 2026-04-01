@@ -1888,6 +1888,8 @@ describe('resolveActType', () => {
       'leave_taking_closure',
       'gentle_closure_signal',
       'proactive_low_pressure_checkin',
+      'threshold_override_protest_bid',
+      'threshold_override_closure',
       'soft_approach_low_pressure',
       'fallback_withdrawal',
     ]);

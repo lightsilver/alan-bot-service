@@ -453,6 +453,7 @@ Git 概念:
 6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
 7. localized static materialization 已可运行，但 localized profile 的公开 authoring/admin contract 还没有正式收口
 8. explicit segment contract 现已进入主链，但 parser fallback 仍然保留为兼容层；它还没有被完全移除
+9. `cognitive_modifiers` 与 `domain_extensions` 当前已进入门控后的 `behaviorRuntimeContext` 条件式输出；它们不是 planner 的一等结构化输入，但在 full-path prompt prose 中已可见
 
 ## 10. 主文档集合
 

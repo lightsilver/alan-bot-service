@@ -2,7 +2,23 @@ import type { CanonicalCharacterPackage } from '../../character-compilation/type
 import type { RuntimeStateIdentity } from './store.js';
 import type { RuntimeState } from './types.js';
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+export function deriveInitialRelationshipDisposition(
+  personality: RuntimeState['personality_profile'],
+): Pick<RuntimeState['relationship_profile'], 'initiative_habit' | 'power_dynamic'> {
+  const initiative_habit = clamp(20 + ((personality.initiative - 50) * 0.4), 0, 100);
+  const power_dynamic = clamp(50 + ((personality.initiative - personality.inhibition) * 0.5), 0, 100);
+  return {
+    initiative_habit,
+    power_dynamic,
+  };
+}
+
 function deriveInitialRelationshipProfile(pkg: CanonicalCharacterPackage): RuntimeState['relationship_profile'] {
+  const disposition = deriveInitialRelationshipDisposition(pkg.character_kernel.personality_profile);
   switch (pkg.character_kernel.relationship_seed) {
     case 'safe_default':
       return {
@@ -10,9 +26,9 @@ function deriveInitialRelationshipProfile(pkg: CanonicalCharacterPackage): Runti
         trust_score: 55,
         attachment_score: 0,
         safety_score: 60,
-        initiative_habit: 0,
+        initiative_habit: disposition.initiative_habit,
         rupture_load: 0,
-        power_dynamic: 0,
+        power_dynamic: disposition.power_dynamic,
       };
     case 'unknown':
     case 'review_required':
@@ -22,9 +38,9 @@ function deriveInitialRelationshipProfile(pkg: CanonicalCharacterPackage): Runti
         trust_score: 50,
         attachment_score: 0,
         safety_score: 50,
-        initiative_habit: 0,
+        initiative_habit: disposition.initiative_habit,
         rupture_load: 0,
-        power_dynamic: 0,
+        power_dynamic: disposition.power_dynamic,
       };
   }
 }

@@ -1579,6 +1579,18 @@ export class AlanBotEngine {
         snapshot,
         (config.character_language ?? 'en') as 'zh' | 'en' | 'ja',
       );
+      const promptLineCount = behaviorRuntimeContext
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .length;
+      console.info(
+        `[clawti-engine] full-path-context-built workspace=${workspaceKey} character=${runContext.characterId ?? 'unknown'} ` +
+        `skills=${snapshot.request_overlay.installed_skills.length} ` +
+        `scenario=${snapshot.request_overlay.active_scenario ? '1' : '0'} ` +
+        `cognitive_modifiers=${snapshot.cognitive_modifiers.length} ` +
+        `adult_domain=${snapshot.domain_extensions?.creator_adult ? '1' : '0'} ` +
+        `prompt_lines=${promptLineCount}`,
+      );
       enrichedEvent.metadata = {
         ...enrichedEvent.metadata,
         __behavior_runtime_context: behaviorRuntimeContext,
@@ -1985,6 +1997,9 @@ export class AlanBotEngine {
           interpretation: reactiveInterpretation,
           domain_policy: domainPolicy,
           retelling_context: retellingContext,
+          behavior_profile:
+            ((preparedWorkspaceProfile?.cardData ?? null) as Record<string, unknown> | null)?.behavior_profile as Record<string, unknown> | undefined,
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(config),
         });
         const candidateReply = resolveLimitedCandidateReply({
@@ -2224,6 +2239,9 @@ export class AlanBotEngine {
           interpretation: proactiveInterpretation,
           domain_policy: domainPolicy,
           retelling_context: retellingContext,
+          behavior_profile:
+            ((preparedWorkspaceProfile?.cardData ?? null) as Record<string, unknown> | null)?.behavior_profile as Record<string, unknown> | undefined,
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(config),
         });
         const candidateReply = resolveLimitedCandidateReply({
@@ -2559,15 +2577,25 @@ export class AlanBotEngine {
         } catch {
           behaviorStatePost = null;
         }
+        const traceCardData =
+          (preparedWorkspaceProfile?.cardData ?? null) as unknown as Record<string, unknown> | null;
         fullPathEvidence = {
           request_overlay: enrichedEvent.metadata?.request_behavior_overlay as Record<string, unknown> ?? null,
           behavior_state_pre: tracePreEventState,
           behavior_state_post: behaviorStatePost,
+          card_authoring_metadata: {
+            behavior_profile: (traceCardData?.behavior_profile as Record<string, unknown> | null | undefined) ?? null,
+            custom_emotions: traceCardData?.behavioral_engine
+              && typeof traceCardData.behavioral_engine === 'object'
+              ? (((traceCardData.behavioral_engine as Record<string, unknown>).custom_emotions as Record<string, unknown> | null) ?? null)
+              : null,
+          },
           prompt_context: {
             behavior_runtime_context:
               typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
                 ? enrichedEvent.metadata.__behavior_runtime_context
                 : null,
+            social_context: null,
           },
           delivery_projection: {
             segment_source: resolvedAssistantSegmentSource,

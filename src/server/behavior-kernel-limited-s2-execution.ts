@@ -64,6 +64,8 @@ export interface RunLimitedS2ExecutionInput {
   domain_policy?: ResolvedDomainPolicy;
   character_voice_summary?: string;
   style_envelope?: StyleEnvelope;
+  behavior_profile?: Record<string, unknown>;
+  cognitive_projection?: string;
   system2Config: System2Config;
   executePrompt?: (prompt: AssembledPrompt, config: System2Config) => Promise<Pick<System2Result, 'text'>>;
 }
@@ -122,6 +124,8 @@ export async function runLimitedS2Execution(input: RunLimitedS2ExecutionInput): 
       domain_policy: input.domain_policy,
       character_voice_summary: input.character_voice_summary,
       style_envelope: input.style_envelope,
+      behavior_profile: input.behavior_profile,
+      cognitive_projection: input.cognitive_projection,
     }),
     messages: [
       {

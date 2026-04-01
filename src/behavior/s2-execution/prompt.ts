@@ -331,6 +331,8 @@ export function buildS2SystemPrompt(input: {
   domain_policy?: ResolvedDomainPolicy;
   character_voice_summary?: string;
   style_envelope?: StyleEnvelope;
+  behavior_profile?: Record<string, unknown>;
+  cognitive_projection?: string;
 }): string {
   const interpretationContext = input.interpretation
     ? compactJson({
@@ -402,6 +404,22 @@ export function buildS2SystemPrompt(input: {
       if (input.character_voice_summary) return ['Character Voice:', input.character_voice_summary, ''];
       return [''];
     })(),
+    ...(input.behavior_profile ? [
+      'Character Behavior Profile (from card):',
+      compactJson({
+        speech_style: (input.behavior_profile as Record<string, unknown>).speech_style,
+        attachment_style: (input.behavior_profile as Record<string, unknown>).attachment_style,
+        boundary_style: (input.behavior_profile as Record<string, unknown>).boundary_style,
+        need_excavation_style: (input.behavior_profile as Record<string, unknown>).need_excavation_style,
+      }),
+      '',
+    ] : []),
+    ...(input.cognitive_projection ? [
+      'Character Inner Monologue (from cognitive processing):',
+      `"${input.cognitive_projection}"`,
+      'Use this inner thought to inform emotional coloring and word choice, but do NOT expose it verbatim to the user.',
+      '',
+    ] : []),
     'Current relationship snapshot:',
     compactJson(input.state.relationship_profile),
     '',
