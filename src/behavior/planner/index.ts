@@ -1117,6 +1117,14 @@ function repairThresholdOverride(state: RuntimeState): number {
   return state.threshold_overrides.trigger_repair ?? 0;
 }
 
+function protestThresholdOverride(state: RuntimeState): number {
+  return state.threshold_overrides.trigger_protest ?? 0;
+}
+
+function closureThresholdOverride(state: RuntimeState): number {
+  return state.threshold_overrides.trigger_closure ?? 0;
+}
+
 function isReactiveUserFacingTrigger(trigger: ActRuleInput['trigger']): boolean {
   return trigger === 'user_message' || trigger === 'direct_message';
 }
@@ -1376,6 +1384,27 @@ export const ACT_TYPE_RULES = [
     summary: 'Default proactive sends to low-pressure contact unless a higher-priority proactive-safe rule already matched.',
     // Proactive sends always stay low-pressure, even if the carried stance is hurt-leaning.
     when: (input: ActRuleInput) => input.trigger === 'proactive_authorized',
+  },
+  {
+    id: 'threshold_override_protest_bid',
+    act_type: 'protest_bid' as const,
+    summary: 'Prefer protest bid when threshold override signals accumulated tension that warrants addressing.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && protestThresholdOverride(input.state) <= -6
+      && input.state.relationship_profile.rupture_load >= 20
+      && input.interpretation.signals.boundary >= 1
+      && input.interpretation.relationship_delta_hint.safety > -6,
+  },
+  {
+    id: 'threshold_override_closure',
+    act_type: 'closure' as const,
+    summary: 'Prefer closure when threshold override signals the conversation should wind down naturally.',
+    when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
+      && closureThresholdOverride(input.state) >= 4
+      && input.state.relationship_profile.familiarity_score >= 50
+      && input.interpretation.event_interpretation.significance <= 0.4
+      && input.interpretation.signals.warmth <= 2
+      && input.interpretation.signals.engagement <= 2,
   },
   {
     id: 'soft_approach_low_pressure',
