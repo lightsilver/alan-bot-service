@@ -174,7 +174,7 @@ export function buildLimitedDecisionBasis(input: {
     && next_state.relationship_profile.familiarity_score >= 80
     && next_state.relationship_profile.safety_score >= 80
     && next_state.relationship_profile.attachment_score >= 70
-    && next_state.relationship_profile.initiative_habit >= 35
+    && next_state.relationship_profile.initiative_habit >= 25
     && next_state.temporal_context.interaction_momentum >= 30
     && repairSignificanceGate
     && relationshipReturnWindow;
@@ -184,7 +184,7 @@ export function buildLimitedDecisionBasis(input: {
     && next_state.relationship_profile.familiarity_score >= 85
     && next_state.relationship_profile.safety_score >= 85
     && next_state.relationship_profile.attachment_score >= 75
-    && next_state.relationship_profile.initiative_habit >= 45
+    && next_state.relationship_profile.initiative_habit >= 30
     && next_state.temporal_context.interaction_momentum >= 50
     && repairSignificanceGate
     && relationshipReturnWindow;
@@ -194,7 +194,7 @@ export function buildLimitedDecisionBasis(input: {
     && next_state.relationship_profile.familiarity_score >= 80
     && next_state.relationship_profile.safety_score >= 80
     && next_state.relationship_profile.attachment_score >= 70
-    && next_state.relationship_profile.initiative_habit >= 35
+    && next_state.relationship_profile.initiative_habit >= 25
     && next_state.temporal_context.interaction_momentum >= 30
     && repairSignificanceGate
     && !relationshipReturnWindow;
@@ -206,7 +206,7 @@ export function buildLimitedDecisionBasis(input: {
     && next_state.relationship_profile.familiarity_score >= 80
     && next_state.relationship_profile.safety_score >= 80
     && next_state.relationship_profile.attachment_score >= 70
-    && next_state.relationship_profile.initiative_habit >= 35
+    && next_state.relationship_profile.initiative_habit >= 25
     && next_state.temporal_context.interaction_momentum < 30;
 
   const userInitiatedRetellingReturnWindow = userInitiatedReturnWindow

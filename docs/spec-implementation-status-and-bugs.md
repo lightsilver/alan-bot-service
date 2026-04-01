@@ -10,6 +10,14 @@ Audit basis: alan-bot-service main branch + soulvai2 codex/soulvai-integration
 Status note:
 - For the latest integrated interpretation across variable audit + spec gap + runtime mode reality, read `docs/full-path-variable-audit-v4-integrated.md`.
 - For the latest field-by-field export, read `reports/full-path-field-utilization-2026-04-01.{json,csv,xml}`.
+- As of the 2026-04-01 Goal 1 semantic pass, the current runtime export reports `51/51` fields as `LIVE` in `reports/goal1-51-field-canonical-matrix-2026-04-01.{json,csv,md}`.
+- For post-`40e1b89` corrections, prefer the current runtime export over older dead-field claims. In particular:
+  - `xp` is now live in runtime budgeting
+  - `cognitive_modifiers[*]` are now committed into state and read back by planner logic
+  - `trigger_protest` / `trigger_closure` now have limited-planner consumers
+  - `attachment_need` / `conflict_reactivity` now influence threshold derivation, and `conflict_reactivity` also affects planner adjustments
+  - `power_dynamic` and `initiative_habit` no longer sit at production `0/0` placeholders after the 2026-04-01 disposition backfill
+  - `initiative_habit` now also appears in the primary full-path prompt supplement when thresholds are met, with production trace evidence
 
 ## Part 1: Spec Section Implementation Status
 
@@ -19,12 +27,12 @@ Status note:
 |---|---|---|---|
 | `identity.*` (tenant, character, user, session) | YES | `behavior/state/types.ts`, `behavior/state/store.ts` | Full keying strategy implemented |
 | `temporal_context.*` | YES | `behavior/time-sync/index.ts`, `behavior/state/cadence-learner.ts` | All 6 fields present and updated |
-| `relationship_profile.*` (7 fields) | YES (schema), PARTIAL (consumers) | `behavior/event-processor/index.ts:81-118` | `power_dynamic` has no runtime consumer; rest are live in limited path |
-| `personality_profile.*` (6 fields) | YES (schema), WEAK (consumers) | `behavior/state/bootstrap-from-package.ts` | `initiative`, `attachment_need`, `conflict_reactivity` have zero runtime consumers. `inhibition`, `expressivity`, `boundary_sensitivity` are side-effect-only (public-life bridge) |
+| `relationship_profile.*` (7 fields) | YES (schema), PARTIAL (consumers) | `behavior/event-processor/index.ts:81-118` | `power_dynamic` and `initiative_habit` now have non-zero production values plus prompt/planner consumers, but the strongest semantics still live in limited mode rather than primary |
+| `personality_profile.*` (6 fields) | YES (schema), WEAK (consumers) | `behavior/state/bootstrap-from-package.ts` | `attachment_need` / `conflict_reactivity` now have partial consumers; `initiative` still lacks a real runtime consumer. `inhibition`, `expressivity`, `boundary_sensitivity` are side-effect/prompt-snapshot oriented |
 | `goal_stack.*` | YES | `behavior/state/turn-goals.ts`, `behavior/planner/index.ts` | All 3 sub-fields have real consumers |
 | `current_emotion_state.*` | YES | `behavior/time-sync/index.ts`, `behavior/event-processor/index.ts` | valence/arousal used in time-sync; sparse_tags used in threshold-overrides |
-| `cognitive_modifiers[*]` | YES (schema + lifecycle) | `behavior/time-sync/index.ts:50-85` | Decayed and added on breach; LIVE-STATE but not reply-grounded |
-| `threshold_overrides.*` | YES | `behavior/state/threshold-overrides.ts` | `trigger_initiative` and `trigger_repair` fully consumed; `trigger_protest`/`trigger_closure` half-connected |
+| `cognitive_modifiers[*]` | YES (schema + lifecycle) | `behavior/time-sync/index.ts:50-85` | Decayed, added on breach, committed on delivery, and read back by planner logic; still weaker on primary than on limited |
+| `threshold_overrides.*` | YES | `behavior/state/threshold-overrides.ts` | `trigger_initiative` and `trigger_repair` fully consumed; `trigger_protest`/`trigger_closure` now have limited-planner consumers but remain weaker on primary |
 | `await_contract` | YES | `behavior/await-contract/manager.ts`, `behavior/delivery/commit.ts` | Full lifecycle: staged → active → resolved/expired |
 | `power_dynamic` phase-1 optional (spec 4.13 Q2) | Deferred | Type exists, no consumer | Spec explicitly allowed deferral |
 
@@ -155,11 +163,11 @@ Status note:
 | **Plaza topology** | §14.6 | HIGH | Spec defines coarse-grained archetypal hubs. No implementation exists. |
 | **General tool orchestration** | §8.5 tool_orchestration_blueprint | MEDIUM | Schema exists in planner but execution is limited to photo regen. No general tool routing to stronger models. |
 | **Media payload delivery** | §8.5 media_payload_blueprint | MEDIUM | Schema exists in planner but actual media attachment beyond photo regen is not implemented. |
-| **personality_profile runtime consumers** | §4.6 | MEDIUM | 3 of 6 personality fields (`initiative`, `attachment_need`, `conflict_reactivity`) have zero runtime consumers. Spec says they should shape interpretation and behavior. |
+| **personality_profile runtime consumers** | §4.6 | MEDIUM | `initiative` still lacks a runtime consumer, while `attachment_need` / `conflict_reactivity` now have partial consumers but remain under-powered on the primary path. |
 | **cognitive_modifiers → first-class structured grounding** | §4.9 | MEDIUM | Time-sync maintains them as real state, and they are now prompt-visible in gated full-path prose, but they are still not planner/S1 first-class structured inputs. |
 | **Monetization event handler** | §6.4 | LOW | Trigger type accepted but no dedicated handler pipeline. |
 | **Fact sync pipeline** | §6.4 | LOW | Trigger type accepted but no sync implementation. |
-| **`power_dynamic` consumer** | §4.5 | LOW | Spec explicitly deferred to phase 2; no consumer exists. |
+| **`power_dynamic` practical activation** | §4.5 | LOW | Prompt/planner consumers exist and production placeholders were backfilled, but the strongest semantics still depend on limited-mode planner adjustments rather than the repo-shipped primary path. |
 
 ---
 
@@ -168,11 +176,11 @@ Status note:
 | # | Bug | Severity | Location | Impact |
 |---|---|---|---|---|
 | 1 | **Full(primary) lacks the spec-aligned kernel lifecycle** | CRITICAL | `clawti-engine.ts:1840-2045`, `clawti-engine.ts:2480-2560`, `behavior-public-life-bridge.ts:94-139` | `primary` still does not run the limited planner / limited-S2 / threshold-refresh lifecycle. It now has gated behaviorRuntimeContext prompt injection and partial post-reply state updates through the public-life bridge, but not the full spec path. |
-| 2 | **`xp` produced but dead on consumer** | MEDIUM | `pipeline.ts:216` — read into object then dropped | Wasted request metadata; soulvai2 queries DB for xp but alan-bot-service ignores it |
+| 2 | **Primary still underuses behavior-state fields even after production disposition backfill** | MEDIUM | `behavior/state/bootstrap-from-package.ts`, `coordinator/full-path-context.ts`, production traces | `initiative_habit` / `power_dynamic` now have non-zero production values and prompt evidence, but most of their strongest semantics still live in limited-mode planner paths rather than repo-shipped primary |
 | 3 | **`behavior_profile` has no direct runtime consumer** | LOW | `card-import/mapper.ts:33`, `card-import/behavior-contract.ts:329-371` | It still has upstream value in behavior-contract generation and WI/PHI shaping, so it should be treated as authoring metadata rather than a pure dead field |
 | 4 | **`installed_skills` / `active_scenario` lack dedicated execution consumers** | MEDIUM | They are now prompt-visible in gated `behaviorRuntimeContext`, but still do not directly affect planner act resolution or delivery mode | Runtime cost exists, but semantics remain weak and partially documentary |
 | 5 | **soulvai2 docs claim PG parity exists** | MEDIUM | `soulvai2/INTEGRATION-GUIDE.md:64-67`, `soulvai2/ARCHITECTURE.md:117-121` | Documentation claims convergence work is live; code shows it is not |
-| 6 | **`trigger_protest` / `trigger_closure` computed but no act-rule** | LOW | `behavior/state/threshold-overrides.ts` computes them; `planner/index.ts` has no matching rule | Computation overhead with no behavioral effect |
+| 6 | **`cognitive_projection` / `behavior_profile` still rely on prompt guidance rather than stronger structured ownership on primary** | LOW | `coordinator/pipeline.ts`, `coordinator/prompt-assembler.ts`, `storage/pg/clawti-engine.ts`, `behavior-kernel-limited-s2-execution.ts` | They now reach both primary prompt assembly and limited S2, but still operate as prompt guidance rather than planner-owned structured controls |
 | 7 | **`ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` has split truth between code defaults and checked-in env** | INFO | `config.ts:155`, `.env.local:79`, `.env.server:81` | Code default is `false`, but checked-in env sets it to `true`; target deployment truth still needs explicit verification |
 
 ---

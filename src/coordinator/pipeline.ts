@@ -295,6 +295,43 @@ function buildRelationshipRuntimeContext(
   return guidance.join('\n');
 }
 
+function buildBehaviorProfileContext(
+  cardData: CardData | null,
+  language: 'zh' | 'en' | 'ja',
+): string | undefined {
+  const profile = cardData?.behavior_profile;
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return undefined;
+  const compact = JSON.stringify({
+    speech_style: (profile as Record<string, unknown>).speech_style,
+    attachment_style: (profile as Record<string, unknown>).attachment_style,
+    boundary_style: (profile as Record<string, unknown>).boundary_style,
+    need_excavation_style: (profile as Record<string, unknown>).need_excavation_style,
+  });
+  if (compact === '{}' || compact === undefined) return undefined;
+  if (language === 'zh') {
+    return `角色行为画像（来自角色卡，作为写法约束而非用户可见内容）：\n${compact}`;
+  }
+  if (language === 'ja') {
+    return `キャラクター行動プロファイル（カード由来。ユーザーへ直接見せる内容ではなく、書き方の制約として扱うこと）：\n${compact}`;
+  }
+  return `Character behavior profile (from card; use as an execution constraint, not user-visible exposition):\n${compact}`;
+}
+
+function buildCognitiveProjectionContext(
+  cognitiveProjection: string | undefined,
+  language: 'zh' | 'en' | 'ja',
+): string | undefined {
+  const trimmed = cognitiveProjection?.trim();
+  if (!trimmed) return undefined;
+  if (language === 'zh') {
+    return `当前认知投影（只用于措辞和情绪着色，不要原样暴露给用户）：\n${trimmed}`;
+  }
+  if (language === 'ja') {
+    return `現在の認知投影（語彙選択と感情の色づけにのみ使い、そのままユーザーへ見せないこと）：\n${trimmed}`;
+  }
+  return `Current cognitive projection (use only for word choice and emotional coloring; do not expose it verbatim to the user):\n${trimmed}`;
+}
+
 
 export class Pipeline {
   private mutex = new Mutex();
@@ -904,6 +941,14 @@ export class Pipeline {
         event.metadata,
         this.config.character_language,
       );
+      const behaviorProfileContext = buildBehaviorProfileContext(
+        cardData,
+        this.config.character_language,
+      );
+      const cognitiveProjectionContext = buildCognitiveProjectionContext(
+        system1Output.cognitive_projection,
+        this.config.character_language,
+      );
       const writingDirective = [
         directiveResult.directive,
         responseLocaleDirective,
@@ -966,6 +1011,8 @@ export class Pipeline {
           && typeof event.metadata?.__behavior_runtime_context === 'string'
           ? event.metadata.__behavior_runtime_context
           : undefined,
+        behaviorProfileContext,
+        cognitiveProjectionContext,
       });
 
       // Phase 2: Resolve sampling preset (config preset → lookup, merged with card preset)

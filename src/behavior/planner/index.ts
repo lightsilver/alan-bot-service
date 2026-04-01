@@ -274,7 +274,7 @@ function applyLowPressureToneAdjustments(plan: ReplyBehaviorPlan, state: Runtime
     && state.relationship_profile.familiarity_score >= 80
     && state.relationship_profile.safety_score >= 80
     && state.relationship_profile.attachment_score >= 70
-    && state.relationship_profile.initiative_habit >= 35
+    && state.relationship_profile.initiative_habit >= 25
     && state.temporal_context.interaction_momentum >= 30
     && interpretation.event_interpretation.significance >= 0.3
   ) {
@@ -353,7 +353,7 @@ function applyPowerDynamicAdjustments(plan: ReplyBehaviorPlan, state: RuntimeSta
   const actType = plan.speech_act_blueprint.act_type;
   if (actType === 'withdrawal_marker' || actType === 'protest_bid') return plan;
   const pd = state.relationship_profile.power_dynamic;
-  if (pd < 35) {
+  if (pd <= 40) {
     // Submissive: soften assertiveness, cap accusation, allow more yielding
     return {
       ...plan,
@@ -364,7 +364,7 @@ function applyPowerDynamicAdjustments(plan: ReplyBehaviorPlan, state: RuntimeSta
       },
     };
   }
-  if (pd > 65) {
+  if (pd >= 60) {
     // Dominant: can be more direct, lead the conversation, no yielding
     return {
       ...plan,

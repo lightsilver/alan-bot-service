@@ -74,6 +74,8 @@ describe('bootstrapRuntimeStateFromPackage', () => {
     expect(state.identity.domain_profile).toBe('creator_adult');
     expect(state.personality_profile.initiative).toBe(18);
     expect(state.personality_profile.inhibition).toBe(82);
+    expect(state.relationship_profile.initiative_habit).toBeGreaterThan(0);
+    expect(state.relationship_profile.power_dynamic).toBeLessThan(50);
   });
 
   it('does not silently fall back to neutral placeholder personality in package-driven bootstrap', () => {
@@ -99,6 +101,31 @@ describe('bootstrapRuntimeStateFromPackage', () => {
 
     expect(state.personality_profile.boundary_sensitivity).toBe(62);
     expect(state.personality_profile.boundary_sensitivity).not.toBe(50);
+  });
+
+  it('derives relationship disposition fields from personality instead of bootstrapping 0/0 placeholders', () => {
+    const pkg = createEmptyCharacterPackage({
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      source_id: 'source-a',
+    });
+    pkg.character_kernel.personality_profile.initiative = 72;
+    pkg.character_kernel.personality_profile.inhibition = 30;
+    pkg.character_kernel.relationship_seed = 'safe_default';
+    pkg.boundary_and_risk.boundary_profile = 'safe_default';
+
+    const identity: RuntimeStateIdentity = {
+      tenant_id: 'tenant-a',
+      character_id: 'char-a',
+      user_id: 'user-a',
+      session_id: 'session-1',
+      domain_profile: 'companion_safe',
+    };
+
+    const state = bootstrapRuntimeStateFromPackage({ identity, pkg: applyActivationReadiness(pkg) });
+
+    expect(state.relationship_profile.initiative_habit).toBe(29);
+    expect(state.relationship_profile.power_dynamic).toBe(71);
   });
 
   it('hydrates goal and boundary defaults from the canonical package path, not raw workspace assumptions', () => {

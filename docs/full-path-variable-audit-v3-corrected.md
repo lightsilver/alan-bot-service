@@ -14,12 +14,21 @@ Status note:
   3. `Full(primary)` is not fully frozen; it still performs partial post-reply state updates through the public-life bridge when side effects are allowed
 
 Post-v3 update note:
+- As of the 2026-04-01 Goal 1 semantic pass, the current runtime export reports `51/51` fields as `LIVE` in `reports/goal1-51-field-canonical-matrix-2026-04-01.{json,csv,md}`.
 - PG adapter prompt parity has now landed on `main`
 - `installed_skills` / `active_scenario` are now prompt-visible in gated `behaviorRuntimeContext` prose, though they still have no dedicated planner / delivery consumer
 - `cognitive_modifiers[*]` are now prompt-visible in gated `behaviorRuntimeContext` prose, not purely state-only
 - `custom_deltas` schema / prompt / parser are now aligned to `±0.3`
 - the canonical production-path decision is now accepted as "keep primary, upgrade incrementally"
 - the latest field-by-field runtime export lives in `reports/full-path-field-utilization-2026-04-01.{json,csv,xml}`
+- after `40e1b89`, several older "dead/partial" judgments are no longer correct:
+  - `xp` now drives `progression_tier` and runtime dialogue/question/narration budgets in `pipeline.ts`
+  - `cognitive_modifiers[*]` proposals are now applied in `delivery/commit.ts` and read back in planner logic
+  - `trigger_protest` / `trigger_closure` now have limited-planner consumers and are not purely audit-only
+  - `attachment_need` / `conflict_reactivity` now affect threshold derivation, and `conflict_reactivity` also affects planner adjustments
+  - `power_dynamic` now has prompt/planner consumers, and production placeholder `0/0` relationship disposition rows were backfilled on 2026-04-01
+  - `initiative_habit` is now also surfaced in the primary full-path prompt supplement, with production trace evidence after backfill
+  - `cognitive_projection` and `behavior_profile` now reach limited S2 on both engine paths, and on 2026-04-01 they were also injected into the primary full-path L3 prompt with production trace evidence
 
 Audit basis:
 - `alan-bot-service` current workspace code

@@ -1982,6 +1982,9 @@ export class AlanBotEngine {
           interpretation: reactiveInterpretation,
           domain_policy: domainPolicy,
           retelling_context: retellingContext,
+          behavior_profile:
+            ((preparedWorkspaceProfile?.cardData ?? null) as Record<string, unknown> | null)?.behavior_profile as Record<string, unknown> | undefined,
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(config),
         });
         const candidateReply = resolveLimitedCandidateReply({
@@ -2221,6 +2224,9 @@ export class AlanBotEngine {
           interpretation: proactiveInterpretation,
           domain_policy: domainPolicy,
           retelling_context: retellingContext,
+          behavior_profile:
+            ((preparedWorkspaceProfile?.cardData ?? null) as Record<string, unknown> | null)?.behavior_profile as Record<string, unknown> | undefined,
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(config),
         });
         const candidateReply = resolveLimitedCandidateReply({

@@ -6,12 +6,21 @@ Supersedes as the canonical interpretation:
 - `docs/full-path-variable-audit-v3-corrected.md`
 
 Post-v4 update note:
+- As of the 2026-04-01 Goal 1 semantic pass, the current runtime export reports `51/51` fields as `LIVE` in `reports/goal1-51-field-canonical-matrix-2026-04-01.{json,csv,md}`.
 - PG adapter parity has since landed on `main`
 - `installed_skills` / `active_scenario` are now prompt-visible in gated `behaviorRuntimeContext` prose, though they still have no dedicated planner / delivery consumer
 - `cognitive_modifiers[*]` are now prompt-visible summaries in gated `behaviorRuntimeContext`, not purely state-only
 - `custom_deltas` schema / prompt / parser are now aligned to `±0.3`
 - the canonical production-path decision is now accepted as "keep primary, upgrade incrementally"
 - the latest field-by-field runtime export lives in `reports/full-path-field-utilization-2026-04-01.{json,csv,xml}`
+- after `40e1b89`, the remaining Goal 1 gaps narrowed:
+  - `xp` is now a live runtime budget input, not dead baggage
+  - `cognitive_modifiers[*]` are now applied on delivery commit and read by planner logic, though production traces still show weak practical activation
+  - `trigger_protest` / `trigger_closure` are no longer audit-only in limited mode
+  - `attachment_need` / `conflict_reactivity` are no longer dead fields; they now shape threshold derivation, and `conflict_reactivity` also affects planner intensity
+  - `power_dynamic` and `initiative_habit` no longer sit at production `0/0` placeholders after the 2026-04-01 disposition backfill
+  - `initiative_habit` is now also surfaced in the primary full-path prompt supplement, with live production trace evidence
+  - `cognitive_projection` / `behavior_profile` now have production primary-path prompt consumers as of 2026-04-01, though they are still weaker than fully structured planner-owned semantics
 
 Reads together with:
 - `.worktrees/main-control/docs/full-path-variable-audit-v2-corrected.md`
