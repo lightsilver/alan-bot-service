@@ -713,6 +713,8 @@ export class Pipeline {
     // Write IMPULSE.md immediately (doesn't depend on S2 outcome)
     const newImpulseMd = `# Impulse\n\nvalue: ${impulse.value.toFixed(3)}\nfired: ${impulse.fired}\ndecision: ${decision}\nnarrative: ${system1Output.impulse_narrative}\n`;
     await this.memoryQueue.enqueue(async () => {
+      const dir = path.dirname(impulseMdPath);
+      fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(impulseMdPath, newImpulseMd, 'utf-8');
     });
     // emotion_state.md is written after S2 (post-processor may update banned_word_streak)
