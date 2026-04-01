@@ -39,6 +39,7 @@ import {
   resolveDebugRunKind,
   type FullPathEvidenceSnapshot,
 } from '../../types/debug.js';
+import { buildFieldAuditReport, formatFieldAuditLogLines } from '../../server/field-audit.js';
 import { Pipeline } from '../../coordinator/pipeline.js';
 import { makeEmotionState } from '../../emotion/calculator.js';
 import { DEFAULT_FAULTS } from '../../storage/faults.js';
@@ -2602,6 +2603,30 @@ export class AlanBotEngine {
             display_segments: resolvedAssistantDisplaySegments,
           },
         };
+        if (config.field_audit_mode && config.field_audit_mode !== 'off') {
+          const fieldAudit = buildFieldAuditReport({
+            mode: config.field_audit_mode,
+            eventTimestamp: enrichedEvent.timestamp,
+            requestOverlay: fullPathEvidence.request_overlay ?? null,
+            behaviorStatePre: tracePreEventState,
+            behaviorStatePost,
+            promptContext: fullPathEvidence.prompt_context ?? null,
+            system1: (result.system1 as unknown as Record<string, unknown>) ?? null,
+            cardData: traceCardData,
+            metrics: (result.metrics as unknown as Record<string, unknown>) ?? null,
+            displaySegments: resolvedAssistantDisplaySegments ?? null,
+            displaySegmentSource: resolvedAssistantSegmentSource ?? null,
+          });
+          fullPathEvidence.field_audit = fieldAudit;
+          fullPathEvidence.consumed_fields = fieldAudit.witnesses
+            .filter((witness) => witness.consumed_by.length > 0)
+            .map((witness) => witness.field);
+          if (config.field_audit_log_to_stdout) {
+            for (const line of formatFieldAuditLogLines(fieldAudit)) {
+              console.info(line);
+            }
+          }
+        }
       }
       const traceWriter = new TraceWriter(workspacePath);
       traceWriter.patchById(result.trace_id, {

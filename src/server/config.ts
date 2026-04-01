@@ -135,6 +135,11 @@ export function loadConfig(): AlanConfig {
         ? parsed
         : false;
     })(),
+    field_audit_mode: (() => {
+      const raw = env('ALAN_FIELD_AUDIT_MODE', 'off').trim().toLowerCase();
+      return raw === 'summary' || raw === 'verbose' ? raw : 'off';
+    })(),
+    field_audit_log_to_stdout: env('ALAN_FIELD_AUDIT_LOG_TO_STDOUT', 'false') === 'true',
     behavior_kernel_entry_mode: (process.env.ALAN_BEHAVIOR_KERNEL_ENTRY_MODE as 'off' | 'canary' | 'primary' | undefined)
       ?? 'off',
     behavior_public_life_side_effects_mode: (
