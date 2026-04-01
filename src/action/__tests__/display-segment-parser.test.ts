@@ -49,7 +49,6 @@ describe('parseDisplaySegments', () => {
       { type: 'narration', content: '她把笔放下。' },
     ]);
   });
-
   it('returns an empty array for blank replies', () => {
     expect(parseDisplaySegments('')).toEqual([]);
     expect(parseDisplaySegments('   ')).toEqual([]);
