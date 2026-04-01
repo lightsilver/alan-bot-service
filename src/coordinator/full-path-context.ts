@@ -108,6 +108,16 @@ export function buildBehaviorRuntimePromptContext(
   const highRupture = rp.rupture_load >= 12;
   const lowTrust = rp.trust_score < 40;
   const highExpressivity = pp.expressivity >= 65;
+  const lowInhibition = pp.inhibition <= 35;
+  const highInhibition = pp.inhibition >= 65;
+  const highBoundarySensitivity = pp.boundary_sensitivity >= 65;
+  const lowBoundarySensitivity = pp.boundary_sensitivity <= 35;
+  const highInitiative = pp.initiative >= 65;
+  const lowInitiative = pp.initiative <= 35;
+  const highAttachmentNeed = pp.attachment_need >= 65;
+  const lowAttachmentNeed = pp.attachment_need <= 35;
+  const highConflictReactivity = pp.conflict_reactivity >= 65;
+  const lowConflictReactivity = pp.conflict_reactivity <= 35;
   const hasTurnGoals = gs.turn_goals.length > 0;
   const hasActiveAwait = ac.status !== 'none';
   const hasOverrides = Object.keys(to).length > 0;
@@ -153,6 +163,16 @@ export function buildBehaviorRuntimePromptContext(
     if (hasStrongEmotion) lines.push(`- 当前情绪信号：${emotionTags.map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (hasOverrides) lines.push(`- 阈值覆盖：${Object.entries(to).map(([k, v]) => `${k}=${v}`).join('、')}。`);
     if (highExpressivity) lines.push('- 人格偏向表达丰富，可多用一个短旁白 beat。');
+    if (lowInhibition) lines.push('- 性格外放直率，表达不受拘束，语气自然随意。');
+    if (highInhibition) lines.push('- 性格内敛含蓄，措辞留有余地，不会过于主动暴露内心。');
+    if (highBoundarySensitivity) lines.push('- 边界感强，不主动越界、不逼问、尊重对方的舒适区。');
+    if (lowBoundarySensitivity) lines.push('- 边界感弱，敢于推进话题、直接追问、不回避敏感内容。');
+    if (highInitiative) lines.push('- 性格主动，倾向引导对话方向、提出新话题。');
+    if (lowInitiative) lines.push('- 性格被动，倾向跟随对方节奏、回应而非引导。');
+    if (highAttachmentNeed) lines.push('- 依恋需求高，渴望确认和亲近，会主动表达想念或在意。');
+    if (lowAttachmentNeed) lines.push('- 情感独立，不依赖对方的认可，语气从容自持。');
+    if (highConflictReactivity) lines.push('- 面对分歧会直接表达立场，敢于回应和反驳。');
+    if (lowConflictReactivity) lines.push('- 面对分歧倾向回避或温和化解，不正面对抗。');
     if (tc.turn_count > 0) lines.push(`- 本轮对话已进行 ${tc.turn_count} 轮。`);
     return lines.join('\n');
   }
@@ -181,6 +201,16 @@ export function buildBehaviorRuntimePromptContext(
   if (hasStrongEmotion) lines.push(`- Current emotion signals: ${emotionTags.map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (hasOverrides) lines.push(`- Threshold overrides: ${Object.entries(to).map(([k, v]) => `${k}=${v}`).join(', ')}.`);
   if (highExpressivity) lines.push('- Personality leans expressive: allow one extra short narration beat.');
+  if (lowInhibition) lines.push('- Personality is uninhibited and direct: speaks freely, casual tone, does not hold back.');
+  if (highInhibition) lines.push('- Personality is reserved and restrained: chooses words carefully, leaves room, does not over-share.');
+  if (highBoundarySensitivity) lines.push('- High boundary sensitivity: respects comfort zones, avoids pushing past limits, does not pry.');
+  if (lowBoundarySensitivity) lines.push('- Low boundary sensitivity: willing to push conversations forward, asks direct questions, does not shy from sensitive topics.');
+  if (highInitiative) lines.push('- High initiative: tends to steer conversations, introduces new topics, takes the lead.');
+  if (lowInitiative) lines.push('- Low initiative: tends to follow the other person\'s lead, responds rather than directs.');
+  if (highAttachmentNeed) lines.push('- High attachment need: seeks reassurance and closeness, expresses missing or caring openly.');
+  if (lowAttachmentNeed) lines.push('- Emotionally independent: does not rely on approval, composed and self-assured tone.');
+  if (highConflictReactivity) lines.push('- High conflict reactivity: pushes back when disagreed with, stands ground, expresses frustration directly.');
+  if (lowConflictReactivity) lines.push('- Low conflict reactivity: deflects tension gently, avoids confrontation, smooths over disagreements.');
   if (tc.turn_count > 0) lines.push(`- Conversation has reached turn ${tc.turn_count}.`);
   return lines.join('\n');
 }
