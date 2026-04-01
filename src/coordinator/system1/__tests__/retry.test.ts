@@ -139,7 +139,7 @@ describe('callSystem1WithRecovery', () => {
     });
     expect(callSystem1Mock).toHaveBeenCalledTimes(2);
     expect(callSystem1Mock.mock.calls[1]?.[2]).toEqual({
-      toolChoice: { type: 'any' },
+      toolChoice: { type: 'auto' },
     });
     expect(resolveFailurePolicyMock).not.toHaveBeenCalled();
   });

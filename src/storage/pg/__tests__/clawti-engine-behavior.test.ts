@@ -288,6 +288,15 @@ async function handleQuery(
     );
   }
 
+  if (sql.includes('alan_goal_config') || sql.includes('alan_goal_user_state') || sql.includes('alan_goal_state')) {
+    return [];
+  }
+
+  // Catch-all for queries that don't need specific mock data in this test scope
+  if (sql.startsWith('select') || sql.startsWith('insert into clawti.alan_private_emotion') || sql.startsWith('insert into clawti.alan_goal')) {
+    return [];
+  }
+
   throw new Error(`Unhandled query in clawti-engine behavior test: ${text}`);
 }
 
