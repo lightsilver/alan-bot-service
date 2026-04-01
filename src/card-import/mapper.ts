@@ -55,7 +55,6 @@ export interface MapResult {
 }
 
 export const DEFAULT_CARD_RELATIONSHIP_CONTEXT = {
-  xp: 0,
   level: 1,
   effective_level: 1,
   warmth_boosted: false,

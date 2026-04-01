@@ -107,6 +107,8 @@ export function buildBehaviorRuntimePromptContext(
 
   const highRupture = rp.rupture_load >= 12;
   const lowTrust = rp.trust_score < 40;
+  const dominantPowerDynamic = rp.power_dynamic >= 65;
+  const submissivePowerDynamic = rp.power_dynamic <= 35;
   const highExpressivity = pp.expressivity >= 65;
   const lowInhibition = pp.inhibition <= 35;
   const highInhibition = pp.inhibition >= 65;
@@ -150,6 +152,8 @@ export function buildBehaviorRuntimePromptContext(
     if (hasActiveScenario) lines.push(`- 当前场景：${String(ro.active_scenario?.name ?? ro.active_scenario?.id ?? 'unknown')}`);
     if (highRupture) lines.push(`- 当前关系压力较高（rupture_load=${rp.rupture_load}），优先修复而非推进。`);
     if (lowTrust) lines.push(`- 信任偏低（trust=${rp.trust_score}），保持温和、不逼问。`);
+    if (dominantPowerDynamic) lines.push('- 关系中角色处于引导地位，可以主导话题方向和节奏。');
+    if (submissivePowerDynamic) lines.push('- 关系中角色处于配合地位，更多跟随对方的意愿和节奏。');
     if (hasTurnGoals) lines.push(`- 本轮目标：${gs.turn_goals.join('、')}。`);
     if (hasActiveAwait) lines.push(`- 等待合约仍在进行（${ac.kind}），不要开启新话题。`);
     if (awaitingReplyFrom) lines.push(`- 当前在等 ${awaitingReplyFrom === 'user' ? '用户' : '角色'} 回复。`);
@@ -188,6 +192,8 @@ export function buildBehaviorRuntimePromptContext(
   if (hasActiveScenario) lines.push(`- Active scenario: ${String(ro.active_scenario?.name ?? ro.active_scenario?.id ?? 'unknown')}`);
   if (highRupture) lines.push(`- Relationship under pressure (rupture_load=${rp.rupture_load}): prioritize repair over advancement.`);
   if (lowTrust) lines.push(`- Trust is low (trust=${rp.trust_score}): stay gentle, avoid pressing.`);
+  if (dominantPowerDynamic) lines.push('- Character holds the leading role in this relationship: can steer topics and pace.');
+  if (submissivePowerDynamic) lines.push('- Character follows the other person\'s lead in this relationship: defers to their pace and preferences.');
   if (hasTurnGoals) lines.push(`- Turn goals: ${gs.turn_goals.join(', ')}.`);
   if (hasActiveAwait) lines.push(`- Await contract active (${ac.kind}): do not open a new topic.`);
   if (awaitingReplyFrom) lines.push(`- Awaiting reply from: ${awaitingReplyFrom}`);
