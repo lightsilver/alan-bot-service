@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Client } from 'pg';
 import { enrichAlanCardWithBehavior } from '../src/card-import/behavior-contract.js';
 import { resolveSoulvai2CliConfig } from './_soulvai2-pg-cli.js';
@@ -59,6 +60,10 @@ type ExistingAlanWiEntry = {
   embedding: null;
 };
 
+type CardsTxtSupplementApplier = (
+  input: Record<string, unknown>,
+) => Record<string, unknown>;
+
 const DEFAULT_RELATIONSHIP_CONTEXT = {
   xp: 0,
   level: 1,
@@ -116,6 +121,24 @@ function resolveSoulvai2ReferenceRoot(): string {
   throw new Error(
     `Unable to resolve soulvai2 reference root. Checked: ${candidates.join(', ')}`
   );
+}
+
+async function loadCardsTxtSupplementApplier(
+  soulvai2ReferenceRoot: string,
+): Promise<CardsTxtSupplementApplier> {
+  const helperPath = path.join(
+    soulvai2ReferenceRoot,
+    'src/lib/cards-txt-supplement.ts',
+  );
+  const module = await import(pathToFileURL(helperPath).href) as {
+    applyCardsTxtAuthoringSupplement?: CardsTxtSupplementApplier;
+  };
+  if (typeof module.applyCardsTxtAuthoringSupplement !== 'function') {
+    throw new Error(
+      `cards.txt supplement helper not found at ${helperPath}`,
+    );
+  }
+  return module.applyCardsTxtAuthoringSupplement;
 }
 
 function parseArgs(argv: string[]) {
@@ -483,87 +506,119 @@ function deriveRuntimeToggle(
 
 function buildMergedCardData(input: {
   current: Record<string, unknown>;
-  packageSeed?: PackageSeed;
-  briefSeed?: BriefSeed;
   fallbackName: string;
   identity?: string | null;
+  applyCardsTxtSupplement: CardsTxtSupplementApplier;
 }): Record<string, unknown> {
-  const { current, packageSeed, briefSeed, fallbackName, identity } = input;
-  const seedData = packageSeed?.data ?? {};
+  const {
+    current,
+    fallbackName,
+    identity,
+    applyCardsTxtSupplement,
+  } = input;
   const next = structuredClone(current);
   const identityFallback = extractIdentityFallback(identity);
 
+  const currentEmotion = asRecord(next.emotion_dials);
+  const supplemented = applyCardsTxtSupplement({
+    name: asString(next.character_name) || fallbackName,
+    sourceDocument: identity ?? '',
+    bio: asString(next.description),
+    personality: asString(next.personality),
+    occupation: asString(next.occupation),
+    world: asString(next.world),
+    scenario: asString(next.scenario),
+    greeting: asString(next.first_message),
+    firstMessage: asString(next.first_message),
+    systemPrompt: asString(next.system_prompt),
+    mesExample: asString(next.mes_example),
+    emotion: {
+      intensityDial: asFiniteNumber(currentEmotion?.intensity) ?? 50,
+      resilience: asFiniteNumber(currentEmotion?.resilience) ?? 50,
+      expressiveness: asFiniteNumber(currentEmotion?.expressiveness) ?? 50,
+      restraint: asFiniteNumber(currentEmotion?.restraint) ?? 50,
+    },
+    metadata: {
+      proactive: { enabled: asBoolean(next.proactive_enabled) ?? false },
+      growth: { enabled: asBoolean(next.growth_enabled) ?? false },
+    },
+  });
+
   next.character_name = asString(next.character_name) || fallbackName;
-  next.detected_language = inferDetectedLanguage(next, packageSeed, briefSeed);
+  next.detected_language = inferDetectedLanguage(next);
   next.description =
     asString(next.description)
-    || asString(seedData.description)
-    || briefSeed?.description
+    || asString(supplemented.bio)
     || identityFallback.intro
     || undefined;
   next.personality =
     asString(next.personality)
-    || asString(seedData.personality)
-    || briefSeed?.personality
+    || asString(supplemented.personality)
     || identityFallback.personality
     || undefined;
   next.occupation =
     asString(next.occupation)
-    || asString(seedData.occupation)
-    || briefSeed?.occupation
+    || asString(supplemented.occupation)
     || identityFallback.occupation
     || undefined;
   next.world =
     asString(next.world)
-    || asString(seedData.world)
-    || briefSeed?.world
+    || asString(supplemented.world)
     || identityFallback.world
     || asString(next.scenario)
     || undefined;
   next.scenario =
     asString(next.scenario)
-    || asString(seedData.scenario)
-    || briefSeed?.world
+    || asString(supplemented.scenario)
     || undefined;
   next.first_message =
     asString(next.first_message)
-    || asString(seedData.first_mes)
+    || asString(supplemented.firstMessage)
+    || asString(supplemented.greeting)
     || undefined;
-
-  if (asStringArray(next.tags).length === 0) {
-    const seedTags = asStringArray(seedData.tags);
-    if (seedTags.length > 0) {
-      next.tags = seedTags;
-    }
-  }
 
   if (!next.relationship_context) {
     next.relationship_context = { ...DEFAULT_RELATIONSHIP_CONTEXT };
   }
-  next.emotion_dials = deriveEmotionDials({
-    name: String(next.character_name),
-    current: next,
-    packageSeed,
-    briefSeed,
-  });
+  const supplementedEmotion = asRecord(supplemented.emotion);
+  next.emotion_dials = {
+    intensity: asFiniteNumber(supplementedEmotion?.intensityDial) ?? deriveEmotionDials({
+      name: String(next.character_name),
+      current: next,
+    }).intensity,
+    resilience: asFiniteNumber(supplementedEmotion?.resilience) ?? deriveEmotionDials({
+      name: String(next.character_name),
+      current: next,
+    }).resilience,
+    expressiveness: asFiniteNumber(supplementedEmotion?.expressiveness) ?? deriveEmotionDials({
+      name: String(next.character_name),
+      current: next,
+    }).expressiveness,
+    restraint: asFiniteNumber(supplementedEmotion?.restraint) ?? deriveEmotionDials({
+      name: String(next.character_name),
+      current: next,
+    }).restraint,
+  };
 
   next.proactive_enabled = deriveRuntimeToggle(
     next,
     'proactive_enabled',
-    briefSeed?.proactiveEnabled ?? false,
+    asBoolean(asRecord(supplemented.metadata)?.proactive && asRecord(supplemented.metadata)?.proactive?.enabled) ?? false,
   );
   next.growth_enabled = deriveRuntimeToggle(
     next,
     'growth_enabled',
-    briefSeed?.growthEnabled ?? false,
+    asBoolean(asRecord(supplemented.metadata)?.growth && asRecord(supplemented.metadata)?.growth?.enabled) ?? false,
   );
 
   if (!asString(next.system_prompt)) {
-    const derived = deriveSystemPrompt(next, packageSeed, identityFallback);
+    const derived = asString(supplemented.systemPrompt)
+      || deriveSystemPrompt(next, undefined, identityFallback);
     if (derived) next.system_prompt = derived;
   }
   if (!asString(next.mes_example)) {
-    const derived = deriveMesExample(next, packageSeed, identityFallback);
+    const derived = asString(supplemented.mesExample)
+      || deriveMesExample(next, undefined, identityFallback);
     if (derived) next.mes_example = derived;
   }
 
@@ -806,28 +861,26 @@ async function main() {
 
   try {
     const soulvai2ReferenceRoot = resolveSoulvai2ReferenceRoot();
-    const packageSeeds = buildPackageSeedMap(path.join(soulvai2ReferenceRoot, 'cards'));
-    const briefSeeds = buildBriefSeedMap(path.join(soulvai2ReferenceRoot, 'cards.txt'));
+    const applyCardsTxtSupplement = await loadCardsTxtSupplementApplier(
+      soulvai2ReferenceRoot,
+    );
     const targets = await queryTargets(client, args.latest);
     const changed: Array<Record<string, unknown>> = [];
 
     for (const row of targets) {
       const fallbackName = asString(row.character_name) || row.agent_id;
-      const seed = packageSeeds.get(normalizeName(fallbackName));
-      const brief = briefSeeds.get(normalizeName(fallbackName));
       const existingWiEntries = await queryExistingSourceWiEntries(client, row.workspace_key);
 
       const mergedProfileCardData = buildMergedCardData({
         current: row.profile_card_data ?? {},
-        packageSeed: seed,
-        briefSeed: brief,
         fallbackName,
         identity: row.identity,
+        applyCardsTxtSupplement,
       });
       const profileEnriched = buildEnrichedCard({
         cardData: mergedProfileCardData,
         identity: row.identity,
-        soul: row.soul || brief?.block || null,
+        soul: row.soul || null,
         existingWiEntries,
         interests: asStringArray(mergedProfileCardData.tags),
       });
@@ -841,15 +894,14 @@ async function main() {
       if (row.source_locale_card_data) {
         const mergedSourceLocaleCardData = buildMergedCardData({
           current: row.source_locale_card_data,
-          packageSeed: seed,
-          briefSeed: brief,
           fallbackName,
           identity: row.identity,
+          applyCardsTxtSupplement,
         });
         sourceLocaleEnriched = buildEnrichedCard({
           cardData: mergedSourceLocaleCardData,
           identity: row.identity,
-          soul: row.soul || brief?.block || null,
+          soul: row.soul || null,
           existingWiEntries,
           interests: asStringArray(mergedSourceLocaleCardData.tags),
         });
@@ -871,8 +923,8 @@ async function main() {
         agent_id: row.agent_id,
         is_public: row.is_public,
         character_name: fallbackName,
-        package_seed: seed?.name ?? null,
-        brief_seed: brief?.title ?? null,
+        package_seed: null,
+        brief_seed: 'cards.txt-helper',
         updated_fields: {
           alan_profile: profileUpdatedFields,
           alan_profile_locale_source: sourceLocaleUpdatedFields,
@@ -934,8 +986,7 @@ async function main() {
         package_seed_source: `${soulvai2ReferenceRoot}/cards/*.json`,
         prose_source_reference: `${soulvai2ReferenceRoot}/cards.txt`,
         notes: [
-          'Prefer package card richness for known cards.',
-          'Use cards.txt briefs as fallback for occupation/personality/world and trigger heuristics.',
+          'Use soulvai2 shared cards.txt supplement helper as the canonical fallback rule set.',
           'Backfill behavior_profile through Alan behavior enrichment instead of writing an isolated JSON blob.',
           'Keep relationship_context neutral at initialization; seed emotion_dials with role-aware defaults.',
           'Refresh behavior:* WI entries for source scope so compile-time behavior metadata stays aligned.',
