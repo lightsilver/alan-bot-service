@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-03-31T18:52:25.582Z",
+  "generated_at": "2026-04-01T04:34:35.614Z",
   "summary": {
     "active_agents": "55",
     "public_active_agents": "17",
@@ -74,10 +74,10 @@
       "full_status": "LIVE",
       "limited_status": "LIVE",
       "production_status": "LIVE",
-      "verified_by": "trace(absent in local/prod traces)+code+code+test",
-      "evidence": "runtime path exists but sampled traces had no active custom emotions",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code+test",
+      "evidence": "card_authoring_metadata.custom_emotions + S1 custom emotion prompt state in real chat trace",
       "live_data_backfill": "0",
-      "notes": "optional by card",
+      "notes": "verified with real chat on seeded public Roxy",
       "todo": ""
     },
     {
@@ -87,10 +87,10 @@
       "full_status": "AUTHORING_METADATA_ONLY",
       "limited_status": "AUTHORING_METADATA_ONLY",
       "production_status": "AUTHORING_METADATA_ONLY",
-      "verified_by": "trace(absent in local/prod traces)+code+code",
-      "evidence": "used by behavior-contract generation, absent from runtime traces",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code",
+      "evidence": "card_authoring_metadata.behavior_profile visible in real chat trace",
       "live_data_backfill": "0",
-      "notes": "compile-time / authoring metadata, not direct runtime consumer",
+      "notes": "compile-time / authoring metadata, now trace-visible in real chat",
       "todo": "keep as authoring metadata or wire a real runtime consumer explicitly"
     },
     {
@@ -321,10 +321,10 @@
       "full_status": "DEAD",
       "limited_status": "DEAD",
       "production_status": "DEAD",
-      "verified_by": "trace(absent in local/prod traces)+code+code",
-      "evidence": "absent from traces except raw snapshot object; no consumer",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code",
+      "evidence": "behavior_state_pre.personality_profile.initiative visible in real chat trace",
       "live_data_backfill": "0",
-      "notes": "no runtime consumer",
+      "notes": "trace-visible state, but no runtime consumer",
       "todo": "remove or add real consumer"
     },
     {
@@ -360,10 +360,10 @@
       "full_status": "DEAD",
       "limited_status": "DEAD",
       "production_status": "DEAD",
-      "verified_by": "trace(absent in local/prod traces)+code+code",
-      "evidence": "absent from traces except raw snapshot object; no consumer",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code",
+      "evidence": "behavior_state_pre.personality_profile.attachment_need visible in real chat trace",
       "live_data_backfill": "0",
-      "notes": "no runtime consumer",
+      "notes": "trace-visible state, but no runtime consumer",
       "todo": "remove or add real consumer"
     },
     {
@@ -386,10 +386,10 @@
       "full_status": "DEAD",
       "limited_status": "DEAD",
       "production_status": "DEAD",
-      "verified_by": "trace(absent in local/prod traces)+code+code",
-      "evidence": "absent from traces except raw snapshot object; no consumer",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code",
+      "evidence": "behavior_state_pre.personality_profile.conflict_reactivity visible in real chat trace",
       "live_data_backfill": "0",
-      "notes": "no runtime consumer",
+      "notes": "trace-visible state, but no runtime consumer",
       "todo": "remove or add real consumer"
     },
     {
@@ -568,10 +568,10 @@
       "full_status": "LIVE",
       "limited_status": "LIVE",
       "production_status": "LIVE",
-      "verified_by": "trace(absent in local/prod traces)+code+code+test",
-      "evidence": "schema/prompt/parser now aligned to ±0.3; no active custom delta in sampled traces",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code+test",
+      "evidence": "system1_output_raw.custom_deltas.jealousy in real chat trace",
       "live_data_backfill": "0",
-      "notes": "healthy after fix",
+      "notes": "healthy after fix; verified with seeded custom emotion on public Roxy",
       "todo": ""
     },
     {
@@ -607,10 +607,10 @@
       "full_status": "LIVE",
       "limited_status": "LIVE",
       "production_status": "LIVE",
-      "verified_by": "trace(absent in local/prod traces)+code+code",
-      "evidence": "pipeline mapping exists; sampled traces did not emit social_actions",
+      "verified_by": "trace(local:957685cf-684b-4839-a475-08f9efea4c98)+code",
+      "evidence": "system1_output_raw.social_actions comment reaction in real chat trace",
       "live_data_backfill": "0",
-      "notes": "not triggered in sampled chats",
+      "notes": "verified with real chat after social-context wiring fix",
       "todo": ""
     },
     {

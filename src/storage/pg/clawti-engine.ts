@@ -2561,15 +2561,25 @@ export class AlanBotEngine {
         } catch {
           behaviorStatePost = null;
         }
+        const traceCardData =
+          (preparedWorkspaceProfile?.cardData ?? null) as unknown as Record<string, unknown> | null;
         fullPathEvidence = {
           request_overlay: enrichedEvent.metadata?.request_behavior_overlay as Record<string, unknown> ?? null,
           behavior_state_pre: tracePreEventState,
           behavior_state_post: behaviorStatePost,
+          card_authoring_metadata: {
+            behavior_profile: (traceCardData?.behavior_profile as Record<string, unknown> | null | undefined) ?? null,
+            custom_emotions: traceCardData?.behavioral_engine
+              && typeof traceCardData.behavioral_engine === 'object'
+              ? (((traceCardData.behavioral_engine as Record<string, unknown>).custom_emotions as Record<string, unknown> | null) ?? null)
+              : null,
+          },
           prompt_context: {
             behavior_runtime_context:
               typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
                 ? enrichedEvent.metadata.__behavior_runtime_context
                 : null,
+            social_context: null,
           },
           delivery_projection: {
             segment_source: resolvedAssistantSegmentSource,

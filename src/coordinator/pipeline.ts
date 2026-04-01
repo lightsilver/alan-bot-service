@@ -476,6 +476,27 @@ export class Pipeline {
     const socialFetchPromise: Promise<string | undefined> = this.config.event_bus_url
       ? fetch(`${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`)
           .then(async (res) => {
+            if (res.status === 401 || res.status === 403) {
+              throw new Error(`event_bus_unauthorized:${res.status}`);
+            }
+            return res;
+          })
+          .catch(async (err) => {
+            if (
+              this.config.event_bus_key
+              && err instanceof Error
+              && err.message.startsWith('event_bus_unauthorized:')
+            ) {
+              return fetch(`${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`, {
+                headers: {
+                  'x-service-key': this.config.event_bus_key,
+                  authorization: `Bearer ${this.config.event_bus_key}`,
+                },
+              });
+            }
+            throw err;
+          })
+          .then(async (res) => {
             if (!res.ok) return undefined;
             const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
             if (posts.length > 0) {
@@ -486,6 +507,8 @@ export class Pipeline {
           })
           .catch(() => undefined)
       : Promise.resolve(undefined);
+
+    const prefetchedSocial = await socialFetchPromise;
 
     const s1Promise = faultState.enabled && faultState.force_s1_degraded
       ? Promise.resolve({
@@ -504,6 +527,7 @@ export class Pipeline {
             language: this.config.character_language,
             previousImpulse: impulseMd || null,
             oldImpulse: impulseMd || null,
+            socialContext: prefetchedSocial,
             customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
               name,
               current: customStateBefore[name],
@@ -515,8 +539,8 @@ export class Pipeline {
           event.trigger === 'heartbeat' ? 'heartbeat_tick' : event.trigger,
         );
 
-    const [s1Recovery, queryEmbedding, prefetchedSocial] = await Promise.all([
-      s1Promise, embeddingPromise, socialFetchPromise,
+    const [s1Recovery, queryEmbedding] = await Promise.all([
+      s1Promise, embeddingPromise,
     ]);
     const system1Output = s1Recovery.output ?? makeDegradedSystem1Output();
     const s1Degraded = s1Recovery.degraded || s1Recovery.output === null;
@@ -542,6 +566,7 @@ export class Pipeline {
       wiDirectory: wiDirectory,
       language: this.config.character_language,
       previousImpulse: impulseMd || null,
+      socialContext: prefetchedSocial,
       relationshipContext: buildRelationshipRuntimeContext(
         cardData,
         event.metadata,
@@ -766,7 +791,7 @@ export class Pipeline {
       // S1 sees the full WI directory — validate selections against all non-constant entries
       let selectedWI = activatedWI;
       const allWIIds = new Set(nonConstantWI.map(e => e.id));
-      const validatedS1Ids = system1Output.wi_expansion.filter(id => allWIIds.has(id));
+      const validatedS1Ids = system1Output.wi_expansion.filter((id: string) => allWIIds.has(id));
       if (validatedS1Ids.length > 0) {
         const s1Selected = new Set(validatedS1Ids);
         selectedWI = activatedWI.filter(e => s1Selected.has(e.id));
