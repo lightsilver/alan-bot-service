@@ -61,31 +61,23 @@ describe('explicit segment contract — edge cases', () => {
   });
 
   it('handles pure whitespace lines between segments', () => {
-    const result = parseDisplaySegments('*她站起来*\n\n\n"走吧。"');
+    const result = parseDisplaySegments('**她站起来**\n\n\n"走吧。"');
     const types = result.map(s => s.type);
     expect(types).toContain('narration');
     expect(types).toContain('dialogue');
-  });
-
-  it('handles Chinese speech cue pattern', () => {
-    const result = parseDisplaySegments('她微微一笑，轻声说："你来了。"');
-    // Should split speech cue into narration + dialogue
-    expect(result.length).toBeGreaterThanOrEqual(2);
-    const dialogueSeg = result.find(s => s.type === 'dialogue');
-    expect(dialogueSeg?.content).toContain('你来了');
-  });
-
-  it('classifies single-sentence third-person action as narration', () => {
-    const result = parseDisplaySegments('他抬眼看了你一会儿，没急着开口。');
-    expect(result).toEqual([
-      { type: 'narration', content: '他抬眼看了你一会儿，没急着开口。' },
-    ]);
   });
 
   it('classifies single-sentence direct speech as dialogue', () => {
     const result = parseDisplaySegments('你好，今天过得怎么样？');
     expect(result).toEqual([
       { type: 'dialogue', content: '你好，今天过得怎么样？' },
+    ]);
+  });
+
+  it('does not heuristically classify plain third-person action text as narration without explicit source markers', () => {
+    const result = parseDisplaySegments('他抬眼看了你一会儿，没急着开口。');
+    expect(result).toEqual([
+      { type: 'dialogue', content: '他抬眼看了你一会儿，没急着开口。' },
     ]);
   });
 });

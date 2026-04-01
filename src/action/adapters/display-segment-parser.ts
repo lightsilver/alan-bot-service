@@ -18,24 +18,6 @@ function stripOuterQuotes(text: string): string {
     .trim();
 }
 
-function splitChineseSpeechCue(content: string): {
-  narration: string;
-  dialogue: string;
-} | null {
-  const match = content.match(
-    /^(.*?[，,])(?:她|他|它|[\u4e00-\u9fff]{2,4})?(?:(?:轻声|低声|柔声|沉声)(?:说|问|提醒|告诉你|告诉)?|开口|说道|说|问道|问|提醒|告诉你|告诉|丢下一句)[：:，,]?(.*)$/
-  );
-  if (!match) return null;
-  const narration = match[1]?.trim();
-  const dialogue = (match[2] ?? '')
-    .trim()
-    .replace(/^(?:说|问|提醒|告诉你|告诉|道|着)?[:：，,\s]*/, '')
-    .trim();
-  if (!narration || !dialogue) return null;
-  if (!/[A-Za-z0-9\u4e00-\u9fff]/.test(dialogue)) return null;
-  return { narration, dialogue };
-}
-
 function parseMarkdownImage(part: string): DisplaySegment | null {
   const match = part.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
   if (!match) return null;
@@ -55,23 +37,6 @@ function splitDisplayParts(content: string): string[] {
         .map((part) => part.trim())
         .filter(Boolean)
     );
-}
-
-function looksLikeActionNarration(text: string): boolean {
-  const value = text.trim();
-  if (!value) return false;
-  if (/^(?:你|我|我们|你们)/.test(value)) return false;
-  if (/[?？!！]/.test(value)) return false;
-  if (/[“””「」『』]/.test(value)) return false;
-  // Chinese third-person action patterns
-  if (/^(?:(?:她|他|它|[\u4e00-\u9fff]{2,4})?(?:把|将|在|轻轻|轻声|低声|轻笑|低笑|抬眼|抬手|伸手|看着|看向|望向|垂眼|低头|靠近|走近|推开|推远|放下|压低|递给|拿起|端起|拂开|吹散|指尖|手指|目光|眉梢|声音))/.test(value)) {
-    return true;
-  }
-  // English third-person action patterns
-  if (/^(?:She|He|It|They|The)\s/.test(value) && !/[?!]/.test(value)) {
-    return true;
-  }
-  return false;
 }
 
 function parseQuotedDisplay(text: string): DisplaySegment[] | null {
@@ -97,49 +62,19 @@ function parseQuotedDisplay(text: string): DisplaySegment[] | null {
   return segments.length > 0 ? segments : null;
 }
 
-function classifyPlainText(text: string): DisplaySegment[] {
+function classifyPlainText(
+  text: string,
+  mode: 'default' | 'narration_context' = 'default'
+): DisplaySegment[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
-
-  const speechCue = splitChineseSpeechCue(trimmed);
-  if (speechCue) {
-    return [
-      { type: 'narration', content: speechCue.narration },
-      { type: 'dialogue', content: stripOuterQuotes(speechCue.dialogue) },
-    ];
-  }
 
   const quoted = parseQuotedDisplay(trimmed);
   if (quoted) return quoted;
 
-  const lines = trimmed
-    .split(/\n+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (lines.length > 1) {
-    const lineSegments = lines.map((line) => classifyPlainText(line));
-    const hasNarrationLine = lineSegments.some((segments) =>
-      segments.some((segment) => segment.type === 'narration')
-    );
-    const hasDialogueLine = lineSegments.some((segments) =>
-      segments.some((segment) => segment.type === 'dialogue')
-    );
-    if (hasNarrationLine && hasDialogueLine) {
-      return lineSegments.flat();
-    }
-  }
-
-  const paragraphs = trimmed
-    .split(/\n{2,}/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (paragraphs.length > 1) {
-    return paragraphs.flatMap((paragraph) => classifyPlainText(paragraph));
-  }
-
   return [
     {
-      type: looksLikeActionNarration(trimmed) ? 'narration' : 'dialogue',
+      type: mode === 'narration_context' ? 'narration' : 'dialogue',
       content: trimmed,
     },
   ];
@@ -152,12 +87,18 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
   const result: DisplaySegment[] = [];
   const parts = splitDisplayParts(trimmed);
 
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     const image = parseMarkdownImage(part);
     if (image) {
       pushSegment(result, image);
       continue;
     }
+
+    const previousPart = parts[index - 1] ?? null;
+    const nextPart = parts[index + 1] ?? null;
+    const adjacentToImage =
+      (previousPart ? parseMarkdownImage(previousPart) : null) !== null ||
+      (nextPart ? parseMarkdownImage(nextPart) : null) !== null;
 
     // Skip marker extraction if the entire part is wrapped in quotes
     const quoteTrimmed = part.trim();
@@ -165,7 +106,7 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
     const endsWithQuote = /["""」』]$/.test(quoteTrimmed);
     const isFullyQuoted = startsWithQuote && endsWithQuote;
 
-    const markerRegex = /\*\*([^*\n]+?)\*\*|\*([^*\n]+?)\*/g;
+    const markerRegex = /\*\*([^*\n]+?)\*\*/g;
     let lastIndex = 0;
     let match = isFullyQuoted ? null : markerRegex.exec(part);
     let hasMarker = false;
@@ -174,12 +115,12 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
       hasMarker = true;
       const before = part.slice(lastIndex, match.index).trim();
       if (before) {
-        for (const segment of classifyPlainText(before)) {
+        for (const segment of classifyPlainText(before, 'narration_context')) {
           pushSegment(result, segment);
         }
       }
 
-      const narration = (match[1] ?? match[2])?.trim();
+      const narration = match[1]?.trim();
       if (narration) {
         pushSegment(result, { type: 'narration', content: narration });
       }
@@ -191,14 +132,17 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
     if (hasMarker) {
       const after = part.slice(lastIndex).trim();
       if (after) {
-        for (const segment of classifyPlainText(after)) {
+        for (const segment of classifyPlainText(after, 'default')) {
           pushSegment(result, segment);
         }
       }
       continue;
     }
 
-    for (const segment of classifyPlainText(part)) {
+    for (const segment of classifyPlainText(
+      part,
+      adjacentToImage ? 'narration_context' : 'default'
+    )) {
       pushSegment(result, segment);
     }
   }

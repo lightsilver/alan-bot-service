@@ -17,7 +17,6 @@ import type {
 import type { CoordinatorEvent, ActionList } from '../coordinator/types.js';
 import { Pipeline } from '../coordinator/pipeline.js';
 import { buildFullPathContextSnapshot, buildBehaviorRuntimePromptContext } from '../coordinator/full-path-context.js';
-import { parseDisplaySegments } from '../action/adapters/display-segment-parser.js';
 import { ActionDispatcher } from '../action/dispatcher.js';
 import { DeliveryAdapter } from '../action/adapters/delivery.js';
 import { MemoryAdapter } from '../action/adapters/memory.js';
@@ -1579,10 +1578,8 @@ export class AlanEngine {
       } catch {
         behaviorStatePost = null;
       }
-      const resolvedDisplaySegments =
-        result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
-      const resolvedSegmentSource =
-        result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
+      const resolvedDisplaySegments = result.display_segments ?? null;
+      const resolvedSegmentSource = result.display_segment_source ?? null;
       const cardDataForTrace = (() => {
         try {
           const raw = readFileOr(path.join(this.config.workspace_path, 'internal', 'card-data.json'), '{}');

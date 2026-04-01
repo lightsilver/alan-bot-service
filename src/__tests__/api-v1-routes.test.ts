@@ -1067,7 +1067,13 @@ describe('api-v1 routes', () => {
     (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
       trace_id: 'trace-display',
       decision: 'reply',
-      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
+      display_segments: [
+        { type: 'narration' as const, content: '她走近一步，' },
+        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'dialogue' as const, content: '别紧张，我在这里。' },
+      ],
+      display_segment_source: 'explicit' as const,
       actions: [],
       impulse: {
         value: 0.5,
@@ -1188,7 +1194,13 @@ describe('api-v1 routes', () => {
     (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
       trace_id: 'trace-display',
       decision: 'reply',
-      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
+      display_segments: [
+        { type: 'narration' as const, content: '她走近一步，' },
+        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'dialogue' as const, content: '别紧张，我在这里。' },
+      ],
+      display_segment_source: 'explicit' as const,
       actions: [],
       impulse: {
         value: 0.5,
@@ -1240,7 +1252,7 @@ describe('api-v1 routes', () => {
       { type: 'narration', content: '轻轻握住你的手' },
       { type: 'dialogue', content: '别紧张，我在这里。' },
     ]);
-    expect(body).not.toContain('event: segments_complete');
+    expect(body).toContain('event: segments_complete');
   });
 
   it('emits segments_complete in chat/messages/stream when inbox result carries explicit display_segments', async () => {
@@ -1249,7 +1261,7 @@ describe('api-v1 routes', () => {
     (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
       trace_id: 'trace-explicit-segments',
       decision: 'reply',
-      reply: '*She paused.* "Okay."',
+      reply: '**She paused.** "Okay."',
       display_segments: [
         { type: 'narration' as const, content: 'She paused.' },
         { type: 'dialogue' as const, content: 'Okay.' },

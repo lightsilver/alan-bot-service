@@ -34,13 +34,19 @@ afterEach(() => {
 describe('soulvai2 routes contract', () => {
   it('returns display_segments alongside delivery segments for non-streaming chat', async () => {
     const app = createApp(async () => ({
-      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
       trace_id: 'trace-1',
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
       merged_messages: 1,
-      segments: [{ content: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”', delay_ms: 0 }],
+      segments: [{ content: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 }],
+      display_segments: [
+        { type: 'narration' as const, content: '她走近一步，' },
+        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'dialogue' as const, content: '别紧张，我在这里。' },
+      ],
+      display_segment_source: 'explicit' as const,
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 11 } },
     }));
@@ -62,7 +68,7 @@ describe('soulvai2 routes contract', () => {
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(200);
     expect(body.segments).toEqual([
-      { content: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”', delay_ms: 0 },
+      { content: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 },
     ]);
     expect(body.display_segments).toEqual([
       { type: 'narration', content: '她走近一步，' },
@@ -172,9 +178,11 @@ describe('soulvai2 routes contract', () => {
     expect(res.status).toBe(200);
   });
 
-  it('returns corpus-backed display_segments for dialogue-first mixed output', async () => {
+  it('returns corpus-backed display_segments for explicit narration markers plus dialogue', async () => {
     const sample = DISPLAY_SEGMENT_SAMPLES.find(
-      (entry) => entry.name === 'dialogue-first line followed by third-person action line'
+      (entry) =>
+        entry.name ===
+        'double-asterisk narration followed by plain dialogue continuation'
     );
     expect(sample).toBeDefined();
 
@@ -186,6 +194,8 @@ describe('soulvai2 routes contract', () => {
       impulse: { value: 0.7 },
       merged_messages: 1,
       segments: [{ content: sample!.input, delay_ms: 0 }],
+      display_segments: sample!.expected,
+      display_segment_source: 'explicit' as const,
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 9 } },
     }));
@@ -249,7 +259,7 @@ describe('soulvai2 routes contract', () => {
     expect(body.display_segments).toEqual(explicitSegments);
   });
 
-  it('falls back to parser when pipeline display_segments is absent', async () => {
+  it('returns null display_segments when pipeline did not produce source segments', async () => {
     const app = createApp(async () => ({
       reply: '你好，今天过得怎么样？',
       trace_id: 'trace-fallback',
@@ -260,7 +270,7 @@ describe('soulvai2 routes contract', () => {
       segments: [{ content: '你好，今天过得怎么样？', delay_ms: 0 }],
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 5 } },
-      // No display_segments — pipeline didn't produce them (gate off)
+      // No display_segments — route should not synthesize parser fallback anymore
     }));
 
     const res = await app.request('http://local/soulvai2/chat', {
@@ -279,9 +289,6 @@ describe('soulvai2 routes contract', () => {
 
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(200);
-    // Parser fallback should still produce segments
-    expect(body.display_segments).toEqual([
-      { type: 'dialogue', content: '你好，今天过得怎么样？' },
-    ]);
+    expect(body.display_segments).toBeNull();
   });
 });
