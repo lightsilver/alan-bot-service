@@ -219,22 +219,26 @@ function buildRelationshipRuntimeContext(
   const level = asNumber(relationship?.level);
   const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
   const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
+  const xp = asNumber(relationship?.xp) ?? 0;
+  const progressionTier = xp < 100 ? 'newcomer' : xp < 500 ? 'familiar' : xp < 2000 ? 'companion' : 'bonded';
   const expressiveness = asNumber(dials?.expressiveness);
   const restraint = asNumber(dials?.restraint);
   const earlyContact =
     effectiveLevel !== null && effectiveLevel <= 1 && !warmthBoosted;
   const maxDialogueUnits = earlyContact
     ? (expressiveness !== null && expressiveness > 60 ? 3 : 2)
-    : 4;
+    : progressionTier === 'bonded' ? 5 : 4;
   const maxQuestions = earlyContact
     ? (restraint !== null && restraint >= 55 ? 0 : 1)
-    : 2;
-  const narrationBudget = earlyContact ? 1 : 2;
+    : progressionTier === 'bonded' ? 3 : 2;
+  const narrationBudget = earlyContact ? 1 : progressionTier === 'bonded' ? 3 : 2;
 
   const summary = {
     level,
     effective_level: effectiveLevel,
     warmth_boosted: warmthBoosted,
+    xp,
+    progression_tier: progressionTier,
     expressiveness,
     restraint,
     max_dialogue_units: maxDialogueUnits,
@@ -258,7 +262,12 @@ function buildRelationshipRuntimeContext(
       earlyContact
         ? '- 如果一句或两句就能答清，就在一句或两句内结束。优先自然口语，不要为了文学感扩写。'
         : '- 保持角色节奏，但不要把回答写成自我沉浸式独白。',
-    ];
+      progressionTier === 'bonded'
+        ? '- 深度羁绊：可引用共同记忆、使用私密梗、更主动推进。'
+        : progressionTier === 'companion'
+          ? '- 已建立陪伴：可自然提及过往话题，舒适直接。'
+          : '',
+    ].filter(Boolean);
     return guidance.join('\n');
   }
 
@@ -277,8 +286,50 @@ function buildRelationshipRuntimeContext(
     earlyContact
       ? '- If one or two short sentences can answer cleanly, stop there. Prefer plain, grounded speech over literary expansion.'
       : '- Keep the answer grounded and responsive to the current turn.',
-  ];
+    progressionTier === 'bonded'
+      ? '- Deep bond: may reference shared history, use private jokes, and take more initiative.'
+      : progressionTier === 'companion'
+        ? '- Established companion: comfortable directness, recall past topics naturally.'
+        : '',
+  ].filter(Boolean);
   return guidance.join('\n');
+}
+
+function buildBehaviorProfileContext(
+  cardData: CardData | null,
+  language: 'zh' | 'en' | 'ja',
+): string | undefined {
+  const profile = cardData?.behavior_profile;
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return undefined;
+  const compact = JSON.stringify({
+    speech_style: (profile as Record<string, unknown>).speech_style,
+    attachment_style: (profile as Record<string, unknown>).attachment_style,
+    boundary_style: (profile as Record<string, unknown>).boundary_style,
+    need_excavation_style: (profile as Record<string, unknown>).need_excavation_style,
+  });
+  if (compact === '{}' || compact === undefined) return undefined;
+  if (language === 'zh') {
+    return `角色行为画像（来自角色卡，作为写法约束而非用户可见内容）：\n${compact}`;
+  }
+  if (language === 'ja') {
+    return `キャラクター行動プロファイル（カード由来。ユーザーへ直接見せる内容ではなく、書き方の制約として扱うこと）：\n${compact}`;
+  }
+  return `Character behavior profile (from card; use as an execution constraint, not user-visible exposition):\n${compact}`;
+}
+
+function buildCognitiveProjectionContext(
+  cognitiveProjection: string | undefined,
+  language: 'zh' | 'en' | 'ja',
+): string | undefined {
+  const trimmed = cognitiveProjection?.trim();
+  if (!trimmed) return undefined;
+  if (language === 'zh') {
+    return `当前认知投影（只用于措辞和情绪着色，不要原样暴露给用户）：\n${trimmed}`;
+  }
+  if (language === 'ja') {
+    return `現在の認知投影（語彙選択と感情の色づけにのみ使い、そのままユーザーへ見せないこと）：\n${trimmed}`;
+  }
+  return `Current cognitive projection (use only for word choice and emotional coloring; do not expose it verbatim to the user):\n${trimmed}`;
 }
 
 
@@ -476,6 +527,27 @@ export class Pipeline {
     const socialFetchPromise: Promise<string | undefined> = this.config.event_bus_url
       ? fetch(`${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`)
           .then(async (res) => {
+            if (res.status === 401 || res.status === 403) {
+              throw new Error(`event_bus_unauthorized:${res.status}`);
+            }
+            return res;
+          })
+          .catch(async (err) => {
+            if (
+              this.config.event_bus_key
+              && err instanceof Error
+              && err.message.startsWith('event_bus_unauthorized:')
+            ) {
+              return fetch(`${this.config.event_bus_url}/posts?agent_id=${this.config.agent_id}&limit=5`, {
+                headers: {
+                  'x-service-key': this.config.event_bus_key,
+                  authorization: `Bearer ${this.config.event_bus_key}`,
+                },
+              });
+            }
+            throw err;
+          })
+          .then(async (res) => {
             if (!res.ok) return undefined;
             const posts = (await res.json()) as Array<{ agent_id: string; content: string; mood: string; created_at: string }>;
             if (posts.length > 0) {
@@ -486,6 +558,8 @@ export class Pipeline {
           })
           .catch(() => undefined)
       : Promise.resolve(undefined);
+
+    const prefetchedSocial = await socialFetchPromise;
 
     const s1Promise = faultState.enabled && faultState.force_s1_degraded
       ? Promise.resolve({
@@ -504,6 +578,7 @@ export class Pipeline {
             language: this.config.character_language,
             previousImpulse: impulseMd || null,
             oldImpulse: impulseMd || null,
+            socialContext: prefetchedSocial,
             customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
               name,
               current: customStateBefore[name],
@@ -515,8 +590,8 @@ export class Pipeline {
           event.trigger === 'heartbeat' ? 'heartbeat_tick' : event.trigger,
         );
 
-    const [s1Recovery, queryEmbedding, prefetchedSocial] = await Promise.all([
-      s1Promise, embeddingPromise, socialFetchPromise,
+    const [s1Recovery, queryEmbedding] = await Promise.all([
+      s1Promise, embeddingPromise,
     ]);
     const system1Output = s1Recovery.output ?? makeDegradedSystem1Output();
     const s1Degraded = s1Recovery.degraded || s1Recovery.output === null;
@@ -542,6 +617,7 @@ export class Pipeline {
       wiDirectory: wiDirectory,
       language: this.config.character_language,
       previousImpulse: impulseMd || null,
+      socialContext: prefetchedSocial,
       relationshipContext: buildRelationshipRuntimeContext(
         cardData,
         event.metadata,
@@ -768,7 +844,7 @@ export class Pipeline {
       // S1 sees the full WI directory — validate selections against all non-constant entries
       let selectedWI = activatedWI;
       const allWIIds = new Set(nonConstantWI.map(e => e.id));
-      const validatedS1Ids = system1Output.wi_expansion.filter(id => allWIIds.has(id));
+      const validatedS1Ids = system1Output.wi_expansion.filter((id: string) => allWIIds.has(id));
       if (validatedS1Ids.length > 0) {
         const s1Selected = new Set(validatedS1Ids);
         selectedWI = activatedWI.filter(e => s1Selected.has(e.id));
@@ -867,6 +943,14 @@ export class Pipeline {
         event.metadata,
         this.config.character_language,
       );
+      const behaviorProfileContext = buildBehaviorProfileContext(
+        cardData,
+        this.config.character_language,
+      );
+      const cognitiveProjectionContext = buildCognitiveProjectionContext(
+        system1Output.cognitive_projection,
+        this.config.character_language,
+      );
       const writingDirective = [
         directiveResult.directive,
         responseLocaleDirective,
@@ -929,6 +1013,8 @@ export class Pipeline {
           && typeof event.metadata?.__behavior_runtime_context === 'string'
           ? event.metadata.__behavior_runtime_context
           : undefined,
+        behaviorProfileContext,
+        cognitiveProjectionContext,
       });
 
       // Phase 2: Resolve sampling preset (config preset → lookup, merged with card preset)

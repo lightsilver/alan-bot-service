@@ -289,6 +289,38 @@ describe('runLimitedS2Execution', () => {
     expect(executePrompt).toHaveBeenCalledTimes(1);
   });
 
+  it('threads behavior_profile and cognitive_projection into the assembled S2 prompt', async () => {
+    const executePrompt = vi.fn(async (prompt) => {
+      expect(prompt.system).toContain('Character Behavior Profile (from card):');
+      expect(prompt.system).toContain('"speech_style":"dry_builder"');
+      expect(prompt.system).toContain('Character Inner Monologue (from cognitive processing):');
+      expect(prompt.system).toContain('"I should keep this light but not distant."');
+      return { text: 'You crossed my mind.' };
+    });
+
+    const result = await runLimitedS2Execution({
+      state: makeState(),
+      plan: makePlan('low_pressure_checkin'),
+      situation_summary: 'The user sent a small reconnection message.',
+      behavior_profile: {
+        speech_style: 'dry_builder',
+        attachment_style: 'steady_guarded',
+        boundary_style: 'firm_soft',
+        need_excavation_style: 'light_probe',
+      },
+      cognitive_projection: 'I should keep this light but not distant.',
+      system2Config: {
+        baseUrl: 'http://example.invalid',
+        model: 'test-s2',
+        maxTokens: 64,
+      },
+      executePrompt,
+    });
+
+    expect(result.reply).toBe('You crossed my mind.');
+    expect(executePrompt).toHaveBeenCalledTimes(1);
+  });
+
   it('treats open_question, closure, and reassurance_request as eligible live S2 acts', async () => {
     const executePrompt = vi.fn(async () => ({ text: 'stub reply' }));
 

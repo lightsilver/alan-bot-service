@@ -153,6 +153,10 @@ export interface AssemblyParams {
   relationshipContext?: string;
   /** Behavior runtime context supplement for full-path L3 injection (gated by ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW) */
   behaviorRuntimeContext?: string;
+  /** Card-derived behavior profile summary for primary-path L3 injection */
+  behaviorProfileContext?: string;
+  /** S1 cognitive projection summary for primary-path L3 injection */
+  cognitiveProjectionContext?: string;
 }
 
 interface AnthropicMessage {
@@ -329,6 +333,8 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     params.impulseMd,
     framedNarrative,
     params.socialContext,
+    params.behaviorProfileContext,
+    params.cognitiveProjectionContext,
     params.behaviorRuntimeContext,
     activatedWIText,
   ].filter(Boolean);

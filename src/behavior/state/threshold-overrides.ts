@@ -46,6 +46,12 @@ export function deriveThresholdOverrides(state: RuntimeState): RuntimeState['thr
   if (state.relationship_profile.trust_score >= 80 && state.relationship_profile.safety_score >= 80) {
     triggerProtest += 4;
   }
+  // High attachment_need characters protest sooner; low attachment_need characters are stoic
+  if (state.personality_profile.attachment_need >= 70) triggerProtest -= 4;
+  if (state.personality_profile.attachment_need <= 30) triggerProtest += 4;
+  // High conflict_reactivity characters escalate faster into protest
+  if (state.personality_profile.conflict_reactivity >= 70) triggerProtest -= 6;
+  if (state.personality_profile.conflict_reactivity <= 30) triggerProtest += 6;
   withSparseValue(next, 'trigger_protest', triggerProtest);
 
   let triggerRepair = 0;
@@ -64,6 +70,10 @@ export function deriveThresholdOverrides(state: RuntimeState): RuntimeState['thr
   if (state.relationship_profile.trust_score >= 80 && state.temporal_context.interaction_momentum >= 60) {
     triggerClosure += 4;
   }
+  // High conflict_reactivity characters cycle through faster (accept closure sooner)
+  if (state.personality_profile.conflict_reactivity >= 70) triggerClosure += 4;
+  // Low conflict_reactivity characters simmer — they resist closure
+  if (state.personality_profile.conflict_reactivity <= 30) triggerClosure -= 4;
   withSparseValue(next, 'trigger_closure', triggerClosure);
 
   return next;

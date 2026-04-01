@@ -141,6 +141,16 @@ describe('buildSystem1Prompt', () => {
     expect(result.messages[0].content).toContain('当前仍是早期接触');
   });
 
+  it('includes social context when provided', () => {
+    const result = buildSystem1Prompt({
+      ...baseParams,
+      socialContext: '## Recent Social Activity\n- roxy (excited): Tuned the engine all night.',
+    });
+
+    expect(result.messages[0].content).toContain('Recent Social Activity');
+    expect(result.messages[0].content).toContain('Tuned the engine all night.');
+  });
+
   it('omits previous impulse section when null', () => {
     const result = buildSystem1Prompt(baseParams);
     expect(result.messages[0].content).not.toContain('Previous Impulse');

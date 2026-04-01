@@ -274,7 +274,7 @@ function applyLowPressureToneAdjustments(plan: ReplyBehaviorPlan, state: Runtime
     && state.relationship_profile.familiarity_score >= 80
     && state.relationship_profile.safety_score >= 80
     && state.relationship_profile.attachment_score >= 70
-    && state.relationship_profile.initiative_habit >= 35
+    && state.relationship_profile.initiative_habit >= 25
     && state.temporal_context.interaction_momentum >= 30
     && interpretation.event_interpretation.significance >= 0.3
   ) {
@@ -346,6 +346,84 @@ function applyCognitiveModifierProposalAdjustments(plan: ReplyBehaviorPlan, stat
       },
     ],
   };
+}
+
+function applyPowerDynamicAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState): ReplyBehaviorPlan {
+  // Don't adjust withdrawal or protest — these are firm boundary acts
+  const actType = plan.speech_act_blueprint.act_type;
+  if (actType === 'withdrawal_marker' || actType === 'protest_bid') return plan;
+  const pd = state.relationship_profile.power_dynamic;
+  if (pd <= 40) {
+    // Submissive: soften assertiveness, cap accusation, allow more yielding
+    return {
+      ...plan,
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        max_submission_level: Math.min(plan.interaction_constraints.max_submission_level + 1, 3),
+        max_accusation_level: 0,
+      },
+    };
+  }
+  if (pd >= 60) {
+    // Dominant: can be more direct, lead the conversation, no yielding
+    return {
+      ...plan,
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        max_submission_level: 0,
+        may_ask_question: true,
+        question_count_max: Math.max(plan.interaction_constraints.question_count_max, 1),
+      },
+    };
+  }
+  return plan;
+}
+
+function applyConflictReactivityAdjustments(plan: ReplyBehaviorPlan, state: RuntimeState): ReplyBehaviorPlan {
+  const actType = plan.speech_act_blueprint.act_type;
+  if (actType !== 'protest_bid' && actType !== 'withdrawal_marker') return plan;
+  const reactivity = state.personality_profile.conflict_reactivity;
+  if (reactivity >= 70) {
+    return {
+      ...plan,
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        max_emotional_intensity: Math.min(plan.interaction_constraints.max_emotional_intensity + 1, 4),
+      },
+    };
+  }
+  if (reactivity <= 30) {
+    return {
+      ...plan,
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        max_emotional_intensity: Math.max(plan.interaction_constraints.max_emotional_intensity - 1, 1),
+      },
+    };
+  }
+  return plan;
+}
+
+function applyCognitiveModifierInfluence(plan: ReplyBehaviorPlan, state: RuntimeState): ReplyBehaviorPlan {
+  const ignoredIntensity = activeCognitiveModifierIntensity(state, 'feeling_ignored');
+  if (ignoredIntensity >= 30) {
+    return {
+      ...plan,
+      interaction_constraints: {
+        ...plan.interaction_constraints,
+        max_emotional_intensity: Math.min(plan.interaction_constraints.max_emotional_intensity + 1, 5),
+        max_submission_level: Math.max(0, plan.interaction_constraints.max_submission_level - 1),
+      },
+      action_decision: {
+        ...plan.action_decision,
+        suggest_delay_seconds: Math.max(
+          plan.action_decision.suggest_delay_seconds,
+          Math.round(ignoredIntensity / 5),
+        ),
+      },
+    };
+  }
+  return plan;
 }
 
 function normalizeDelivery(
@@ -1117,6 +1195,11 @@ function repairThresholdOverride(state: RuntimeState): number {
   return state.threshold_overrides.trigger_repair ?? 0;
 }
 
+function activeCognitiveModifierIntensity(state: RuntimeState, tag: string): number {
+  const modifier = state.cognitive_modifiers.find((m) => m.tag === tag);
+  return modifier ? modifier.intensity : 0;
+}
+
 function protestThresholdOverride(state: RuntimeState): number {
   return state.threshold_overrides.trigger_protest ?? 0;
 }
@@ -1218,7 +1301,7 @@ export const ACT_TYPE_RULES = [
     summary: 'Prefer protest bid when the turn expresses bounded pushback without fully withdrawing or reaching to repair.',
     when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
-      && input.interpretation.signals.boundary >= 1
+      && input.interpretation.signals.boundary >= Math.max(0, 1 + Math.round(protestThresholdOverride(input.state) / 4))
       && input.interpretation.signals.boundary <= 3
       && input.interpretation.relationship_delta_hint.safety > -4
       && input.interpretation.relationship_delta_hint.rupture_load > -2
@@ -1352,7 +1435,7 @@ export const ACT_TYPE_RULES = [
     summary: 'Prefer closure when the user is simply leaving for now and the turn does not need to keep contact open.',
     when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
-      && input.interpretation.event_interpretation.significance <= 0.35
+      && input.interpretation.event_interpretation.significance <= 0.35 + closureThresholdOverride(input.state) / 30
       && input.interpretation.signals.warmth <= 1
       && input.interpretation.signals.engagement <= 0
       && input.interpretation.signals.repair <= 1
@@ -1369,7 +1452,7 @@ export const ACT_TYPE_RULES = [
     when: (input: ActRuleInput) => isReactiveUserFacingTrigger(input.trigger)
       && input.interpretation.behavior_hint.stance === 'soft_approach'
       && input.interpretation.event_interpretation.interaction_read === 'neutral_reply'
-      && input.interpretation.event_interpretation.significance <= 0.3
+      && input.interpretation.event_interpretation.significance <= 0.3 + closureThresholdOverride(input.state) / 30
       && input.interpretation.signals.warmth <= 1
       && input.interpretation.signals.engagement <= 1
       && input.interpretation.signals.repair <= 0
@@ -1595,6 +1678,9 @@ export function planReplyBehavior(input: {
   plan = applyLowPressureToneAdjustments(plan, input.state, input.interpretation);
   plan = applyRetellingHookAdjustments(plan, input.state, input.retelling_hook);
   plan = applyCognitiveModifierProposalAdjustments(plan, input.state);
+  plan = applyCognitiveModifierInfluence(plan, input.state);
+  plan = applyPowerDynamicAdjustments(plan, input.state);
+  plan = applyConflictReactivityAdjustments(plan, input.state);
 
   return normalizeOptionalExecutionBlueprints({
     ...plan,

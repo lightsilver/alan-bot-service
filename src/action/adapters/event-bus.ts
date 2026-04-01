@@ -9,6 +9,7 @@ export class EventBusAdapter implements ActionAdapter {
   constructor(
     private eventBusUrl: string,
     private agentId: string,
+    private eventBusKey?: string,
   ) {}
 
   canHandle(action: Action): boolean {
@@ -66,7 +67,15 @@ export class EventBusAdapter implements ActionAdapter {
     const url = `${this.eventBusUrl.replace(/\/$/, '')}/events/publish`;
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(this.eventBusKey
+          ? {
+              'x-service-key': this.eventBusKey,
+              authorization: `Bearer ${this.eventBusKey}`,
+            }
+          : {}),
+      },
       body: JSON.stringify({
         source_agent: this.agentId,
         target_agent: targetAgent,

@@ -19,6 +19,7 @@ const persistChatTurnMock = vi.fn();
 const persistObservabilityMock = vi.fn();
 const pipelineRunMock = vi.fn();
 const runBehaviorPublicLifeBridgeMock = vi.fn();
+const runLimitedS2ExecutionSpy = vi.fn();
 const TEST_WORKSPACE_KEY = 'ws-kernel-entry';
 let preparedCardProfile: {
   identity: string;
@@ -380,6 +381,17 @@ vi.mock('../../../server/behavior-public-life-bridge.js', () => ({
   runBehaviorPublicLifeBridge: (...args: unknown[]) => runBehaviorPublicLifeBridgeMock(...args),
 }));
 
+vi.mock('../../../server/behavior-kernel-limited-s2-execution.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../server/behavior-kernel-limited-s2-execution.js')>();
+  return {
+    ...actual,
+    runLimitedS2Execution: async (...args: Parameters<typeof actual.runLimitedS2Execution>) => {
+      runLimitedS2ExecutionSpy(...args);
+      return actual.runLimitedS2Execution(...args);
+    },
+  };
+});
+
 vi.mock('../clawti-chat-history-pg.js', () => ({
   ClawtiChatHistoryPgStoreAsync: class {
     private cache: Array<Record<string, unknown>> = [];
@@ -599,6 +611,7 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     persistObservabilityMock.mockReset();
     pipelineRunMock.mockReset();
     runBehaviorPublicLifeBridgeMock.mockReset();
+    runLimitedS2ExecutionSpy.mockReset();
     preparedCardProfile = {
       identity: '# Test Character\n',
       soul: '# Soul\n',
@@ -918,6 +931,53 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     const persistedState = behaviorStates.get(stateKey(TEST_WORKSPACE_KEY, 'user-a'));
     expect(persistedState?.temporal_context.last_state_settled_at).toBe('2026-03-10T10:00:00.000Z');
     expect(persistedState?.await_contract.status).not.toBe('none');
+  });
+
+  it('threads behavior_profile and cognitive_projection into PG limited S2 execution', async () => {
+    preparedCardProfile.cardData = {
+      ...preparedCardProfile.cardData,
+      behavior_profile: {
+        speech_style: 'dry_builder',
+        attachment_style: 'steady_guarded',
+        boundary_style: 'firm_soft',
+        need_excavation_style: 'light_probe',
+      },
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      makeOpenAIStreamingResponse(['You crossed my mind.']),
+    );
+
+    const engine = new ClawtiEngine({
+      ...makeConfig(),
+      system2_api_format: 'openai',
+    });
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'hello there',
+        timestamp: '2026-03-10T10:00:00.000Z',
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-1',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    expect(runLimitedS2ExecutionSpy).toHaveBeenCalled();
+    const lastCall = runLimitedS2ExecutionSpy.mock.calls.at(-1)?.[0] as {
+      behavior_profile?: Record<string, unknown>;
+      cognitive_projection?: string;
+    };
+    expect(lastCall.behavior_profile).toEqual(expect.objectContaining({
+      speech_style: 'dry_builder',
+      attachment_style: 'steady_guarded',
+    }));
+    expect(lastCall.cognitive_projection).toBe('gentle reconnection');
   });
 
   it('does not leak raw System2 stream chunks before limited reply enforcement for user chat', async () => {

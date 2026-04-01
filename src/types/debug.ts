@@ -82,8 +82,13 @@ export interface FullPathEvidenceSnapshot {
   request_overlay?: Record<string, unknown> | null;
   behavior_state_pre?: RuntimeState | null;
   behavior_state_post?: RuntimeState | null;
+  card_authoring_metadata?: {
+    behavior_profile?: Record<string, unknown> | null;
+    custom_emotions?: Record<string, unknown> | null;
+  } | null;
   prompt_context?: {
     behavior_runtime_context?: string | null;
+    social_context?: string | null;
   } | null;
   delivery_projection?: {
     segment_source?: 'explicit' | 'parser_fallback' | null;

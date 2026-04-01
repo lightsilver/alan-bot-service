@@ -129,6 +129,8 @@ describe('runtime state store', () => {
 
     expect(state.personality_profile.inhibition).not.toBe(50);
     expect(state.personality_profile.initiative).not.toBe(50);
+    expect(state.relationship_profile.initiative_habit).not.toBe(0);
+    expect(state.relationship_profile.power_dynamic).not.toBe(0);
   });
 
   it('provides a formal package-backed runtime bootstrap path instead of only a generic callback hook', async () => {

@@ -552,7 +552,9 @@ export class AlanEngine {
         this.structuredMemoryStore,
       ),
     );
-    this.dispatcher.registerAdapter(new EventBusAdapter(config.event_bus_url, config.agent_id));
+    this.dispatcher.registerAdapter(
+      new EventBusAdapter(config.event_bus_url, config.agent_id, config.event_bus_key),
+    );
 
     // Message inbox: batches rapid-fire user messages during LLM processing
     this.inbox = new MessageInbox(
@@ -1174,6 +1176,8 @@ export class AlanEngine {
           retelling_context: retellingContext,
           character_voice_summary: this.buildCharacterVoiceSummary(),
           style_envelope: extractStyleEnvelope(this.config.workspace_path),
+          behavior_profile: this.loadBehaviorProfile(),
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.eligible ? limitedS2.reply : result.reply;
@@ -1425,6 +1429,8 @@ export class AlanEngine {
           retelling_context: retellingContext,
           character_voice_summary: this.buildCharacterVoiceSummary(),
           style_envelope: extractStyleEnvelope(this.config.workspace_path),
+          behavior_profile: this.loadBehaviorProfile(),
+          cognitive_projection: result.system1?.cognitive_projection || undefined,
           system2Config: buildLimitedS2System2Config(this.config),
         });
         const candidateReply = limitedS2.reply;
@@ -1577,15 +1583,32 @@ export class AlanEngine {
         result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
       const resolvedSegmentSource =
         result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
+      const cardDataForTrace = (() => {
+        try {
+          const raw = readFileOr(path.join(this.config.workspace_path, 'internal', 'card-data.json'), '{}');
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        } catch {
+          return null;
+        }
+      })();
 
       fullPathEvidence = {
         request_overlay: enrichedEvent.metadata?.request_behavior_overlay as Record<string, unknown> ?? null,
         behavior_state_pre: (traceContext.pre_event_state as RuntimeState) ?? null,
         behavior_state_post: behaviorStatePost,
+        card_authoring_metadata: {
+          behavior_profile: (cardDataForTrace as Record<string, unknown> | null)?.behavior_profile as Record<string, unknown> | null ?? null,
+          custom_emotions: (cardDataForTrace as Record<string, unknown> | null)?.behavioral_engine
+            && typeof (cardDataForTrace as Record<string, unknown>).behavioral_engine === 'object'
+            ? ((((cardDataForTrace as Record<string, unknown>).behavioral_engine as Record<string, unknown>).custom_emotions as Record<string, unknown> | null) ?? null)
+            : null,
+        },
         prompt_context: {
           behavior_runtime_context: typeof enrichedEvent.metadata?.__behavior_runtime_context === 'string'
             ? enrichedEvent.metadata.__behavior_runtime_context
             : null,
+          social_context: null,
         },
         delivery_projection: {
           segment_source: resolvedSegmentSource,
@@ -2270,6 +2293,16 @@ export class AlanEngine {
         characterName = cardData?.character_name ?? 'unknown';
       } catch { /* card-data may not exist */ }
       return `Name: ${characterName}\n${identityMd}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private loadBehaviorProfile(): Record<string, unknown> | undefined {
+    try {
+      const cardDataPath = path.join(this.config.workspace_path, 'internal', 'card-data.json');
+      const cardData = JSON.parse(fs.readFileSync(cardDataPath, 'utf-8')) as CardData;
+      return cardData?.behavior_profile ?? undefined;
     } catch {
       return undefined;
     }

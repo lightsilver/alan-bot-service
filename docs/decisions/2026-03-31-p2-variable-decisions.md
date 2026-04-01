@@ -2,13 +2,11 @@
 
 Date: 2026-03-31
 
-## 1. cognitive_modifiers[*]: Now prompt-visible (STALE — superseded by code)
+## 1. cognitive_modifiers[*]: Prompt-visible prose, not first-class structured inputs (P2)
 
-**Original decision**: Keep as state-only. Do NOT feed into reply grounding.
+**Decision**: Accept the current implementation: `cognitive_modifiers` are now prompt-visible in gated `behaviorRuntimeContext` prose, but they are still not first-class structured planner / S1 inputs.
 
-**Current code reality**: Another agent has already added `cognitive_modifiers` to `buildBehaviorRuntimePromptContext` in `full-path-context.ts:103,180`. They are now rendered as prose (e.g., "Cognitive modifiers: honeymoon_phase(65), feeling_ignored(40)") when the gate is enabled.
-
-**Updated status**: cognitive_modifiers are now prompt-visible, not state-only. The original decision is superseded by implementation.
+**Rationale**: time-sync already treats them as real state, and the full-path formatter now exposes them as lightweight prose. That is enough for this phase. Any deeper semantic consumer remains a future product decision.
 
 ## 2. trigger_protest / trigger_closure: Demote to audit-only (P2)
 

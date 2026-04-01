@@ -84,6 +84,10 @@ export function buildSystem1Prompt(params: System1PromptParams): System1PromptRe
     parts.push(`## Relationship Runtime Context\n${params.relationshipContext}`);
   }
 
+  if (params.socialContext) {
+    parts.push(params.socialContext);
+  }
+
   // d. WI directory index
   if (params.wiDirectory && params.wiDirectory.length > 0) {
     const wiLines = params.wiDirectory

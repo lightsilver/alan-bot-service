@@ -1,7 +1,7 @@
 # Architecture Decision: Canonical Production Behavior Path
 
 Date: 2026-03-31
-Status: PROPOSED (requires product owner confirmation)
+Status: ACCEPTED
 
 ## Context
 
@@ -18,7 +18,7 @@ The behavior engine dev spec describes ONE unified pipeline that matches `canary
 
 ## Decision
 
-**Recommended path: Keep `primary` as the production mode. Incrementally upgrade it with PG adapter parity and selective kernel features.**
+**Decision: Keep `primary` as the production mode. Incrementally upgrade it with PG adapter parity and selective kernel features.**
 
 ### Rationale
 
