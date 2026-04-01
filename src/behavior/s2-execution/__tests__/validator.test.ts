@@ -217,6 +217,12 @@ describe('validateS2Output', () => {
 });
 
 describe('sanitizeS2Output', () => {
+  it('normalizes legacy single-asterisk narration markers into canonical double-asterisk markers', () => {
+    const plan = makePlan();
+    const result = sanitizeS2Output('*她轻轻叹气* 你来了。', plan);
+    expect(result).toBe('**她轻轻叹气** 你来了。');
+  });
+
   it('strips [SPLIT] markers when delivery_style is single', () => {
     const plan = makePlan({
       speech_act_blueprint: {
