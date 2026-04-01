@@ -16,7 +16,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { parseDisplaySegments } from '../../action/adapters/display-segment-parser.js';
 import type {
   AlanConfig,
   MonetizationEventSubtype,
@@ -2429,10 +2428,8 @@ export class AlanBotEngine {
     );
     const assistantTimestamp = new Date().toISOString();
     let persistedSessionId = proposedSessionId;
-    const resolvedAssistantDisplaySegments =
-      result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
-    const resolvedAssistantSegmentSource =
-      result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
+    const resolvedAssistantDisplaySegments = result.display_segments ?? null;
+    const resolvedAssistantSegmentSource = result.display_segment_source ?? null;
     if (
       result.reply
       && result.metrics
@@ -3433,7 +3430,7 @@ export class AlanBotEngine {
       });
 
       const resolvedProactiveDisplaySegments =
-        successfulEngineResult?.display_segments ?? (reply ? parseDisplaySegments(reply) : null);
+        successfulEngineResult?.display_segments ?? null;
 
       const persistedSessionId = await this.persistProactiveTurn({
         workspaceKey: input.workspace_key,

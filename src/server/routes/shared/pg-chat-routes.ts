@@ -6,7 +6,6 @@ import type { DomainProfile } from '../../../behavior/state/types.js';
 import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
-import { parseDisplaySegments } from '../../../action/adapters/display-segment-parser.js';
 import { extractProvidedKey } from '../../middleware/service-key-auth.js';
 import { MessageInbox } from '../../message-inbox.js';
 
@@ -421,9 +420,7 @@ export function createPgChatRoutes(input: {
         metadata: eventMetadata,
       });
 
-      // Prefer pipeline-produced canonical segments; fall back to route-level parser
-      const displaySegments = result.display_segments
-        ?? (result.reply ? parseDisplaySegments(result.reply) : []);
+      const displaySegments = result.display_segments ?? [];
 
       return c.json({
         reply: result.reply ?? '',
@@ -604,10 +601,8 @@ export function createPgChatRoutes(input: {
         }),
       });
 
-      // Prefer pipeline-produced canonical segments; fall back to route-level parser
-      const displaySegments = result.display_segments
-        ?? (result.reply ? parseDisplaySegments(result.reply) : []);
-      const segmentSource = result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
+      const displaySegments = result.display_segments ?? [];
+      const segmentSource = result.display_segment_source ?? null;
 
       await stream.writeSSE({
         event: 'message_stop',

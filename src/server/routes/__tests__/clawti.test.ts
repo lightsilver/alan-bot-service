@@ -40,7 +40,7 @@ describe('clawti routes contract', () => {
 
   it('returns the documented non-streaming chat contract', async () => {
     const app = createApp(async () => ({
-      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
       trace_id: 'trace-1',
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
@@ -61,7 +61,13 @@ describe('clawti routes contract', () => {
         limited_reply_validation_errors: ['SEMANTIC_RISK_BLOCKED'],
       },
       merged_messages: 2,
-      segments: [{ content: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”', delay_ms: 0 }],
+      segments: [{ content: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 }],
+      display_segments: [
+        { type: 'narration' as const, content: '她走近一步，' },
+        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'dialogue' as const, content: '别紧张，我在这里。' },
+      ],
+      display_segment_source: 'explicit' as const,
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 7 } },
     }));
@@ -83,7 +89,7 @@ describe('clawti routes contract', () => {
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(200);
     expect(res.headers.get('x-deprecated')).toBe('Use /soulvai2/* instead');
-    expect(body.reply).toBe('她走近一步，*轻轻握住你的手*“别紧张，我在这里。”');
+    expect(body.reply).toBe('她走近一步，**轻轻握住你的手**“别紧张，我在这里。”');
     expect(body.trace_id).toBe('trace-1');
     expect(body.decision).toBe('reply');
     expect(body.merged_messages).toBe(2);
@@ -101,7 +107,7 @@ describe('clawti routes contract', () => {
 
   it('returns Anthropic-style SSE events for streaming chat', async () => {
     const app = createApp(async () => ({
-      reply: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”',
+      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
       trace_id: 'trace-1',
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
@@ -120,7 +126,13 @@ describe('clawti routes contract', () => {
         },
       },
       merged_messages: 1,
-      segments: [{ content: '她走近一步，*轻轻握住你的手*“别紧张，我在这里。”', delay_ms: 0 }],
+      segments: [{ content: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 }],
+      display_segments: [
+        { type: 'narration' as const, content: '她走近一步，' },
+        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'dialogue' as const, content: '别紧张，我在这里。' },
+      ],
+      display_segment_source: 'explicit' as const,
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 11 } },
     }));
@@ -169,6 +181,8 @@ describe('clawti routes contract', () => {
       impulse: { value: 0.7 },
       merged_messages: 1,
       segments: [{ content: sample!.input, delay_ms: 0 }],
+      display_segments: sample!.expected,
+      display_segment_source: 'explicit' as const,
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 8 } },
     }));
@@ -235,13 +249,13 @@ describe('clawti routes contract', () => {
     ];
 
     const app = createApp(async () => ({
-      reply: '*She paused.* "Okay."',
+      reply: '**She paused.** "Okay."',
       trace_id: 'trace-explicit-sse',
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
       merged_messages: 1,
-      segments: [{ content: '*She paused.* "Okay."', delay_ms: 0 }],
+      segments: [{ content: '**She paused.** "Okay."', delay_ms: 0 }],
       delivery_mode: 'single',
       metrics: { token_usage: { s2_out: 4 } },
       display_segments: explicitSegs,

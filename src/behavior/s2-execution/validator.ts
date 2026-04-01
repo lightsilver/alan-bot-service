@@ -329,6 +329,13 @@ export function sanitizeS2Output(output: string, plan: ReplyBehaviorPlan): strin
     }
   }
 
+  // Normalize legacy single-asterisk narration markers into the canonical
+  // double-asterisk source contract so downstream segmentation only needs to
+  // decode one explicit mechanism.
+  text = text.replace(/(^|[\s\u3000])\*([^*\n]+?)\*(?=($|[\s\u3000,.!?，。！？：:]))/g, (_match, prefix, content, suffix) => {
+    return `${prefix}**${content.trim()}**${suffix}`.replace(/\s{2,}/g, ' ');
+  });
+
   // Remove [SPLIT] markers when delivery_style requires single segment
   const style = plan.speech_act_blueprint.delivery_style;
   if ((style === 'single' || style === 'minimal') && text.includes('[SPLIT]')) {
@@ -409,6 +416,7 @@ export function sanitizeS2Output(output: string, plan: ReplyBehaviorPlan): strin
     text = truncatedSegments.join(' [SPLIT] ');
   }
 
+  text = text.replace(/[ \t]{2,}/g, ' ');
   return text;
 }
 

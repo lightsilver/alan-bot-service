@@ -24,7 +24,6 @@ import {
 } from '../feed-compose.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
-import { parseDisplaySegments } from '../../action/adapters/display-segment-parser.js';
 import {
   applyConfigOverridesToConfig,
   loadModelRegistry,
@@ -1028,7 +1027,7 @@ export function apiV1Routes(
             metadata: metadata,
           });
 
-      const derivedDisplaySegments = result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
+      const derivedDisplaySegments = result.display_segments ?? null;
 
       return c.json({
         ok: true,
@@ -1488,7 +1487,7 @@ export function apiV1Routes(
         }
 
         const finalReply = reply || result.reply || '';
-        const derivedDisplaySegments = result.display_segments ?? (finalReply ? parseDisplaySegments(finalReply) : null);
+        const derivedDisplaySegments = result.display_segments ?? null;
         if (result.display_segment_source === 'explicit' && result.display_segments?.length) {
           await sse.writeSSE({
             event: 'segments_complete',

@@ -32,6 +32,12 @@ describe('parseDisplaySegments', () => {
     ]);
   });
 
+  it('does not heuristically classify plain action text as narration without explicit source markers', () => {
+    expect(parseDisplaySegments('他抬眼看了你一会儿，没急着开口。')).toEqual([
+      { type: 'dialogue', content: '他抬眼看了你一会儿，没急着开口。' },
+    ]);
+  });
+
   it('returns an empty array for blank replies', () => {
     expect(parseDisplaySegments('')).toEqual([]);
     expect(parseDisplaySegments('   ')).toEqual([]);
