@@ -113,6 +113,8 @@ export interface CoordinatorMetrics {
     applied: string[];
   };
   s2_finish_reason?: string;
+  /** First visible assistant token/chunk time in ms on the active transport path */
+  first_visible_token_ms?: number;
 }
 
 // ============================================================

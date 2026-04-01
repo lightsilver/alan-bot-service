@@ -2433,6 +2433,16 @@ export class AlanBotEngine {
       result.display_segments ?? (result.reply ? parseDisplaySegments(result.reply) : null);
     const resolvedAssistantSegmentSource =
       result.display_segment_source ?? (result.reply ? 'parser_fallback' : null);
+    if (
+      result.reply
+      && result.metrics
+      && typeof result.metrics.first_visible_token_ms !== 'number'
+      && typeof result.metrics.duration_ms === 'number'
+    ) {
+      // Non-stream product routes do not reveal any assistant text until the full JSON body lands.
+      // On that transport path, time-to-first-visible-token collapses to total response duration.
+      result.metrics.first_visible_token_ms = result.metrics.duration_ms;
+    }
     if (runContext.userId) {
       try {
         persistedSessionId = await this.persistChatTurn({

@@ -1929,6 +1929,10 @@ describe('ClawtiEngine kernel-entry convergence', () => {
           consumed_by: expect.arrayContaining(['prompt_context.behavior_runtime_context']),
         }),
         expect.objectContaining({
+          field: 'transport.first_visible_token',
+          verdict: 'verified',
+        }),
+        expect.objectContaining({
           field: 'threshold_overrides.trigger_closure',
           verdict: 'expected_empty',
           observations: expect.arrayContaining([
