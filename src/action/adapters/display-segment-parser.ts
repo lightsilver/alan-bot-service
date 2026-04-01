@@ -57,6 +57,27 @@ function splitDisplayParts(content: string): string[] {
     );
 }
 
+/**
+ * Detect if `next` is a continuation of `prev` that was broken by a spurious
+ * \n\n from the LLM. Indicators:
+ * - prev ends with a comma, dash, or open clause
+ * - next starts with a character that doesn't begin a new sentence
+ */
+function isContinuation(prev: string, next: string): boolean {
+  const prevTrimmed = prev.trimEnd();
+  const nextTrimmed = next.trimStart();
+  if (!prevTrimmed || !nextTrimmed) return false;
+  const lastChar = prevTrimmed[prevTrimmed.length - 1];
+  // Previous ends with continuation punctuation (comma, dash, colon, semicolon)
+  const endsWithContinuation = /[，,、；;：:—–\-]$/.test(prevTrimmed);
+  // Next starts with a character that clearly continues previous sentence
+  // (not a sentence-starting pattern like 她/他/你/我, not a marker like **, not a quote)
+  const startsWithContinuation = /^[^\n\r*"「『]/.test(nextTrimmed)
+    && !/^[她他它你我我们你们您]/.test(nextTrimmed)
+    && !/^[A-Z]/.test(nextTrimmed);
+  return endsWithContinuation && startsWithContinuation;
+}
+
 function looksLikeActionNarration(text: string): boolean {
   const value = text.trim();
   if (!value) return false;
@@ -129,10 +150,23 @@ function classifyPlainText(text: string): DisplaySegment[] {
     }
   }
 
-  const paragraphs = trimmed
+  const rawParagraphs = trimmed
     .split(/\n{2,}/)
     .map((part) => part.trim())
     .filter(Boolean);
+  // Merge paragraphs that are continuations of the previous sentence.
+  // LLMs sometimes insert \n\n mid-sentence. Detect this: if the previous
+  // paragraph ends with a comma/continuation and the next starts with a
+  // lowercase letter or non-sentence-starting character, merge them.
+  const paragraphs: string[] = [];
+  for (const para of rawParagraphs) {
+    const prev = paragraphs[paragraphs.length - 1];
+    if (prev && isContinuation(prev, para)) {
+      paragraphs[paragraphs.length - 1] = prev + para;
+    } else {
+      paragraphs.push(para);
+    }
+  }
   if (paragraphs.length > 1) {
     return paragraphs.flatMap((paragraph) => classifyPlainText(paragraph));
   }
