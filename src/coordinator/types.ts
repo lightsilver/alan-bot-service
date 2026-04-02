@@ -7,7 +7,10 @@ import type { EmotionSnapshot, ImpulseResult, System1Output } from '../types/ind
 import type { System2StreamChunk } from './system2/types.js';
 import type { Segment } from '../action/adapters/message-splitter.js';
 import type { DisplaySegment } from '../action/adapters/display-segment-parser.js';
+import type { IncrementalSegment, SegmentBoundaryEvent } from '../action/adapters/incremental-display-segment-parser.js';
 import type { BehaviorKernelEntryAudit } from '../behavior/entry-guard.js';
+
+export type { IncrementalSegment, SegmentBoundaryEvent };
 import type { GoalAuditEntry, GoalStack } from '../goals/runtime.js';
 import type { BehaviorPublicLifeBridgeResult } from '../server/behavior-public-life-bridge.js';
 
