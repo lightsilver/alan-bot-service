@@ -38,6 +38,18 @@ describe('parseDisplaySegments', () => {
     ]);
   });
 
+  it('treats plain text between two explicit narration markers as dialogue', () => {
+    expect(
+      parseDisplaySegments(
+        '**她抬眼看你。** Hello again. **她把笔放下。**'
+      )
+    ).toEqual([
+      { type: 'narration', content: '她抬眼看你。' },
+      { type: 'dialogue', content: 'Hello again.' },
+      { type: 'narration', content: '她把笔放下。' },
+    ]);
+  });
+
   it('returns an empty array for blank replies', () => {
     expect(parseDisplaySegments('')).toEqual([]);
     expect(parseDisplaySegments('   ')).toEqual([]);

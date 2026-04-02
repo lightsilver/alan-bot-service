@@ -108,12 +108,16 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
     let lastIndex = 0;
     let match = isFullyQuoted ? null : markerRegex.exec(part);
     let hasMarker = false;
+    let seenNarrationMarker = false;
 
     while (match !== null) {
       hasMarker = true;
       const before = part.slice(lastIndex, match.index).trim();
       if (before) {
-        for (const segment of classifyPlainText(before, 'narration_context')) {
+        for (const segment of classifyPlainText(
+          before,
+          seenNarrationMarker ? 'default' : 'narration_context'
+        )) {
           pushSegment(result, segment);
         }
       }
@@ -122,6 +126,7 @@ export function parseDisplaySegments(content: string): DisplaySegment[] {
       if (narration) {
         pushSegment(result, { type: 'narration', content: narration });
       }
+      seenNarrationMarker = true;
 
       lastIndex = markerRegex.lastIndex;
       match = markerRegex.exec(part);
