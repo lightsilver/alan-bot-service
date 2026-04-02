@@ -6,6 +6,7 @@ import type { DomainProfile } from '../../../behavior/state/types.js';
 import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
+import { IncrementalSegmentParser } from '../../../action/adapters/incremental-display-segment-parser.js';
 import { extractProvidedKey } from '../../middleware/service-key-auth.js';
 import { MessageInbox } from '../../message-inbox.js';
 
@@ -513,6 +514,8 @@ export function createPgChatRoutes(input: {
       );
 
       const contentBlockIndex = 0;
+      const segmentParser = new IncrementalSegmentParser();
+
       await stream.writeSSE({
         event: 'message_start',
         data: JSON.stringify({
@@ -545,9 +548,9 @@ export function createPgChatRoutes(input: {
         timestamp: body.timestamp ?? new Date().toISOString(),
         metadata: eventMetadata,
       }, {
-        onSystem2Chunk(chunk) {
+        async onSystem2Chunk(chunk) {
           if (chunk.type !== 'text_delta' || !chunk.text) {
-            return Promise.resolve();
+            return;
           }
           if (firstTokenAt === null) {
             firstTokenAt = Date.now();
@@ -555,7 +558,7 @@ export function createPgChatRoutes(input: {
               `[${input.logLabel}] first visible token: ${firstTokenAt - reqStart}ms from request`,
             );
           }
-          return stream.writeSSE({
+          await stream.writeSSE({
             event: 'content_block_delta',
             data: JSON.stringify({
               type: 'content_block_delta',
@@ -563,6 +566,19 @@ export function createPgChatRoutes(input: {
               delta: { type: 'text_delta', text: chunk.text },
             }),
           });
+
+          // Feed token to incremental segment parser and emit boundary events
+          const boundaryEvents = segmentParser.feed(chunk.text);
+          for (const evt of boundaryEvents) {
+            await stream.writeSSE({
+              event: evt.kind,
+              data: JSON.stringify({
+                type: evt.kind,
+                segment_index: evt.segmentIndex,
+                segment_type: evt.segmentType,
+              }),
+            });
+          }
         },
       });
 
@@ -580,8 +596,33 @@ export function createPgChatRoutes(input: {
               delta: { type: 'text_delta', text: chunk },
             }),
           });
+          // Feed buffered chunks to incremental parser
+          const boundaryEvents = segmentParser.feed(chunk);
+          for (const evt of boundaryEvents) {
+            await stream.writeSSE({
+              event: evt.kind,
+              data: JSON.stringify({
+                type: evt.kind,
+                segment_index: evt.segmentIndex,
+                segment_type: evt.segmentType,
+              }),
+            });
+          }
           await new Promise((resolve) => setTimeout(resolve, 12));
         }
+      }
+
+      // Finalize incremental segment parser and emit remaining boundary events
+      const finishEvents = segmentParser.finish();
+      for (const evt of finishEvents) {
+        await stream.writeSSE({
+          event: evt.kind,
+          data: JSON.stringify({
+            type: evt.kind,
+            segment_index: evt.segmentIndex,
+            segment_type: evt.segmentType,
+          }),
+        });
       }
 
       await stream.writeSSE({
