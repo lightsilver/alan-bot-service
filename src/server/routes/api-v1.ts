@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import { IncrementalSegmentParser } from '../../action/adapters/incremental-display-segment-parser.js';
 import type { AlanEngine } from '../engine.js';
 import type { TriggerType } from '../../types/actions.js';
 import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
@@ -1459,6 +1460,7 @@ export function apiV1Routes(
 
         let reply = '';
         let usage: { input_tokens: number; output_tokens: number } | null = null;
+        const segmentParser = new IncrementalSegmentParser();
 
         if (result.stream) {
           for await (const chunk of result.stream) {
@@ -1471,6 +1473,18 @@ export function apiV1Routes(
                   text: chunk.text,
                 }),
               });
+              // Emit incremental segment boundary events
+              const boundaryEvents = segmentParser.feed(chunk.text);
+              for (const evt of boundaryEvents) {
+                await sse.writeSSE({
+                  event: evt.kind,
+                  data: JSON.stringify({
+                    type: evt.kind,
+                    segment_index: evt.segmentIndex,
+                    segment_type: evt.segmentType,
+                  }),
+                });
+              }
             } else if (chunk.type === 'stop' && chunk.usage) {
               usage = chunk.usage;
             }
@@ -1484,17 +1498,43 @@ export function apiV1Routes(
               text: result.reply,
             }),
           });
+          // Feed buffered reply to parser
+          const boundaryEvents = segmentParser.feed(result.reply);
+          for (const evt of boundaryEvents) {
+            await sse.writeSSE({
+              event: evt.kind,
+              data: JSON.stringify({
+                type: evt.kind,
+                segment_index: evt.segmentIndex,
+                segment_type: evt.segmentType,
+              }),
+            });
+          }
+        }
+
+        // Finalize segment parser
+        const finishEvents = segmentParser.finish();
+        for (const evt of finishEvents) {
+          await sse.writeSSE({
+            event: evt.kind,
+            data: JSON.stringify({
+              type: evt.kind,
+              segment_index: evt.segmentIndex,
+              segment_type: evt.segmentType,
+            }),
+          });
         }
 
         const finalReply = reply || result.reply || '';
         const derivedDisplaySegments = result.display_segments ?? null;
-        if (result.display_segment_source === 'explicit' && result.display_segments?.length) {
+        // Emit segments_complete whenever display_segments is non-empty
+        if (derivedDisplaySegments && derivedDisplaySegments.length > 0) {
           await sse.writeSSE({
             event: 'segments_complete',
             data: JSON.stringify({
               type: 'segments_complete',
-              segment_source: result.display_segment_source,
-              display_segments: result.display_segments,
+              segment_source: result.display_segment_source ?? null,
+              display_segments: derivedDisplaySegments,
             }),
           });
         }
