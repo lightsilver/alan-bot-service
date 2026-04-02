@@ -35,14 +35,21 @@ async function main() {
     const result = await client.query<TraceRow>(
       `
         SELECT
-          t.trace_data::jsonb->'kernel_entry'->>'entry_mode' AS entry_mode,
-          (t.trace_data::jsonb->'event'->'metadata'->>'relationship_context') IS NOT NULL AS has_relationship_context,
-          (t.trace_data::jsonb->'event'->'metadata'->>'request_behavior_overlay') IS NOT NULL AS has_behavior_overlay,
-          (t.trace_data::jsonb->'event'->'metadata'->>'__behavior_runtime_context') IS NOT NULL AS has_behavior_runtime_context,
+          t.record->'kernel_entry'->>'entry_mode' AS entry_mode,
+          (t.record->'event'->'metadata'->'relationship_context') IS NOT NULL AS has_relationship_context,
+          (t.record->'event'->'metadata'->'request_behavior_overlay') IS NOT NULL AS has_behavior_overlay,
+          (
+            (t.record->'event'->'metadata'->'__behavior_runtime_context') IS NOT NULL
+            OR (t.record->'stage_envelope'->'full_path_evidence'->'prompt_context'->'behavior_runtime_context') IS NOT NULL
+          ) AS has_behavior_runtime_context,
           t.workspace_key
         FROM ${qualifiedTable(schema, 'alan_traces')} t
         WHERE t.created_at > NOW() - INTERVAL '${days} days'
-          AND t.trace_data::jsonb->>'trigger' IN ('user_message', 'direct_message')
+          AND COALESCE(
+            t.record->'event'->>'trigger',
+            t.record->'metrics'->>'trigger',
+            ''
+          ) IN ('user_message', 'direct_message')
         ORDER BY t.created_at DESC
         LIMIT 2000
       `,
