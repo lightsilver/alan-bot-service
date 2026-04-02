@@ -428,9 +428,20 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     }
   }
 
-  // Assistant prefill: final assistant message to force continuation
+  // Assistant prefill: final assistant message to force continuation.
+  // GUARD: If prefill is present, it becomes the last message the LLM sees,
+  // which can cause the model to continue from its own words instead of
+  // responding to the user. Re-inject a user-anchor reminder after the prefill
+  // so the model stays grounded on what the user actually said.
   if (params.assistantPrefill) {
     messages.push({ role: 'assistant', content: params.assistantPrefill });
+
+    const USER_ANCHOR: Record<'zh' | 'en' | 'ja', string> = {
+      zh: '[系统提示] 上面是你之前的风格参考。现在请直接回应用户最新的消息，不要延续上面的自说自话。',
+      en: '[System] The above is a style reference. Now respond directly to the user\'s latest message. Do not continue the monologue above.',
+      ja: '[システム] 上記はスタイル参考です。ユーザーの最新メッセージに直接応答してください。上記の独白を続けないこと。',
+    };
+    messages.push({ role: 'user', content: USER_ANCHOR[lang] });
   }
 
   return { system, messages };

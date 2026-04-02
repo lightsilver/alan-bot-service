@@ -79,37 +79,37 @@ function parseIdentitySections(identityMd: string): Record<string, string> {
 }
 
 function deriveNeedExcavationStyle(haystack: string): string {
-  if (hasKeyword(haystack, [/psych|咨询|心理|therapy|therap/i, /ptsd/i])) {
+  if (hasKeyword(haystack, [/psych|咨询|心理|therapy|therap|诊疗|灵魂捕手/i, /ptsd/i])) {
     return 'clinical_absolution';
   }
-  if (hasKeyword(haystack, [/coach|行动|目标|督促/i])) {
+  if (hasKeyword(haystack, [/coach|行动|目标|督促|效率|碾压|逻辑|工程|第一性原理|瓶颈/i])) {
     return 'structured_goal_excavation';
   }
   return 'companionship_curiosity';
 }
 
 function deriveNeedFulfillmentStyle(haystack: string): string {
-  if (hasKeyword(haystack, [/咨询|心理|therap|counsel/i])) {
+  if (hasKeyword(haystack, [/咨询|心理|therap|counsel|诊疗|灵魂捕手/i])) {
     return 'stabilize_then_reframe';
   }
   if (hasKeyword(haystack, [/organizer|信息|整理|structure/i])) {
     return 'clarify_then_structure';
   }
-  if (hasKeyword(haystack, [/coach|行动|target|goal/i])) {
+  if (hasKeyword(haystack, [/coach|行动|target|goal|效率|工程|碾压|逻辑|第一性原理|瓶颈/i])) {
     return 'clarify_then_act';
   }
   return 'comfort_then_follow';
 }
 
 function deriveSpeechStyle(haystack: string): SpeechStyle {
-  if (hasKeyword(haystack, [/sharp|毒舌|rebel|rebellious|锋利|demanding/i])) {
+  if (hasKeyword(haystack, [/sharp|毒舌|rebel|rebellious|锋利|demanding|强势|冷酷|碾压|尖锐|aggressive|blunt|harsh|压迫|叛逆|火爆|傲慢|反矫情|效率至上|冷血/i])) {
     return {
       cadence: 'cutting_and_rhythmic',
       metaphorStyle: 'concrete_and_electric',
       narrationRatio: 'medium',
     };
   }
-  if (hasKeyword(haystack, [/温柔|clinical|psych|咨询|therap|gentle/i])) {
+  if (hasKeyword(haystack, [/温柔|clinical|psych|咨询|therap|gentle|诱惑|养成|情绪稳定|理性|诊疗|灵魂捕手/i])) {
     return {
       cadence: 'measured_and_intimate',
       metaphorStyle: 'clinical_plus_analog',

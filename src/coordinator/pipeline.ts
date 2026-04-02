@@ -131,14 +131,28 @@ function resolveRuntimeEmotionDials(
   };
 }
 
+// Neutral mid-tier fallback: when no relationship data is available from any
+// source, assume a "familiar" baseline rather than locking into early-contact.
+// This prevents false early-contact restrictions when the overlay is missing.
+const NEUTRAL_RELATIONSHIP_FALLBACK = { level: 3, effective_level: 3, warmth_boosted: false } as const;
+
+function resolveRelationship(
+  cardData: CardData | null,
+  eventMetadata: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  // Cascade: metadata.relationship_context → overlay.relationship → card → neutral mid-tier
+  const overlayObj = asObject(eventMetadata?.request_behavior_overlay);
+  return asObject(eventMetadata?.relationship_context)
+    ?? (overlayObj ? asObject(overlayObj.relationship) : null)
+    ?? asObject(cardData?.relationship_context)
+    ?? { ...NEUTRAL_RELATIONSHIP_FALLBACK };
+}
+
 function isEarlyContactRuntime(
   cardData: CardData | null,
   eventMetadata: Record<string, unknown> | undefined,
 ): boolean {
-  const relationship =
-    asObject(eventMetadata?.relationship_context)
-    ?? asObject(cardData?.relationship_context)
-    ?? { level: 1, effective_level: 1, warmth_boosted: false };
+  const relationship = resolveRelationship(cardData, eventMetadata);
   const level = asNumber(relationship?.level);
   const effectiveLevel = asNumber(relationship?.effective_level) ?? level;
   const warmthBoosted = asBoolean(relationship?.warmth_boosted) ?? false;
@@ -185,6 +199,25 @@ function makeDialAdjustedHalfLife(
   };
 }
 
+/**
+ * Detect "execute-first" user intent — the user wants action, not questions.
+ * Examples: "来点动作", "do something", "just do it", "别问了直接来", "继续", "go ahead".
+ * When detected, the relationship runtime contract should suppress follow-up questions.
+ */
+const EXECUTE_FIRST_PATTERNS_ZH = /(?:来点|直接[来做]|别[问再]了|继续|动起来|开始吧|别废话|少说多做|你就[做来]|给我[来整])/;
+const EXECUTE_FIRST_PATTERNS_EN = /(?:just do it|do (?:something|it)|go ahead|get (?:on with it|started)|stop asking|don'?t ask|no (?:more )?questions|skip the questions?|enough talk|let'?s go|continue|proceed|carry on)/i;
+const EXECUTE_FIRST_PATTERNS_JA = /(?:やって|始めて|聞かないで|続けて|早く|行動して|質問しないで)/;
+
+function isExecuteFirstIntent(userMessage: string, language: 'zh' | 'en' | 'ja'): boolean {
+  const trimmed = userMessage.trim();
+  if (trimmed.length > 200) return false; // Long messages are unlikely pure execute commands
+  switch (language) {
+    case 'zh': return EXECUTE_FIRST_PATTERNS_ZH.test(trimmed);
+    case 'ja': return EXECUTE_FIRST_PATTERNS_JA.test(trimmed);
+    default: return EXECUTE_FIRST_PATTERNS_EN.test(trimmed);
+  }
+}
+
 function resolveRuntimeAwareDeliveryMode(
   emotion: EmotionState,
   dials: RuntimeEmotionDials,
@@ -206,14 +239,11 @@ function buildRelationshipRuntimeContext(
   cardData: CardData | null,
   eventMetadata: Record<string, unknown> | undefined,
   language: 'zh' | 'en' | 'ja',
+  options?: { executeFirst?: boolean },
 ): string | undefined {
-  const metadataRelationship = asObject(eventMetadata?.relationship_context);
   const metadataDials = asObject(eventMetadata?.emotion_dials);
-  const cardRelationship = asObject(cardData?.relationship_context);
   const cardDials = asObject(cardData?.emotion_dials);
-  const relationship = metadataRelationship
-    ?? cardRelationship
-    ?? { level: 1, effective_level: 1, warmth_boosted: false };
+  const relationship = resolveRelationship(cardData, eventMetadata);
   const dials = metadataDials ?? cardDials;
 
   const level = asNumber(relationship?.level);
@@ -228,9 +258,11 @@ function buildRelationshipRuntimeContext(
   const maxDialogueUnits = earlyContact
     ? (expressiveness !== null && expressiveness > 60 ? 3 : 2)
     : progressionTier === 'bonded' ? 5 : 4;
-  const maxQuestions = earlyContact
-    ? (restraint !== null && restraint >= 55 ? 0 : 1)
-    : progressionTier === 'bonded' ? 3 : 2;
+  const maxQuestions = options?.executeFirst
+    ? 0  // User explicitly wants action, not questions
+    : earlyContact
+      ? (restraint !== null && restraint >= 55 ? 0 : 1)
+      : progressionTier === 'bonded' ? 3 : 2;
   const narrationBudget = earlyContact ? 1 : progressionTier === 'bonded' ? 3 : 2;
 
   const summary = {
@@ -267,6 +299,9 @@ function buildRelationshipRuntimeContext(
         : progressionTier === 'companion'
           ? '- 已建立陪伴：可自然提及过往话题，舒适直接。'
           : '',
+      options?.executeFirst
+        ? '- [执行优先] 用户要求直接行动。不要提问、不要确认、不要澄清偏好，直接执行用户意图。'
+        : '',
     ].filter(Boolean);
     return guidance.join('\n');
   }
@@ -291,6 +326,9 @@ function buildRelationshipRuntimeContext(
       : progressionTier === 'companion'
         ? '- Established companion: comfortable directness, recall past topics naturally.'
         : '',
+    options?.executeFirst
+      ? '- [EXECUTE-FIRST] The user is requesting direct action. Do not ask questions, seek confirmation, or clarify preferences. Execute the user\'s intent immediately.'
+      : '',
   ].filter(Boolean);
   return guidance.join('\n');
 }
@@ -938,10 +976,24 @@ export class Pipeline {
         event.metadata,
         this.config.character_language,
       );
+      const executeFirst = isExecuteFirstIntent(event.content, this.config.character_language);
+      const hasRelationshipOverlay = !!(event.metadata?.relationship_context);
+      const hasBehaviorOverlay = !!(event.metadata?.request_behavior_overlay);
+      const hasBehaviorRuntimeContext = !!(event.metadata?.__behavior_runtime_context);
+      console.info(
+        `[pipeline] overlay-health` +
+        ` relationship_ctx=${hasRelationshipOverlay}` +
+        ` behavior_overlay=${hasBehaviorOverlay}` +
+        ` behavior_runtime_ctx=${hasBehaviorRuntimeContext}` +
+        ` full_path_view=${!!this.config.full_path_behavior_context_view}` +
+        ` execute_first=${executeFirst}` +
+        ` early_contact=${isEarlyContactRuntime(cardData, event.metadata)}`,
+      );
       const relationshipContext = buildRelationshipRuntimeContext(
         cardData,
         event.metadata,
         this.config.character_language,
+        { executeFirst },
       );
       const behaviorProfileContext = buildBehaviorProfileContext(
         cardData,

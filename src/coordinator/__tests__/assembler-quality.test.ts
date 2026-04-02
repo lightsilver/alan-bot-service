@@ -135,6 +135,67 @@ describe('assembler quality block', () => {
     expect(result.system).toContain('当前仍是早期接触');
   });
 
+  // ── Regression: self-talk / user-anchor guard ──────────────────────
+
+  it('REGRESSION: assistantPrefill is followed by user-anchor reminder', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      assistantPrefill: '**她抬起头，目光带着一丝犹豫。**',
+      chatHistory: [
+        { role: 'user', content: '你今天怎么样？' },
+      ],
+    }));
+    const msgs = result.messages;
+    const prefillIdx = msgs.findIndex(m => m.role === 'assistant' && m.content.includes('她抬起头'));
+    expect(prefillIdx).toBeGreaterThan(-1);
+    // The very next message after prefill must be the user-anchor
+    const anchor = msgs[prefillIdx + 1];
+    expect(anchor).toBeDefined();
+    expect(anchor.role).toBe('user');
+    expect(anchor.content).toContain('系统提示');
+    expect(anchor.content).toContain('直接回应');
+  });
+
+  it('REGRESSION: assistantPrefill user-anchor works for EN', () => {
+    const result = assemble(makeParams({
+      language: 'en',
+      assistantPrefill: '*She glanced up with hesitation.*',
+      chatHistory: [
+        { role: 'user', content: 'How are you today?' },
+      ],
+    }));
+    const msgs = result.messages;
+    const lastMsg = msgs[msgs.length - 1];
+    expect(lastMsg.role).toBe('user');
+    expect(lastMsg.content).toContain('respond directly');
+  });
+
+  it('REGRESSION: no user-anchor when assistantPrefill is absent', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      chatHistory: [
+        { role: 'user', content: '你今天怎么样？' },
+      ],
+    }));
+    const msgs = result.messages;
+    const hasAnchor = msgs.some(m => m.content.includes('系统提示') && m.content.includes('直接回应'));
+    expect(hasAnchor).toBe(false);
+  });
+
+  it('REGRESSION: engagement reminder still present without prefill', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      outputStyle: 'default',
+      postHistoryInstructions: '保持角色一致性。',
+      chatHistory: [
+        { role: 'user', content: '你在干嘛' },
+      ],
+    }));
+    const msgs = result.messages;
+    const lastUserMsg = [...msgs].reverse().find(m => m.role === 'user');
+    expect(lastUserMsg?.content).toContain('请在回复中自然地关注用户');
+  });
+
   it('injects behavior profile and cognitive projection into L3 when present', () => {
     const result = assemble(makeParams({
       language: 'zh',
