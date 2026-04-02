@@ -635,8 +635,8 @@ export function createPgChatRoutes(input: {
         });
       }
 
-      // Post-completion explicit segment event
-      if (result.display_segment_source === 'explicit' && displaySegments.length > 0) {
+      // Post-completion typed segment snapshot — emit whenever segments exist
+      if (displaySegments.length > 0) {
         await stream.writeSSE({
           event: 'segments_complete',
           data: JSON.stringify({
