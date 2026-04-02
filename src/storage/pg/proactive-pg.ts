@@ -377,10 +377,12 @@ function normalizeMessage(row: Record<string, unknown>): ProactiveMessage {
   const richPayload = richPayloadValue as ProactiveMessage['richPayload'] | null;
   const goalContextValue = normalizeGoalContextValue(row.goal_context);
   const goalContext = goalContextValue as ProactiveMessage['goalContext'] | null;
+  const displaySegmentsValue = normalizeDisplaySegmentsValue(row.display_segments);
   return {
     id: String(row.id),
     characterId: String(row.character_id),
     content: String(row.content),
+    display_segments: displaySegmentsValue ?? undefined,
     createdAt: String(row.created_at),
     isRead: Boolean(row.is_read),
     isMuted: Boolean(row.is_muted),
@@ -429,6 +431,46 @@ function normalizeGoalContextValue(value: unknown): Record<string, unknown> | nu
     }
   }
   return asJsonObject(value);
+}
+
+function normalizeDisplaySegmentsValue(
+  value: unknown,
+): ProactiveMessage['display_segments'] | null {
+  const parsed = typeof value === 'string'
+    ? (() => {
+        try {
+          return JSON.parse(value) as unknown;
+        } catch {
+          return null;
+        }
+      })()
+    : value;
+
+  if (!Array.isArray(parsed)) return null;
+
+  const normalized = parsed
+    .map((segment) => {
+      if (!segment || typeof segment !== 'object') return null;
+      const record = segment as { type?: unknown; content?: unknown };
+      if (
+        (record.type !== 'narration' && record.type !== 'dialogue')
+        || typeof record.content !== 'string'
+      ) {
+        return null;
+      }
+      return {
+        type: record.type,
+        content: record.content,
+      };
+    })
+    .filter(
+      (
+        segment,
+      ): segment is NonNullable<ProactiveMessage['display_segments']>[number] =>
+        segment !== null,
+    );
+
+  return normalized.length > 0 ? normalized : null;
 }
 
 function resolveNow(nowIso?: string): Date {
@@ -604,10 +646,10 @@ export async function enqueueClawtiProactiveMessage(input: {
     `INSERT INTO clawti.alan_proactive_user_messages (
        id, workspace_key, user_id, character_id, content, created_at, is_read, is_muted,
        trigger_reason, trigger_type, trigger_confidence, trigger_rank,
-       trigger_metadata, goal_context, updated_at
+       trigger_metadata, goal_context, display_segments, updated_at
      ) VALUES (
        $1, $2, $3, $4, $5, $6, FALSE, FALSE,
-       $7, $8, $9, $10, $11::jsonb, $12::jsonb, NOW()
+       $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, NOW()
      )`,
     [
       entry.id,
@@ -622,6 +664,7 @@ export async function enqueueClawtiProactiveMessage(input: {
       entry.triggerRank ?? null,
       stringifyJsonb(triggerMetadata),
       stringifyJsonb(entry.goalContext),
+      stringifyJsonb(entry.display_segments ?? null),
     ],
   );
   return entry;

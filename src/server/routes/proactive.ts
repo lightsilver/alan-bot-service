@@ -22,6 +22,10 @@ export interface ProactiveMessage {
   id: string;
   characterId: string;
   content: string;
+  display_segments?: Array<{
+    type: 'narration' | 'dialogue';
+    content: string;
+  }>;
   /** ISO timestamp of when the message was generated */
   createdAt: string;
   /** Whether the user has read this message */
@@ -210,6 +214,7 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
     const body = await c.req.json<{
       characterId: string;
       content: string;
+      display_segments?: ProactiveMessage['display_segments'];
       triggerReason?: string;
       triggerType?: string;
       triggerConfidence?: number;
@@ -236,6 +241,7 @@ export function proactiveRoutes(store: ProactiveMessageStore) {
     const msg = store.enqueue({
       characterId: body.characterId,
       content: body.content,
+      display_segments: body.display_segments,
       triggerReason: body.triggerReason,
       triggerType: body.triggerType,
       triggerConfidence: body.triggerConfidence,

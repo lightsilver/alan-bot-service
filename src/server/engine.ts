@@ -234,6 +234,10 @@ export interface ProactiveMessageSink {
   enqueue(msg: {
     characterId: string;
     content: string;
+    display_segments?: Array<{
+      type: 'narration' | 'dialogue';
+      content: string;
+    }>;
     triggerReason?: string;
     triggerType?: string;
     triggerConfidence?: number;
@@ -249,6 +253,19 @@ export interface ProactiveMessageSink {
     };
   }): unknown;
   setTyping?: (typing: boolean) => void;
+}
+
+function toProactiveTextDisplaySegments(
+  segments: Array<{ type: string; content: string }> | undefined,
+): Array<{ type: 'narration' | 'dialogue'; content: string }> | undefined {
+  if (!segments) return undefined;
+  const normalized = segments.filter(
+    (
+      segment,
+    ): segment is { type: 'narration' | 'dialogue'; content: string } =>
+      segment.type === 'narration' || segment.type === 'dialogue',
+  );
+  return normalized.length > 0 ? normalized : undefined;
 }
 
 interface AlanEngineOptions {
@@ -2050,6 +2067,9 @@ export class AlanEngine {
 
             if (result.reply) {
               this.pushProactiveMessage(result.reply, {
+                displaySegments: toProactiveTextDisplaySegments(
+                  result.display_segments,
+                ),
                 triggerReason: triggerEval.winner.reason,
                 triggerType: triggerEval.winner.type,
                 triggerConfidence: triggerEval.winner.confidence,
@@ -2549,6 +2569,10 @@ export class AlanEngine {
   pushProactiveMessage(
     content: string,
     options?: {
+      displaySegments?: Array<{
+        type: 'narration' | 'dialogue';
+        content: string;
+      }>;
       triggerReason?: string;
       triggerType?: string;
       triggerConfidence?: number;
@@ -2568,6 +2592,7 @@ export class AlanEngine {
     this.proactiveSink?.enqueue({
       characterId: this.config.agent_id,
       content,
+      display_segments: options?.displaySegments,
       triggerReason: options?.triggerReason,
       triggerType: options?.triggerType,
       triggerConfidence: options?.triggerConfidence,

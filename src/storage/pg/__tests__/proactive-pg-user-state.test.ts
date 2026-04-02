@@ -104,6 +104,10 @@ describe('proactive-pg user state', () => {
       message: {
         characterId: string;
         content: string;
+        display_segments?: Array<{
+          type: 'narration' | 'dialogue';
+          content: string;
+        }>;
       };
     }) => Promise<unknown>)({
       workspace_key: 'ws-1',
@@ -111,6 +115,7 @@ describe('proactive-pg user state', () => {
       message: {
         characterId: 'char-1',
         content: 'hello there',
+        display_segments: [{ type: 'dialogue', content: 'hello there' }],
       },
     });
 
@@ -122,6 +127,13 @@ describe('proactive-pg user state', () => {
     expect(
       clawtiQueryMock.mock.calls.some((call) =>
         Array.isArray(call[1]) && call[1][0] !== undefined && call[1][1] === 'ws-1' && call[1][2] === 'user-a',
+      ),
+    ).toBe(true);
+    expect(
+      clawtiQueryMock.mock.calls.some((call) =>
+        String(call[0]).includes('display_segments')
+        && Array.isArray(call[1])
+        && call[1][12] === JSON.stringify([{ type: 'dialogue', content: 'hello there' }]),
       ),
     ).toBe(true);
     expect(
@@ -143,6 +155,10 @@ describe('proactive-pg user state', () => {
           is_muted: false,
           trigger_metadata: JSON.stringify({ foo: 'bar', rich_payload: { kind: 'proactive_share' } }),
           goal_context: JSON.stringify({ userId: 'user-a' }),
+          display_segments: JSON.stringify([
+            { type: 'narration', content: '她轻轻笑了笑。' },
+            { type: 'dialogue', content: '你来了。' },
+          ]),
         }];
       }
       return [];
@@ -156,6 +172,10 @@ describe('proactive-pg user state', () => {
     expect(rows[0]?.triggerMetadata).toEqual({ foo: 'bar', rich_payload: { kind: 'proactive_share' } });
     expect(rows[0]?.goalContext).toEqual({ userId: 'user-a' });
     expect(rows[0]?.richPayload).toEqual({ kind: 'proactive_share' });
+    expect(rows[0]?.display_segments).toEqual([
+      { type: 'narration', content: '她轻轻笑了笑。' },
+      { type: 'dialogue', content: '你来了。' },
+    ]);
   });
 
   it('suppresses proactive sends after two unanswered attempts until backoff is met', () => {
