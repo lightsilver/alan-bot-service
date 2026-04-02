@@ -215,11 +215,11 @@ function makeDialAdjustedHalfLife(
  * Examples: "来点动作", "do something", "just do it", "别问了直接来", "继续", "go ahead".
  * When detected, the relationship runtime contract should suppress follow-up questions.
  */
-const EXECUTE_FIRST_PATTERNS_ZH = /(?:来点|直接[来做]|别[问再]了|继续|动起来|开始吧|别废话|少说多做|你就[做来]|给我[来整])/;
+const EXECUTE_FIRST_PATTERNS_ZH = /(?:来点|直接[来做]|别问了|别再问了|继续|动起来|开始吧|别废话|少说多做|你就[做来]|给我[来整])/;
 const EXECUTE_FIRST_PATTERNS_EN = /(?:just do it|do (?:something|it)|go ahead|get (?:on with it|started)|stop asking|don'?t ask|no (?:more )?questions|skip the questions?|enough talk|let'?s go|continue|proceed|carry on)/i;
 const EXECUTE_FIRST_PATTERNS_JA = /(?:やって|始めて|聞かないで|続けて|早く|行動して|質問しないで)/;
 
-function isExecuteFirstIntent(userMessage: string, language: 'zh' | 'en' | 'ja'): boolean {
+export function isExecuteFirstIntent(userMessage: string, language: 'zh' | 'en' | 'ja'): boolean {
   const trimmed = userMessage.trim();
   if (trimmed.length > 200) return false; // Long messages are unlikely pure execute commands
   switch (language) {
@@ -1068,6 +1068,7 @@ export class Pipeline {
         })),
         assistantPrefill: preset?.assistant_prefill
           ? expandMacros(preset.assistant_prefill, charName, userName) : undefined,
+        triggerType: event.trigger,
         maxContextTokens: preset?.max_context_tokens,
         writingDirective: writingDirective || undefined,
         outputStyle: resolvedOutputStyle,

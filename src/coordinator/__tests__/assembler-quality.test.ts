@@ -137,26 +137,21 @@ describe('assembler quality block', () => {
 
   // ── Regression: self-talk / user-anchor guard ──────────────────────
 
-  it('REGRESSION: assistantPrefill is followed by user-anchor reminder', () => {
+  it('REGRESSION: reactive trigger (user_message) blocks assistantPrefill', () => {
     const result = assemble(makeParams({
       language: 'zh',
+      triggerType: 'user_message',
       assistantPrefill: '**她抬起头，目光带着一丝犹豫。**',
       chatHistory: [
         { role: 'user', content: '你今天怎么样？' },
       ],
     }));
     const msgs = result.messages;
-    const prefillIdx = msgs.findIndex(m => m.role === 'assistant' && m.content.includes('她抬起头'));
-    expect(prefillIdx).toBeGreaterThan(-1);
-    // The very next message after prefill must be the user-anchor
-    const anchor = msgs[prefillIdx + 1];
-    expect(anchor).toBeDefined();
-    expect(anchor.role).toBe('user');
-    expect(anchor.content).toContain('系统提示');
-    expect(anchor.content).toContain('直接回应');
+    const hasPrefill = msgs.some(m => m.role === 'assistant' && m.content.includes('她抬起头'));
+    expect(hasPrefill).toBe(false);
   });
 
-  it('REGRESSION: assistantPrefill user-anchor works for EN', () => {
+  it('REGRESSION: reactive trigger (default/undefined) blocks assistantPrefill', () => {
     const result = assemble(makeParams({
       language: 'en',
       assistantPrefill: '*She glanced up with hesitation.*',
@@ -165,12 +160,25 @@ describe('assembler quality block', () => {
       ],
     }));
     const msgs = result.messages;
-    const lastMsg = msgs[msgs.length - 1];
-    expect(lastMsg.role).toBe('user');
-    expect(lastMsg.content).toContain('respond directly');
+    const hasPrefill = msgs.some(m => m.role === 'assistant' && m.content.includes('She glanced up'));
+    expect(hasPrefill).toBe(false);
   });
 
-  it('REGRESSION: no user-anchor when assistantPrefill is absent', () => {
+  it('REGRESSION: non-reactive trigger (heartbeat) allows assistantPrefill', () => {
+    const result = assemble(makeParams({
+      language: 'zh',
+      triggerType: 'heartbeat',
+      assistantPrefill: '**她抬起头，目光带着一丝犹豫。**',
+      chatHistory: [
+        { role: 'user', content: '你今天怎么样？' },
+      ],
+    }));
+    const msgs = result.messages;
+    const hasPrefill = msgs.some(m => m.role === 'assistant' && m.content.includes('她抬起头'));
+    expect(hasPrefill).toBe(true);
+  });
+
+  it('REGRESSION: no prefill artifact when assistantPrefill is absent', () => {
     const result = assemble(makeParams({
       language: 'zh',
       chatHistory: [
@@ -178,8 +186,8 @@ describe('assembler quality block', () => {
       ],
     }));
     const msgs = result.messages;
-    const hasAnchor = msgs.some(m => m.content.includes('系统提示') && m.content.includes('直接回应'));
-    expect(hasAnchor).toBe(false);
+    const lastMsg = msgs[msgs.length - 1];
+    expect(lastMsg.role).toBe('user');
   });
 
   it('REGRESSION: engagement reminder still present without prefill', () => {
