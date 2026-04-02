@@ -140,11 +140,22 @@ function resolveRelationship(
   cardData: CardData | null,
   eventMetadata: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
-  // Cascade: metadata.relationship_context → overlay.relationship → card → neutral mid-tier
+  // Cascade: metadata.relationship_context → overlay.relationship → card (if no upstream) → neutral mid-tier
   const overlayObj = asObject(eventMetadata?.request_behavior_overlay);
-  return asObject(eventMetadata?.relationship_context)
-    ?? (overlayObj ? asObject(overlayObj.relationship) : null)
-    ?? asObject(cardData?.relationship_context)
+  const fromMetadata = asObject(eventMetadata?.relationship_context)
+    ?? (overlayObj ? asObject(overlayObj.relationship) : null);
+  if (fromMetadata) return fromMetadata;
+
+  // If the request came from an authenticated upstream (has user_name) but overlay is
+  // missing, the upstream failed to inject it. Do NOT fall back to card defaults
+  // (which are always level=1) — use the neutral mid-tier instead.
+  const isAuthenticatedUpstream = typeof eventMetadata?.user_name === 'string';
+  if (isAuthenticatedUpstream) {
+    return { ...NEUTRAL_RELATIONSHIP_FALLBACK };
+  }
+
+  // Local/dev mode — card defaults are the best we have.
+  return asObject(cardData?.relationship_context)
     ?? { ...NEUTRAL_RELATIONSHIP_FALLBACK };
 }
 
@@ -599,6 +610,16 @@ export class Pipeline {
 
     const prefetchedSocial = await socialFetchPromise;
 
+    // Pre-compute relationship context + execute-first hint so S1 has it during classification.
+    // This prevents S1 from misreading action requests as clarification needs.
+    const preS1ExecuteFirst = isExecuteFirstIntent(event.content, this.config.character_language);
+    const preS1RelationshipContext = buildRelationshipRuntimeContext(
+      cardData,
+      event.metadata,
+      this.config.character_language,
+      { executeFirst: preS1ExecuteFirst },
+    );
+
     const s1Promise = faultState.enabled && faultState.force_s1_degraded
       ? Promise.resolve({
           output: null,
@@ -617,6 +638,7 @@ export class Pipeline {
             previousImpulse: impulseMd || null,
             oldImpulse: impulseMd || null,
             socialContext: prefetchedSocial,
+            relationshipContext: preS1RelationshipContext,
             customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
               name,
               current: customStateBefore[name],
@@ -976,7 +998,9 @@ export class Pipeline {
         event.metadata,
         this.config.character_language,
       );
-      const executeFirst = isExecuteFirstIntent(event.content, this.config.character_language);
+      // Reuse pre-S1 computed values (same inputs, no need to recompute).
+      const executeFirst = preS1ExecuteFirst;
+      const relationshipContext = preS1RelationshipContext;
       const hasRelationshipOverlay = !!(event.metadata?.relationship_context);
       const hasBehaviorOverlay = !!(event.metadata?.request_behavior_overlay);
       const hasBehaviorRuntimeContext = !!(event.metadata?.__behavior_runtime_context);
@@ -988,12 +1012,6 @@ export class Pipeline {
         ` full_path_view=${!!this.config.full_path_behavior_context_view}` +
         ` execute_first=${executeFirst}` +
         ` early_contact=${isEarlyContactRuntime(cardData, event.metadata)}`,
-      );
-      const relationshipContext = buildRelationshipRuntimeContext(
-        cardData,
-        event.metadata,
-        this.config.character_language,
-        { executeFirst },
       );
       const behaviorProfileContext = buildBehaviorProfileContext(
         cardData,

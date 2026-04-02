@@ -157,7 +157,7 @@ export function loadConfig(): AlanConfig {
     proactive_quiet_hours_start: envOptionalFloat('ALAN_PROACTIVE_QUIET_HOURS_START'),
     proactive_quiet_hours_end: envOptionalFloat('ALAN_PROACTIVE_QUIET_HOURS_END'),
     proactive_quiet_hours_urgent_confidence: envOptionalFloat('ALAN_PROACTIVE_QUIET_HOURS_URGENT_CONFIDENCE'),
-    full_path_behavior_context_view: env('ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW', 'true') === 'true',
+    full_path_behavior_context_view: env('ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW', 'false') === 'true',
     explicit_segment_contract: env('ALAN_EXPLICIT_SEGMENT_CONTRACT', 'true') === 'true',
   };
 }
