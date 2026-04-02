@@ -427,10 +427,21 @@ Git 概念:
     - `canary` → `entry_mode="limited"`：在 legacy Pipeline.run 之上叠加完整的 limited kernel：event processor → time sync → planner → limited S2 → state settlement → public life bridge。这条路径与行为引擎 spec 对齐度最高。
     - 当前 repo-shipped `.env.local` / `.env.server` 设为 `primary`。
 14. full-path prompt assembler 可选接收 `behaviorRuntimeContext` L3 section（经 `event.metadata.__behavior_runtime_context` 流转），受 `ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW` 门控。PG adapter（`clawti-engine.ts`）和非 PG host（`engine.ts`）都具备构建该上下文的能力。`TraceStageEnvelope` 对应增加可选的 `full_path_evidence` 快照字段。
-15. 对 `soulvai2` 登录态产品聊天，当前真正承接这条链的是 PG-backed `AlanBotEngine`（legacy export name: `ClawtiEngine`），不是旧的非 PG host
-16. `installed_skills` 和 `active_scenario` 通过 `request_behavior_overlay` 透传并出现在 trace evidence 中；在 `ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW=true` 且对应值非空时，它们也会进入 `behaviorRuntimeContext` 的条件式 prose 行。但它们仍没有独立的 planner / delivery 消费者，不会直接改变 act resolution 或 delivery mode。
+15. 对 `soulvai2` 登录态产品聊天，当前真正承接这条链的是 PG-backed `AlanBotEngine`（legacy export name: `ClawtiEngine`），不是旧的非 PG host。
+16. `installed_skills` 和 `active_scenario` 通过 `request_behavior_overlay` 透传，当前既保留在 trace evidence 中，也可进入 `behaviorRuntimeContext` 的条件式 prose 输出；但它们仍不是独立的 planner / delivery mode 执行分支输入。
 17. full-path formatter 还可消费部分 `temporal_context` 提示（`awaiting_reply_from`、`interaction_momentum`）以及 `cognitive_modifiers` / `domain_extensions.creator_adult` 的摘要——这些均为门控后的条件式输出，不是无条件注入。
-18. alan-bot-service 侧的 full-path behavior context 变更向后兼容，可先于 soulvai2 侧部署
+18. 当前新增了 `ALAN_EXPLICIT_SEGMENT_CONTRACT`：
+    - `false`：`Pipeline.run()` 不产出 canonical `display_segments`，route / engine 继续以 parser fallback 为主
+    - `true`：`Pipeline.run()` 在 Alan-owned canonical projection point 直接设置 `ActionList.display_segments`
+19. `ActionList.display_segments` 与旧的 `ActionList.segments` 不是同一层概念：
+    - `segments`：delay-based delivery segments
+    - `display_segments`：`narration | dialogue | image` 的 canonical display contract
+20. `/soulvai2/chat`、`/clawti/chat`、`/api/v1/chat/messages` 当前都优先消费 `ActionList.display_segments`；缺失时才回退到 `parseDisplaySegments(reply)`。
+21. `/soulvai2/chat/stream`、`/clawti/chat/stream`、`/api/v1/chat/messages/stream` 在 gate 开启且 explicit segments 存在时，会在原有 text SSE 事件之外追加一个 post-completion `segments_complete` 事件；gate 关闭时不发送该事件。
+22. `full_path_evidence` 当前除了 request/runtime/prompt 上下文外，还记录 `delivery_projection`，至少包含：
+    - `segment_source`：`explicit | parser_fallback`
+    - `display_segments`
+23. alan-bot-service 侧的 full-path behavior context 与 explicit segment contract 变更都保持向后兼容，可先于 soulvai2 侧部署。
 
 ### 9.2 仍未完全收敛的部分
 
@@ -441,7 +452,8 @@ Git 概念:
 5. 不是每条 `/api/v1/*` / admin helper 都已收敛到统一 product adapter
 6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
 7. localized static materialization 已可运行，但 localized profile 的公开 authoring/admin contract 还没有正式收口
-8. `cognitive_modifiers` 与 `domain_extensions` 当前已进入门控后的 `behaviorRuntimeContext` 条件式输出；它们不是 planner 的一等结构化输入，但在 full-path prompt prose 中已可见
+8. explicit segment contract 现已进入主链，但 parser fallback 仍然保留为兼容层；它还没有被完全移除
+9. `cognitive_modifiers` 与 `domain_extensions` 当前已进入门控后的 `behaviorRuntimeContext` 条件式输出；它们不是 planner 的一等结构化输入，但在 full-path prompt prose 中已可见
 
 ## 10. 主文档集合
 

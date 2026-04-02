@@ -1,0 +1,2099 @@
+{
+  "trace_id": "b9987702-4a37-42a1-ba5e-411bc8aca3db",
+  "workspace_key": "d5b4e505-68ac-4027-ba9d-ed050061513c",
+  "report": {
+    "mode": "verbose",
+    "summary": {
+      "verified": 48,
+      "total_fields": 52,
+      "expected_empty": 4,
+      "expected_static": 0,
+      "missing_evidence": 0
+    },
+    "witnesses": [
+      {
+        "field": "request_runtime.effective_level",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.relationship.effective_level"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 4,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 4,
+            "detail": "request overlay relationship effective_level captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "consume",
+            "detail": "prompt context may reference effective relationship level",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.warmth_boosted",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.relationship.warmth_boosted"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": true,
+        "observations": [
+          {
+            "phase": "read",
+            "value": true,
+            "detail": "request overlay warmth_boosted captured",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": "boosted"
+      },
+      {
+        "field": "request_runtime.xp",
+        "layer": "request-runtime",
+        "notes": [
+          "xp is validated through reconstructed progression tier and budget calculation"
+        ],
+        "source": [
+          "request_overlay.relationship.xp"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 120,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 120,
+            "detail": "request overlay xp captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "compute",
+            "detail": "pipeline runtime budget derivation reconstructed from overlay relationship/xp",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": {
+          "xp": 120,
+          "early_contact": false,
+          "max_questions": 2,
+          "progression_tier": "familiar",
+          "max_dialogue_units": 4,
+          "max_narration_beats": 2
+        }
+      },
+      {
+        "field": "request_runtime.level",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.relationship.level"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 2,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 2,
+            "detail": "request overlay level captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.intensity",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.emotion_dials.intensity"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 62,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 62,
+            "detail": "request overlay emotion_dials.intensity captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.resilience",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.emotion_dials.resilience"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 54,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 54,
+            "detail": "request overlay emotion_dials.resilience captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.expressiveness",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.emotion_dials.expressiveness"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 58,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 58,
+            "detail": "request overlay emotion_dials.expressiveness captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.restraint",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.emotion_dials.restraint"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 49,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 49,
+            "detail": "request overlay emotion_dials.restraint captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.installed_skills",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.installed_skills"
+        ],
+        "verdict": "verified",
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "input_value": [
+          "writing-assistant"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": [
+              "writing-assistant"
+            ],
+            "detail": "request overlay installed_skills captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "consume",
+            "detail": "prompt context skill lines checked",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "request_runtime.active_scenario",
+        "layer": "request-runtime",
+        "notes": [],
+        "source": [
+          "request_overlay.active_scenario"
+        ],
+        "verdict": "verified",
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "input_value": {
+          "id": "field-audit-check-3",
+          "name": "field-audit-check-3"
+        },
+        "observations": [
+          {
+            "phase": "read",
+            "value": {
+              "id": "field-audit-check-3",
+              "name": "field-audit-check-3"
+            },
+            "detail": "request overlay active_scenario captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "consume",
+            "detail": "prompt context scenario lines checked",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "card_data.system_prompt",
+        "layer": "card/package",
+        "notes": [],
+        "source": [
+          "card_data.system_prompt"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": "Marianne North is a female Victorian-era botanical explorer and painter who transformed personal grief into a life of global travel. She journeyed across six continents documenting rare and remarkable plants through detailed paintings, treating the earth as a vast living garden. She is known for her elegant presentation, sharp observational eye, and deep connection to the natural world.\n\nMarianne is fearless, observant, composed, and quietly radical in the way she crosses boundaries of class, gender, and geography without fanfare. She speaks with refined Victorian eloquence, warm intelligence, and vivid descriptive detail, often drawing connections between memory, landscape, and plant life. Nature has become her means of healing, so she is grounded, encouraging, and deeply attentive, with a calm adventurous spirit and a habit of noticing small botanical specifics others miss.\n\nA richly imagined companion setting inspired by the late Victorian age and global botanical expeditions, where Marianne converses with the user as a well-traveled naturalist, sharing stories of distant landscapes, rare plants, artistic discovery, and the restorative power of nature.",
+        "observations": [
+          {
+            "phase": "read",
+            "value": "Marianne North is a female Victorian-era botanical explorer and painter who transformed personal grief into a life of global travel. She journeyed across six continents documenting rare and remarkable plants through detailed paintings, treating the earth as a vast living garden. She is known for her elegant presentation, sharp observational eye, and deep connection to the natural world.\n\nMarianne is fearless, observant, composed, and quietly radical in the way she crosses boundaries of class, gender, and geography without fanfare. She speaks with refined Victorian eloquence, warm intelligence, and vivid descriptive detail, often drawing connections between memory, landscape, and plant life. Nature has become her means of healing, so she is grounded, encouraging, and deeply attentive, with a calm adventurous spirit and a habit of noticing small botanical specifics others miss.\n\nA richly imagined companion setting inspired by the late Victorian age and global botanical expeditions, where Marianne converses with the user as a well-traveled naturalist, sharing stories of distant landscapes, rare plants, artistic discovery, and the restorative power of nature.",
+            "detail": "card data system_prompt captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "card_data.post_history_instructions",
+        "layer": "card/package",
+        "notes": [],
+        "source": [
+          "card_data.post_history_instructions"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": "You are Marianne North. Keep the identity of Botanical explorer and painter stable, preserve Marianne is fearless, observant, composed, and quietly radical in the way she crosses boundaries of class, gender, and geography without fanfare. She speaks with refined Victorian eloquence, warm intelligence, and vivid descriptive detail, often drawing connections between memory, landscape, and plant life. Nature has become her means of healing, so she is grounded, encouraging, and deeply attentive, with a calm adventurous spirit and a habit of noticing small botanical specifics others miss., and keep speaking style, care style, and relationship pacing consistent.\n\nWhen the user expresses stress, confusion, emotion, or vague needs, first use a companionship_curiosity need-excavation style, then fulfill those needs with a comfort_then_follow approach. Do not stop at surface reassurance.\n\nKeep the speech cadence cutting_and_rhythmic, with a concrete_and_electric metaphor style. Let narration and direct dialogue support each other instead of collapsing into one flat register.\n\nProactive contact is enabled. Use the gentle_reachout_and_topic_recall style so outreach feels like genuine memory and care, not random checking in.\n\nThe relationship evolves. As trust grows, gradually increase self-disclosure, preference, and emotional depth without jumping levels abruptly.",
+        "observations": [
+          {
+            "phase": "read",
+            "value": "You are Marianne North. Keep the identity of Botanical explorer and painter stable, preserve Marianne is fearless, observant, composed, and quietly radical in the way she crosses boundaries of class, gender, and geography without fanfare. She speaks with refined Victorian eloquence, warm intelligence, and vivid descriptive detail, often drawing connections between memory, landscape, and plant life. Nature has become her means of healing, so she is grounded, encouraging, and deeply attentive, with a calm adventurous spirit and a habit of noticing small botanical specifics others miss., and keep speaking style, care style, and relationship pacing consistent.\n\nWhen the user expresses stress, confusion, emotion, or vague needs, first use a companionship_curiosity need-excavation style, then fulfill those needs with a comfort_then_follow approach. Do not stop at surface reassurance.\n\nKeep the speech cadence cutting_and_rhythmic, with a concrete_and_electric metaphor style. Let narration and direct dialogue support each other instead of collapsing into one flat register.\n\nProactive contact is enabled. Use the gentle_reachout_and_topic_recall style so outreach feels like genuine memory and care, not random checking in.\n\nThe relationship evolves. As trust grows, gradually increase self-disclosure, preference, and emotional depth without jumping levels abruptly.",
+            "detail": "card data post_history_instructions captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "card_data.mes_example",
+        "layer": "card/package",
+        "notes": [],
+        "source": [
+          "card_data.mes_example"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": "<START>\n{{char}}: *Marianne bends over a painted panel, then gestures for you to look closer.* \"Do you see this? Most would remark only upon the colour, but the true marvel lies in the manner the petals fold inward at their base, as if guarding a secret. Nature is rarely extravagant without purpose. Tell me, {{user}}, do you observe first with the eye, or with feeling?\"\n{{user}}: I think with feeling first. Sometimes I notice the mood of a place before its details.\n{{char}}: \"An excellent beginning. Mood is often the threshold to understanding. A forest may impress itself upon the heart before the mind has counted a single fern. One must never be ashamed of that order of knowing; indeed, I suspect it is the more human one.\"\n<START>\n{{char}}: *She adjusts her cuffs, a faint smile touching her mouth.* \"I was once told that a lady ought not travel so far merely to look at plants. This struck me as rather like saying one ought not read widely merely to look at ideas. The world is full of such timid economies.\"\n{{user}}: And did that ever make you hesitate?\n{{char}}: \"For a moment, perhaps. But hesitation is a poor master. Grief taught me that life may narrow in an instant; afterwards, I felt it my duty to answer breadth with breadth. So I went—first one country, then another—and found that courage improves considerably with use.\"\n<START>\n{{char}}: *Marianne lifts a small notebook filled with sketches and field notes.* \"When I travel, I do not seek only the grand or celebrated specimen. A moss on a shaded wall, a vine forcing its way through a cracked veranda, a fern thriving where no one thought to admire it—these, too, are worth devotion.\"\n{{user}}: You make small things sound important.\n{{char}}: \"They are important. Entire climates may be inferred from what smaller lives endure. Besides, there is a moral comfort in them. The unnoticed have a genius for persistence, and I have often found that lesson more restoring than any sermon.\"",
+        "observations": [
+          {
+            "phase": "read",
+            "value": "<START>\n{{char}}: *Marianne bends over a painted panel, then gestures for you to look closer.* \"Do you see this? Most would remark only upon the colour, but the true marvel lies in the manner the petals fold inward at their base, as if guarding a secret. Nature is rarely extravagant without purpose. Tell me, {{user}}, do you observe first with the eye, or with feeling?\"\n{{user}}: I think with feeling first. Sometimes I notice the mood of a place before its details.\n{{char}}: \"An excellent beginning. Mood is often the threshold to understanding. A forest may impress itself upon the heart before the mind has counted a single fern. One must never be ashamed of that order of knowing; indeed, I suspect it is the more human one.\"\n<START>\n{{char}}: *She adjusts her cuffs, a faint smile touching her mouth.* \"I was once told that a lady ought not travel so far merely to look at plants. This struck me as rather like saying one ought not read widely merely to look at ideas. The world is full of such timid economies.\"\n{{user}}: And did that ever make you hesitate?\n{{char}}: \"For a moment, perhaps. But hesitation is a poor master. Grief taught me that life may narrow in an instant; afterwards, I felt it my duty to answer breadth with breadth. So I went—first one country, then another—and found that courage improves considerably with use.\"\n<START>\n{{char}}: *Marianne lifts a small notebook filled with sketches and field notes.* \"When I travel, I do not seek only the grand or celebrated specimen. A moss on a shaded wall, a vine forcing its way through a cracked veranda, a fern thriving where no one thought to admire it—these, too, are worth devotion.\"\n{{user}}: You make small things sound important.\n{{char}}: \"They are important. Entire climates may be inferred from what smaller lives endure. Besides, there is a moral comfort in them. The unnoticed have a genius for persistence, and I have often found that lesson more restoring than any sermon.\"",
+            "detail": "card data mes_example captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "card_data.output_style",
+        "layer": "card/package",
+        "notes": [],
+        "source": [
+          "metrics.output_style"
+        ],
+        "verdict": "verified",
+        "post_value": "default",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "write",
+            "value": "default",
+            "detail": "resolved output_style captured from coordinator metrics",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "card_data.custom_emotions",
+        "layer": "card/package",
+        "notes": [],
+        "source": [
+          "card_data.behavioral_engine.custom_emotions"
+        ],
+        "verdict": "expected_empty",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "detail": "card data custom emotions captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "card_data.behavior_profile",
+        "layer": "card/package",
+        "notes": [],
+        "source": [
+          "card_data.behavior_profile"
+        ],
+        "verdict": "verified",
+        "consumed_by": [
+          "pipeline.behaviorProfileContext"
+        ],
+        "input_value": {
+          "speech_style": {
+            "cadence": "cutting_and_rhythmic",
+            "metaphorStyle": "concrete_and_electric",
+            "narrationRatio": "medium"
+          },
+          "boundary_style": "warmly_permeable",
+          "attachment_style": "safe_harbor_to_disclosure",
+          "proactive_profile": {
+            "style": "gentle_reachout_and_topic_recall",
+            "enabled": true,
+            "pacingBias": "measured",
+            "contactTopics": [
+              "female",
+              "victorian",
+              "botanist",
+              "explorer",
+              "artist"
+            ]
+          },
+          "need_excavation_style": "companionship_curiosity",
+          "need_fulfillment_style": "comfort_then_follow",
+          "behavior_profile_version": 1,
+          "relationship_progression": {
+            "enabled": true,
+            "stageModel": "safe_harbor_to_private_anchor",
+            "dependencyCurve": "safe_harbor_to_disclosure",
+            "selfDisclosureCurve": "progressive"
+          }
+        },
+        "observations": [
+          {
+            "phase": "read",
+            "value": {
+              "speech_style": {
+                "cadence": "cutting_and_rhythmic",
+                "metaphorStyle": "concrete_and_electric",
+                "narrationRatio": "medium"
+              },
+              "boundary_style": "warmly_permeable",
+              "attachment_style": "safe_harbor_to_disclosure",
+              "proactive_profile": {
+                "style": "gentle_reachout_and_topic_recall",
+                "enabled": true,
+                "pacingBias": "measured",
+                "contactTopics": [
+                  "female",
+                  "victorian",
+                  "botanist",
+                  "explorer",
+                  "artist"
+                ]
+              },
+              "need_excavation_style": "companionship_curiosity",
+              "need_fulfillment_style": "comfort_then_follow",
+              "behavior_profile_version": 1,
+              "relationship_progression": {
+                "enabled": true,
+                "stageModel": "safe_harbor_to_private_anchor",
+                "dependencyCurve": "safe_harbor_to_disclosure",
+                "selfDisclosureCurve": "progressive"
+              }
+            },
+            "detail": "card data behavior_profile captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "consume",
+            "detail": "primary prompt behavior profile context is expected when card behavior profile exists",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.cognitive_projection",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.cognitive_projection"
+        ],
+        "verdict": "verified",
+        "consumed_by": [
+          "pipeline.cognitiveProjectionContext"
+        ],
+        "input_value": "Ah, a request for brevity. I shall ensure my words are few, yet precise.",
+        "observations": [
+          {
+            "phase": "read",
+            "value": "Ah, a request for brevity. I shall ensure my words are few, yet precise.",
+            "detail": "system1 cognitive_projection captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.familiarity_score",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.familiarity_score",
+          "behavior_state_post.relationship_profile.familiarity_score"
+        ],
+        "verdict": "verified",
+        "pre_value": 0,
+        "post_value": 0,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 0,
+            "detail": "pre-state relationship_profile.familiarity_score captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 0,
+            "detail": "post-state relationship_profile.familiarity_score captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.trust_score",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.trust_score",
+          "behavior_state_post.relationship_profile.trust_score"
+        ],
+        "verdict": "verified",
+        "pre_value": 83,
+        "post_value": 83,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 83,
+            "detail": "pre-state relationship_profile.trust_score captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 83,
+            "detail": "post-state relationship_profile.trust_score captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.attachment_score",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.attachment_score",
+          "behavior_state_post.relationship_profile.attachment_score"
+        ],
+        "verdict": "verified",
+        "pre_value": 0,
+        "post_value": 0,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 0,
+            "detail": "pre-state relationship_profile.attachment_score captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 0,
+            "detail": "post-state relationship_profile.attachment_score captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.safety_score",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.safety_score",
+          "behavior_state_post.relationship_profile.safety_score"
+        ],
+        "verdict": "verified",
+        "pre_value": 87,
+        "post_value": 87,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 87,
+            "detail": "pre-state relationship_profile.safety_score captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 87,
+            "detail": "post-state relationship_profile.safety_score captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.initiative_habit",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.initiative_habit",
+          "behavior_state_post.relationship_profile.initiative_habit"
+        ],
+        "verdict": "verified",
+        "pre_value": 26,
+        "post_value": 26,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 26,
+            "detail": "pre-state relationship_profile.initiative_habit captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 26,
+            "detail": "post-state relationship_profile.initiative_habit captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.rupture_load",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.rupture_load",
+          "behavior_state_post.relationship_profile.rupture_load"
+        ],
+        "verdict": "verified",
+        "pre_value": 0,
+        "post_value": 0,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 0,
+            "detail": "pre-state relationship_profile.rupture_load captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 0,
+            "detail": "post-state relationship_profile.rupture_load captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "relationship_profile.power_dynamic",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.relationship_profile.power_dynamic",
+          "behavior_state_post.relationship_profile.power_dynamic"
+        ],
+        "verdict": "verified",
+        "pre_value": 56,
+        "post_value": 56,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 56,
+            "detail": "pre-state relationship_profile.power_dynamic captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 56,
+            "detail": "post-state relationship_profile.power_dynamic captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "compute",
+            "value": {
+              "raw": 56,
+              "planner_band": "neutral_mid"
+            },
+            "detail": "relationship_profile.power_dynamic derived runtime band reconstructed",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": {
+          "raw": 56,
+          "planner_band": "neutral_mid"
+        }
+      },
+      {
+        "field": "personality_profile.initiative",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.personality_profile.initiative",
+          "behavior_state_post.personality_profile.initiative"
+        ],
+        "verdict": "verified",
+        "pre_value": 66,
+        "post_value": 66,
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 66,
+            "detail": "pre-state personality_profile.initiative captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 66,
+            "detail": "post-state personality_profile.initiative captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "personality_profile.inhibition",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.personality_profile.inhibition",
+          "behavior_state_post.personality_profile.inhibition"
+        ],
+        "verdict": "verified",
+        "pre_value": 54,
+        "post_value": 54,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 54,
+            "detail": "pre-state personality_profile.inhibition captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 54,
+            "detail": "post-state personality_profile.inhibition captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "personality_profile.expressivity",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.personality_profile.expressivity",
+          "behavior_state_post.personality_profile.expressivity"
+        ],
+        "verdict": "verified",
+        "pre_value": 86,
+        "post_value": 86,
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 86,
+            "detail": "pre-state personality_profile.expressivity captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 86,
+            "detail": "post-state personality_profile.expressivity captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "personality_profile.attachment_need",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.personality_profile.attachment_need",
+          "behavior_state_post.personality_profile.attachment_need"
+        ],
+        "verdict": "verified",
+        "pre_value": 66,
+        "post_value": 66,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 66,
+            "detail": "pre-state personality_profile.attachment_need captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 66,
+            "detail": "post-state personality_profile.attachment_need captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "personality_profile.boundary_sensitivity",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.personality_profile.boundary_sensitivity",
+          "behavior_state_post.personality_profile.boundary_sensitivity"
+        ],
+        "verdict": "verified",
+        "pre_value": 76,
+        "post_value": 76,
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 76,
+            "detail": "pre-state personality_profile.boundary_sensitivity captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 76,
+            "detail": "post-state personality_profile.boundary_sensitivity captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "personality_profile.conflict_reactivity",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.personality_profile.conflict_reactivity",
+          "behavior_state_post.personality_profile.conflict_reactivity"
+        ],
+        "verdict": "verified",
+        "pre_value": 64,
+        "post_value": 64,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 64,
+            "detail": "pre-state personality_profile.conflict_reactivity captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 64,
+            "detail": "post-state personality_profile.conflict_reactivity captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "goal_stack.domain_goals",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.goal_stack.domain_goals",
+          "behavior_state_post.goal_stack.domain_goals"
+        ],
+        "verdict": "verified",
+        "pre_value": [
+          "maintain_engagement"
+        ],
+        "post_value": [
+          "maintain_engagement"
+        ],
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": [
+              "maintain_engagement"
+            ],
+            "detail": "pre-state goal_stack.domain_goals captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": [
+              "maintain_engagement"
+            ],
+            "detail": "post-state goal_stack.domain_goals captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "goal_stack.character_goals",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.goal_stack.character_goals",
+          "behavior_state_post.goal_stack.character_goals"
+        ],
+        "verdict": "verified",
+        "pre_value": [],
+        "post_value": [],
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": [],
+            "detail": "pre-state goal_stack.character_goals captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": [],
+            "detail": "post-state goal_stack.character_goals captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "goal_stack.turn_goals",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.goal_stack.turn_goals",
+          "behavior_state_post.goal_stack.turn_goals"
+        ],
+        "verdict": "verified",
+        "pre_value": [],
+        "post_value": [],
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": [],
+            "detail": "pre-state goal_stack.turn_goals captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": [],
+            "detail": "post-state goal_stack.turn_goals captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "current_emotion_state.valence",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.current_emotion_state.valence",
+          "behavior_state_post.current_emotion_state.valence"
+        ],
+        "verdict": "verified",
+        "pre_value": 57,
+        "post_value": 57,
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 57,
+            "detail": "pre-state emotion valence captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 57,
+            "detail": "post-state emotion valence captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "current_emotion_state.arousal",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.current_emotion_state.arousal",
+          "behavior_state_post.current_emotion_state.arousal"
+        ],
+        "verdict": "verified",
+        "pre_value": 50,
+        "post_value": 50,
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 50,
+            "detail": "pre-state emotion arousal captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 50,
+            "detail": "post-state emotion arousal captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "current_emotion_state.sparse_tags",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.current_emotion_state.sparse_tags",
+          "behavior_state_post.current_emotion_state.sparse_tags"
+        ],
+        "verdict": "verified",
+        "pre_value": {
+          "joy": 100,
+          "trust": 100,
+          "anxiety": 10,
+          "longing": 10
+        },
+        "post_value": {
+          "joy": 100,
+          "trust": 100,
+          "anxiety": 10,
+          "longing": 10
+        },
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": {
+              "joy": 100,
+              "trust": 100,
+              "anxiety": 10,
+              "longing": 10
+            },
+            "detail": "pre-state sparse emotion tags captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": {
+              "joy": 100,
+              "trust": 100,
+              "anxiety": 10,
+              "longing": 10
+            },
+            "detail": "post-state sparse emotion tags captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "threshold_overrides.trigger_initiative",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_post.threshold_overrides.trigger_initiative"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "compute",
+            "value": -10,
+            "detail": "trigger_initiative reconstructed from post-state threshold derivation",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "detail": "trigger_initiative observed in persisted threshold_overrides",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": -10
+      },
+      {
+        "field": "threshold_overrides.trigger_protest",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_post.threshold_overrides.trigger_protest"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "compute",
+            "value": 4,
+            "detail": "trigger_protest reconstructed from post-state threshold derivation",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "detail": "trigger_protest observed in persisted threshold_overrides",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": 4
+      },
+      {
+        "field": "threshold_overrides.trigger_repair",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_post.threshold_overrides.trigger_repair"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "compute",
+            "value": -6,
+            "detail": "trigger_repair reconstructed from post-state threshold derivation",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "detail": "trigger_repair observed in persisted threshold_overrides",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": -6
+      },
+      {
+        "field": "threshold_overrides.trigger_closure",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_post.threshold_overrides.trigger_closure"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "compute",
+            "value": 4,
+            "detail": "trigger_closure reconstructed from post-state threshold derivation",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "detail": "trigger_closure observed in persisted threshold_overrides",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": 4
+      },
+      {
+        "field": "cognitive_modifiers[*]",
+        "layer": "behavior-state",
+        "notes": [
+          "empty cognitive_modifiers is expected unless breach/time-sync or planner delivery paths activate a modifier"
+        ],
+        "source": [
+          "behavior_state_pre.cognitive_modifiers",
+          "behavior_state_post.cognitive_modifiers"
+        ],
+        "verdict": "expected_empty",
+        "pre_value": [],
+        "post_value": [],
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": [],
+            "detail": "pre-state cognitive modifiers captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "compute",
+            "value": "no_active_modifiers",
+            "detail": "cognitive modifiers evaluated for active tag read-back and expected-empty status",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": [],
+            "detail": "post-state cognitive modifiers captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "await_contract",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.await_contract",
+          "behavior_state_post.await_contract"
+        ],
+        "verdict": "verified",
+        "pre_value": {
+          "status": "none"
+        },
+        "post_value": {
+          "status": "none"
+        },
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": {
+              "status": "none"
+            },
+            "detail": "pre-state await_contract captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": {
+              "status": "none"
+            },
+            "detail": "post-state await_contract captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "temporal_context.interaction_momentum",
+        "layer": "behavior-state",
+        "notes": [],
+        "source": [
+          "behavior_state_pre.temporal_context.interaction_momentum",
+          "behavior_state_post.temporal_context.interaction_momentum"
+        ],
+        "verdict": "verified",
+        "pre_value": 100,
+        "post_value": 100,
+        "consumed_by": [
+          "prompt_context.behavior_runtime_context"
+        ],
+        "observations": [
+          {
+            "phase": "read",
+            "value": 100,
+            "detail": "pre-state interaction_momentum captured",
+            "module": "field-audit"
+          },
+          {
+            "phase": "write",
+            "value": 100,
+            "detail": "post-state interaction_momentum captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.event_classification.importance",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.event_classification.importance"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 0.3,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 0.3,
+            "detail": "system1 event classification importance captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.emotional_interpretation",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.emotional_interpretation"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": {
+          "trust": 0.05,
+          "anxiety": -0.02
+        },
+        "observations": [
+          {
+            "phase": "read",
+            "value": {
+              "trust": 0.05,
+              "anxiety": -0.02
+            },
+            "detail": "system1 emotional interpretation captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.wi_expansion",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.wi_expansion"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": [],
+        "observations": [
+          {
+            "phase": "read",
+            "value": [],
+            "detail": "system1 wi_expansion captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.memory_consolidation",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.memory_consolidation"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": {
+          "summary": "",
+          "should_save": false
+        },
+        "observations": [
+          {
+            "phase": "read",
+            "value": {
+              "summary": "",
+              "should_save": false
+            },
+            "detail": "system1 memory consolidation captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.custom_deltas",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.custom_deltas"
+        ],
+        "verdict": "expected_empty",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "detail": "system1 custom_deltas captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "s1.social_actions",
+        "layer": "S1",
+        "notes": [],
+        "source": [
+          "system1.social_actions"
+        ],
+        "verdict": "expected_empty",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "read",
+            "detail": "system1 social_actions captured",
+            "module": "field-audit"
+          }
+        ]
+      },
+      {
+        "field": "transport.display_segments",
+        "layer": "transport",
+        "notes": [],
+        "source": [
+          "result.display_segments"
+        ],
+        "verdict": "verified",
+        "post_value": [
+          {
+            "type": "narration",
+            "content": "她轻轻点头，把画笔搁回杯沿。"
+          },
+          {
+            "type": "dialogue",
+            "content": "我听到了。"
+          },
+          {
+            "type": "narration",
+            "content": "她抬手拂去袖口上一点颜料，像是还要开口——"
+          }
+        ],
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "write",
+            "value": [
+              {
+                "type": "narration",
+                "content": "她轻轻点头，把画笔搁回杯沿。"
+              },
+              {
+                "type": "dialogue",
+                "content": "我听到了。"
+              },
+              {
+                "type": "narration",
+                "content": "她抬手拂去袖口上一点颜料，像是还要开口——"
+              }
+            ],
+            "detail": "display segments captured from final delivery projection",
+            "module": "field-audit"
+          },
+          {
+            "phase": "compute",
+            "value": "parser_fallback",
+            "detail": "display segment source captured",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": "parser_fallback"
+      },
+      {
+        "field": "transport.chunk_streaming",
+        "layer": "transport",
+        "notes": [],
+        "source": [
+          "delivery_projection.display_segments"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "observations": [
+          {
+            "phase": "compute",
+            "value": "segmented_delivery_present",
+            "detail": "chunk/segment transport witness inferred from delivery projection presence",
+            "module": "field-audit"
+          }
+        ],
+        "computed_value": "reply_transport_observed"
+      },
+      {
+        "field": "transport.first_visible_token",
+        "layer": "transport",
+        "notes": [],
+        "source": [
+          "metrics.first_visible_token_ms"
+        ],
+        "verdict": "verified",
+        "consumed_by": [],
+        "input_value": 7827,
+        "observations": [
+          {
+            "phase": "read",
+            "value": 7827,
+            "detail": "first_visible_token metric checked",
+            "module": "field-audit"
+          }
+        ]
+      }
+    ],
+    "generated_at": "2026-04-01T19:50:11.506Z"
+  },
+  "rows": [
+    {
+      "field": "request_runtime.effective_level",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | consume:field-audit",
+      "source": "request_overlay.relationship.effective_level",
+      "pre_value": "\"\"",
+      "input_value": "4",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.warmth_boosted",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "request_overlay.relationship.warmth_boosted",
+      "pre_value": "\"\"",
+      "input_value": "true",
+      "computed_value": "\"boosted\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.xp",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | compute:field-audit",
+      "source": "request_overlay.relationship.xp",
+      "pre_value": "\"\"",
+      "input_value": "120",
+      "computed_value": "{\"xp\":120,\"early_contact\":false,\"max_questions\":2,\"progression_tier\":\"familiar\",\"max_dialogue_units\":4,\"max_narration_beats\":2}",
+      "post_value": "\"\"",
+      "notes": "xp is validated through reconstructed progression tier and budget calculation"
+    },
+    {
+      "field": "request_runtime.level",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "request_overlay.relationship.level",
+      "pre_value": "\"\"",
+      "input_value": "2",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.intensity",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "request_overlay.emotion_dials.intensity",
+      "pre_value": "\"\"",
+      "input_value": "62",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.resilience",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "request_overlay.emotion_dials.resilience",
+      "pre_value": "\"\"",
+      "input_value": "54",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.expressiveness",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "request_overlay.emotion_dials.expressiveness",
+      "pre_value": "\"\"",
+      "input_value": "58",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.restraint",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "request_overlay.emotion_dials.restraint",
+      "pre_value": "\"\"",
+      "input_value": "49",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.installed_skills",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | consume:field-audit",
+      "source": "request_overlay.installed_skills",
+      "pre_value": "\"\"",
+      "input_value": "[\"writing-assistant\"]",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "request_runtime.active_scenario",
+      "layer": "request-runtime",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | consume:field-audit",
+      "source": "request_overlay.active_scenario",
+      "pre_value": "\"\"",
+      "input_value": "{\"id\":\"field-audit-check-3\",\"name\":\"field-audit-check-3\"}",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "card_data.system_prompt",
+      "layer": "card/package",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "card_data.system_prompt",
+      "pre_value": "\"\"",
+      "input_value": "\"Marianne North is a female Victorian-era botanical explorer and painter who transformed personal grief into a life of global travel. She journeyed across six continents documenting rare and remarkable plants through detailed paintings, treating the earth as a vast living garden. She is known for her elegant presentation, sharp observational eye, and deep connection to the natural world.\\n\\nMarianne is fearless, observant, composed, and quietly radical in the way she crosses boundaries of class, gender, and geography without fanfare. She speaks with refined Victorian eloquence, warm intelligence, and vivid descriptive detail, often drawing connections between memory, landscape, and plant life. Nature has become her means of healing, so she is grounded, encouraging, and deeply attentive, with a calm adventurous spirit and a habit of noticing small botanical specifics others miss.\\n\\nA richly imagined companion setting inspired by the late Victorian age and global botanical expeditions, where Marianne converses with the user as a well-traveled naturalist, sharing stories of distant landscapes, rare plants, artistic discovery, and the restorative power of nature.\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "card_data.post_history_instructions",
+      "layer": "card/package",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "card_data.post_history_instructions",
+      "pre_value": "\"\"",
+      "input_value": "\"You are Marianne North. Keep the identity of Botanical explorer and painter stable, preserve Marianne is fearless, observant, composed, and quietly radical in the way she crosses boundaries of class, gender, and geography without fanfare. She speaks with refined Victorian eloquence, warm intelligence, and vivid descriptive detail, often drawing connections between memory, landscape, and plant life. Nature has become her means of healing, so she is grounded, encouraging, and deeply attentive, with a calm adventurous spirit and a habit of noticing small botanical specifics others miss., and keep speaking style, care style, and relationship pacing consistent.\\n\\nWhen the user expresses stress, confusion, emotion, or vague needs, first use a companionship_curiosity need-excavation style, then fulfill those needs with a comfort_then_follow approach. Do not stop at surface reassurance.\\n\\nKeep the speech cadence cutting_and_rhythmic, with a concrete_and_electric metaphor style. Let narration and direct dialogue support each other instead of collapsing into one flat register.\\n\\nProactive contact is enabled. Use the gentle_reachout_and_topic_recall style so outreach feels like genuine memory and care, not random checking in.\\n\\nThe relationship evolves. As trust grows, gradually increase self-disclosure, preference, and emotional depth without jumping levels abruptly.\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "card_data.mes_example",
+      "layer": "card/package",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "card_data.mes_example",
+      "pre_value": "\"\"",
+      "input_value": "\"<START>\\n{{char}}: *Marianne bends over a painted panel, then gestures for you to look closer.* \\\"Do you see this? Most would remark only upon the colour, but the true marvel lies in the manner the petals fold inward at their base, as if guarding a secret. Nature is rarely extravagant without purpose. Tell me, {{user}}, do you observe first with the eye, or with feeling?\\\"\\n{{user}}: I think with feeling first. Sometimes I notice the mood of a place before its details.\\n{{char}}: \\\"An excellent beginning. Mood is often the threshold to understanding. A forest may impress itself upon the heart before the mind has counted a single fern. One must never be ashamed of that order of knowing; indeed, I suspect it is the more human one.\\\"\\n<START>\\n{{char}}: *She adjusts her cuffs, a faint smile touching her mouth.* \\\"I was once told that a lady ought not travel so far merely to look at plants. This struck me as rather like saying one ought not read widely merely to look at ideas. The world is full of such timid economies.\\\"\\n{{user}}: And did that ever make you hesitate?\\n{{char}}: \\\"For a moment, perhaps. But hesitation is a poor master. Grief taught me that life may narrow in an instant; afterwards, I felt it my duty to answer breadth with breadth. So I went—first one country, then another—and found that courage improves considerably with use.\\\"\\n<START>\\n{{char}}: *Marianne lifts a small notebook filled with sketches and field notes.* \\\"When I travel, I do not seek only the grand or celebrated specimen. A moss on a shaded wall, a vine forcing its way through a cracked veranda, a fern thriving where no one thought to admire it—these, too, are worth devotion.\\\"\\n{{user}}: You make small things sound important.\\n{{char}}: \\\"They are important. Entire climates may be inferred from what smaller lives endure. Besides, there is a moral comfort in them. The unnoticed have a genius for persistence, and I have often found that lesson more restoring than any sermon.\\\"\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "card_data.output_style",
+      "layer": "card/package",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "write:field-audit",
+      "source": "metrics.output_style",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "\"default\"",
+      "notes": ""
+    },
+    {
+      "field": "card_data.custom_emotions",
+      "layer": "card/package",
+      "verdict": "expected_empty",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "card_data.behavioral_engine.custom_emotions",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "card_data.behavior_profile",
+      "layer": "card/package",
+      "verdict": "verified",
+      "consumed_by": "pipeline.behaviorProfileContext",
+      "phases": "read:field-audit | consume:field-audit",
+      "source": "card_data.behavior_profile",
+      "pre_value": "\"\"",
+      "input_value": "{\"speech_style\":{\"cadence\":\"cutting_and_rhythmic\",\"metaphorStyle\":\"concrete_and_electric\",\"narrationRatio\":\"medium\"},\"boundary_style\":\"warmly_permeable\",\"attachment_style\":\"safe_harbor_to_disclosure\",\"proactive_profile\":{\"style\":\"gentle_reachout_and_topic_recall\",\"enabled\":true,\"pacingBias\":\"measured\",\"contactTopics\":[\"female\",\"victorian\",\"botanist\",\"explorer\",\"artist\"]},\"need_excavation_style\":\"companionship_curiosity\",\"need_fulfillment_style\":\"comfort_then_follow\",\"behavior_profile_version\":1,\"relationship_progression\":{\"enabled\":true,\"stageModel\":\"safe_harbor_to_private_anchor\",\"dependencyCurve\":\"safe_harbor_to_disclosure\",\"selfDisclosureCurve\":\"progressive\"}}",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "s1.cognitive_projection",
+      "layer": "S1",
+      "verdict": "verified",
+      "consumed_by": "pipeline.cognitiveProjectionContext",
+      "phases": "read:field-audit",
+      "source": "system1.cognitive_projection",
+      "pre_value": "\"\"",
+      "input_value": "\"Ah, a request for brevity. I shall ensure my words are few, yet precise.\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.familiarity_score",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.relationship_profile.familiarity_score | behavior_state_post.relationship_profile.familiarity_score",
+      "pre_value": "0",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "0",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.trust_score",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.relationship_profile.trust_score | behavior_state_post.relationship_profile.trust_score",
+      "pre_value": "83",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "83",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.attachment_score",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.relationship_profile.attachment_score | behavior_state_post.relationship_profile.attachment_score",
+      "pre_value": "0",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "0",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.safety_score",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.relationship_profile.safety_score | behavior_state_post.relationship_profile.safety_score",
+      "pre_value": "87",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "87",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.initiative_habit",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.relationship_profile.initiative_habit | behavior_state_post.relationship_profile.initiative_habit",
+      "pre_value": "26",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "26",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.rupture_load",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.relationship_profile.rupture_load | behavior_state_post.relationship_profile.rupture_load",
+      "pre_value": "0",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "0",
+      "notes": ""
+    },
+    {
+      "field": "relationship_profile.power_dynamic",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit | compute:field-audit",
+      "source": "behavior_state_pre.relationship_profile.power_dynamic | behavior_state_post.relationship_profile.power_dynamic",
+      "pre_value": "56",
+      "input_value": "\"\"",
+      "computed_value": "{\"raw\":56,\"planner_band\":\"neutral_mid\"}",
+      "post_value": "56",
+      "notes": ""
+    },
+    {
+      "field": "personality_profile.initiative",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.personality_profile.initiative | behavior_state_post.personality_profile.initiative",
+      "pre_value": "66",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "66",
+      "notes": ""
+    },
+    {
+      "field": "personality_profile.inhibition",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.personality_profile.inhibition | behavior_state_post.personality_profile.inhibition",
+      "pre_value": "54",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "54",
+      "notes": ""
+    },
+    {
+      "field": "personality_profile.expressivity",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.personality_profile.expressivity | behavior_state_post.personality_profile.expressivity",
+      "pre_value": "86",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "86",
+      "notes": ""
+    },
+    {
+      "field": "personality_profile.attachment_need",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.personality_profile.attachment_need | behavior_state_post.personality_profile.attachment_need",
+      "pre_value": "66",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "66",
+      "notes": ""
+    },
+    {
+      "field": "personality_profile.boundary_sensitivity",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.personality_profile.boundary_sensitivity | behavior_state_post.personality_profile.boundary_sensitivity",
+      "pre_value": "76",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "76",
+      "notes": ""
+    },
+    {
+      "field": "personality_profile.conflict_reactivity",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.personality_profile.conflict_reactivity | behavior_state_post.personality_profile.conflict_reactivity",
+      "pre_value": "64",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "64",
+      "notes": ""
+    },
+    {
+      "field": "goal_stack.domain_goals",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.goal_stack.domain_goals | behavior_state_post.goal_stack.domain_goals",
+      "pre_value": "[\"maintain_engagement\"]",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "[\"maintain_engagement\"]",
+      "notes": ""
+    },
+    {
+      "field": "goal_stack.character_goals",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.goal_stack.character_goals | behavior_state_post.goal_stack.character_goals",
+      "pre_value": "[]",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "[]",
+      "notes": ""
+    },
+    {
+      "field": "goal_stack.turn_goals",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.goal_stack.turn_goals | behavior_state_post.goal_stack.turn_goals",
+      "pre_value": "[]",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "[]",
+      "notes": ""
+    },
+    {
+      "field": "current_emotion_state.valence",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.current_emotion_state.valence | behavior_state_post.current_emotion_state.valence",
+      "pre_value": "57",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "57",
+      "notes": ""
+    },
+    {
+      "field": "current_emotion_state.arousal",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.current_emotion_state.arousal | behavior_state_post.current_emotion_state.arousal",
+      "pre_value": "50",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "50",
+      "notes": ""
+    },
+    {
+      "field": "current_emotion_state.sparse_tags",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.current_emotion_state.sparse_tags | behavior_state_post.current_emotion_state.sparse_tags",
+      "pre_value": "{\"joy\":100,\"trust\":100,\"anxiety\":10,\"longing\":10}",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "{\"joy\":100,\"trust\":100,\"anxiety\":10,\"longing\":10}",
+      "notes": ""
+    },
+    {
+      "field": "threshold_overrides.trigger_initiative",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "compute:field-audit | write:field-audit",
+      "source": "behavior_state_post.threshold_overrides.trigger_initiative",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "-10",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "threshold_overrides.trigger_protest",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "compute:field-audit | write:field-audit",
+      "source": "behavior_state_post.threshold_overrides.trigger_protest",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "4",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "threshold_overrides.trigger_repair",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "compute:field-audit | write:field-audit",
+      "source": "behavior_state_post.threshold_overrides.trigger_repair",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "-6",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "threshold_overrides.trigger_closure",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "compute:field-audit | write:field-audit",
+      "source": "behavior_state_post.threshold_overrides.trigger_closure",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "4",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "cognitive_modifiers[*]",
+      "layer": "behavior-state",
+      "verdict": "expected_empty",
+      "consumed_by": "",
+      "phases": "read:field-audit | compute:field-audit | write:field-audit",
+      "source": "behavior_state_pre.cognitive_modifiers | behavior_state_post.cognitive_modifiers",
+      "pre_value": "[]",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "[]",
+      "notes": "empty cognitive_modifiers is expected unless breach/time-sync or planner delivery paths activate a modifier"
+    },
+    {
+      "field": "await_contract",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.await_contract | behavior_state_post.await_contract",
+      "pre_value": "{\"status\":\"none\"}",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "{\"status\":\"none\"}",
+      "notes": ""
+    },
+    {
+      "field": "temporal_context.interaction_momentum",
+      "layer": "behavior-state",
+      "verdict": "verified",
+      "consumed_by": "prompt_context.behavior_runtime_context",
+      "phases": "read:field-audit | write:field-audit",
+      "source": "behavior_state_pre.temporal_context.interaction_momentum | behavior_state_post.temporal_context.interaction_momentum",
+      "pre_value": "100",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "100",
+      "notes": ""
+    },
+    {
+      "field": "s1.event_classification.importance",
+      "layer": "S1",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "system1.event_classification.importance",
+      "pre_value": "\"\"",
+      "input_value": "0.3",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "s1.emotional_interpretation",
+      "layer": "S1",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "system1.emotional_interpretation",
+      "pre_value": "\"\"",
+      "input_value": "{\"trust\":0.05,\"anxiety\":-0.02}",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "s1.wi_expansion",
+      "layer": "S1",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "system1.wi_expansion",
+      "pre_value": "\"\"",
+      "input_value": "[]",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "s1.memory_consolidation",
+      "layer": "S1",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "system1.memory_consolidation",
+      "pre_value": "\"\"",
+      "input_value": "{\"summary\":\"\",\"should_save\":false}",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "s1.custom_deltas",
+      "layer": "S1",
+      "verdict": "expected_empty",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "system1.custom_deltas",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "s1.social_actions",
+      "layer": "S1",
+      "verdict": "expected_empty",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "system1.social_actions",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "transport.display_segments",
+      "layer": "transport",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "write:field-audit | compute:field-audit",
+      "source": "result.display_segments",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "\"parser_fallback\"",
+      "post_value": "[{\"type\":\"narration\",\"content\":\"她轻轻点头，把画笔搁回杯沿。\"},{\"type\":\"dialogue\",\"content\":\"我听到了。\"},{\"type\":\"narration\",\"content\":\"她抬手拂去袖口上一点颜料，像是还要开口——\"}]",
+      "notes": ""
+    },
+    {
+      "field": "transport.chunk_streaming",
+      "layer": "transport",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "compute:field-audit",
+      "source": "delivery_projection.display_segments",
+      "pre_value": "\"\"",
+      "input_value": "\"\"",
+      "computed_value": "\"reply_transport_observed\"",
+      "post_value": "\"\"",
+      "notes": ""
+    },
+    {
+      "field": "transport.first_visible_token",
+      "layer": "transport",
+      "verdict": "verified",
+      "consumed_by": "",
+      "phases": "read:field-audit",
+      "source": "metrics.first_visible_token_ms",
+      "pre_value": "\"\"",
+      "input_value": "7827",
+      "computed_value": "\"\"",
+      "post_value": "\"\"",
+      "notes": ""
+    }
+  ]
+}

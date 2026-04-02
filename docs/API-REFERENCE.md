@@ -214,7 +214,24 @@ npm run verify:soulvai2:dual-user-live-proof
 -> Alan kernel
 -> onSystem2Chunk
 -> Anthropic-style SSE
+-> optional post-completion segments_complete
 ```
+
+当前补充现实：
+
+1. 默认仍保留现有 `message_start / content_block_* / message_delta / message_stop` SSE 事件
+2. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 且 Alan runtime 已在 `Pipeline.run()` 中产出 canonical `display_segments` 时，stream 还会在 `message_stop` 之后额外发送：
+   - `event: segments_complete`
+   - payload 包含：
+     - `type: "segments_complete"`
+     - `segment_source: "explicit"`
+     - `display_segments`
+3. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=false` 时：
+   - route 仍会在 `message_stop.display_segments` 中提供 parser fallback 结果
+   - 但不会额外发送 `segments_complete`
+4. `/api/v1/chat/messages/stream` 当前也遵守同一条规则：
+   - gate on + explicit segments -> 发送 `segments_complete`
+   - gate off -> 只在最终 `done` payload 中带 `display_segments`
 
 ### 6.4 `POST /soulvai/chat`
 
@@ -565,15 +582,21 @@ interface FullPathEvidenceSnapshot {
   behavior_state_pre: object    // kernel 执行前的 behavior runtime state 切片
   behavior_state_post: object   // kernel 执行后的 behavior runtime state 切片
   prompt_context: object        // 传入 prompt assembler 的上下文快照
+  delivery_projection: object   // display_segments 来源与投影结果
 }
 ```
 
 - 该 snapshot 仅在 full-path 执行链路中填充（`entry_mode="full"` 路径），canary / fallback 路径不填充
 - PG-backed 产品主链当前也会填充该 snapshot；`soulvai2` 登录态聊天的 live trace 现在应通过 `AlanBotEngine` / `ClawtiEngine` 适配层看到它
 - full-path prompt assembler 现在接收一个 `behaviorRuntimeContext` L3 section，通过 `event.metadata.__behavior_runtime_context` 注入
-- `request_overlay.relationship`、`installed_skills`、`active_scenario` 当前都会进入该 prompt section；`full_path_evidence.request_overlay` 继续保留原始 request overlay 取证
+- `request_overlay.relationship`、`installed_skills`、`active_scenario` 当前都可进入该 prompt section；`full_path_evidence.request_overlay` 继续保留原始 request overlay 取证
 - 当前 formatter 还会补入部分 `temporal_context` 提示，例如 `awaiting_reply_from` 与显著的 `interaction_momentum`
 - 当前 formatter 也会补入 `cognitive_modifiers` 和 `domain_extensions.creator_adult` 的摘要；这两类字段不再只是 trace-only 分类
+- `delivery_projection` 当前至少记录：
+  - `segment_source`：`explicit | parser_fallback`
+  - `display_segments`
+- 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 时，`Pipeline.run()` 会直接设置 `ActionList.display_segments`
+- 当 gate 关闭时，产品 route / engine 持久化仍会回退到 `parseDisplaySegments(reply)`，并在 trace evidence 中把来源标记为 `parser_fallback`
 - trace 导出（`GET /api/v1/debug/traces/:id`）会在对应 stage envelope 里携带该 snapshot（如存在）
 
 ## 10. 请求示例

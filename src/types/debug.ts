@@ -95,6 +95,43 @@ export interface FullPathEvidenceSnapshot {
     display_segments?: unknown[] | null;
   } | null;
   consumed_fields?: string[];
+  field_audit?: FieldAuditReport | null;
+}
+
+export type FieldAuditMode = 'off' | 'summary' | 'verbose';
+
+export interface FieldAuditObservation {
+  phase: 'read' | 'compute' | 'write' | 'consume';
+  module: string;
+  detail: string;
+  value?: unknown;
+}
+
+export interface FieldAuditWitness {
+  field: string;
+  layer: 'card/package' | 'request-runtime' | 'behavior-state' | 'S1' | 'transport';
+  source: string[];
+  pre_value?: unknown;
+  input_value?: unknown;
+  computed_value?: unknown;
+  post_value?: unknown;
+  consumed_by: string[];
+  observations: FieldAuditObservation[];
+  verdict: 'verified' | 'expected_empty' | 'expected_static' | 'missing_evidence';
+  notes: string[];
+}
+
+export interface FieldAuditReport {
+  mode: Exclude<FieldAuditMode, 'off'>;
+  generated_at: string;
+  summary: {
+    total_fields: number;
+    verified: number;
+    expected_empty: number;
+    expected_static: number;
+    missing_evidence: number;
+  };
+  witnesses: FieldAuditWitness[];
 }
 
 export interface TraceStageEnvelope {

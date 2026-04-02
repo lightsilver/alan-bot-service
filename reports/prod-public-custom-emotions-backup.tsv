@@ -1,0 +1,51 @@
+locale	1364db25-b72d-4a7b-832a-11230d87eb0f	en	null
+locale	1364db25-b72d-4a7b-832a-11230d87eb0f	zh	null
+profile	1364db25-b72d-4a7b-832a-11230d87eb0f		null
+locale	15fe5b15-ae40-4593-8193-a7bdedf9134e	en	null
+locale	15fe5b15-ae40-4593-8193-a7bdedf9134e	zh	null
+profile	15fe5b15-ae40-4593-8193-a7bdedf9134e		null
+locale	231ae475-5beb-49dc-9d21-8d32e44aa1d7	en	null
+locale	231ae475-5beb-49dc-9d21-8d32e44aa1d7	zh	null
+profile	231ae475-5beb-49dc-9d21-8d32e44aa1d7		null
+locale	2c16a00f-b3d3-459f-a2f4-8eec5fcbe9e0	en	null
+locale	2c16a00f-b3d3-459f-a2f4-8eec5fcbe9e0	zh	null
+profile	2c16a00f-b3d3-459f-a2f4-8eec5fcbe9e0		null
+locale	415f370b-90e5-429e-8006-e90cd8cd78f0	en	null
+locale	415f370b-90e5-429e-8006-e90cd8cd78f0	zh	null
+profile	415f370b-90e5-429e-8006-e90cd8cd78f0		null
+locale	4755218a-2b84-44e3-97bd-b21d55a75c3f	en	null
+locale	4755218a-2b84-44e3-97bd-b21d55a75c3f	zh	null
+profile	4755218a-2b84-44e3-97bd-b21d55a75c3f		null
+locale	65cb341a-2c44-46f1-ab41-7c692f6456c3	en	null
+locale	65cb341a-2c44-46f1-ab41-7c692f6456c3	zh	null
+profile	65cb341a-2c44-46f1-ab41-7c692f6456c3		null
+locale	71890af0-2b95-4413-aef8-ec282142b0e5	en	{"thresholds": {"fire": 0.35, "suppress_ceiling": 0.9}, "sensitivity": {"joy": 0.45, "anger": 0.68, "trust": 0.5, "anxiety": 0.8, "longing": 0.78, "sadness": 0.7}, "custom_emotions": {"joy": 58, "anger": 55, "trust": 42, "anxiety": 74, "longing": 70, "sadness": 62}, "emotion_baseline": {"joy": 58, "anger": 55, "trust": 42, "anxiety": 74, "longing": 70, "sadness": 62}}
+locale	71890af0-2b95-4413-aef8-ec282142b0e5	zh	null
+profile	71890af0-2b95-4413-aef8-ec282142b0e5		null
+locale	7907938b-6091-4fad-a8d9-8a735a537d7f	en	null
+locale	7907938b-6091-4fad-a8d9-8a735a537d7f	zh	null
+profile	7907938b-6091-4fad-a8d9-8a735a537d7f		null
+locale	9cc7a54a-64d8-4d2b-b496-445ec8b278c3	en	null
+locale	9cc7a54a-64d8-4d2b-b496-445ec8b278c3	zh	null
+profile	9cc7a54a-64d8-4d2b-b496-445ec8b278c3		null
+locale	a2517ad6-daf3-4dc1-bc89-c984f446146b	en	null
+locale	a2517ad6-daf3-4dc1-bc89-c984f446146b	zh	null
+profile	a2517ad6-daf3-4dc1-bc89-c984f446146b		null
+locale	a9309b05-8cf4-43aa-9872-00bc89e1b6ae	en	null
+locale	a9309b05-8cf4-43aa-9872-00bc89e1b6ae	zh	null
+profile	a9309b05-8cf4-43aa-9872-00bc89e1b6ae		null
+locale	b43a8b46-77dd-4b24-957b-7baf9264b5ae	en	null
+locale	b43a8b46-77dd-4b24-957b-7baf9264b5ae	zh	null
+profile	b43a8b46-77dd-4b24-957b-7baf9264b5ae		null
+locale	baab5e39-e07d-48f8-bd9c-ef37b71425bd	en	null
+locale	baab5e39-e07d-48f8-bd9c-ef37b71425bd	zh	null
+profile	baab5e39-e07d-48f8-bd9c-ef37b71425bd		null
+locale	c5cdc27f-f7f1-4940-9633-93ff2cef5803	en	null
+locale	c5cdc27f-f7f1-4940-9633-93ff2cef5803	zh	null
+profile	c5cdc27f-f7f1-4940-9633-93ff2cef5803		null
+locale	d9ae34cd-0924-47c4-af38-88f3b91c1cbe	en	null
+locale	d9ae34cd-0924-47c4-af38-88f3b91c1cbe	zh	null
+profile	d9ae34cd-0924-47c4-af38-88f3b91c1cbe		null
+locale	ff3425dc-481b-4ad3-a93c-8bba927f576a	en	null
+locale	ff3425dc-481b-4ad3-a93c-8bba927f576a	zh	null
+profile	ff3425dc-481b-4ad3-a93c-8bba927f576a		null

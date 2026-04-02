@@ -587,6 +587,8 @@ function makeConfig(overrides: Partial<AlanConfig> = {}): AlanConfig {
     public_profile_domain_profile: 'creator_adult',
     behavior_kernel_entry_mode: 'canary',
     behavior_public_life_side_effects_mode: 'inherit',
+    field_audit_mode: 'off',
+    field_audit_log_to_stdout: false,
     ...overrides,
   };
 }
@@ -1854,6 +1856,96 @@ describe('ClawtiEngine kernel-entry convergence', () => {
     expect(
       persisted.traceRecord?.stage_envelope?.full_path_evidence?.prompt_context?.behavior_runtime_context,
     ).toContain('Behavior runtime supplement');
+  });
+
+  it('persists verbose per-field audit witnesses for PG full-path chat when enabled', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const engine = new ClawtiEngine({
+      ...makePrimaryConfig(),
+      full_path_behavior_context_view: true,
+      field_audit_mode: 'verbose',
+      field_audit_log_to_stdout: true,
+    });
+
+    await engine.run(
+      TEST_WORKSPACE_KEY,
+      {
+        trigger: 'user_message',
+        content: 'stay with me for a bit',
+        timestamp: '2026-03-31T10:00:00.000Z',
+        metadata: {
+          request_behavior_overlay: {
+            relationship: {
+              effective_level: 4,
+              warmth_boosted: true,
+              xp: 120,
+              level: 2,
+            },
+            installed_skills: ['writing-assistant'],
+            active_scenario: { id: 'date-together', name: 'date-together' },
+          },
+        },
+      },
+      {
+        userId: 'user-a',
+        characterId: 'char-a',
+        sessionId: 'session-field-audit',
+        domainProfile: 'companion_safe',
+      },
+    );
+
+    const persisted = persistObservabilityMock.mock.calls[0]?.[0] as {
+      traceRecord?: {
+        stage_envelope?: {
+          full_path_evidence?: {
+            field_audit?: {
+              mode: string;
+              summary: { total_fields: number };
+              witnesses: Array<{
+                field: string;
+                verdict: string;
+                consumed_by: string[];
+                observations: Array<{ phase: string }>;
+              }>;
+            };
+          };
+        };
+      } | null;
+    };
+
+    expect(
+      persisted.traceRecord?.stage_envelope?.full_path_evidence?.field_audit?.mode,
+    ).toBe('verbose');
+    expect(
+      persisted.traceRecord?.stage_envelope?.full_path_evidence?.field_audit?.summary.total_fields,
+    ).toBeGreaterThan(20);
+    expect(
+      persisted.traceRecord?.stage_envelope?.full_path_evidence?.field_audit?.witnesses,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: 'relationship_profile.power_dynamic',
+          verdict: 'verified',
+          consumed_by: expect.arrayContaining(['prompt_context.behavior_runtime_context']),
+        }),
+        expect.objectContaining({
+          field: 'transport.first_visible_token',
+          verdict: 'verified',
+        }),
+        expect.objectContaining({
+          field: 'threshold_overrides.trigger_closure',
+          verdict: 'expected_empty',
+          observations: expect.arrayContaining([
+            expect.objectContaining({ phase: 'compute' }),
+          ]),
+        }),
+      ]),
+    );
+    expect(
+      infoSpy.mock.calls.some(([message]) =>
+        typeof message === 'string' && message.includes('[field-audit]')
+      ),
+    ).toBe(true);
   });
 
   it('can run the public-life bridge from canary mode when explicitly enabled', async () => {

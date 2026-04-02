@@ -1,0 +1,337 @@
+[
+  {
+    "kind": "locale",
+    "workspace_key": "1364db25-b72d-4a7b-832a-11230d87eb0f",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "1364db25-b72d-4a7b-832a-11230d87eb0f",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "1364db25-b72d-4a7b-832a-11230d87eb0f",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "15fe5b15-ae40-4593-8193-a7bdedf9134e",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "15fe5b15-ae40-4593-8193-a7bdedf9134e",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "15fe5b15-ae40-4593-8193-a7bdedf9134e",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "231ae475-5beb-49dc-9d21-8d32e44aa1d7",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "231ae475-5beb-49dc-9d21-8d32e44aa1d7",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "231ae475-5beb-49dc-9d21-8d32e44aa1d7",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "2c16a00f-b3d3-459f-a2f4-8eec5fcbe9e0",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "2c16a00f-b3d3-459f-a2f4-8eec5fcbe9e0",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "2c16a00f-b3d3-459f-a2f4-8eec5fcbe9e0",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "415f370b-90e5-429e-8006-e90cd8cd78f0",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "415f370b-90e5-429e-8006-e90cd8cd78f0",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "415f370b-90e5-429e-8006-e90cd8cd78f0",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "4755218a-2b84-44e3-97bd-b21d55a75c3f",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "4755218a-2b84-44e3-97bd-b21d55a75c3f",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "4755218a-2b84-44e3-97bd-b21d55a75c3f",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "65cb341a-2c44-46f1-ab41-7c692f6456c3",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "65cb341a-2c44-46f1-ab41-7c692f6456c3",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "65cb341a-2c44-46f1-ab41-7c692f6456c3",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "71890af0-2b95-4413-aef8-ec282142b0e5",
+    "locale": "en",
+    "behavioral_engine": {
+      "thresholds": {
+        "fire": 0.35,
+        "suppress_ceiling": 0.9
+      },
+      "sensitivity": {
+        "joy": 0.45,
+        "anger": 0.68,
+        "trust": 0.5,
+        "anxiety": 0.8,
+        "longing": 0.78,
+        "sadness": 0.7
+      },
+      "custom_emotions": {
+        "joy": 58,
+        "anger": 55,
+        "trust": 42,
+        "anxiety": 74,
+        "longing": 70,
+        "sadness": 62
+      },
+      "emotion_baseline": {
+        "joy": 58,
+        "anger": 55,
+        "trust": 42,
+        "anxiety": 74,
+        "longing": 70,
+        "sadness": 62
+      }
+    }
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "71890af0-2b95-4413-aef8-ec282142b0e5",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "71890af0-2b95-4413-aef8-ec282142b0e5",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "7907938b-6091-4fad-a8d9-8a735a537d7f",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "7907938b-6091-4fad-a8d9-8a735a537d7f",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "7907938b-6091-4fad-a8d9-8a735a537d7f",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "9cc7a54a-64d8-4d2b-b496-445ec8b278c3",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "9cc7a54a-64d8-4d2b-b496-445ec8b278c3",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "9cc7a54a-64d8-4d2b-b496-445ec8b278c3",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "a2517ad6-daf3-4dc1-bc89-c984f446146b",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "a2517ad6-daf3-4dc1-bc89-c984f446146b",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "a2517ad6-daf3-4dc1-bc89-c984f446146b",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "a9309b05-8cf4-43aa-9872-00bc89e1b6ae",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "a9309b05-8cf4-43aa-9872-00bc89e1b6ae",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "a9309b05-8cf4-43aa-9872-00bc89e1b6ae",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "b43a8b46-77dd-4b24-957b-7baf9264b5ae",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "b43a8b46-77dd-4b24-957b-7baf9264b5ae",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "b43a8b46-77dd-4b24-957b-7baf9264b5ae",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "baab5e39-e07d-48f8-bd9c-ef37b71425bd",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "baab5e39-e07d-48f8-bd9c-ef37b71425bd",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "baab5e39-e07d-48f8-bd9c-ef37b71425bd",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "c5cdc27f-f7f1-4940-9633-93ff2cef5803",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "c5cdc27f-f7f1-4940-9633-93ff2cef5803",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "c5cdc27f-f7f1-4940-9633-93ff2cef5803",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "d9ae34cd-0924-47c4-af38-88f3b91c1cbe",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "d9ae34cd-0924-47c4-af38-88f3b91c1cbe",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "d9ae34cd-0924-47c4-af38-88f3b91c1cbe",
+    "locale": null,
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "ff3425dc-481b-4ad3-a93c-8bba927f576a",
+    "locale": "en",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "locale",
+    "workspace_key": "ff3425dc-481b-4ad3-a93c-8bba927f576a",
+    "locale": "zh",
+    "behavioral_engine": null
+  },
+  {
+    "kind": "profile",
+    "workspace_key": "ff3425dc-481b-4ad3-a93c-8bba927f576a",
+    "locale": null,
+    "behavioral_engine": null
+  }
+]

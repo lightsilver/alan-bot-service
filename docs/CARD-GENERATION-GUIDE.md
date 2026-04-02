@@ -23,6 +23,19 @@ Alan 角色卡生成 pipeline 可以从一段自然语言角色描述文本，�
 | `greetings` | 招呼语 (first_mes + alternate_greetings) |
 | `extensions` | 扩展配置 (behavioral_engine: emotion_baseline + schema_version) |
 
+当前默认生成策略补充:
+
+- `cards/generate(full)` 与 `cards/create(full)` 产出的 canonical `behavioral_engine` 现在默认带一个基础 `custom_emotions` 种子:
+  - `jealousy`
+- 当前默认种子配置:
+  - `range: [0, 1]`
+  - `baseline: 0.2`
+  - `projection: anger=0.5, anxiety=0.3, longing=0.2, trust=-0.2`
+  - `max_step: 0.08`
+- 目的:
+  - 让新建卡默认具备可验证的 `custom_emotions` / `custom_deltas` 入口
+  - 避免生成链继续输出完全空的 `custom_emotions`
+
 当前 final `AlanCardV1` 还会带出：
 
 - `card_data.behavior_profile`

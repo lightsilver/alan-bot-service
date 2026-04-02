@@ -113,6 +113,8 @@ export interface CoordinatorMetrics {
     applied: string[];
   };
   s2_finish_reason?: string;
+  /** First visible assistant token/chunk time in ms on the active transport path */
+  first_visible_token_ms?: number;
 }
 
 // ============================================================
@@ -266,6 +268,10 @@ export interface AlanConfig {
   parse_llm_model?: string;
   /** Enables debug-only endpoints like fault injection/export bundle, or sets an explicit capability level */
   debug_mode?: boolean | 0 | 1 | 2 | 3;
+  /** Env-gated per-field audit instrumentation mode */
+  field_audit_mode?: 'off' | 'summary' | 'verbose';
+  /** When true, emit per-field audit lines to stdout in addition to persisted trace evidence */
+  field_audit_log_to_stdout?: boolean;
   /** Message merge window in ms for batching rapid-fire messages (default 2000) */
   merge_window_ms?: number;
   /** Proactive scheduler: base interval in minutes (default 5) */

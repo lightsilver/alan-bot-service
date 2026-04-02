@@ -9,6 +9,7 @@ import {
   type CardData,
 } from '../mapper.js';
 import type { ExtractedFields, GeneratedWIEntry, GeneratedGreetings, SoulWriterResult } from './types.js';
+import { DEFAULT_GENERATED_CUSTOM_EMOTIONS } from './default-custom-emotions.js';
 
 /**
  * Assemble a complete AlanCardV1 from extracted fields and generated content.
@@ -94,6 +95,7 @@ export function assembleAlanCard(
   const behavioralEngine = {
     schema_version: '1.0',
     emotion_baseline: emotionBaseline,
+    custom_emotions: DEFAULT_GENERATED_CUSTOM_EMOTIONS,
   };
 
   cardData.behavioral_engine = behavioralEngine;
