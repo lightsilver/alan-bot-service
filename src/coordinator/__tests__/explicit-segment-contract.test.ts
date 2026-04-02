@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDisplaySegments } from '../../action/adapters/display-segment-parser.js';
+import { IncrementalSegmentParser } from '../../action/adapters/incremental-display-segment-parser.js';
 import { DISPLAY_SEGMENT_SAMPLES } from '../../action/__tests__/fixtures/display-segment-samples.js';
 
 describe('explicit segment contract — corpus validation', () => {
@@ -79,5 +80,65 @@ describe('explicit segment contract — edge cases', () => {
     expect(result).toEqual([
       { type: 'dialogue', content: '他抬眼看了你一会儿，没急着开口。' },
     ]);
+  });
+});
+
+describe('incremental segment parser — boundary event contract', () => {
+  it('emits segment_start before segment_end for narration markers', () => {
+    const parser = new IncrementalSegmentParser();
+    const events: Array<{ kind: string; segmentType: string }> = [];
+    for (const c of '**She smiled.** "Hello!"') {
+      for (const e of parser.feed(c)) events.push(e);
+    }
+    for (const e of parser.finish()) events.push(e);
+
+    const starts = events.filter(e => e.kind === 'segment_start');
+    expect(starts.length).toBeGreaterThanOrEqual(2);
+    expect(starts[0]!.segmentType).toBe('narration');
+    expect(starts[1]!.segmentType).toBe('dialogue');
+  });
+
+  it('incremental segments converge with batch parser for explicit markers', () => {
+    const text = '**她微微一笑。** "早上好！"';
+    const batchResult = parseDisplaySegments(text)
+      .filter(s => s.type !== 'image')
+      .map(s => ({ type: s.type, content: s.content }));
+
+    const parser = new IncrementalSegmentParser();
+    for (const c of text) parser.feed(c);
+    parser.finish();
+    const incremental = parser.getSegments().map(s => ({
+      type: s.type === 'unknown' ? 'dialogue' : s.type,
+      content: s.content,
+    }));
+
+    expect(incremental).toEqual(batchResult);
+  });
+
+  it('delimiter forces segment boundary in incremental parser', () => {
+    const parser = new IncrementalSegmentParser();
+    for (const c of '"One."\n\n---\n\n"Two."') parser.feed(c);
+    parser.finish();
+    const segs = parser.getSegments();
+    expect(segs).toHaveLength(2);
+    expect(segs[0]!.content).toBe('One.');
+    expect(segs[1]!.content).toBe('Two.');
+  });
+
+  it('mixed zh/en punctuation converges to correct final segments', () => {
+    const text = '**她眨了眨眼。** "Surprise!"';
+    const batchResult = parseDisplaySegments(text)
+      .filter(s => s.type !== 'image')
+      .map(s => ({ type: s.type, content: s.content }));
+
+    const parser = new IncrementalSegmentParser();
+    for (const c of text) parser.feed(c);
+    parser.finish();
+    const incremental = parser.getSegments().map(s => ({
+      type: s.type === 'unknown' ? 'dialogue' : s.type,
+      content: s.content,
+    }));
+
+    expect(incremental).toEqual(batchResult);
   });
 });
