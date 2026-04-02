@@ -3371,6 +3371,13 @@ export class AlanBotEngine {
         message: {
           characterId: input.character_id,
           content: reply,
+          display_segments:
+            successfulEngineResult?.display_segments?.filter(
+              (
+                segment,
+              ): segment is { type: 'narration' | 'dialogue'; content: string } =>
+                segment.type === 'narration' || segment.type === 'dialogue',
+            ) ?? undefined,
           triggerReason: evaluation.winner.reason,
           triggerType: evaluation.winner.type,
           triggerConfidence: evaluation.winner.confidence,
