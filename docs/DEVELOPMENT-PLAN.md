@@ -94,6 +94,7 @@ cli-bridge single control plane
 10. locale profile schema migration 已恢复 `soulvai2` release gate，并固定了 profile materialization 的建表前提
 11. GPT-5.4 / OpenAI-compatible S2 token 参数兼容已补齐，流式路径不再发送不兼容的 `enable_thinking`
 12. dual-user live proof 已覆盖 chat/history/fault/emotion/behavior/goals/proactive/memory 与 restart persistence
+13. 已完成 `main` vs feature-branch 的双实例本地对照；`/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 在同一 mock upstream 下 `13/13` 完全一致，`/v1/messages` 仅存在兼容面 prompt 细节漂移
 
 ## 3. 当前状态判断
 
@@ -399,6 +400,13 @@ Phase 1 (Protocol) ─→ Phase 2 (Locks) ─→ Phase 3 (Worktrees) ─→ Phas
 4. remaining debug/admin helpers
 5. compatibility-only `/v1/messages` host path 的最终定位
 
+当前结论:
+
+1. `/v1/messages` 继续保留为 compatibility host path / 本地 operator-debug 入口
+2. 它不再作为主产品 merge gate 的优先判断面
+3. merge 风险优先看 `/soulvai2/*` 与 `/api/v1/*` 主合同面
+4. 只有当 `/v1/messages` 漂移破坏 Anthropic-compatible JSON/SSE 基本合同、debug/operator 用法、或真实兼容调用方时，才把它升级为 blocker
+
 ### Phase 6: Final Ownership Cleanup
 
 优先级: P2
@@ -468,6 +476,21 @@ npx vitest run \
   src/public-life/__tests__/sqlite-store.conformance.test.ts \
   src/storage/pg/__tests__/clawti-engine-kernel-entry.test.ts \
   src/storage/pg/__tests__/soulvai-engine-kernel-entry.test.ts
+npm run verify:soulvai2:release-gate
+```
+
+collective snapshot 运行规则:
+
+1. `verify:soulvai2:release-gate` 报 `collective snapshot missing` 时，先回填再重跑 gate
+2. 以下情况后必须重跑 gate:
+   - 批量导入/修订角色卡
+   - `alan_profile` / `alan_profile_locale` 的回填或迁移
+   - `alan_collective_snapshot` 的清理、回档、迁移、修复
+3. 推荐修复顺序:
+
+```bash
+node --import tsx scripts/backfill-soulvai2-collective-snapshots.ts --dry-run --latest=14
+node --import tsx scripts/backfill-soulvai2-collective-snapshots.ts --latest=14
 npm run verify:soulvai2:release-gate
 ```
 

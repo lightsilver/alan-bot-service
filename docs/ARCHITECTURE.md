@@ -133,6 +133,12 @@ Phase 1 的最低协议口径固定为:
 - `/v1/messages` compatibility host
 - 部分 ops/admin/debug fallback host
 
+补充定位:
+
+- `/v1/messages` 允许与主产品链在 prompt 装配细节上存在有限漂移
+- merge 风险优先看 `/soulvai2/*` 与 `/api/v1/*` 主合同面
+- 只有当 `/v1/messages` 漂移破坏 Anthropic-compatible JSON/SSE 基本合同、debug/operator 用法、或真实兼容调用方时，才应升级为 blocker
+
 #### `AlanBotEngine`
 
 角色:
@@ -272,6 +278,11 @@ npm run verify:soulvai2:dual-user-live-proof
 ```
 
 补充:
+
+- `verify:soulvai2:release-gate` 会把缺失 `alan_collective_snapshot` 视为 blocker
+- 批量导入/修订角色卡、回填 locale profile、或修复/重建 collective snapshot 后，应重跑 gate
+- 如果 gate 报 `collective snapshot missing`，先执行 `scripts/backfill-soulvai2-collective-snapshots.ts` 的 dry-run 与正式回填，再重跑 gate
+- 2026-04-07 的双实例本地对照显示：`/api/v1/chat/messages`、`/api/v1/chat/messages/stream`、`/api/v1/debug/simulate` 在同一 mock upstream 下保持一致；`/v1/messages` 仅有 compatibility 面 prompt 细节漂移
 
 - `response_locale` 已进入 `soulvai2` / `api-v1` 的 PG request metadata
 - runtime static package materialization 当前优先读取 `alan_profile_locale(locale)` 与 `alan_wi_entry(locale)`；缺 localized row 时回退 source locale / `locale IS NULL`
