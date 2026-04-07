@@ -886,6 +886,7 @@ export class AlanEngine {
       );
       enrichedEvent.metadata = {
         ...enrichedEvent.metadata,
+        __prompt_runtime_supplement: behaviorRuntimeContext,
         __behavior_runtime_context: behaviorRuntimeContext,
         __full_path_context_snapshot: snapshot,
       };
@@ -902,6 +903,47 @@ export class AlanEngine {
     const prevLastInteraction = this.emotionStore
       .read(this.config.workspace_path)
       ?.last_interaction ?? null;
+
+    if (!kernelEntry.accepted || kernelEntry.entry_mode === 'reject') {
+      return {
+        trace_id: randomUUID(),
+        decision: 'suppress',
+        actions: [],
+        reply: undefined,
+        segments: [],
+        display_segments: [],
+        metrics: {
+          timestamp: enrichedEvent.timestamp,
+          trigger: enrichedEvent.trigger,
+          duration_ms: 0,
+          system1_ms: 0,
+          system2_ms: 0,
+          emotion_delta: {},
+          wi_activated: 0,
+          wi_total: 0,
+          actions: [],
+          token_usage: { s1_in: 0, s1_out: 0, s2_in: 0, s2_out: 0 },
+          degraded: false,
+        },
+        impulse: this.makeNeutralImpulse(),
+        emotion: this.emotionStore.read(this.config.workspace_path) ?? {
+          current: makeEmotionState(0.5),
+          baseline: makeEmotionState(0.5),
+          suppression: { count: 0, consecutive_hesitate: 0, accumulated: 0, last_suppress: null },
+          last_interaction: enrichedEvent.timestamp,
+          session_start: enrichedEvent.timestamp,
+        },
+        system1: makeInternalOnlySystem1Output('system_event'),
+        kernel_entry: {
+          ...kernelEntry,
+          run_kind: runKind,
+          debug_capability_level: debugCapabilityLevel,
+          trigger_class: enrichedEvent.trigger,
+          delivery_audit: buildKernelDeliveryAudit('not_attempted'),
+          ownership_audit: buildKernelOwnershipAudit([], false),
+        },
+      };
+    }
 
     if (resultLikeInternalOnlyMode(kernelEntry.entry_mode)) {
       const triggerClass = enrichedEvent.trigger;

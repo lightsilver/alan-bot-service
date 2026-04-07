@@ -856,14 +856,14 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('We can reset and build from here.');
+    expect(result.reply).toBe('We can ease back into this.');
     expect(result.reply).not.toContain('?');
   });
 
   it('keeps a valid generated repair_bid reply unchanged', () => {
     const result = enforceLimitedReply({
-      reply: 'We can reset and build from here.',
-      actions: [{ type: 'reply', content: 'We can reset and build from here.', delivery_mode: 'single' }],
+      reply: 'We can ease back into this.',
+      actions: [{ type: 'reply', content: 'We can ease back into this.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_bid' as any,
@@ -883,7 +883,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('validated_passthrough');
-    expect(result.reply).toBe('We can reset and build from here.');
+    expect(result.reply).toBe('We can ease back into this.');
     expect(result.limited_s2_source).toBe('generated');
   });
 
@@ -910,7 +910,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('We can reset and build from here.');
+    expect(result.reply).toBe('We can ease back into this.');
     expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
   });
 
@@ -1040,14 +1040,14 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Okay. That still stung.');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
     expect(result.reply).not.toContain('?');
   });
 
   it('keeps a valid generated repair_acknowledgement reply unchanged', () => {
     const result = enforceLimitedReply({
-      reply: 'Okay. That still stung.',
-      actions: [{ type: 'reply', content: 'Okay. That still stung.', delivery_mode: 'single' }],
+      reply: 'I hear you. It still hurt a little.',
+      actions: [{ type: 'reply', content: 'I hear you. It still hurt a little.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'repair_acknowledgement',
@@ -1067,7 +1067,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('validated_passthrough');
-    expect(result.reply).toBe('Okay. That still stung.');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
     expect(result.limited_s2_source).toBe('generated');
   });
 
@@ -1315,7 +1315,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Okay. That still stung.');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
   });
 
   it('filters a risk-tagged withdrawal candidate when must_avoid forbids blame', () => {
@@ -1418,7 +1418,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Okay. That still stung.');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
   });
 
 
@@ -1593,14 +1593,14 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Saw one small thing and brought it back first.');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
     expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
   });
 
   it('keeps a small observational passthrough when the content frame expects a retelling update', () => {
     const result = enforceLimitedReply({
-      reply: 'Saw one small thing and brought it back first.',
-      actions: [{ type: 'reply', content: 'Saw one small thing and brought it back first.', delivery_mode: 'single' }],
+      reply: 'I wanted to bring back a small thing and tell you first.',
+      actions: [{ type: 'reply', content: 'I wanted to bring back a small thing and tell you first.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'retelling_update',
@@ -1633,8 +1633,8 @@ describe('enforceLimitedReply', () => {
 
   it('keeps a valid generated retelling_update reply unchanged', () => {
     const result = enforceLimitedReply({
-      reply: 'Saw one small thing and brought it back first.',
-      actions: [{ type: 'reply', content: 'Saw one small thing and brought it back first.', delivery_mode: 'single' }],
+      reply: 'I wanted to bring back a small thing and tell you first.',
+      actions: [{ type: 'reply', content: 'I wanted to bring back a small thing and tell you first.', delivery_mode: 'single' }],
       plan: makePlan({
         speech_act_blueprint: {
           act_type: 'retelling_update',
@@ -1654,7 +1654,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('validated_passthrough');
-    expect(result.reply).toBe('Saw one small thing and brought it back first.');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
     expect(result.limited_s2_source).toBe('generated');
   });
 
@@ -1690,7 +1690,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Saw one thing worth bringing back.');
+    expect(result.reply).toBe('I wanted to bring back something that stayed with me.');
   });
 
   it('uses a warmer retelling fallback when the user came back on their own for the share', () => {
@@ -1724,7 +1724,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Saw one small thing and brought it back first.');
+    expect(result.reply).toBe('I wanted to bring back a small thing and tell you first.');
   });
 
   it('uses a distinct social retelling fallback for the middle-layer return tone', () => {
@@ -1758,7 +1758,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe("Saw one thing. Thought you'd want first look.");
+    expect(result.reply).toBe("I wanted to bring back something a little closer and tell you first.");
   });
 
 
@@ -1793,7 +1793,7 @@ describe('enforceLimitedReply', () => {
     });
 
     expect(result.enforcement).toBe('safe_fallback');
-    expect(result.reply).toBe('Okay. That still stung.');
+    expect(result.reply).toBe('I hear you. It still hurt a little.');
     expect(result.validation_errors).toContain('CONTENT_FRAME_MISMATCH');
   });
 

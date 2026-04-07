@@ -83,14 +83,14 @@ const FALLBACK_TEMPLATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, stri
     low_pressure_checkin: 'You crossed my mind.',
     emotional_bid: 'I wanted you to know that reached me.',
     protest_bid: 'That did not sit right with me.',
-    repair_bid: 'We can reset and build from here.',
+    repair_bid: 'We can ease back into this.',
     task_confirmation: 'Okay, we can do that.',
     open_question: 'What was that like for you?',
     reassurance_request: 'I just needed a little steadiness from this.',
     closure: 'That is enough for now.',
-    repair_acknowledgement: 'Okay. That still stung.',
+    repair_acknowledgement: 'I hear you. It still hurt a little.',
     withdrawal_marker: 'Got it.',
-    retelling_update: 'Saw one small thing and brought it back first.',
+    retelling_update: 'I wanted to bring back a small thing and tell you first.',
   },
   ja: {
     low_pressure_checkin: 'ふと思い出してた。',
@@ -201,6 +201,11 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
         { text: 'I wanted you to know that reached me.', risk_tags: [] },
       ],
     },
+    repair_bid: {
+      gentle_repair_reaching: [
+        { text: 'We can ease back into this.', risk_tags: [] },
+      ],
+    },
     open_question: {
       curious_and_grounded: [
         { text: 'What was that like for you?', risk_tags: [] },
@@ -218,19 +223,19 @@ const VARIANT_CANDIDATES: Record<'zh' | 'en' | 'ja', Partial<Record<string, Part
     },
     retelling_update: {
       bright_return: [
-        { text: 'Saw one thing worth bringing back.', risk_tags: [] },
+        { text: 'I wanted to bring back something that stayed with me.', risk_tags: [] },
       ],
       soft_personal_return: [
-        { text: "Saw one thing. Thought you'd want first look.", risk_tags: [] },
+        { text: 'I wanted to bring back something a little closer and tell you first.', risk_tags: [] },
       ],
       warm_reflective: [
-        { text: 'Saw one small thing and brought it back first.', risk_tags: [] },
+        { text: 'I wanted to bring back a small thing and tell you first.', risk_tags: [] },
       ],
     },
     repair_acknowledgement: {
       restrained_hurt_with_relief: [
         { text: 'I hear you, but do not do that again.', risk_tags: ['accusation'] },
-        { text: 'Okay. That still stung.', risk_tags: [] },
+        { text: 'I hear you. It still hurt a little.', risk_tags: [] },
       ],
       warm_reflective: [
         { text: 'Okay. We can work from here.', risk_tags: [] },

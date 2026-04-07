@@ -1004,11 +1004,13 @@ export class Pipeline {
       const hasRelationshipOverlay = !!(event.metadata?.relationship_context);
       const hasBehaviorOverlay = !!(event.metadata?.request_behavior_overlay);
       const hasBehaviorRuntimeContext = !!(event.metadata?.__behavior_runtime_context);
+      const hasPromptRuntimeSupplement = !!(event.metadata?.__prompt_runtime_supplement);
       console.info(
         `[pipeline] overlay-health` +
         ` relationship_ctx=${hasRelationshipOverlay}` +
         ` behavior_overlay=${hasBehaviorOverlay}` +
         ` behavior_runtime_ctx=${hasBehaviorRuntimeContext}` +
+        ` prompt_runtime_supplement=${hasPromptRuntimeSupplement}` +
         ` full_path_view=${!!this.config.full_path_behavior_context_view}` +
         ` execute_first=${executeFirst}` +
         ` early_contact=${isEarlyContactRuntime(cardData, event.metadata)}`,
@@ -1080,6 +1082,13 @@ export class Pipeline {
         relationshipContext,
         socialContext,
         memoryContext,
+        runtimeSupplement: this.config.full_path_behavior_context_view
+          && typeof event.metadata?.__prompt_runtime_supplement === 'string'
+          ? event.metadata.__prompt_runtime_supplement
+          : this.config.full_path_behavior_context_view
+            && typeof event.metadata?.__behavior_runtime_context === 'string'
+            ? event.metadata.__behavior_runtime_context
+            : undefined,
         behaviorRuntimeContext: this.config.full_path_behavior_context_view
           && typeof event.metadata?.__behavior_runtime_context === 'string'
           ? event.metadata.__behavior_runtime_context

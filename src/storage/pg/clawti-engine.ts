@@ -1593,6 +1593,7 @@ export class AlanBotEngine {
       );
       enrichedEvent.metadata = {
         ...enrichedEvent.metadata,
+        __prompt_runtime_supplement: behaviorRuntimeContext,
         __behavior_runtime_context: behaviorRuntimeContext,
         __full_path_context_snapshot: snapshot,
       };

@@ -153,6 +153,8 @@ export interface AssemblyParams {
   relationshipContext?: string;
   /** Behavior runtime context supplement for full-path L3 injection (gated by ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW) */
   behaviorRuntimeContext?: string;
+  /** Wrapper-threaded runtime supplement block, separate from static prompt content. */
+  runtimeSupplement?: string;
   /** Card-derived behavior profile summary for primary-path L3 injection */
   behaviorProfileContext?: string;
   /** S1 cognitive projection summary for primary-path L3 injection */
@@ -163,6 +165,13 @@ export interface AssemblyParams {
 
 interface AnthropicMessage {
   role: 'user' | 'assistant';
+  content: string;
+}
+
+export type PromptBlockKind = 'static' | 'dynamic';
+
+export interface PromptBlock {
+  kind: PromptBlockKind;
   content: string;
 }
 
@@ -271,9 +280,13 @@ function formatWIEntries(entries: WIEntry[]): string {
   }).join('\n\n');
 }
 
-export function assemble(params: AssemblyParams): { system: string; messages: AnthropicMessage[] } {
-  const maxContext = params.maxContextTokens ?? DEFAULT_MAX_CONTEXT;
-  const outputReserve = params.outputReserve ?? OUTPUT_RESERVE;
+function buildPromptBlockContent(params: AssemblyParams): {
+  l1: string;
+  presetPrefix: string;
+  l2: string;
+  l3Core: string;
+  runtimeSupplement: string;
+} {
   const lang = params.language ?? 'zh';
   const wiPositions = groupWIByPosition(params.activatedWI);
 
@@ -324,10 +337,10 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
   const l2Parts = [params.soulMd, mesExTruncated, constantWIText].filter(Boolean);
   const l2 = truncateToTokens(l2Parts.join('\n\n'), L2_BUDGET);
 
-  // L3: quality block + reinforcement + IMPULSE.md + framed emotion narrative + activated WI
+  // L3 core: static prompt content only.
   const l3WI = truncateWIToBudget(wiPositions.l3, WI_L3_BUDGET);
   const activatedWIText = formatWIEntries(l3WI);
-  const l3Parts = [
+  const l3CoreParts = [
     qualityBlock,
     params.reinforcement,
     params.goalContext,
@@ -337,14 +350,57 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
     params.socialContext,
     params.behaviorProfileContext,
     params.cognitiveProjectionContext,
-    params.behaviorRuntimeContext,
     activatedWIText,
   ].filter(Boolean);
-  const l3Budget = Math.min(L3_BUDGET_MAX, Math.max(L3_BUDGET_MIN, estimateTokens(l3Parts.join('\n\n'))));
-  const l3 = truncateToTokens(l3Parts.join('\n\n'), l3Budget);
 
-  // System prompt = L1 + preset_prefix + L2 + L3
-  const system = [l1, presetPrefix, l2, l3].filter(Boolean).join('\n\n---\n\n');
+  const runtimeSupplement = (
+    params.runtimeSupplement
+    ?? params.behaviorRuntimeContext
+    ?? ''
+  ).trim();
+
+  const l3CoreText = l3CoreParts.join('\n\n');
+  const l3Budget = Math.min(
+    L3_BUDGET_MAX,
+    Math.max(
+      L3_BUDGET_MIN,
+      estimateTokens([l3CoreText, runtimeSupplement].filter(Boolean).join('\n\n')),
+    ),
+  );
+  const l3CoreTokens = estimateTokens(l3CoreText);
+  const l3Core = truncateToTokens(l3CoreText, Math.min(l3CoreTokens, l3Budget));
+  const remainingL3Budget = Math.max(0, l3Budget - estimateTokens(l3Core));
+  const runtimeSupplementContent = runtimeSupplement
+    ? truncateToTokens(runtimeSupplement, remainingL3Budget)
+    : '';
+
+  return {
+    l1,
+    presetPrefix,
+    l2,
+    l3Core,
+    runtimeSupplement: runtimeSupplementContent,
+  };
+}
+
+export function buildPromptBlocks(params: AssemblyParams): PromptBlock[] {
+  const { l1, presetPrefix, l2, l3Core, runtimeSupplement } = buildPromptBlockContent(params);
+  const blocks: PromptBlock[] = [];
+  if (l1) blocks.push({ kind: 'static', content: l1 });
+  if (presetPrefix) blocks.push({ kind: 'static', content: presetPrefix });
+  if (l2) blocks.push({ kind: 'static', content: l2 });
+  if (l3Core) blocks.push({ kind: 'static', content: l3Core });
+  if (runtimeSupplement) blocks.push({ kind: 'dynamic', content: runtimeSupplement });
+  return blocks;
+}
+
+export function assemble(params: AssemblyParams): { system: string; messages: AnthropicMessage[] } {
+  const maxContext = params.maxContextTokens ?? DEFAULT_MAX_CONTEXT;
+  const outputReserve = params.outputReserve ?? OUTPUT_RESERVE;
+  const lang = params.language ?? 'zh';
+  const wiPositions = groupWIByPosition(params.activatedWI);
+  const blocks = buildPromptBlocks(params);
+  const system = blocks.map((block) => block.content).filter(Boolean).join('\n\n---\n\n');
 
   // L4: chat history + post_history_instructions (remainder budget)
   const usedTokens = estimateTokens(system) + outputReserve;
