@@ -324,6 +324,10 @@ npm run verify:soulvai2:release-gate
 - `/api/v1/debug/control-plane/runtime` 与 `/api/v1/debug/behavior/public-life/simulate` 已支持显式 `domain_profile`
 - `/soulvai2/*` PG-scope 路由已具备完整的 workspace-level domain resolution（含 PG metadata 绑定和缓存）
 - 仍有部分 admin helper 路径使用 `companion_safe` 默认值
+- `soulvai2` product-shell 下一阶段 TODO：
+  - 统一 `chat / proactive / picture-share` 的 `artifacts[]` envelope
+  - 为 preview-producing artifacts 提供后台 audit/debug 查询入口
+  - 为角色 recap 增加 recap log + replay API
 
 ### 6.5 当前仍保留 Alan fallback 的能力
 
