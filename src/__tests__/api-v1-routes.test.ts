@@ -412,6 +412,23 @@ describe('api-v1 routes', () => {
     }
   });
 
+  it('returns 400 for chat/messages when attachments are provided on text-only route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'hello',
+        attachments: [{ type: 'image', mime_type: 'image/png', url: 'https://example.com/a.png' }],
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('ATTACHMENT_MODALITY_UNSUPPORTED');
+  });
+
   it('routes chat/messages to the clawti PG engine when explicit PG scope is provided', async () => {
     const alanSubmitSpy = vi.spyOn(engine.inbox, 'submit');
     const clawtiRun = vi.fn().mockResolvedValue({
@@ -742,6 +759,23 @@ describe('api-v1 routes', () => {
     expect(alanRunSpy).not.toHaveBeenCalled();
   });
 
+  it('returns 400 for debug simulate when attachments are provided on text-only route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/debug/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'hello simulate',
+        attachments: [{ type: 'image', mime_type: 'image/png', url: 'https://example.com/a.png' }],
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('ATTACHMENT_MODALITY_UNSUPPORTED');
+  });
+
   it('routes state snapshot to the clawti PG engine when PG scope is provided', async () => {
     const clawtiGetDebugStateSnapshot = vi.fn().mockResolvedValue({
       emotion: { current: { joy: 0.5 } },
@@ -903,6 +937,59 @@ describe('api-v1 routes', () => {
     expect(clawtiBridge).toHaveBeenCalledTimes(1);
   });
 
+  it('returns 400 for debug behavior public-life simulate when attachments are provided on text-only route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request(
+      'http://local/api/v1/debug/behavior/public-life/simulate',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: 'hello public life',
+          s1_output: {
+            event_interpretation: {
+              timing_read: 'steady',
+              interaction_read: 'open',
+              primary_meaning: 'gentle reconnection',
+              significance: 72,
+            },
+            signals: {
+              warmth: 76,
+              engagement: 68,
+              repair: 12,
+              boundary: 10,
+            },
+            affect_delta_hint: {
+              valence: 8,
+              arousal: 4,
+              tags: { curious: 12 },
+            },
+            relationship_delta_hint: {
+              trust: 4,
+              safety: 3,
+              rupture_load: -2,
+              interaction_momentum: 8,
+              initiative_habit: 1,
+            },
+            behavior_hint: {
+              stance: 'soft_approach',
+              urgency: 24,
+              reply_pressure: 'low',
+              delivery_bias: 'short_split',
+              await_reply_from_user: true,
+            },
+          },
+          attachments: [{ type: 'image', mime_type: 'image/png', url: 'https://example.com/a.png' }],
+        }),
+      },
+    );
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('ATTACHMENT_MODALITY_UNSUPPORTED');
+  });
+
 
   it('returns a scoped plaza read model via api-v1', async () => {
     const app = createApiV1TestApp(engine);
@@ -1058,6 +1145,23 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(400);
     expect(payload.ok).toBe(false);
     expect(payload.error?.code).toBe('BAD_REQUEST');
+  });
+
+  it('returns 400 for chat/messages/stream when attachments are provided on text-only route', async () => {
+    const app = createApiV1TestApp(engine);
+    const res = await app.request('http://local/api/v1/chat/messages/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message: 'hello',
+        attachments: [{ type: 'image', mime_type: 'image/png', url: 'https://example.com/a.png' }],
+      }),
+    });
+    const payload = await res.json() as Envelope<Record<string, unknown>>;
+
+    expect(res.status).toBe(400);
+    expect(payload.ok).toBe(false);
+    expect(payload.error?.code).toBe('ATTACHMENT_MODALITY_UNSUPPORTED');
   });
 
 

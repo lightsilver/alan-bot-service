@@ -7,6 +7,7 @@ import type { AlanBotEngine } from '../../../storage/pg/alan-bot-engine.js';
 import { resolveClawtiWorkspaceDomainProfile } from '../../../storage/pg/clawti-card-data-pg.js';
 import { clawtiQueryOne } from '../../../storage/pg/clawti-pool.js';
 import { IncrementalSegmentParser } from '../../../action/adapters/incremental-display-segment-parser.js';
+import { gateAttachments, type AttachmentInput } from '../../attachments/capability-gate.js';
 import { extractProvidedKey } from '../../middleware/service-key-auth.js';
 import { MessageInbox } from '../../message-inbox.js';
 
@@ -28,6 +29,7 @@ interface PgChatBody {
   preferred_output_locale?: string;
   metadata?: Record<string, unknown>;
   history_limit?: number;
+  attachments?: AttachmentInput[];
 }
 
 async function readPgChatBody(
@@ -367,6 +369,13 @@ export function createPgChatRoutes(input: {
       return c.json({ error: parsed.error }, parsed.status as any);
     }
     const { body } = parsed;
+    const attachmentGate = gateAttachments({
+      attachments: body.attachments,
+      supportedModalities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({ error: attachmentGate.error?.message }, attachmentGate.status as any);
+    }
     const responseLanguage = normalizeResponseLocale(body.response_locale);
     const eventMetadata = buildEventMetadata(
       body.metadata,
@@ -457,6 +466,13 @@ export function createPgChatRoutes(input: {
       return c.json({ error: parsed.error }, parsed.status as any);
     }
     const { body } = parsed;
+    const attachmentGate = gateAttachments({
+      attachments: body.attachments,
+      supportedModalities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({ error: attachmentGate.error?.message }, attachmentGate.status as any);
+    }
     const responseLanguage = normalizeResponseLocale(body.response_locale);
     const eventMetadata = buildEventMetadata(
       body.metadata,

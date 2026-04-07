@@ -18,6 +18,8 @@ import {
 } from '../../goals/config-normalize.js';
 import type { EventInterpretationOutput } from '../../behavior/event-processor/index.js';
 import type { DomainProfile } from '../../behavior/state/types.js';
+import { gateAttachments, type AttachmentInput } from '../attachments/capability-gate.js';
+import { requireSidecarTaskDefinition } from '../sidecar/task-registry.js';
 import {
   buildReplyModeFaultState,
   buildReplyModePayload,
@@ -106,12 +108,15 @@ function resetPersistStatsIfSupported(store: unknown): {
 export function adminRoutes(engine: AlanEngine) {
   const app = new Hono();
   const ws = engine.config.workspace_path;
+  const adminSimulateTask = requireSidecarTaskDefinition('admin-simulate', 'admin');
+  const debugPublicLifeTask = requireSidecarTaskDefinition('debug-public-life-simulate', 'debug');
 
   type SimulateBody = {
     trigger?: TriggerType;
     content?: string;
     timestamp?: string;
     metadata?: Record<string, unknown>;
+    attachments?: AttachmentInput[];
   };
 
   type BehaviorPublicLifeSimulateBody = {
@@ -121,6 +126,7 @@ export function adminRoutes(engine: AlanEngine) {
     content?: string;
     timestamp?: string;
     s1_output?: EventInterpretationOutput;
+    attachments?: AttachmentInput[];
   };
 
   type CommitmentStatusBody = {
@@ -372,7 +378,15 @@ export function adminRoutes(engine: AlanEngine) {
   });
 
   app.post('/admin/behavior/public-life/simulate', async (c) => {
+    void debugPublicLifeTask;
     const body = await c.req.json<BehaviorPublicLifeSimulateBody>().catch(() => null);
+    const attachmentGate = gateAttachments({
+      attachments: body?.attachments,
+      supportedModalities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({ status: 'error', message: attachmentGate.error?.message }, (attachmentGate.status ?? 400) as any);
+    }
     if (!body?.content || body.content.trim().length === 0) {
       return c.json({ status: 'error', message: 'content is required' }, 400);
     }
@@ -404,7 +418,15 @@ export function adminRoutes(engine: AlanEngine) {
   });
 
   app.post('/admin/simulate', async (c) => {
+    void adminSimulateTask;
     const body = await c.req.json<SimulateBody>().catch(() => null);
+    const attachmentGate = gateAttachments({
+      attachments: body?.attachments,
+      supportedModalities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({ status: 'error', message: attachmentGate.error?.message }, (attachmentGate.status ?? 400) as any);
+    }
     if (!body?.content || body.content.trim().length === 0) {
       return c.json({ status: 'error', message: 'content is required' }, 400);
     }

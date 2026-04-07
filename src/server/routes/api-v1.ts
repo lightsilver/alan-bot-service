@@ -25,6 +25,7 @@ import {
 } from '../feed-compose.js';
 import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js';
 import type { FaultInjectionState } from '../../storage/faults.js';
+import { gateAttachments, type AttachmentInput } from '../attachments/capability-gate.js';
 import {
   applyConfigOverridesToConfig,
   loadModelRegistry,
@@ -148,6 +149,7 @@ type ChatMessageBody = {
   locale_policy?: string;
   explicit_language_override?: string;
   preferred_output_locale?: string;
+  attachments?: AttachmentInput[];
 };
 
 type ApiV1PgEngines = {
@@ -289,6 +291,7 @@ type BehaviorPublicLifeSimulateBody = {
   content?: string;
   timestamp?: string;
   s1_output?: EventInterpretationOutput;
+  attachments?: AttachmentInput[];
 };
 
 type DebugSimulateBody = {
@@ -305,6 +308,7 @@ type DebugSimulateBody = {
   locale_policy?: string;
   explicit_language_override?: string;
   preferred_output_locale?: string;
+  attachments?: AttachmentInput[];
 };
 
 type FeedComposePostBody = {
@@ -962,6 +966,19 @@ export function apiV1Routes(
 
   app.post('/api/v1/chat/messages', async (c) => {
     const body = await readJsonBody<ChatMessageBody>(c.req.raw);
+    const attachmentGate = gateAttachments({
+      attachments: body?.attachments,
+      supportedModalities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({
+        ok: false,
+        error: {
+          code: attachmentGate.error?.code ?? 'ATTACHMENT_MODALITY_UNSUPPORTED',
+          message: attachmentGate.error?.message ?? 'attachments are not supported',
+        },
+      }, (attachmentGate.status ?? 400) as any);
+    }
 
     if (!body?.message || body.message.trim().length === 0) {
       return c.json({
@@ -1382,6 +1399,19 @@ export function apiV1Routes(
 
   app.post('/api/v1/chat/messages/stream', async (c) => {
     const body = await readJsonBody<ChatMessageBody>(c.req.raw);
+    const attachmentGate = gateAttachments({
+      attachments: body?.attachments,
+      supportedModalities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({
+        ok: false,
+        error: {
+          code: attachmentGate.error?.code ?? 'ATTACHMENT_MODALITY_UNSUPPORTED',
+          message: attachmentGate.error?.message ?? 'attachments are not supported',
+        },
+      }, (attachmentGate.status ?? 400) as any);
+    }
 
     if (!body?.message || body.message.trim().length === 0) {
       return c.json({
@@ -2826,6 +2856,19 @@ export function apiV1Routes(
   // ---- Debug ----
   app.post('/api/v1/debug/simulate', async (c) => {
     const body = await readJsonBody<DebugSimulateBody>(c.req.raw);
+    const attachmentGate = gateAttachments({
+      attachments: body?.attachments,
+      modelCapabilities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({
+        ok: false,
+        error: {
+          code: attachmentGate.error?.code ?? 'ATTACHMENT_MODALITY_UNSUPPORTED',
+          message: attachmentGate.error?.message ?? 'attachments are not supported',
+        },
+      }, (attachmentGate.status ?? 400) as any);
+    }
     if (!body?.content || body.content.trim().length === 0) {
       return c.json({
         ok: false,
@@ -2958,6 +3001,19 @@ export function apiV1Routes(
 
   app.post('/api/v1/debug/behavior/public-life/simulate', async (c) => {
     const body = await readJsonBody<BehaviorPublicLifeSimulateBody>(c.req.raw);
+    const attachmentGate = gateAttachments({
+      attachments: body?.attachments,
+      modelCapabilities: ['text'],
+    });
+    if (!attachmentGate.ok) {
+      return c.json({
+        ok: false,
+        error: {
+          code: attachmentGate.error?.code ?? 'ATTACHMENT_MODALITY_UNSUPPORTED',
+          message: attachmentGate.error?.message ?? 'attachments are not supported',
+        },
+      }, (attachmentGate.status ?? 400) as any);
+    }
 
     if (!body?.content || body.content.trim().length === 0) {
       return c.json({

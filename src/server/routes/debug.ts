@@ -18,6 +18,7 @@ import { compareControlPlaneDebugSummaries } from '../../control-plane/debug.js'
 import { loadModelRegistry, opsStoreScopeForEngine } from '../ops-state.js';
 import { FAULT_PRESETS, getFaultPreset } from './shared/fault-injection.js';
 import { resolveDebugCapabilityLevel } from '../../types/debug.js';
+import { requireSidecarTaskDefinition } from '../sidecar/task-registry.js';
 import {
   runDebugReplay,
   runDebugReplayStage,
@@ -68,6 +69,8 @@ export function debugRoutes(engine: AlanEngine) {
   const app = new Hono();
   const opsScope = opsStoreScopeForEngine(engine);
   const debugCapabilityLevel = resolveDebugCapabilityLevel(engine.config.debug_mode);
+  const debugReplayTask = requireSidecarTaskDefinition('debug-replay', 'debug');
+  const debugStateOverrideTask = requireSidecarTaskDefinition('debug-state-override', 'debug');
 
   app.get('/debug/emotion', (c) => {
     const snapshot = engine.emotionStore.read(engine.config.workspace_path);
@@ -322,6 +325,7 @@ export function debugRoutes(engine: AlanEngine) {
   });
 
   app.post('/debug/state-override', async (c) => {
+    void debugStateOverrideTask;
     if (debugCapabilityLevel < 2) {
       return c.json({ error: 'debug stage routes disabled' }, 404);
     }
@@ -336,6 +340,7 @@ export function debugRoutes(engine: AlanEngine) {
   });
 
   app.post('/debug/replay', async (c) => {
+    void debugReplayTask;
     if (debugCapabilityLevel < 1) {
       return c.json({ error: 'debug stage routes disabled' }, 404);
     }
@@ -353,6 +358,7 @@ export function debugRoutes(engine: AlanEngine) {
   });
 
   app.post('/debug/replay/:stage', async (c) => {
+    void debugReplayTask;
     if (debugCapabilityLevel < 1) {
       return c.json({ error: 'debug stage routes disabled' }, 404);
     }

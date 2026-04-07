@@ -389,6 +389,24 @@ describe('adminRoutes quick eval', () => {
     expect(engine.run.mock.calls[0]?.[0]?.metadata?.client_id).toBe('admin-client-7');
   });
 
+  it('rejects attachments on /admin/simulate', async () => {
+    const ws = mkTemp();
+    const engine = makeEngineStub(ws);
+    const app = adminRoutes(engine);
+
+    const res = await app.request('/admin/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: 'hello simulate',
+        attachments: [{ type: 'image', mime_type: 'image/png', url: 'https://example.com/a.png' }],
+      }),
+    });
+
+    expect(res.status).toBe(400);
+    expect(engine.run).not.toHaveBeenCalled();
+  });
+
   it('runs batch eval and writes report file', async () => {
     const ws = mkTemp();
     const app = adminRoutes(makeEngineStub(ws));
