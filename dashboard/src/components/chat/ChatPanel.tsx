@@ -3,13 +3,92 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { MessageBubble } from './MessageBubble';
 import { ChatInput } from './ChatInput';
-import { streamChat, getChatHistory } from '@/lib/api';
+import { ArtifactCard } from './ArtifactCard';
+import { streamChatEvents, getChatHistory } from '@/lib/api';
+import type { ChatStreamEvent, DisplaySegment } from '@/lib/chat-stream-events';
 import type { ChatMessage } from '@/lib/types';
+
+interface MessageArtifact {
+  kind: 'display_segments';
+  segmentSource?: string;
+  displaySegments: DisplaySegment[];
+}
 
 interface LocalMessage {
   role: string;
   content: string;
   timestamp?: string;
+  artifacts?: MessageArtifact[];
+}
+
+export function applyStreamEventToMessages(
+  messages: LocalMessage[],
+  event: ChatStreamEvent,
+  accumulated: string,
+): { messages: LocalMessage[]; accumulated: string } {
+  const updated = [...messages];
+  const last = updated[updated.length - 1];
+  if (!last || last.role !== 'assistant') {
+    return { messages, accumulated };
+  }
+
+  if (event.kind === 'delta') {
+    const nextAccumulated = accumulated + event.text;
+    updated[updated.length - 1] = { ...last, content: nextAccumulated };
+    return { messages: updated, accumulated: nextAccumulated };
+  }
+
+  if (event.kind === 'segments_complete') {
+    updated[updated.length - 1] = {
+      ...last,
+      artifacts: [
+        ...(last.artifacts ?? []),
+        {
+          kind: 'display_segments',
+          segmentSource: event.segmentSource,
+          displaySegments: event.displaySegments,
+        },
+      ],
+    };
+    return { messages: updated, accumulated };
+  }
+
+  if (event.kind === 'done' && !accumulated && event.reply) {
+    updated[updated.length - 1] = {
+      ...last,
+      content: event.reply,
+      artifacts: event.displaySegments
+        ? [
+            ...(last.artifacts ?? []),
+            {
+              kind: 'display_segments',
+              segmentSource: event.segmentSource,
+              displaySegments: event.displaySegments,
+            },
+          ]
+        : last.artifacts,
+    };
+    return { messages: updated, accumulated: event.reply };
+  }
+
+  if (event.kind === 'done') {
+    updated[updated.length - 1] = {
+      ...last,
+      artifacts: event.displaySegments
+        ? [
+            ...(last.artifacts ?? []),
+            {
+              kind: 'display_segments',
+              segmentSource: event.segmentSource,
+              displaySegments: event.displaySegments,
+            },
+          ]
+        : last.artifacts,
+    };
+    return { messages: updated, accumulated };
+  }
+
+  return { messages, accumulated };
 }
 
 export function ChatPanel() {
@@ -50,15 +129,14 @@ export function ChatPanel() {
     let accumulated = '';
 
     try {
-      for await (const chunk of streamChat(text)) {
-        accumulated += chunk;
+      for await (const event of streamChatEvents(text)) {
+        if (event.kind === 'error') {
+          throw new Error(event.message);
+        }
         setMessages(prev => {
-          const updated = [...prev];
-          const last = updated[updated.length - 1];
-          if (last && last.role === 'assistant') {
-            updated[updated.length - 1] = { ...last, content: accumulated };
-          }
-          return updated;
+          const next = applyStreamEventToMessages(prev, event, accumulated);
+          accumulated = next.accumulated;
+          return next.messages;
         });
       }
     } catch (err) {
@@ -90,7 +168,17 @@ export function ChatPanel() {
           </div>
         )}
         {messages.map((msg, i) => (
-          <MessageBubble key={i} role={msg.role} content={msg.content} timestamp={msg.timestamp} />
+          <div key={i}>
+            <MessageBubble role={msg.role} content={msg.content} timestamp={msg.timestamp} />
+            {msg.role === 'assistant' && msg.artifacts?.map((artifact, artifactIndex) => (
+              <ArtifactCard
+                key={`${i}-${artifact.kind}-${artifactIndex}`}
+                title="Stream Artifact"
+                segmentSource={artifact.segmentSource}
+                displaySegments={artifact.displaySegments}
+              />
+            ))}
+          </div>
         ))}
         {streaming && (
           <div className="px-4 py-1">
