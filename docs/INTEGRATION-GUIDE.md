@@ -141,6 +141,8 @@ external client
 1. 这是 `AlanEngine` host path，不是 `soulvai2` 产品壳
 2. 当前请求 contract 没有显式 `domain_profile`
 3. 因此它仍属于兼容/host path，不应被误写成主产品路径
+4. 这个接口允许与主产品链在 prompt 装配细节上存在有限漂移；判断 merge 风险时，应优先看 `/soulvai2/*` 与 `/api/v1/*` 主合同面是否稳定
+5. 只有当 `/v1/messages` 的漂移影响到 Anthropic-compatible JSON/SSE 基本合同、本地 operator/debug 用法、或真实兼容调用方时，才应把它升级为 merge blocker
 
 ### 5.2 `POST /soulvai2/chat`
 
@@ -195,6 +197,24 @@ npm run verify:soulvai2:release-gate
 npm run verify:soulvai2:private-state
 npm run verify:soulvai2:dual-user-live-proof
 ```
+
+`alan_collective_snapshot` 维护规则:
+
+1. `verify:soulvai2:release-gate` 会把缺失 `alan_collective_snapshot` 视为 release blocker。
+2. 以下情况后，必须重新跑 `npm run verify:soulvai2:release-gate`：
+   - 批量导入或批量修订角色卡，导致最近活跃 14 张卡样本变化
+   - 新建、回填、迁移或修复 `alan_profile` / `alan_profile_locale`
+   - 清库、迁移、回档、修复或重建 `alan_collective_snapshot`
+   - 怀疑 collective snapshot 被误删、漏写、未初始化的任何操作之后
+3. 如果 gate 报 `collective snapshot missing`，先执行：
+
+```bash
+node --import tsx scripts/backfill-soulvai2-collective-snapshots.ts --dry-run --latest=14
+node --import tsx scripts/backfill-soulvai2-collective-snapshots.ts --latest=14
+npm run verify:soulvai2:release-gate
+```
+
+4. 回填脚本只补最小 bounded snapshot；它不能写入私聊 raw payload，gate 仍会继续检查 raw payload leakage。
 
 双用户隔离 proof:
 

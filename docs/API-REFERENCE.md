@@ -168,6 +168,8 @@ API 文档的架构主语是:
 1. 这是 host compatibility path
 2. 当前没有显式 domain binding input
 3. 不应作为 `soulvai2` 主 contract 的替代
+4. 它允许与主产品链在 prompt 细节上存在有限漂移；merge 判断应优先看 `/soulvai2/*` 与 `/api/v1/*` 的主合同面
+5. 只有当漂移破坏 Anthropic-compatible JSON/SSE 基本合同、debug/operator 用法、或真实兼容调用方时，才应把它视为 blocker
 
 ### 6.2 `POST /soulvai2/chat`
 
