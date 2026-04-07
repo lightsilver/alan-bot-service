@@ -592,8 +592,15 @@ ON CONFLICT (workspace_key, user_id) DO NOTHING;
 ```
 
 注意:
-- Step 4-6 是角色级操作 (per workspace_key)，只需执行一次
-- Step 7 是用户级操作 (per workspace_key + user_id)，每个新用户首次交互时执行
+- Step 4-7 都是角色级静态包操作 (per workspace_key)，只需执行一次
+- `alan_wi_entry` 属于静态角色/locale 包的一部分，不是 `(workspace_key, user_id)` 首次交互写入
+- 真正的用户级首次交互初始化从 Step 8 开始：
+  - `alan_behavior_state(workspace_key, user_id)`
+  - `alan_private_emotion(workspace_key, user_id)`
+- 当前产品 create 链常见表现为：
+  - `soulvai2` 先调用本地 `alan-bot-service`（通常 `7090`）拿到 `AlanCardV1` / draft artifact
+  - 再由产品壳把 artifact 投影后写入这些 PG 表
+- 当前 public/system fleet operator 路径也可能跳过产品 HTTP create 入口，直接按 package/operator 脚本写入同一批 PG 表；这不改变这里的表级合同
 
 ### 5.8 表结构参考
 
