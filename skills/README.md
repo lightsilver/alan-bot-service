@@ -39,6 +39,8 @@
 2. 本机目录下的旧 skills 可以继续存在，但不再视为唯一事实源。
 3. 旧 Claude/Codex skills 里只有与当前单 app + `soulvai2` 主链直接相关的部分被吸收入仓库。
 4. `AlanBotEngine` 的 canonical 模块入口是 `src/storage/pg/alan-bot-engine.ts`。
+5. 根目录 `skills-lock.json` 现在记录 repo skills 的 ownership / source / hash 元数据，供 wrapper-side registry 和审计使用。
+6. workspace-local skills 只允许作为 debug / research / operator support 层辅助能力；它们不是 Alan kernel canonical truth，也不能直接变成 planner / delivery 语义。
 5. 发布前的推荐 gate 是:
 
 ```bash

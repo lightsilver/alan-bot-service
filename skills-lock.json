@@ -1,20 +1,113 @@
 {
   "version": 1,
   "skills": {
+    "alan-kernel-boundary": {
+      "name": "alan-kernel-boundary",
+      "path": "skills/alan-kernel-boundary/SKILL.md",
+      "description": "Use when documenting, reviewing, or refactoring code paths that may confuse the Alan behavior kernel with product adapters such as soulvai2 or legacy hosts.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "5550eb40f6957a6d20b0888b11aa4c4c13b93700a6ff25559a7ce1ae3213b4ce"
+    },
+    "alan-trace-contract": {
+      "name": "alan-trace-contract",
+      "path": "skills/alan-trace-contract/SKILL.md",
+      "description": "Use when changing chat execution, limited entry, or public-life side effects that must remain visible in traces and observability output.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "179c76b8ddeee774dba83179ce942bc5f06838add1a6b56058714c257f63df4b"
+    },
+    "chat-test-code-read": {
+      "name": "chat-test-code-read",
+      "path": "skills/chat-test-code-read/SKILL.md",
+      "description": "Use when auditing whether a soulvai2 chat route really reaches AlanBotEngine and the Alan kernel, which PG/workspace data participate in one turn, and whether wrapper upgrades are truly smooth.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "82f01df738e7025ba03ffb3cceec2eba8712e3a484de2b2f366a30d0dbd31ebc"
+    },
+    "control-plane-bootstrap-parity": {
+      "name": "control-plane-bootstrap-parity",
+      "path": "skills/control-plane-bootstrap-parity/SKILL.md",
+      "description": "Use when changing runtime bootstrap, public-profile generation, or control-plane debug so all of them keep reading the same workspace-backed bootstrap truth.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "24cb436c04098775bd5d5e0173a6a73edfe5d42ff276e4d17fec74a7d5d8e053"
+    },
+    "domain-policy-first": {
+      "name": "domain-policy-first",
+      "path": "skills/domain-policy-first/SKILL.md",
+      "description": "Use when changing soulvai2 chat inputs, runtime bootstrap, or policy routing that determines the effective domain profile before planner and S2 execution.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "ab054af2d31149cb87914c7bf9ef82f2ee9e52d9fa6a975f2e8211cccc5c19e6"
+    },
+    "eval-harness": {
+      "name": "eval-harness",
+      "path": "skills/eval-harness/SKILL.md",
+      "description": "Use when defining or running repeatable regression checks for soulvai2 chat, bootstrap, or runtime parity before shipping changes.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "1e2e7392774dd07714a7101cad2ebd0c4bdcea028825f265ae9ca1ad09afde40"
+    },
     "root-cause-analysis": {
-      "source": "aj-geddes/useful-ai-prompts",
-      "sourceType": "github",
-      "computedHash": "679f25712ddfc7bf519a65b5440f960d9a8d5bc32e3e7208de6bb919267c2d5f"
+      "name": "root-cause-analysis",
+      "path": "skills/root-cause-analysis/SKILL.md",
+      "description": "Conduct systematic root cause analysis to identify underlying problems. Use structured methodologies to prevent recurring issues and drive improvements.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "678cdd03f132b69392c90e23a0d2af0c2ce7c34a2a3d531539120e025c346752"
+    },
+    "soulvai2-regression-users": {
+      "name": "soulvai2-regression-users",
+      "path": "skills/soulvai2-regression-users/SKILL.md",
+      "description": "Use when running repeatable live PG-backed soulvai2 regression against real agents and users, especially for same-character dual-user isolation, chat persistence, private-state verification, and release checks before shipping.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "b1f85ce79ac74512a407ac4827721a40c702f5a3f2a8f32d231c00290d8a37b9"
+    },
+    "start-services": {
+      "name": "start-services",
+      "path": "skills/start-services/SKILL.md",
+      "description": "Use when starting the local alan-bot-service stack for soulvai2 chat verification, profile injection drills, or runtime regression.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "ba544f4d809067701acfe3dd790c8b52501700497254a9ee35ed381e7a658193"
     },
     "systematic-debugging": {
-      "source": "obra/superpowers",
-      "sourceType": "github",
-      "computedHash": "72e9ab72627e4fd8ed26a582e82309a98ecdc4f6e1c99418430ac05682c9e91d"
+      "name": "systematic-debugging",
+      "path": "skills/systematic-debugging/SKILL.md",
+      "description": "Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "4999cb851360485eca5074e727bbdd62ef20549c5d5b01216fcbf5831badb473"
     },
     "verification-before-completion": {
-      "source": "sickn33/antigravity-awesome-skills",
-      "sourceType": "github",
-      "computedHash": "982bf06c3309938f89accc0c3c28f1cf98669c378edcf28d4153462511960de9"
+      "name": "verification-before-completion",
+      "path": "skills/verification-before-completion/SKILL.md",
+      "description": "Claiming work is complete without verification is dishonesty, not efficiency. Use when ANY variation of success/completion claims, ANY expression of satisfaction, or ANY positive statement about work state.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "3932627be078a5c494c9deff9df6c61676d5086129d2de66c733292e6399ac8a"
+    },
+    "verify-e2e": {
+      "name": "verify-e2e",
+      "path": "skills/verify-e2e/SKILL.md",
+      "description": "Use when verifying the full soulvai2 chat path from HTTP request through AlanBotEngine, workspace materialization, kernel execution, and PG persistence.",
+      "owner": "repo",
+      "source": "repo",
+      "sourceType": "repo",
+      "computedHash": "4ee0a1ff21cb1a07f3d1d52f652278ee97472c995798382fff7eff6e7ee28728"
     }
   }
 }

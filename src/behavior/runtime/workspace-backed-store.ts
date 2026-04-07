@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   type ActivationInputSource,
 } from '../../character-compilation/activation-inputs.js';
@@ -29,6 +31,37 @@ export interface WorkspaceBackedControlPlaneArtifacts {
   bootstrap_source: RuntimeBootstrapSource;
   pkg: CanonicalCharacterPackage;
   compile_artifacts: CompileArtifactSurface;
+}
+
+export const WORKBENCH_MEMORY_FILENAME = 'WORKBENCH.md';
+export const DEFAULT_WORKBENCH_MEMORY = `# Workbench Memory
+
+This file is wrapper-side support memory for debug, research, and operator flows.
+
+- It is not Alan kernel canonical truth.
+- It must not replace PG-backed canonical state.
+- It can hold investigation notes, task breadcrumbs, and file pointers.
+`;
+
+export function getWorkbenchMemoryPath(workspacePath: string): string {
+  return path.join(workspacePath, WORKBENCH_MEMORY_FILENAME);
+}
+
+export function ensureWorkbenchMemoryFile(
+  workspacePath: string,
+  initialContent = DEFAULT_WORKBENCH_MEMORY,
+): string {
+  const memoryPath = getWorkbenchMemoryPath(workspacePath);
+  if (!fs.existsSync(memoryPath)) {
+    fs.writeFileSync(memoryPath, initialContent, 'utf8');
+  }
+  return memoryPath;
+}
+
+export function readWorkbenchMemoryFile(workspacePath: string): string | null {
+  const memoryPath = getWorkbenchMemoryPath(workspacePath);
+  if (!fs.existsSync(memoryPath)) return null;
+  return fs.readFileSync(memoryPath, 'utf8');
 }
 
 export async function resolveWorkspaceBackedRuntimeBootstrapSource(input: {
