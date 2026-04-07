@@ -6,11 +6,14 @@
 export interface ParsedConfig {
   baseUrl: string | null;
   apiKey: string | null;
+  apiFormat: 'anthropic' | 'openai' | null;
+  provider: 'anthropic' | 'openai' | null;
 }
 
 export function parseConfig(text: string): ParsedConfig {
   let baseUrl: string | null = null;
   let apiKey: string | null = null;
+  let apiFormat: 'anthropic' | 'openai' | null = null;
 
   // Try extracting URL
   // Match common env var patterns first
@@ -29,8 +32,21 @@ export function parseConfig(text: string): ParsedConfig {
 
   // Strip trailing path components that are clearly API paths (we want the base)
   if (baseUrl) {
+    if (/\/v1\/messages(?:\/|$)?/i.test(baseUrl)) {
+      apiFormat = 'anthropic';
+    } else if (/\/v1\/chat\/completions(?:\/|$)?/i.test(baseUrl)) {
+      apiFormat = 'openai';
+    }
     baseUrl = baseUrl.replace(/\/v1\/(messages|chat|completions|models).*$/, '');
     baseUrl = baseUrl.replace(/\/+$/, '');
+  }
+
+  if (!apiFormat) {
+    if (/anthropic-version/i.test(text) || /x-api-key/i.test(text)) {
+      apiFormat = 'anthropic';
+    } else if (/bearer\s+/i.test(text) || /chat\/completions/i.test(text)) {
+      apiFormat = 'openai';
+    }
   }
 
   // Try extracting API key
@@ -52,5 +68,10 @@ export function parseConfig(text: string): ParsedConfig {
     if (bearerMatch) apiKey = bearerMatch[1];
   }
 
-  return { baseUrl, apiKey };
+  return {
+    baseUrl,
+    apiKey,
+    apiFormat,
+    provider: apiFormat,
+  };
 }

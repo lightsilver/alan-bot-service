@@ -61,4 +61,57 @@ describe('loadConfig workspace aliases', () => {
     delete process.env.ALAN_S2_MAX_TOKENS;
     delete process.env.ALAN_S2_ENABLE_THINKING;
   });
+
+  it('splits runtime config into provider-aware model endpoints and non-model settings', async () => {
+    process.env.ALAN_S1_BASE_URL = 'http://s1.local';
+    process.env.ALAN_S1_MODEL = 's1-model';
+    process.env.ALAN_S1_API_FORMAT = 'anthropic';
+    process.env.ALAN_S2_BASE_URL = 'http://s2.local';
+    process.env.ALAN_S2_MODEL = 's2-model';
+    process.env.ALAN_S2_API_FORMAT = 'openai';
+    process.env.ALAN_IMPORT_LLM_API_FORMAT = 'openai';
+    process.env.ALAN_PARSE_LLM_BASE_URL = 'http://parse.local';
+    process.env.ALAN_PARSE_LLM_MODEL = 'parse-model';
+    process.env.ALAN_DEBUG_MODE = 'true';
+    process.env.ALAN_EXPLICIT_SEGMENT_CONTRACT = 'false';
+    process.env.ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW = 'true';
+
+    const { loadRuntimeConfig } = await import('../config.js');
+    const runtime = loadRuntimeConfig();
+
+    expect(runtime.modelEndpoints.system1).toMatchObject({
+      role: 'system1',
+      provider: 'anthropic',
+      apiFormat: 'anthropic',
+      baseUrl: 'http://s1.local',
+      model: 's1-model',
+    });
+    expect(runtime.modelEndpoints.system2).toMatchObject({
+      role: 'system2',
+      provider: 'openai',
+      apiFormat: 'openai',
+      baseUrl: 'http://s2.local',
+      model: 's2-model',
+    });
+    expect(runtime.modelEndpoints.parse_llm).toMatchObject({
+      role: 'parse_llm',
+      provider: 'openai',
+      apiFormat: 'openai',
+      baseUrl: 'http://parse.local',
+      model: 'parse-model',
+    });
+    expect(runtime.nonModel).toMatchObject({
+      debugMode: true,
+      explicitSegmentContract: false,
+      fullPathBehaviorContextView: true,
+    });
+
+    delete process.env.ALAN_S1_API_FORMAT;
+    delete process.env.ALAN_IMPORT_LLM_API_FORMAT;
+    delete process.env.ALAN_PARSE_LLM_BASE_URL;
+    delete process.env.ALAN_PARSE_LLM_MODEL;
+    delete process.env.ALAN_DEBUG_MODE;
+    delete process.env.ALAN_EXPLICIT_SEGMENT_CONTRACT;
+    delete process.env.ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW;
+  });
 });

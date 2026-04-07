@@ -5,8 +5,37 @@
 
 import type { SamplerParams } from '../coordinator/system2/types.js';
 import { buildOpenAITokenParams } from './openai-token-params.js';
+import {
+  inferProviderFromApiFormat,
+  type ProviderApiFormat,
+  type ProviderName,
+  type ProviderUsageShape,
+} from './provider-catalog.js';
 
 export type ApiFormat = 'anthropic' | 'openai';
+
+export interface LLMAttribution {
+  provider: ProviderName;
+  apiFormat: ProviderApiFormat;
+  usageShape: ProviderUsageShape;
+  model: string;
+  baseUrl: string;
+}
+
+function buildLLMAttribution(context: {
+  format: ApiFormat;
+  model: string;
+  baseUrl: string;
+}): LLMAttribution {
+  const provider = inferProviderFromApiFormat(context.format);
+  return {
+    provider: provider.provider,
+    apiFormat: provider.apiFormat,
+    usageShape: provider.usageShape,
+    model: context.model,
+    baseUrl: context.baseUrl,
+  };
+}
 
 // ── Anthropic tool schema → OpenAI function schema ──
 
@@ -103,6 +132,8 @@ export interface NonStreamingDiagnostic {
   status?: number;
   body?: string;
   format: ApiFormat;
+  provider: ProviderName;
+  usageShape: ProviderUsageShape;
   model: string;
   baseUrl: string;
   message: string;
@@ -141,12 +172,15 @@ function toDiagnostic(
   err: unknown,
   context: { format: ApiFormat; model: string; baseUrl: string },
 ): NonStreamingDiagnostic {
+  const attribution = buildLLMAttribution(context);
   if (err instanceof LLMHttpError) {
     return {
       kind: 'http_error',
       status: err.status,
       body: err.body,
       format: err.format,
+      provider: attribution.provider,
+      usageShape: attribution.usageShape,
       model: err.model,
       baseUrl: err.baseUrl,
       message: err.message,
@@ -157,6 +191,8 @@ function toDiagnostic(
     return {
       kind: 'abort_error',
       format: context.format,
+      provider: attribution.provider,
+      usageShape: attribution.usageShape,
       model: context.model,
       baseUrl: context.baseUrl,
       message: `${context.format} request aborted`,
@@ -166,6 +202,8 @@ function toDiagnostic(
   return {
     kind: 'network_error',
     format: context.format,
+    provider: attribution.provider,
+    usageShape: attribution.usageShape,
     model: context.model,
     baseUrl: context.baseUrl,
     message: err instanceof Error ? err.message : String(err),
@@ -411,6 +449,7 @@ export interface StreamChunk {
   text?: string;
   usage?: { input_tokens: number; output_tokens: number };
   finishReason?: string;
+  attribution?: LLMAttribution;
 }
 
 export interface StreamResult {
@@ -418,6 +457,7 @@ export interface StreamResult {
   stream: AsyncIterable<StreamChunk>;
   usage: { input_tokens: number; output_tokens: number };
   finishReason: string | undefined;
+  attribution: LLMAttribution;
 }
 
 export async function callLLMStream(opts: {
@@ -432,6 +472,7 @@ export async function callLLMStream(opts: {
   timeoutMs?: number;
 }): Promise<StreamResult> {
   const { format, baseUrl, apiKey, model, system, messages, maxTokens, sampler, timeoutMs = 180_000 } = opts;
+  const attribution = buildLLMAttribution({ format, model, baseUrl });
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -448,6 +489,7 @@ export async function callLLMStream(opts: {
           clearTimeout(timeoutId);
         }
       })();
+      result.attribution = attribution;
       return result;
     } else {
       const result = await streamOpenAI({ baseUrl, apiKey, model, system, messages, maxTokens, sampler, signal: controller.signal });
@@ -459,6 +501,7 @@ export async function callLLMStream(opts: {
           clearTimeout(timeoutId);
         }
       })();
+      result.attribution = attribution;
       return result;
     }
   } catch (err) {
@@ -477,6 +520,11 @@ async function streamAnthropic(opts: {
   sampler?: SamplerParams;
   signal: AbortSignal;
 }): Promise<StreamResult> {
+  const attribution = buildLLMAttribution({
+    format: 'anthropic',
+    model: opts.model,
+    baseUrl: opts.baseUrl,
+  });
   const url = resolveApiPath(opts.baseUrl, '/v1/messages');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -554,7 +602,7 @@ async function streamAnthropic(opts: {
               usage.input_tokens = event.message.usage.input_tokens ?? 0;
             }
             if (event.type === 'message_stop') {
-              yield { type: 'stop', usage: { ...usage }, finishReason };
+              yield { type: 'stop', usage: { ...usage }, finishReason, attribution };
               return;
             }
           } catch { /* skip malformed */ }
@@ -563,7 +611,7 @@ async function streamAnthropic(opts: {
     } finally {
       reader.releaseLock();
     }
-    yield { type: 'stop', usage: { ...usage }, finishReason };
+    yield { type: 'stop', usage: { ...usage }, finishReason, attribution };
   }
 
   const stream = parseSSE();
@@ -572,6 +620,7 @@ async function streamAnthropic(opts: {
     stream,
     get usage() { return { ...usage }; },
     get finishReason() { return finishReason; },
+    attribution,
   } as StreamResult;
 }
 
@@ -585,6 +634,11 @@ async function streamOpenAI(opts: {
   sampler?: SamplerParams;
   signal: AbortSignal;
 }): Promise<StreamResult> {
+  const attribution = buildLLMAttribution({
+    format: 'openai',
+    model: opts.model,
+    baseUrl: opts.baseUrl,
+  });
   const url = resolveApiPath(opts.baseUrl, '/v1/chat/completions');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -648,7 +702,7 @@ async function streamOpenAI(opts: {
           if (!line.startsWith('data:')) continue;
           const data = line.slice(5).trim();
           if (data === '[DONE]') {
-            yield { type: 'stop', usage: { ...usage }, finishReason };
+            yield { type: 'stop', usage: { ...usage }, finishReason, attribution };
             return;
           }
           try {
@@ -680,7 +734,7 @@ async function streamOpenAI(opts: {
     } finally {
       reader.releaseLock();
     }
-    yield { type: 'stop', usage: { ...usage }, finishReason };
+    yield { type: 'stop', usage: { ...usage }, finishReason, attribution };
   }
 
   const stream = parseSSE();
@@ -689,5 +743,6 @@ async function streamOpenAI(opts: {
     stream,
     get usage() { return { ...usage }; },
     get finishReason() { return finishReason; },
+    attribution,
   } as StreamResult;
 }

@@ -221,6 +221,8 @@ describe('llm adapter (openai path)', () => {
       kind: 'http_error',
       status: 502,
       format: 'openai',
+      provider: 'openai',
+      usageShape: 'openai',
       model: 'gpt-4o-mini',
     });
     expect(result.error?.body).toContain('upstream bad gateway');
@@ -249,7 +251,12 @@ describe('llm adapter (openai path)', () => {
       maxTokens: 64,
     });
 
-    const chunks: Array<{ type: string; text?: string; usage?: { input_tokens: number; output_tokens: number } }> = [];
+    const chunks: Array<{
+      type: string;
+      text?: string;
+      usage?: { input_tokens: number; output_tokens: number };
+      attribution?: { provider: string; apiFormat: string; usageShape: string; model: string };
+    }> = [];
     for await (const chunk of result.stream) {
       chunks.push(chunk);
     }
@@ -261,7 +268,19 @@ describe('llm adapter (openai path)', () => {
     const stop = chunks.find((chunk) => chunk.type === 'stop');
     expect(stop).toBeDefined();
     expect(stop?.usage).toEqual({ input_tokens: 11, output_tokens: 3 });
+    expect(stop?.attribution).toMatchObject({
+      provider: 'openai',
+      apiFormat: 'openai',
+      usageShape: 'openai',
+      model: 'gpt-4o-mini',
+    });
     expect(result.text).toBe('Hello world');
+    expect(result.attribution).toMatchObject({
+      provider: 'openai',
+      apiFormat: 'openai',
+      usageShape: 'openai',
+      model: 'gpt-4o-mini',
+    });
   });
 
 
@@ -289,7 +308,12 @@ describe('llm adapter (openai path)', () => {
       maxTokens: 64,
     });
 
-    const chunks: Array<{ type: string; text?: string; usage?: { input_tokens: number; output_tokens: number } }> = [];
+    const chunks: Array<{
+      type: string;
+      text?: string;
+      usage?: { input_tokens: number; output_tokens: number };
+      attribution?: { provider: string; apiFormat: string; usageShape: string; model: string };
+    }> = [];
     for await (const chunk of result.stream) {
       chunks.push(chunk);
     }
@@ -300,6 +324,12 @@ describe('llm adapter (openai path)', () => {
     const stopChunks = chunks.filter((chunk) => chunk.type === 'stop');
     expect(stopChunks).toHaveLength(1);
     expect(stopChunks[0]?.usage).toEqual({ input_tokens: 11, output_tokens: 3 });
+    expect(stopChunks[0]?.attribution).toMatchObject({
+      provider: 'openai',
+      apiFormat: 'openai',
+      usageShape: 'openai',
+      model: 'gpt-4o-mini',
+    });
   });
   it('uses max_completion_tokens and omits enable_thinking for gpt-5 streaming requests', async () => {
     let receivedBody: Record<string, unknown> | null = null;

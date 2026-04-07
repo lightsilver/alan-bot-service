@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AlanConfig, WISignalWeights } from '../types/actions.js';
+import { splitRuntimeConfig } from '../llm/runtime-config.js';
 
 const DEFAULT_WI_WEIGHTS: WISignalWeights = {
   text_scanner: 0.4,
@@ -160,4 +161,8 @@ export function loadConfig(): AlanConfig {
     full_path_behavior_context_view: env('ALAN_FULL_PATH_BEHAVIOR_CONTEXT_VIEW', 'false') === 'true',
     explicit_segment_contract: env('ALAN_EXPLICIT_SEGMENT_CONTRACT', 'true') === 'true',
   };
+}
+
+export function loadRuntimeConfig() {
+  return splitRuntimeConfig(loadConfig());
 }
