@@ -13,6 +13,16 @@ import { clawtiQuery } from './clawti-pool.js';
 
 export type { ChatMessage } from './chat-history-pg.js';
 
+function normalizeHistoryContent(content: string): string {
+  const photoPattern = /!\[[^\]]*\]\(([^)]+)\)/g;
+  if (!photoPattern.test(content)) {
+    return content;
+  }
+
+  const caption = content.replace(photoPattern, '').trim();
+  return caption ? `[Shared photo] ${caption}` : '[Shared photo]';
+}
+
 export class ClawtiChatHistoryPgStoreAsync {
   private cache = new Map<string, ChatMessage[]>();
   private activeWorkspaceKey: string | null = null;
@@ -61,7 +71,7 @@ export class ClawtiChatHistoryPgStoreAsync {
       id: i,
       session_id: r.session_id,
       role: r.role,
-      content: r.content,
+      content: normalizeHistoryContent(r.content),
       timestamp: r.created_at,
     }));
 
