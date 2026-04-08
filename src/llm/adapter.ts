@@ -99,8 +99,16 @@ function anthropicToolToOpenAI(tool: AnthropicTool): OpenAIFunction {
   };
 }
 
+function modelSupportsOpenAIThinkingToggle(model: string): boolean {
+  return /qwen3|glm-4\.7/i.test(model);
+}
+
 function resolveOpenAIThinkingFlag(model: string): boolean | undefined {
-  if (!/qwen3/i.test(model)) return undefined;
+  // S2 policy: keep provider-side "thinking" off by default for models that
+  // expose an OpenAI-compatible toggle, so visible token streaming is not held
+  // behind long reasoning_content phases. Models that reject this non-standard
+  // field must continue receiving no flag at all.
+  if (!modelSupportsOpenAIThinkingToggle(model)) return undefined;
 
   const override = process.env.ALAN_S2_ENABLE_THINKING;
   if (override === 'true') return true;

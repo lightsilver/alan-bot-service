@@ -377,4 +377,96 @@ describe('llm adapter (openai path)', () => {
     expect(body.max_tokens).toBeUndefined();
     expect(body.enable_thinking).toBeUndefined();
   });
+
+  it('disables thinking for GLM-4.7 streaming requests by default', async () => {
+    let receivedBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      'fetch',
+      async (input: Request | URL | string, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        receivedBody = JSON.parse(await req.text()) as Record<string, unknown>;
+        return new Response(
+          makeSSEBody([
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: { content: 'Hello' },
+                  finish_reason: null,
+                },
+              ],
+            })}\n`,
+            'data: [DONE]\n',
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      },
+    );
+
+    const result = await callLLMStream({
+      baseUrl: 'http://mock-openai.local',
+      apiKey: 'sk-test-123',
+      model: 'Pro/zai-org/GLM-4.7',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 128,
+    });
+
+    const chunks: string[] = [];
+    for await (const chunk of result.stream) {
+      if (chunk.type === 'text_delta' && chunk.text) {
+        chunks.push(chunk.text);
+      }
+    }
+
+    const body = (receivedBody ?? {}) as Record<string, unknown>;
+    expect(body.enable_thinking).toBe(false);
+    expect(chunks.join('')).toBe('Hello');
+  });
+
+  it('disables thinking for Qwen3 streaming requests by default', async () => {
+    let receivedBody: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      'fetch',
+      async (input: Request | URL | string, init?: RequestInit) => {
+        const req = input instanceof Request ? input : new Request(input, init);
+        receivedBody = JSON.parse(await req.text()) as Record<string, unknown>;
+        return new Response(
+          makeSSEBody([
+            `data: ${JSON.stringify({
+              choices: [
+                {
+                  delta: { content: 'Hi' },
+                  finish_reason: null,
+                },
+              ],
+            })}\n`,
+            'data: [DONE]\n',
+          ]),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+        );
+      },
+    );
+
+    const result = await callLLMStream({
+      baseUrl: 'http://mock-openai.local',
+      apiKey: 'sk-test-123',
+      model: 'Qwen3-32B',
+      format: 'openai',
+      system: 'system',
+      messages: [{ role: 'user', content: 'hi' }],
+      maxTokens: 128,
+    });
+
+    const chunks: string[] = [];
+    for await (const chunk of result.stream) {
+      if (chunk.type === 'text_delta' && chunk.text) {
+        chunks.push(chunk.text);
+      }
+    }
+
+    const body = (receivedBody ?? {}) as Record<string, unknown>;
+    expect(body.enable_thinking).toBe(false);
+    expect(chunks.join('')).toBe('Hi');
+  });
 });
