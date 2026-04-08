@@ -1228,6 +1228,7 @@ export class Pipeline {
 
       // Strip wrapping quotation marks from S2 reply
       if (reply) {
+        reply = sanitizeReasoningLeak(reply);
         reply = reply.replace(/^[「"'""'']+|[」"'""'']+$/g, '').trim();
       }
 
@@ -1890,4 +1891,18 @@ function makeDegradedSystem1Output(): System1Output {
     impulse_narrative: '',
     memory_consolidation: { should_save: false, summary: '' },
   };
+}
+
+function sanitizeReasoningLeak(text: string): string {
+  let next = text;
+
+  if (/<think>/i.test(next) && /<\/think>/i.test(next)) {
+    next = next.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  }
+
+  if (/<\/think>/i.test(next)) {
+    next = next.replace(/^[\s\S]*?<\/think>/i, '').trim();
+  }
+
+  return next;
 }

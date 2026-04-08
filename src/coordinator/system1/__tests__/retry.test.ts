@@ -170,11 +170,37 @@ describe('callSystem1WithRecovery', () => {
     });
   });
 
-  it('does not retry parse failure responses and consults schema policy', async () => {
+  it('retries with auto when forced tool-use returns null', async () => {
+    const output = makeOutput();
+    callSystem1Mock.mockResolvedValueOnce(null).mockResolvedValueOnce(output);
+
+    const result = await callSystem1WithRecovery(
+      makeParams(),
+      makeConfig(),
+      'user_message',
+    );
+
+    expect(result).toEqual({
+      output,
+      attempt_count: 2,
+      degraded: false,
+      recovery_path: 'tool_use',
+    });
+    expect(callSystem1Mock).toHaveBeenCalledTimes(2);
+    expect(callSystem1Mock.mock.calls[0]?.[2]).toEqual({
+      toolChoice: { type: 'any' },
+    });
+    expect(callSystem1Mock.mock.calls[1]?.[2]).toEqual({
+      toolChoice: { type: 'auto' },
+    });
+    expect(resolveFailurePolicyMock).not.toHaveBeenCalled();
+  });
+
+  it('consults schema policy when both tool-use and auto return null', async () => {
     resolveFailurePolicyMock.mockReturnValue(
       makeFailureDecision({ mark_degraded: true }),
     );
-    callSystem1Mock.mockResolvedValue(null);
+    callSystem1Mock.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
 
     const result = await callSystem1WithRecovery(
       makeParams(),
@@ -184,11 +210,11 @@ describe('callSystem1WithRecovery', () => {
 
     expect(result).toEqual({
       output: null,
-      attempt_count: 1,
+      attempt_count: 2,
       degraded: true,
       recovery_path: 'failure_policy',
     });
-    expect(callSystem1Mock).toHaveBeenCalledTimes(1);
+    expect(callSystem1Mock).toHaveBeenCalledTimes(2);
     expect(resolveFailurePolicyMock).toHaveBeenCalledWith({
       failure_node: 'S1_SCHEMA_INVALID',
       trigger: 'user_message',

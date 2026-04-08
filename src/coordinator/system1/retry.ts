@@ -100,7 +100,6 @@ export async function callSystem1WithRecovery(
         recovery_path: getSystem1OutputRecoveryPath(output),
       };
     }
-    return resolveSchemaFailure(trigger, attemptCount);
   } catch (err) {
     if (!shouldRetrySystem1(err)) {
       return resolveTransportFailure(trigger, attemptCount);
