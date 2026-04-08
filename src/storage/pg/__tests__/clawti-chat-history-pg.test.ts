@@ -107,4 +107,26 @@ describe('ClawtiChatHistoryPgStoreAsync', () => {
       },
     ]);
   });
+
+  it('normalizes visual-share markdown into model-readable history text', async () => {
+    clawtiQueryMock.mockResolvedValue([
+      {
+        id: 'm-2',
+        session_id: 'session-b',
+        role: 'assistant',
+        content:
+          'I found this one from a quiet cafe evening, and it still feels a lot like my mood right now.\n\n![photo](https://example.com/cafe.jpg)',
+        created_at: '2026-03-09T10:01:00.000Z',
+      },
+    ]);
+
+    const store = new ClawtiChatHistoryPgStoreAsync();
+    await store.preload('ws-1', 'user-a', 50);
+
+    const recent = store.getRecent('session-b', 10);
+    expect(recent).toHaveLength(1);
+    expect(recent[0]?.content).toBe(
+      '[Shared photo] I found this one from a quiet cafe evening, and it still feels a lot like my mood right now.'
+    );
+  });
 });
