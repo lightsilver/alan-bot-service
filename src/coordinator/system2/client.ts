@@ -37,6 +37,27 @@ function getErrorMessage(err: unknown): string {
   return '';
 }
 
+function classifyDegradeReason(err: unknown): string {
+  const name = getErrorName(err);
+  const message = getErrorMessage(err);
+
+  if (/content_filter/i.test(message)) return 'content_filter';
+  if (name === 'AbortError' || /timeout|timed out|aborted/i.test(message)) {
+    return 'timeout';
+  }
+
+  const httpStatus = message.match(/\bHTTP\s+(\d{3})\b/i)?.[1];
+  if (httpStatus) {
+    return `http_${httpStatus}`;
+  }
+
+  if (/fetch failed|ECONN|ENOTFOUND|network|socket/i.test(message)) {
+    return 'network';
+  }
+
+  return 'error';
+}
+
 function shouldRetrySystem2(err: unknown): boolean {
   const name = getErrorName(err);
   const message = getErrorMessage(err);
@@ -80,7 +101,11 @@ export async function callSystem2(
   }
 
   // Degradation: default legacy hesitate contract is "..."; kaomoji is opt-in.
-  console.error('[system2] All attempts failed, degrading to hesitate', lastError);
+  const degradeReason = classifyDegradeReason(lastError);
+  console.error(
+    `[system2] All attempts failed, degrading to hesitate (${degradeReason})`,
+    lastError,
+  );
   const hesitateText = resolveDegradeText(config.degradeStyle);
   return {
     text: hesitateText,
@@ -89,7 +114,9 @@ export async function callSystem2(
       yield { type: 'stop' as const, usage: { input_tokens: 0, output_tokens: 1 } };
     })(),
     usage: { input_tokens: 0, output_tokens: 1 },
-    finishReason: undefined,
+    finishReason: `degraded_${degradeReason}`,
+    degraded: true,
+    degradeReason,
   };
 }
 
@@ -123,5 +150,7 @@ async function doCall(
     stream: adaptStream(),
     get usage() { return result.usage; },
     get finishReason() { return result.finishReason; },
+    degraded: false,
+    degradeReason: undefined,
   } as System2Result;
 }

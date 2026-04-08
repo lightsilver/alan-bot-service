@@ -662,6 +662,112 @@ describe('Integration: full pipeline end-to-end', () => {
     expect(result.reply).toBe('...');
   });
 
+  it('marks metrics degraded when S2 falls back after provider failure', async () => {
+    const originalFetch = globalThis.fetch;
+    const mockFn = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+
+      if (url.includes('localhost:9999') && url.includes('/v1/messages')) {
+        return new Response(JSON.stringify({
+          content: [{
+            type: 'tool_use',
+            name: 'process_event',
+            input: {
+              event_classification: { type: 'user_message', importance: 0.6 },
+              emotional_interpretation: { trust: 0.05 },
+              cognitive_projection: 'A direct instruction with no ambiguity.',
+              wi_expansion: [],
+              impulse_narrative: 'Steady focus.',
+              memory_consolidation: { should_save: false, summary: '' },
+            },
+          }],
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+
+      if (url.includes('localhost:9998')) {
+        return new Response('provider refused', { status: 500 });
+      }
+
+      return originalFetch(input, _init);
+    });
+    globalThis.fetch = mockFn as typeof fetch;
+
+    try {
+      const config = makeConfig(tmpDir);
+      config.fire_threshold = 0.5;
+      const pipeline = new Pipeline(config);
+
+      const result = await pipeline.run({
+        trigger: 'user_message',
+        content: 'Reply in one complete warm English sentence.',
+        timestamp: new Date().toISOString(),
+      });
+
+      expect(result.reply).toBe('...');
+      expect(result.metrics.degraded).toBe(true);
+      expect(result.metrics.s2_finish_reason).toBe('degraded_http_500');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('does not count constant WI in wi_activated metrics while still injecting it into prompt', async () => {
+    seedWIEntries(tmpDir, [
+      {
+        id: 'wi-constant',
+        keys: ['always', 'there'],
+        content: 'Constant context should still be present in the assembled system prompt.',
+        enabled: true,
+        constant: true,
+      },
+      {
+        id: 'wi-nonconstant',
+        keys: ['cat'],
+        content: 'Triggered context.',
+        enabled: true,
+        order: 10,
+        weight: 10,
+      },
+    ]);
+
+    const mock = mockSystem1AndSystem2Fetch(
+      {
+        event_classification: { type: 'user_message', importance: 0.6 },
+        emotional_interpretation: { trust: 0.05 },
+        cognitive_projection: 'No keyword match should activate additional WI.',
+        wi_expansion: [],
+        impulse_narrative: 'Steady focus.',
+        memory_consolidation: { should_save: false, summary: '' },
+      },
+      'Prompt assembled.',
+    );
+    let db: ReturnType<typeof initDatabase> | undefined;
+
+    try {
+      const config = makeConfig(tmpDir);
+      config.fire_threshold = 0.5;
+      db = initDatabase(tmpDir);
+      const wiStore = new WIStore(db);
+      const pipeline = new Pipeline(config, wiStore);
+
+      const result = await pipeline.run({
+        trigger: 'user_message',
+        content: 'Reply in one complete warm English sentence.',
+        timestamp: new Date().toISOString(),
+      });
+
+      expect(result.metrics.wi_activated).toBe(0);
+      const trace = readTrace(tmpDir, result.trace_id);
+      expect(trace?.wi.activated_ids).toEqual([]);
+      expect(trace?.s2_input?.system).toContain(
+        'Constant context should still be present in the assembled system prompt.',
+      );
+    } finally {
+      db?.close();
+      mock.restore();
+    }
+  });
+
   it('updates suppression state on suppress decision', async () => {
     // Use a heartbeat trigger with low impulse → should suppress
     const config = makeConfig(tmpDir);

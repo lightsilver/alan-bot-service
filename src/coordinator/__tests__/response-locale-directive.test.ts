@@ -1,8 +1,36 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildResponseLocaleDirective } from '../response-locale-directive.js';
+import {
+  buildResponseLocaleDirective,
+  resolvePromptLocale,
+} from '../response-locale-directive.js';
 
 describe('buildResponseLocaleDirective', () => {
+  it('resolves prompt locale from explicit override first', () => {
+    expect(
+      resolvePromptLocale(
+        {
+          response_locale_policy: 'follow_user_locale',
+          preferred_output_locale: 'zh-CN',
+          explicit_language_override: 'en',
+        },
+        'zh'
+      )
+    ).toBe('en');
+  });
+
+  it('resolves prompt locale from preferred output locale when follow mode is enabled', () => {
+    expect(
+      resolvePromptLocale(
+        {
+          response_locale_policy: 'follow_user_locale',
+          preferred_output_locale: 'en-US',
+        },
+        'zh'
+      )
+    ).toBe('en');
+  });
+
   it('adds a strict locale-follow instruction when the policy is enabled', () => {
     expect(
       buildResponseLocaleDirective(

@@ -59,6 +59,7 @@ import { getEmbedding } from '../embedding/client.js';
 import type { EmbeddingConfig } from '../embedding/client.js';
 import { assemble, SAMPLING_PRESETS } from './prompt-assembler.js';
 import { buildResponseLocaleDirective } from './response-locale-directive.js';
+import { resolvePromptLocale } from './response-locale-directive.js';
 import type { CardData } from '../card-import/mapper.js';
 import type { BehavioralEngineConfig } from '../card-import/types.js';
 import type { AlanPreset } from '../preset-import/types.js';
@@ -620,6 +621,11 @@ export class Pipeline {
       { executeFirst: preS1ExecuteFirst },
     );
 
+    const promptLanguage = resolvePromptLocale(
+      event.metadata,
+      this.config.character_language,
+    );
+
     const s1Promise = faultState.enabled && faultState.force_s1_degraded
       ? Promise.resolve({
           output: null,
@@ -634,7 +640,7 @@ export class Pipeline {
             eventContent: event.content,
             triggerType: event.trigger,
             wiDirectory: wiDirectory,
-            language: this.config.character_language,
+            language: promptLanguage,
             previousImpulse: impulseMd || null,
             oldImpulse: impulseMd || null,
             socialContext: prefetchedSocial,
@@ -665,7 +671,7 @@ export class Pipeline {
     );
 
     // Full pre-filter with embedding (for WI activation and trace)
-    const candidates = preFilter(event.content, queryEmbedding, allWI, this.config.wi_weights);
+    const candidates = preFilter(event.content, queryEmbedding, nonConstantWI, this.config.wi_weights);
     const wiCandidateIds = candidates.map(c => c.id);
 
     // Capture S1 input prompt for trace storage
@@ -675,13 +681,13 @@ export class Pipeline {
       eventContent: event.content,
       triggerType: event.trigger,
       wiDirectory: wiDirectory,
-      language: this.config.character_language,
+      language: promptLanguage,
       previousImpulse: impulseMd || null,
       socialContext: prefetchedSocial,
       relationshipContext: buildRelationshipRuntimeContext(
         cardData,
         event.metadata,
-        this.config.character_language,
+        promptLanguage,
       ),
       customEmotions: Object.entries(customDefs).map(([name, cfg]) => ({
         name,
@@ -746,21 +752,21 @@ export class Pipeline {
     const memoryPressure = computeMemoryPressure(poolsAfter);
 
     // (h) Emotion narrativization
-    const emotionNarrative = narrativize(emotionAfter, this.config.character_language);
+    const emotionNarrative = narrativize(emotionAfter, promptLanguage);
 
     // (h2) Writing directive from emotion state (PRD §2.1.5)
     const directiveResult = writeDirective({
       state: emotionAfter,
-      language: this.config.character_language,
+      language: promptLanguage,
       suppressionCount: emotionBefore.suppression.count,
       lastSuppressTime: emotionBefore.suppression.last_suppress,
       directiveHistory: emotionBefore.directive_history,
       sessionTimeoutHours: this.config.session_timeout_hours,
     });
     if (earlyContactRuntime && runtimeEmotionDials.restraint >= 50) {
-      directiveResult.directive = this.config.character_language === 'zh'
+      directiveResult.directive = promptLanguage === 'zh'
         ? '保持简洁、自然、克制。先回答，再停住。不要层层递进，不要抒情放大。'
-        : this.config.character_language === 'ja'
+        : promptLanguage === 'ja'
           ? '簡潔で自然に、抑制して書く。先に答え、そこで止める。段階的に膨らませたり感傷的に増幅しない。'
           : 'Keep it concise, natural, and restrained. Answer first, then stop. Do not layer, escalate, or poetically amplify.';
       directiveResult.patternId = 'calm';
@@ -863,6 +869,8 @@ export class Pipeline {
     let s2BannedWordHits = 0;
     let s2BannedWordsFound: string[] = [];
     let s2FinishReason: string | undefined;
+    let s2Degraded = false;
+    let s2DegradeReason: string | undefined;
     let assembled: { system: string; messages: Array<{ role: 'user' | 'assistant'; content: string }> } | undefined;
 
     if (decision === 'reply') {
@@ -922,11 +930,6 @@ export class Pipeline {
           }
         }
       }
-      wiActivatedIds = selectedWI.map(entry => entry.id);
-      console.info(
-        `[pipeline] WI: total=${allWI.length} candidates=${candidates.length} activated=${wiActivatedIds.length} s1_expansion=${validatedS1Ids.length}`,
-      );
-
       // Progressive disclosure: limit WI per turn, prefer novel entries
       const disclosedWI = applyDisclosure(
         selectedWI,
@@ -936,6 +939,10 @@ export class Pipeline {
       this.disclosureState = updateDisclosureState(
         this.disclosureState,
         disclosedWI,
+      );
+      wiActivatedIds = selectedWI.map(entry => entry.id);
+      console.info(
+        `[pipeline] WI: total=${allWI.length} constant=${constantEntries.length} non_constant=${nonConstantWI.length} candidates=${candidates.length} activated=${wiActivatedIds.length} disclosed=${disclosedWI.length} s1_expansion=${validatedS1Ids.length}`,
       );
 
       // 4-layer prompt assembly
@@ -992,11 +999,11 @@ export class Pipeline {
       });
       const goalContext = buildGoalContextFromMetadata(
         event.metadata,
-        this.config.character_language,
+        promptLanguage,
       );
       const responseLocaleDirective = buildResponseLocaleDirective(
         event.metadata,
-        this.config.character_language,
+        promptLanguage,
       );
       // Reuse pre-S1 computed values (same inputs, no need to recompute).
       const executeFirst = preS1ExecuteFirst;
@@ -1017,11 +1024,11 @@ export class Pipeline {
       );
       const behaviorProfileContext = buildBehaviorProfileContext(
         cardData,
-        this.config.character_language,
+        promptLanguage,
       );
       const cognitiveProjectionContext = buildCognitiveProjectionContext(
         system1Output.cognitive_projection,
-        this.config.character_language,
+        promptLanguage,
       );
       const writingDirective = [
         directiveResult.directive,
@@ -1074,7 +1081,7 @@ export class Pipeline {
         maxContextTokens: preset?.max_context_tokens,
         writingDirective: writingDirective || undefined,
         outputStyle: resolvedOutputStyle,
-        language: this.config.character_language,
+        language: promptLanguage,
         guardText: guardResult?.text,
         bannedWordText,
         reinforcement,
@@ -1127,6 +1134,9 @@ export class Pipeline {
         s2StreamChunks.push({ type: 'text_delta', text: reply });
         s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 1 } });
         appliedFaults.push('force_s2_degraded');
+        s2Degraded = true;
+        s2DegradeReason = 'fault_injection';
+        s2FinishReason = 'degraded_fault_injection';
       } else if (faultState.enabled && faultState.force_reply_text) {
         reply = faultState.force_reply_text;
         s2Ms = 0;
@@ -1173,9 +1183,11 @@ export class Pipeline {
           }
           reply = streamedReply || s2Result.text;
           s2FinishReason = s2FinishReason ?? s2Result.finishReason;
+          s2Degraded = Boolean(s2Result.degraded);
+          s2DegradeReason = s2Result.degradeReason;
 
           console.info(
-            `[pipeline] S2 reply: chars=${reply.length} finish=${s2FinishReason ?? 'unknown'} chunks=${s2StreamChunks.length} TTFT=${s2FirstTokenMs ?? 'N/A'}ms total_s2=${Date.now() - s2Start}ms tokens_out=${s2Usage?.output_tokens ?? '?'}`,
+            `[pipeline] S2 reply: chars=${reply.length} finish=${s2FinishReason ?? 'unknown'} degraded=${s2Degraded}${s2DegradeReason ? `(${s2DegradeReason})` : ''} chunks=${s2StreamChunks.length} TTFT=${s2FirstTokenMs ?? 'N/A'}ms total_s2=${Date.now() - s2Start}ms tokens_out=${s2Usage?.output_tokens ?? '?'}`,
           );
 
           // Log when the provider truncated output due to token budget
@@ -1205,7 +1217,9 @@ export class Pipeline {
               type: 'stop',
               usage: { input_tokens: 0, output_tokens: 1 },
             });
-            s2FinishReason = 'error';
+            s2FinishReason = 'degraded_stream_error';
+            s2Degraded = true;
+            s2DegradeReason = 'stream_error';
           }
         }
         s2Ms = Date.now() - s2Start;
@@ -1255,7 +1269,7 @@ export class Pipeline {
         s2_in: s2Usage?.input_tokens ?? null,
         s2_out: s2Usage?.output_tokens ?? null,
       },
-      degraded: s1Degraded,
+      degraded: s1Degraded || s2Degraded,
       write_directive: directiveResult.directive,
       write_directive_pattern: directiveResult.patternId,
       output_style: decision === 'reply'

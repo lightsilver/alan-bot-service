@@ -1,5 +1,7 @@
 type ResponseLocalePolicy = 'follow_user_locale' | 'flexible';
 
+export type PromptLocale = 'zh' | 'en' | 'ja';
+
 function normalizeLocale(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
@@ -20,9 +22,43 @@ function resolveLocaleLabel(locale: string): string {
   return locale;
 }
 
+function normalizePromptLocale(
+  locale: string | null,
+  fallback: PromptLocale,
+): PromptLocale {
+  if (!locale) return fallback;
+  const normalized = locale.toLowerCase();
+  if (normalized.startsWith('zh')) return 'zh';
+  if (normalized.startsWith('en')) return 'en';
+  if (normalized.startsWith('ja')) return 'ja';
+  return fallback;
+}
+
+export function resolvePromptLocale(
+  metadata: Record<string, unknown> | undefined,
+  runtimeLanguage: PromptLocale,
+): PromptLocale {
+  const localePolicy = metadata?.response_locale_policy as
+    | ResponseLocalePolicy
+    | undefined;
+  const explicitLanguageOverride = normalizeLocale(
+    metadata?.explicit_language_override,
+  );
+  if (explicitLanguageOverride) {
+    return normalizePromptLocale(explicitLanguageOverride, runtimeLanguage);
+  }
+
+  if (localePolicy === 'follow_user_locale') {
+    const preferredOutputLocale = normalizeLocale(metadata?.preferred_output_locale);
+    return normalizePromptLocale(preferredOutputLocale, runtimeLanguage);
+  }
+
+  return runtimeLanguage;
+}
+
 export function buildResponseLocaleDirective(
   metadata: Record<string, unknown> | undefined,
-  runtimeLanguage: 'zh' | 'en' | 'ja'
+  runtimeLanguage: PromptLocale
 ): string | null {
   const localePolicy = metadata?.response_locale_policy as
     | ResponseLocalePolicy

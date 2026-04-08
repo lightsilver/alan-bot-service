@@ -152,6 +152,8 @@ describe('callSystem2', () => {
     }
 
     expect(result.text).toBe('...');
+    expect(result.degraded).toBe(true);
+    expect(result.finishReason).toBe('degraded_http_500');
     expect(chunks[0].type).toBe('text_delta');
     expect(chunks[0].text).toBe('...');
     expect(chunks[1].type).toBe('stop');
@@ -168,6 +170,8 @@ describe('callSystem2', () => {
     }
 
     expect(result.text).toBe('...');
+    expect(result.degraded).toBe(true);
+    expect(result.finishReason).toBe('degraded_network');
     expect(result.usage.output_tokens).toBe(1);
   });
 
@@ -188,6 +192,8 @@ describe('callSystem2', () => {
 
     expect(callCount).toBe(1);
     expect(result.text).toBe('...');
+    expect(result.degraded).toBe(true);
+    expect(result.finishReason).toBe('degraded_timeout');
     expect(chunks[0].type).toBe('text_delta');
   });
 

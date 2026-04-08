@@ -18,6 +18,26 @@ function makeParams(overrides: Partial<AssemblyParams> = {}): AssemblyParams {
 }
 
 describe('prompt block layering', () => {
+  it('does not duplicate constant WI when the same entry also appears in activatedWI', () => {
+    const duplicated = {
+      id: 'wi-1',
+      keys: ['trigger', 'spiral', 'silence'],
+      content: 'Only inject this once.',
+      constant: true,
+      enabled: true,
+    };
+
+    const result = assemble(
+      makeParams({
+        constantWI: [duplicated],
+        activatedWI: [duplicated],
+      }),
+    );
+
+    const occurrences = result.system.split('Only inject this once.').length - 1;
+    expect(occurrences).toBe(1);
+  });
+
   it('keeps runtime supplement in a trailing dynamic block', () => {
     const blocks = buildPromptBlocks(
       makeParams({

@@ -34,4 +34,6 @@ export interface System2Result {
   stream: AsyncIterable<System2StreamChunk>;
   usage: { input_tokens: number; output_tokens: number };
   finishReason: string | undefined;
+  degraded?: boolean;
+  degradeReason?: string;
 }

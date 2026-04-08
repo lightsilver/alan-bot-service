@@ -280,6 +280,18 @@ function formatWIEntries(entries: WIEntry[]): string {
   }).join('\n\n');
 }
 
+function dedupeActivatedWI(
+  constantWI: WIEntry[],
+  activatedWI: WIEntry[],
+): WIEntry[] {
+  if (constantWI.length === 0 || activatedWI.length === 0) {
+    return activatedWI;
+  }
+
+  const constantIds = new Set(constantWI.map((entry) => entry.id));
+  return activatedWI.filter((entry) => !constantIds.has(entry.id));
+}
+
 function buildPromptBlockContent(params: AssemblyParams): {
   l1: string;
   presetPrefix: string;
@@ -288,7 +300,11 @@ function buildPromptBlockContent(params: AssemblyParams): {
   runtimeSupplement: string;
 } {
   const lang = params.language ?? 'zh';
-  const wiPositions = groupWIByPosition(params.activatedWI);
+  const activatedWIDeduped = dedupeActivatedWI(
+    params.constantWI,
+    params.activatedWI,
+  );
+  const wiPositions = groupWIByPosition(activatedWIDeduped);
 
   // Build quality block (L3 prepend)
   let qualityBlock = '';
@@ -398,7 +414,11 @@ export function assemble(params: AssemblyParams): { system: string; messages: An
   const maxContext = params.maxContextTokens ?? DEFAULT_MAX_CONTEXT;
   const outputReserve = params.outputReserve ?? OUTPUT_RESERVE;
   const lang = params.language ?? 'zh';
-  const wiPositions = groupWIByPosition(params.activatedWI);
+  const activatedWIDeduped = dedupeActivatedWI(
+    params.constantWI,
+    params.activatedWI,
+  );
+  const wiPositions = groupWIByPosition(activatedWIDeduped);
   const blocks = buildPromptBlocks(params);
   const system = blocks.map((block) => block.content).filter(Boolean).join('\n\n---\n\n');
 
