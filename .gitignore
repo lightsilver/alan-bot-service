@@ -21,6 +21,7 @@ test-reports/
 .DS_Store
 .tmp-reply-mode-proof/
 .tmp-pg-proof-chat-final/
+.tmp-deploy-main/
 .ralph/
 .github/
 .tmp-pg-proof-chat-final/
