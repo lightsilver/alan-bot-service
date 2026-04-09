@@ -380,7 +380,7 @@ export function createPgChatRoutes(input: {
     const eventMetadata = buildEventMetadata(
       body.metadata,
       responseLanguage,
-      normalizeResponseLocalePolicy(body.locale_policy),
+      normalizeResponseLocalePolicy(body.response_locale_policy ?? body.locale_policy),
       normalizePreferredOutputLocale(body.explicit_language_override),
       normalizePreferredOutputLocale(body.preferred_output_locale),
       body.history_limit,
@@ -477,7 +477,7 @@ export function createPgChatRoutes(input: {
     const eventMetadata = buildEventMetadata(
       body.metadata,
       responseLanguage,
-      normalizeResponseLocalePolicy(body.locale_policy),
+      normalizeResponseLocalePolicy(body.response_locale_policy ?? body.locale_policy),
       normalizePreferredOutputLocale(body.explicit_language_override),
       normalizePreferredOutputLocale(body.preferred_output_locale),
       body.history_limit,
