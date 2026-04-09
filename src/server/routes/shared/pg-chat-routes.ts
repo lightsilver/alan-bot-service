@@ -24,6 +24,7 @@ interface PgChatBody {
   character_id: string;
   domain_profile?: DomainProfile;
   response_locale?: string;
+  response_locale_policy?: string;
   locale_policy?: string;
   explicit_language_override?: string;
   preferred_output_locale?: string;
