@@ -194,6 +194,22 @@ type CommitmentAutoCloseStore = Pick<
 
 type UpdateMemoryStore = Pick<ClawtiStructuredMemoryPgStore, 'ingest'>;
 
+/**
+ * Resolve the current proactive stage from a character's stage ladder given turn count.
+ * Returns the matching stage, or null if no stage matches.
+ */
+function resolveProactiveStage(
+  stages: import('../../card-import/mapper.js').ProactiveStage[],
+  turnCount: number,
+): import('../../card-import/mapper.js').ProactiveStage | null {
+  for (const stage of stages) {
+    if (turnCount >= stage.minTurns && (stage.maxTurns === null || turnCount <= stage.maxTurns)) {
+      return stage;
+    }
+  }
+  return null;
+}
+
 function resolveCreatorConsentRuntimeInput(metadata: Record<string, unknown> | undefined): CreatorConsentRuntimeInput | null {
   const raw = metadata?.creator_consent;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -3205,6 +3221,7 @@ export class AlanBotEngine {
   }): Promise<{
     enabled: boolean;
     expressiveness: number;
+    stages: import('../../card-import/mapper.js').ProactiveStage[] | null;
   }> {
     const cacheKey = this.resolveLocalizedStaticCacheKey(
       input.workspace_key,
@@ -3243,9 +3260,21 @@ export class AlanBotEngine {
       50,
     );
 
+    const rawStages = Array.isArray(cardData?.proactive_stages) ? cardData.proactive_stages : null;
+    const stages = rawStages
+      ? (rawStages as Array<Record<string, unknown>>).map((s) => ({
+          minTurns: typeof s.minTurns === 'number' ? s.minTurns : 0,
+          maxTurns: typeof s.maxTurns === 'number' ? s.maxTurns : null,
+          silenceMinutes: typeof s.silenceMinutes === 'number' ? s.silenceMinutes : 30,
+          theme: typeof s.theme === 'string' ? s.theme : undefined,
+          tone: typeof s.tone === 'string' ? s.tone : undefined,
+        }))
+      : null;
+
     return {
       enabled,
       expressiveness,
+      stages,
     };
   }
 
@@ -3337,9 +3366,23 @@ export class AlanBotEngine {
       let successfulEngineResult:
         | Awaited<ReturnType<AlanBotEngine['run']>>
         | null = null;
+      // Stage enrichment: resolve stage from turn_count for idle triggers (not guest bootstrap)
+      const turnCount = input.request?.turn_count;
+      const resolvedStage =
+        evaluation.winner.type === 'idle'
+        && bootstrapMode !== 'guest_light'
+        && settings.stages
+        && typeof turnCount === 'number'
+          ? resolveProactiveStage(settings.stages, turnCount)
+          : null;
+
+      const stageContent = resolvedStage
+        ? ` [Stage:${resolvedStage.theme ?? 'default'}${resolvedStage.tone ? `,tone=${resolvedStage.tone}` : ''}]`
+        : '';
+
       const proactiveEvent = {
         trigger: 'proactive_authorized' as const,
-        content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}`,
+        content: `[ProactiveTrigger:${evaluation.winner.type}] ${evaluation.winner.reason}${stageContent}`,
         timestamp: evaluation.now_iso,
         metadata: {
           client_id: evaluation.goal_context.user_id,
@@ -3352,6 +3395,7 @@ export class AlanBotEngine {
               : undefined,
           proactive_suggested_action: evaluation.winner.suggestedAction,
           proactive_metadata: evaluation.winner.metadata,
+          proactive_stage: resolvedStage ?? undefined,
           goal_user_id: evaluation.goal_context.user_id,
           goal_primary: evaluation.goal_context.primary_goal_id,
           goal_secondary: evaluation.goal_context.secondary_goal_id,

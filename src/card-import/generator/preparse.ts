@@ -14,6 +14,8 @@ export interface PreParsedContent {
   alternateGreetings: string[];
   /** Opening hook (may differ from Discover 开场白) */
   openingHook: string | null;
+  /** Display keywords extracted from 展示关键词 / Display Keywords */
+  displayKeywords: string[];
 }
 
 /**
@@ -33,6 +35,7 @@ export function preParse(sourceText: string): PreParsedContent {
     firstMessage: null,
     alternateGreetings: [],
     openingHook: null,
+    displayKeywords: [],
   };
 
   const greetings: string[] = [];
@@ -71,12 +74,51 @@ export function preParse(sourceText: string): PreParsedContent {
     }
   }
 
-  // Pattern 3: Standalone 开场白："..."
-  const standalonePattern = /(?:^|\n)\s*开场白[^：:]*[：:]\s*[""「]([\s\S]*?)[""」]/g;
+  // Pattern 3: Standalone 开场白："..." or first_message："..."
+  const standalonePattern = /(?:^|\n)\s*(?:开场白|first[_ ]?message)[^：:]*[：:]\s*[""「]([\s\S]*?)[""」]/gi;
   while ((match = standalonePattern.exec(sourceText)) !== null) {
     const text = match[1]!.trim();
     if (text.length > 5 && !greetings.some(g => g.startsWith(text.slice(0, 20)))) {
       greetings.push(text);
+    }
+  }
+
+  // Pattern 3b: First Greeting："..." or Greeting："..."
+  const greetingLabelPattern = /(?:^|\n)\s*(?:First\s*)?Greeting[^：:]*[：:]\s*[""「]([\s\S]*?)[""」]/gi;
+  while ((match = greetingLabelPattern.exec(sourceText)) !== null) {
+    const text = match[1]!.trim();
+    if (text.length > 5 && !greetings.some(g => g.startsWith(text.slice(0, 20)))) {
+      greetings.push(text);
+    }
+  }
+
+  // Pattern 4: Display keywords — 展示关键词：X / Y / Z or Display Keywords: X, Y, Z
+  const keywordsPattern = /(?:展示关键词|Display\s*Keywords)[：:]\s*(.+)/gi;
+  while ((match = keywordsPattern.exec(sourceText)) !== null) {
+    const raw = match[1]!;
+    const keywords = raw
+      .split(/[,，/／、\|｜]/)
+      .map((k) => k.trim())
+      .filter((k) => k.length > 0);
+    if (keywords.length > 0) {
+      result.displayKeywords = keywords;
+      break; // use first occurrence only
+    }
+  }
+
+  // Pattern 4b: Fallback — Discover 性格标签 or Personality Tags (only if no explicit keywords found)
+  if (result.displayKeywords.length === 0) {
+    const tagsFallbackPattern = /(?:Discover\s*性格标签|Personality\s*Tags|性格标签)[：:]\s*(.+)/gi;
+    while ((match = tagsFallbackPattern.exec(sourceText)) !== null) {
+      const raw = match[1]!;
+      const tags = raw
+        .split(/[,，/／、·\|｜]/)
+        .map((k) => k.trim())
+        .filter((k) => k.length > 0);
+      if (tags.length > 0) {
+        result.displayKeywords = tags;
+        break;
+      }
     }
   }
 

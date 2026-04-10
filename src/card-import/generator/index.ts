@@ -59,6 +59,12 @@ export async function generateFromDocument(options: GenerateOptions): Promise<Ge
   }
   const { fields } = extractResult;
 
+  // Override tags with pre-parsed display keywords if present
+  if (preParsed.displayKeywords.length > 0) {
+    console.info(`[generator] Pre-parsed display keywords override tags: ${preParsed.displayKeywords.join(', ')}`);
+    fields.tags = preParsed.displayKeywords;
+  }
+
   // Step 2: Generate WI (non-fatal)
   let wiResult;
   try {
@@ -212,8 +218,14 @@ async function finalizeAlanCardGeneration(input: {
     explicitWiEntries,
   } = input;
 
-  // Step 0b: Pre-parse source text for authored greetings
+  // Step 0b: Pre-parse source text for authored greetings + display keywords
   const preParsed = preParse(sourceText);
+
+  // Override tags with pre-parsed display keywords if present
+  if (preParsed.displayKeywords.length > 0) {
+    console.info(`[generator] Pre-parsed display keywords override tags: ${preParsed.displayKeywords.join(', ')}`);
+    fields.tags = preParsed.displayKeywords;
+  }
 
   // Step 2: Generate WI (non-fatal)
   let wiResult;

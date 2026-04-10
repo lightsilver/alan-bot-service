@@ -291,6 +291,7 @@ export interface ProactiveEvaluateInput {
   now_iso?: string;
   local_hour?: number;
   hours_since_last_interaction?: number;
+  turn_count?: number;
   due_commitments?: MemoryCommitmentSignal[];
   emotion_override?: Partial<EmotionSnapshot['current']>;
   goal_user_id?: string;

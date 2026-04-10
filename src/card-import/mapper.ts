@@ -16,6 +16,20 @@ import {
 } from './wi-utils.js';
 import type { RawWIEntry } from './wi-utils.js';
 
+/** A single stage in a character-authored proactive ladder. */
+export interface ProactiveStage {
+  /** Minimum turn count for this stage (inclusive). */
+  minTurns: number;
+  /** Maximum turn count for this stage (inclusive). null = unbounded. */
+  maxTurns: number | null;
+  /** Required silence in minutes before proactive trigger fires. */
+  silenceMinutes: number;
+  /** Theme for the proactive message at this stage (e.g. 'curiosity', 'concern'). */
+  theme?: string;
+  /** Tone modifier (e.g. 'playful', 'warm', 'direct'). */
+  tone?: string;
+}
+
 export interface CardData {
   system_prompt: string;
   post_history_instructions: string;
@@ -34,6 +48,8 @@ export interface CardData {
   behavior_profile?: Record<string, unknown>;
   behavioral_engine?: BehavioralEngineConfig;
   output_style?: 'default' | 'casual';
+  /** Character-authored proactive stage ladder. */
+  proactive_stages?: ProactiveStage[];
   character_book_meta?: {
     name?: string;
     description?: string;
