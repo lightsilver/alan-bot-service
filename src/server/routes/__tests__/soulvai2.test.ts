@@ -34,16 +34,15 @@ afterEach(() => {
 describe('soulvai2 routes contract', () => {
   it('returns display_segments alongside delivery segments for non-streaming chat', async () => {
     const app = createApp(async () => ({
-      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
+      reply: '**她走近一步，轻轻握住你的手**“别紧张，我在这里。”',
       trace_id: 'trace-1',
       decision: 'reply',
       emotion: { current: { joy: 0.5 } },
       impulse: { value: 0.7 },
       merged_messages: 1,
-      segments: [{ content: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 }],
+      segments: [{ content: '**她走近一步，轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 }],
       display_segments: [
-        { type: 'narration' as const, content: '她走近一步，' },
-        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'narration' as const, content: '她走近一步，轻轻握住你的手' },
         { type: 'dialogue' as const, content: '别紧张，我在这里。' },
       ],
       display_segment_source: 'explicit' as const,
@@ -68,11 +67,10 @@ describe('soulvai2 routes contract', () => {
     const body = await res.json() as Record<string, unknown>;
     expect(res.status).toBe(200);
     expect(body.segments).toEqual([
-      { content: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 },
+      { content: '**她走近一步，轻轻握住你的手**“别紧张，我在这里。”', delay_ms: 0 },
     ]);
     expect(body.display_segments).toEqual([
-      { type: 'narration', content: '她走近一步，' },
-      { type: 'narration', content: '轻轻握住你的手' },
+      { type: 'narration', content: '她走近一步，轻轻握住你的手' },
       { type: 'dialogue', content: '别紧张，我在这里。' },
     ]);
   });

@@ -1,6 +1,6 @@
 # Alan Engine Architecture
 
-更新时间: 2026-03-12
+更新时间: 2026-04-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -444,10 +444,13 @@ Git 概念:
 18. 当前新增了 `ALAN_EXPLICIT_SEGMENT_CONTRACT`：
     - `false`：`Pipeline.run()` 不产出 canonical `display_segments`，route / engine 继续以 parser fallback 为主
     - `true`：`Pipeline.run()` 在 Alan-owned canonical projection point 直接设置 `ActionList.display_segments`
+    - 当前 `explicit` 的真实含义不是“后端再猜一次 reply”，而是“源头 reply 用 `**...**` 显式标记 narration beat，未标记文本默认 dialogue，然后由 Alan runtime 解码成结构化 segments”
 19. `ActionList.display_segments` 与旧的 `ActionList.segments` 不是同一层概念：
     - `segments`：delay-based delivery segments
     - `display_segments`：`narration | dialogue | image` 的 canonical display contract
 20. `/soulvai2/chat`、`/clawti/chat`、`/api/v1/chat/messages` 当前都优先消费 `ActionList.display_segments`；缺失时才回退到 `parseDisplaySegments(reply)`。
+    - parser 当前只保留有限兼容职责：解显式 `**...**` narration marker、quoted dialogue、image markdown 和 legacy single-asterisk normalization
+    - parser 不再把首个 narration marker 之前的 plain text 默认猜成 narration
 21. `/soulvai2/chat/stream`、`/clawti/chat/stream`、`/api/v1/chat/messages/stream` 在 gate 开启且 explicit segments 存在时，会在原有 text SSE 事件之外追加一个 post-completion `segments_complete` 事件；gate 关闭时不发送该事件。
 22. `full_path_evidence` 当前除了 request/runtime/prompt 上下文外，还记录 `delivery_projection`，至少包含：
     - `segment_source`：`explicit | parser_fallback`
@@ -464,6 +467,7 @@ Git 概念:
 6. 未 review 的旧卡仍可能缺少 canonical `runtime_domain_profile`，因此 fallback/repair 逻辑还不能完全移除
 7. localized static materialization 已可运行，但 localized profile 的公开 authoring/admin contract 还没有正式收口
 8. explicit segment contract 现已进入主链，但 parser fallback 仍然保留为兼容层；它还没有被完全移除
+   - 当前推荐方向是继续强化“模型/源头显式 marker -> runtime decode -> structured segments”这条主链，而不是重新扩张 parser 的启发式猜测范围
 9. `cognitive_modifiers` 与 `domain_extensions` 当前已进入门控后的 `behaviorRuntimeContext` 条件式输出；它们不是 planner 的一等结构化输入，但在 full-path prompt prose 中已可见
 
 ## 10. 主文档集合

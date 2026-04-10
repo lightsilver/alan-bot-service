@@ -735,4 +735,23 @@ describe('buildS2SystemPrompt', () => {
     expect(prompt).toContain('If the latest user message is in Chinese, you MUST reply in Chinese.');
     expect(prompt).toContain('Do NOT switch to English unless the user explicitly switches language.');
   });
+
+  it('declares the explicit narration marker output contract', () => {
+    const prompt = buildS2SystemPrompt({
+      state: makeState(),
+      plan: makePlan(),
+      situation_summary: 'The user said hello.',
+    });
+
+    expect(prompt).toContain('Final Output Contract:');
+    expect(prompt).toContain(
+      'If you include narration or action beats, you MUST wrap each narration beat in **double asterisks**.',
+    );
+    expect(prompt).toContain(
+      'Any user-visible text outside **double-asterisk narration beats** is treated as dialogue.',
+    );
+    expect(prompt).toContain(
+      'You MUST NOT use single-asterisk actions, bullet lists, headings, code blocks, or any markup other than **double-asterisk narration beats**.',
+    );
+  });
 });

@@ -511,7 +511,7 @@ export function buildS2SystemPrompt(input: {
     endingRule(input.plan.interaction_constraints.ending_shape),
     'Tool Rule:\nYou MUST NOT narrate imaginary tool completion.\nYou MUST treat tool orchestration as planner intent only unless explicit tool results are already provided.',
     'Media Rule:\nYou MUST NOT emit attachment markup or synthetic media tags.\nYou MUST NOT describe unresolved media as if it has already been delivered.',
-    'Execution Rule:\nYou MUST NOT emit media markup, tool narration, planner recap, JSON, markdown, or hidden tags.',
+    'Execution Rule:\nYou MUST NOT emit media markup, tool narration, planner recap, JSON, code blocks, or hidden tags.',
     '',
     'Delivery Execution Rule:',
     lengthRule(input.plan.interaction_constraints.reply_length),
@@ -521,7 +521,9 @@ export function buildS2SystemPrompt(input: {
       ? 'CRITICAL FORMAT RULE: You MUST NOT include the string [SPLIT] anywhere in your reply. This is a hard constraint.'
       : '',
     'Final Output Contract:',
-    'You MUST return only the final user-visible text. You MUST NOT return JSON, markdown, explanations, or policy commentary.',
-    'You MUST NOT wrap your reply in code blocks, JSON objects, or any markup. Output raw dialogue text only.',
+    'You MUST return only the final user-visible text. You MUST NOT return JSON, explanations, or policy commentary.',
+    'If you include narration or action beats, you MUST wrap each narration beat in **double asterisks**.',
+    'Any user-visible text outside **double-asterisk narration beats** is treated as dialogue.',
+    'You MUST NOT use single-asterisk actions, bullet lists, headings, code blocks, or any markup other than **double-asterisk narration beats**.',
   ].filter(Boolean).join('\n');
 }

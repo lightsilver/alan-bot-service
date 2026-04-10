@@ -1,6 +1,6 @@
 # Alan Engine API Reference
 
-更新时间: 2026-03-22
+更新时间: 2026-04-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -222,16 +222,21 @@ npm run verify:soulvai2:dual-user-live-proof
 当前补充现实：
 
 1. 默认仍保留现有 `message_start / content_block_* / message_delta / message_stop` SSE 事件
-2. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 且 Alan runtime 已在 `Pipeline.run()` 中产出 canonical `display_segments` 时，stream 还会在 `message_stop` 之后额外发送：
+2. 当前 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 的真实口径是：
+   - S2 源头文本里，只有 `**double-asterisk**` 包裹的 narration / action beat 会被视为 `narration`
+   - 所有未包在 `**...**` 里的用户可见文本默认都按 `dialogue` 处理
+   - `Pipeline.run()` 会在 Alan-owned projection point 把这份源头显式 marker 文本解码成 canonical `display_segments`
+   - parser 仍保留，但只承担有限兼容职责，不再把“首个 marker 之前的 plain text”默认猜成 narration
+3. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 且 Alan runtime 已在 `Pipeline.run()` 中产出 canonical `display_segments` 时，stream 还会在 `message_stop` 之后额外发送：
    - `event: segments_complete`
    - payload 包含：
      - `type: "segments_complete"`
      - `segment_source: "explicit"`
      - `display_segments`
-3. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=false` 时：
+4. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=false` 时：
    - route 仍会在 `message_stop.display_segments` 中提供 parser fallback 结果
    - 但不会额外发送 `segments_complete`
-4. `/api/v1/chat/messages/stream` 当前也遵守同一条规则：
+5. `/api/v1/chat/messages/stream` 当前也遵守同一条规则：
    - gate on + explicit segments -> 发送 `segments_complete`
    - gate off -> 只在最终 `done` payload 中带 `display_segments`
 
@@ -598,6 +603,7 @@ interface FullPathEvidenceSnapshot {
   - `segment_source`：`explicit | parser_fallback`
   - `display_segments`
 - 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 时，`Pipeline.run()` 会直接设置 `ActionList.display_segments`
+- `segment_source="explicit"` 当前表示：reply 源头遵守了显式 narration marker contract，Alan 在 runtime projection point 将其解码成结构化 `display_segments`
 - 当 gate 关闭时，产品 route / engine 持久化仍会回退到 `parseDisplaySegments(reply)`，并在 trace evidence 中把来源标记为 `parser_fallback`
 - trace 导出（`GET /api/v1/debug/traces/:id`）会在对应 stage envelope 里携带该 snapshot（如存在）
 

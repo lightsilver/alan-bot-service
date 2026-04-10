@@ -1171,10 +1171,9 @@ describe('api-v1 routes', () => {
     (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
       trace_id: 'trace-display',
       decision: 'reply',
-      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
+      reply: '**她走近一步，轻轻握住你的手**“别紧张，我在这里。”',
       display_segments: [
-        { type: 'narration' as const, content: '她走近一步，' },
-        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'narration' as const, content: '她走近一步，轻轻握住你的手' },
         { type: 'dialogue' as const, content: '别紧张，我在这里。' },
       ],
       display_segment_source: 'explicit' as const,
@@ -1225,8 +1224,7 @@ describe('api-v1 routes', () => {
     expect(res.status).toBe(200);
     expect(payload.ok).toBe(true);
     expect((payload.data as any).display_segments).toEqual([
-      { type: 'narration', content: '她走近一步，' },
-      { type: 'narration', content: '轻轻握住你的手' },
+      { type: 'narration', content: '她走近一步，轻轻握住你的手' },
       { type: 'dialogue', content: '别紧张，我在这里。' },
     ]);
   });
@@ -1298,10 +1296,9 @@ describe('api-v1 routes', () => {
     (engine.inbox as { submit: typeof originalSubmit }).submit = async () => ({
       trace_id: 'trace-display',
       decision: 'reply',
-      reply: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
+      reply: '**她走近一步，轻轻握住你的手**“别紧张，我在这里。”',
       display_segments: [
-        { type: 'narration' as const, content: '她走近一步，' },
-        { type: 'narration' as const, content: '轻轻握住你的手' },
+        { type: 'narration' as const, content: '她走近一步，轻轻握住你的手' },
         { type: 'dialogue' as const, content: '别紧张，我在这里。' },
       ],
       display_segment_source: 'explicit' as const,
@@ -1352,8 +1349,7 @@ describe('api-v1 routes', () => {
     expect(doneMatch).not.toBeNull();
     const doneData = JSON.parse(doneMatch![1]);
     expect(doneData.display_segments).toEqual([
-      { type: 'narration', content: '她走近一步，' },
-      { type: 'narration', content: '轻轻握住你的手' },
+      { type: 'narration', content: '她走近一步，轻轻握住你的手' },
       { type: 'dialogue', content: '别紧张，我在这里。' },
     ]);
     expect(body).toContain('event: segments_complete');

@@ -10,10 +10,9 @@ export interface DisplaySegmentSample {
 export const DISPLAY_SEGMENT_SAMPLES: DisplaySegmentSample[] = [
   {
     name: 'explicit double-asterisk narration marker and quoted dialogue',
-    input: '她走近一步，**轻轻握住你的手**“别紧张，我在这里。”',
+    input: '**她走近一步，轻轻握住你的手**“别紧张，我在这里。”',
     expected: [
-      { type: 'narration', content: '她走近一步，' },
-      { type: 'narration', content: '轻轻握住你的手' },
+      { type: 'narration', content: '她走近一步，轻轻握住你的手' },
       { type: 'dialogue', content: '别紧张，我在这里。' },
     ],
   },
@@ -31,7 +30,7 @@ export const DISPLAY_SEGMENT_SAMPLES: DisplaySegmentSample[] = [
   },
   {
     name: 'quoted dialogue after explicit marked action',
-    input: '**轻笑着歪头看你** 她把声音压低：“你终于来了。”',
+    input: '**轻笑着歪头看你** **她把声音压低：**“你终于来了。”',
     expected: [
       { type: 'narration', content: '轻笑着歪头看你' },
       { type: 'narration', content: '她把声音压低：' },

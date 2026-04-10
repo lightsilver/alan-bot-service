@@ -1,6 +1,6 @@
 # Alan Engine Development Plan
 
-更新时间: 2026-03-12
+更新时间: 2026-04-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -41,6 +41,10 @@ cli-bridge single control plane
 - `/clawti/*` 只保留兼容角色
 - `/api/v1/proactive/*` 是当前 `soulvai2` 服务端内部依赖的 user-scoped 能力面
 - `7088` 表示服务独立启动默认监听；`7090` 表示与 `soulvai2` 本地联调栈对接时的常见 backend 端口
+- `display_segments` 当前默认服从源头显式 marker contract：
+  - narration / action beat 由 S2 reply 中的 `**...**` 显式声明
+  - 未标记文本默认按 dialogue 处理
+  - parser 只允许做有限 bugfix 和兼容解码，不再扩张为重启发式分类层
 
 ## 2. 已完成基线
 

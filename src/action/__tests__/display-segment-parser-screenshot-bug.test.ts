@@ -2,6 +2,47 @@ import { describe, expect, it } from 'vitest';
 import { parseDisplaySegments } from '../adapters/display-segment-parser.js';
 
 describe('screenshot bug: broken mid-sentence split', () => {
+  it('keeps direct address before a later narration marker as dialogue', () => {
+    const text =
+      '你好。你的心跳比正常值快了五拍，看来你并不像这句问候表现得那么平静。**她没有抬头，指尖在桌面上轻轻敲击了一下，发出一声脆响。** 别紧张，在这个房间里，只有你是安全的。现在，告诉我你真正想要什么？';
+
+    expect(parseDisplaySegments(text)).toEqual([
+      {
+        type: 'dialogue',
+        content:
+          '你好。你的心跳比正常值快了五拍，看来你并不像这句问候表现得那么平静。',
+      },
+      {
+        type: 'narration',
+        content: '她没有抬头，指尖在桌面上轻轻敲击了一下，发出一声脆响。',
+      },
+      {
+        type: 'dialogue',
+        content: '别紧张，在这个房间里，只有你是安全的。现在，告诉我你真正想要什么？',
+      },
+    ]);
+  });
+
+  it('does not turn imperative lead-in text into narration just because a marker appears later', () => {
+    const text =
+      '如果是工作上的急事可以直接发邮件。**我拿起桌边的凉水杯，指尖在杯壁上停留了两秒。** 还是单纯睡不着？';
+
+    expect(parseDisplaySegments(text)).toEqual([
+      {
+        type: 'dialogue',
+        content: '如果是工作上的急事可以直接发邮件。',
+      },
+      {
+        type: 'narration',
+        content: '我拿起桌边的凉水杯，指尖在杯壁上停留了两秒。',
+      },
+      {
+        type: 'dialogue',
+        content: '还是单纯睡不着？',
+      },
+    ]);
+  });
+
   it('does not split mid-sentence across paragraph boundaries', () => {
     // This is the approximate text from the user's screenshot.
     // The bug: "具体一点说...硬扛，" and "题，本来就该先加支撑" were split

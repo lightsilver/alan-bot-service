@@ -1,6 +1,6 @@
 # Alan Engine Integration Guide
 
-更新时间: 2026-03-22
+更新时间: 2026-04-11
 
 > 本文档受以下文档约束:
 > - `docs/debug/specs/alan-behavior-engine-dev-spec.md`
@@ -66,6 +66,10 @@ single app
 - `/soulvai2/*` 是主产品聊天入口
 - `/clawti/*` 是兼容入口
 - `/api/v1/proactive/*` 是当前 `soulvai2` server-to-server 内部能力面，不把它当浏览器主契约
+- chat `display_segments` 当前遵守同一条显式 contract：
+  - narration / action beat 必须在源头 reply 中用 `**...**` 显式标记
+  - 未包在 `**...**` 里的用户可见文本默认视为 dialogue
+  - parser 只保留有限兼容解码职责，不再把 plain text 大范围猜成 narration
 
 ## 4. 总调用链
 
