@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { extractCharacterFields } from './extractor.js';
+import { preParse } from './preparse.js';
 import { generateWorldInfo } from './wi-generator.js';
 import { writeGreetings } from './greeting-writer.js';
 import { writeSoul } from './soul-writer.js';
@@ -45,6 +46,12 @@ function mergeStats(...stats: (LLMStats | undefined)[]): LLMStats {
 export async function generateFromDocument(options: GenerateOptions): Promise<GenerateResult> {
   const { sourceText, alanConfig, workspacePath, exportCard: shouldExport, embeddingConfig } = options;
 
+  // Step 0: Pre-parse — extract explicitly authored content before LLM
+  const preParsed = preParse(sourceText);
+  if (preParsed.firstMessage) {
+    console.info(`[generator] Pre-parsed greeting found: "${preParsed.firstMessage.slice(0, 50)}..."`);
+  }
+
   // Step 1: Extract fields (fatal)
   const extractResult = await extractCharacterFields(sourceText, alanConfig);
   if (!extractResult) {
@@ -61,9 +68,13 @@ export async function generateFromDocument(options: GenerateOptions): Promise<Ge
   }
 
   // Step 3: Generate greetings (non-fatal)
+  // If pre-parsed greetings exist, they are used as first_mes/alternate_greetings
   let greetingResult;
   try {
-    greetingResult = await writeGreetings(fields, alanConfig, sourceText);
+    greetingResult = await writeGreetings(fields, alanConfig, sourceText, {
+      firstMessage: preParsed.firstMessage,
+      alternateGreetings: preParsed.alternateGreetings,
+    });
   } catch (err) {
     console.error('[generator] Greeting generation failed (non-fatal):', err);
   }
@@ -201,6 +212,9 @@ async function finalizeAlanCardGeneration(input: {
     explicitWiEntries,
   } = input;
 
+  // Step 0b: Pre-parse source text for authored greetings
+  const preParsed = preParse(sourceText);
+
   // Step 2: Generate WI (non-fatal)
   let wiResult;
   try {
@@ -212,7 +226,10 @@ async function finalizeAlanCardGeneration(input: {
   // Step 3: Generate greetings (non-fatal)
   let greetingResult;
   try {
-    greetingResult = await writeGreetings(fields, alanConfig);
+    greetingResult = await writeGreetings(fields, alanConfig, sourceText, {
+      firstMessage: preParsed.firstMessage,
+      alternateGreetings: preParsed.alternateGreetings,
+    });
   } catch (err) {
     console.error('[generator] Greeting generation failed (non-fatal):', err);
   }
@@ -304,4 +321,5 @@ export { extractCharacterFields } from './extractor.js';
 export { generateWorldInfo } from './wi-generator.js';
 export { writeGreetings } from './greeting-writer.js';
 export { writeSoul } from './soul-writer.js';
+export { preParse } from './preparse.js';
 export { assembleAlanCard } from './alan-assembler.js';
