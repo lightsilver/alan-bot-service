@@ -77,7 +77,7 @@ export async function writeGreetings(
           : mesExampleResult?.greetings.alternate_greetings ?? [],
         mes_example: mesExampleResult?.greetings.mes_example ?? '',
       },
-      stats: mesExampleResult?.stats ?? { inputTokens: 0, outputTokens: 0 },
+      stats: mesExampleResult?.stats ?? { calls: 0, total_input_tokens: 0, total_output_tokens: 0 },
     };
   }
 
