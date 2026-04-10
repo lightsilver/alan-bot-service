@@ -19,8 +19,13 @@ function normalizeHistoryContent(content: string): string {
     return content;
   }
 
+  // Strip the URL but keep the caption as a descriptive context.
+  // This allows the LLM to "remember" what was shared without leaking URLs.
   const caption = content.replace(photoPattern, '').trim();
-  return caption ? `[Shared photo] ${caption}` : '[Shared photo]';
+  if (caption) {
+    return `[I shared a photo with the user] ${caption}`;
+  }
+  return '[I shared a photo with the user]';
 }
 
 export class ClawtiChatHistoryPgStoreAsync {
