@@ -19,13 +19,20 @@ function normalizeHistoryContent(content: string): string {
     return content;
   }
 
-  // Strip the URL but keep the caption as a descriptive context.
-  // This allows the LLM to "remember" what was shared without leaking URLs.
-  const caption = content.replace(photoPattern, '').trim();
-  if (caption) {
-    return `[I shared a photo with the user] ${caption}`;
-  }
-  return '[I shared a photo with the user]';
+  // Extract scene context if embedded as HTML comment
+  const sceneMatch = content.match(/<!-- scene: (.+?) -->/);
+  const sceneHint = sceneMatch?.[1]?.trim();
+
+  // Strip the URL and scene comment but keep caption + scene as descriptive context.
+  const caption = content
+    .replace(photoPattern, '')
+    .replace(/<!-- scene: .+? -->/g, '')
+    .trim();
+
+  const parts = ['[I shared a photo with the user]'];
+  if (caption) parts.push(caption);
+  if (sceneHint) parts.push(`(In the photo: ${sceneHint})`);
+  return parts.join(' ');
 }
 
 export class ClawtiChatHistoryPgStoreAsync {
