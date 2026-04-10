@@ -559,6 +559,45 @@ export function createPgChatRoutes(input: {
         }),
       });
 
+      const emitBoundaryEvents = async (
+        events: Array<{
+          kind: 'segment_start' | 'segment_end';
+          segmentIndex: number;
+          segmentType: 'narration' | 'dialogue' | 'unknown';
+        }>,
+      ) => {
+        for (const evt of events) {
+          await stream.writeSSE({
+            event: evt.kind,
+            data: JSON.stringify({
+              type: evt.kind,
+              segment_index: evt.segmentIndex,
+              segment_type: evt.segmentType,
+            }),
+          });
+        }
+      };
+
+      const splitLeadingSegmentStarts = (
+        events: Array<{
+          kind: 'segment_start' | 'segment_end';
+          segmentIndex: number;
+          segmentType: 'narration' | 'dialogue' | 'unknown';
+        }>,
+      ) => {
+        let splitIndex = 0;
+        while (
+          splitIndex < events.length &&
+          events[splitIndex]?.kind === 'segment_start'
+        ) {
+          splitIndex += 1;
+        }
+        return {
+          beforeDelta: events.slice(0, splitIndex),
+          afterDelta: events.slice(splitIndex),
+        };
+      };
+
       const result = await inbox.submit({
         trigger: 'user_message',
         content: body.message,
@@ -575,6 +614,10 @@ export function createPgChatRoutes(input: {
               `[${input.logLabel}] first visible token: ${firstTokenAt - reqStart}ms from request`,
             );
           }
+          const boundaryEvents = segmentParser.feed(chunk.text);
+          const { beforeDelta, afterDelta } =
+            splitLeadingSegmentStarts(boundaryEvents);
+          await emitBoundaryEvents(beforeDelta);
           await stream.writeSSE({
             event: 'content_block_delta',
             data: JSON.stringify({
@@ -583,19 +626,7 @@ export function createPgChatRoutes(input: {
               delta: { type: 'text_delta', text: chunk.text },
             }),
           });
-
-          // Feed token to incremental segment parser and emit boundary events
-          const boundaryEvents = segmentParser.feed(chunk.text);
-          for (const evt of boundaryEvents) {
-            await stream.writeSSE({
-              event: evt.kind,
-              data: JSON.stringify({
-                type: evt.kind,
-                segment_index: evt.segmentIndex,
-                segment_type: evt.segmentType,
-              }),
-            });
-          }
+          await emitBoundaryEvents(afterDelta);
         },
       });
 
@@ -605,6 +636,10 @@ export function createPgChatRoutes(input: {
           `[${input.logLabel}] first visible token (buffered): ${firstTokenAt - reqStart}ms from request`,
         );
         for (const chunk of splitBufferedReply(result.reply)) {
+          const boundaryEvents = segmentParser.feed(chunk);
+          const { beforeDelta, afterDelta } =
+            splitLeadingSegmentStarts(boundaryEvents);
+          await emitBoundaryEvents(beforeDelta);
           await stream.writeSSE({
             event: 'content_block_delta',
             data: JSON.stringify({
@@ -613,34 +648,14 @@ export function createPgChatRoutes(input: {
               delta: { type: 'text_delta', text: chunk },
             }),
           });
-          // Feed buffered chunks to incremental parser
-          const boundaryEvents = segmentParser.feed(chunk);
-          for (const evt of boundaryEvents) {
-            await stream.writeSSE({
-              event: evt.kind,
-              data: JSON.stringify({
-                type: evt.kind,
-                segment_index: evt.segmentIndex,
-                segment_type: evt.segmentType,
-              }),
-            });
-          }
+          await emitBoundaryEvents(afterDelta);
           await new Promise((resolve) => setTimeout(resolve, 12));
         }
       }
 
       // Finalize incremental segment parser and emit remaining boundary events
       const finishEvents = segmentParser.finish();
-      for (const evt of finishEvents) {
-        await stream.writeSSE({
-          event: evt.kind,
-          data: JSON.stringify({
-            type: evt.kind,
-            segment_index: evt.segmentIndex,
-            segment_type: evt.segmentType,
-          }),
-        });
-      }
+      await emitBoundaryEvents(finishEvents);
 
       await stream.writeSSE({
         event: 'content_block_stop',

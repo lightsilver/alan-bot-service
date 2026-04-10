@@ -281,4 +281,46 @@ describe('clawti routes contract', () => {
     expect(segData.segment_source).toBe('explicit');
     expect(segData.display_segments).toEqual(explicitSegs);
   });
+
+  it('emits the first segment_start before the first visible content_block_delta', async () => {
+    const app = createApp(async () => ({
+      reply: '**She paused.** "Okay."',
+      trace_id: 'trace-leading-segment',
+      decision: 'reply',
+      emotion: { current: { joy: 0.5 } },
+      impulse: { value: 0.7 },
+      merged_messages: 1,
+      segments: [{ content: '**She paused.** "Okay."', delay_ms: 0 }],
+      delivery_mode: 'single',
+      metrics: { token_usage: { s2_out: 4 } },
+      display_segments: [
+        { type: 'narration', content: 'She paused.' },
+        { type: 'dialogue', content: 'Okay.' },
+      ],
+      display_segment_source: 'explicit',
+    }));
+
+    const res = await app.request('http://local/clawti/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-service-key': 'test-clawti-key',
+      },
+      body: JSON.stringify({
+        workspace_key: 'ws-1',
+        message: 'hi',
+        user_id: 'user-a',
+        character_id: 'char-a',
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const firstSegmentStartIdx = text.indexOf('event: segment_start');
+    const firstContentDeltaIdx = text.indexOf('event: content_block_delta');
+
+    expect(firstSegmentStartIdx).toBeGreaterThan(-1);
+    expect(firstContentDeltaIdx).toBeGreaterThan(-1);
+    expect(firstSegmentStartIdx).toBeLessThan(firstContentDeltaIdx);
+  });
 });
