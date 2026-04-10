@@ -69,6 +69,7 @@ import { getBannedWordText } from '../quality/banned-words.js';
 import { scanForBannedWords, sanitizeS1Output } from '../quality/post-processor.js';
 import { resolveDeliveryMode } from '../action/adapters/delivery-modes.js';
 import type { StructuredMemoryStore } from '../memory/store.js';
+import type { FactMemory } from '../memory/types.js';
 import type { DeliveryMode } from '../types/actions.js';
 import {
   clampGain,
@@ -228,6 +229,135 @@ export function isExecuteFirstIntent(userMessage: string, language: 'zh' | 'en' 
     case 'ja': return EXECUTE_FIRST_PATTERNS_JA.test(trimmed);
     default: return EXECUTE_FIRST_PATTERNS_EN.test(trimmed);
   }
+}
+
+const IDENTITY_STATE_QUERY_PATTERNS_ZH = [
+  /你(?:知|记)道我叫(?:什么|啥|什麽)吗/,
+  /你(?:知|记)道我名字吗/,
+  /你记得我名字吗/,
+  /你还记得我名字吗/,
+  /你记得我叫(?:什么|啥|什麽)吗/,
+  /你刚刚为什么(?:这么|那样)?叫我/,
+  /你为什么(?:这么|那样)?叫我/,
+  /谁是\s*([^\s，。！？?]+)/,
+];
+
+const IDENTITY_STATE_QUERY_PATTERNS_EN = [
+  /do you (?:know|remember) my name\??/i,
+  /what(?:'s| is) my name\??/i,
+  /why did you call me\s+([a-zA-Z][a-zA-Z0-9_-]{0,30})\??/i,
+  /who is\s+([a-zA-Z][a-zA-Z0-9_-]{0,30})\??/i,
+];
+
+const IDENTITY_STATE_QUERY_PATTERNS_JA = [
+  /私の名前(?:を|は)?(?:覚えてる|知ってる)/,
+  /私を.+って呼んだ/,
+  /誰が\s*([^\s、。！？?]+)\s*\??/,
+];
+
+function normalizeKnownUserName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed === 'User' || trimmed === '用户' || trimmed === 'you') {
+    return null;
+  }
+  return trimmed;
+}
+
+function extractIdentityQueryTarget(
+  userMessage: string,
+  language: 'zh' | 'en' | 'ja',
+): string | null {
+  const trimmed = userMessage.trim();
+  const pattern = language === 'zh'
+    ? /谁是\s*([^\s，。！？?]+)/u
+    : language === 'ja'
+      ? /誰が\s*([^\s、。！？?]+)/u
+      : /who is\s+([a-zA-Z][a-zA-Z0-9_-]{0,30})\??/i;
+  const match = trimmed.match(pattern);
+  return normalizeKnownUserName(match?.[1]) ?? null;
+}
+
+function sameIdentityToken(left: string, right: string): boolean {
+  return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
+}
+
+export function isIdentityStateQuery(
+  userMessage: string,
+  language: 'zh' | 'en' | 'ja',
+): boolean {
+  const trimmed = userMessage.trim();
+  if (!trimmed || trimmed.length > 200) return false;
+  const patterns = language === 'zh'
+    ? IDENTITY_STATE_QUERY_PATTERNS_ZH
+    : language === 'ja'
+      ? IDENTITY_STATE_QUERY_PATTERNS_JA
+      : IDENTITY_STATE_QUERY_PATTERNS_EN;
+  return patterns.some((pattern) => pattern.test(trimmed));
+}
+
+export function resolveEffectiveUserName(
+  facts: FactMemory[] | undefined,
+  metadata: Record<string, unknown> | undefined,
+): string | null {
+  const memoryName = facts
+    ?.find((fact) => fact.key === 'user.name')
+    ?.value;
+  return normalizeKnownUserName(memoryName)
+    ?? normalizeKnownUserName(metadata?.user_name)
+    ?? null;
+}
+
+export function buildIdentityStateQueryReply(
+  userMessage: string,
+  effectiveUserName: string | null,
+  language: 'zh' | 'en' | 'ja',
+): string {
+  const target = extractIdentityQueryTarget(userMessage, language);
+
+  if (language === 'zh') {
+    if (!effectiveUserName) {
+      return target
+        ? `我现在还不能确认 ${target} 是不是你，因为我这里还没有稳定记到你的名字。`
+        : '我现在还不知道你的名字。';
+    }
+    if (target && !sameIdentityToken(target, effectiveUserName)) {
+      return `${target} 不是你。我现在记着你的名字是 ${effectiveUserName}。`;
+    }
+    if (target) {
+      return `${target} 指的就是你。我现在记着你的名字是 ${effectiveUserName}。`;
+    }
+    return `我现在记着你的名字是 ${effectiveUserName}。`;
+  }
+
+  if (language === 'ja') {
+    if (!effectiveUserName) {
+      return target
+        ? `今は ${target} があなたかどうか確定できません。こちらに安定した名前の記録がまだありません。`
+        : '今のところ、あなたの名前はまだ分かっていません。';
+    }
+    if (target && !sameIdentityToken(target, effectiveUserName)) {
+      return `${target} ではありません。今こちらで覚えている名前は ${effectiveUserName} です。`;
+    }
+    if (target) {
+      return `${target} はあなたのことです。今こちらで覚えている名前は ${effectiveUserName} です。`;
+    }
+    return `今こちらで覚えているあなたの名前は ${effectiveUserName} です。`;
+  }
+
+  if (!effectiveUserName) {
+    return target
+      ? `I can't confirm that ${target} is you yet because I don't have a stable name recorded for you.`
+      : "I don't know your name yet.";
+  }
+  if (target && !sameIdentityToken(target, effectiveUserName)) {
+    return `${target} is not you. The name I currently have for you is ${effectiveUserName}.`;
+  }
+  if (target) {
+    return `${target} is you. The name I currently have for you is ${effectiveUserName}.`;
+  }
+  return `The name I currently have for you is ${effectiveUserName}.`;
 }
 
 function resolveRuntimeAwareDeliveryMode(
@@ -625,6 +755,7 @@ export class Pipeline {
       event.metadata,
       this.config.character_language,
     );
+    const identityStateQuery = isIdentityStateQuery(event.content, promptLanguage);
 
     const s1Promise = faultState.enabled && faultState.force_s1_degraded
       ? Promise.resolve({
@@ -826,6 +957,9 @@ export class Pipeline {
       decision = faultState.force_decision;
       appliedFaults.push(`force_decision:${faultState.force_decision}`);
     }
+    if (identityStateQuery) {
+      decision = 'reply';
+    }
     // Debug: decision outcome
     if (s1Degraded) console.warn(`[pipeline] S1 degraded — using fallback emotion/impulse`);
     const updatedCustomProfile = updateCustomEmotionProfile(
@@ -991,12 +1125,22 @@ export class Pipeline {
       // Social context was pre-fetched in parallel with S1.
       const socialContext = prefetchedSocial;
 
+      const memorySnapshot = this.structuredMemoryStore?.getStructuredSnapshot({
+        factLimit: this.config.memory_limits?.facts,
+        episodeLimit: this.config.memory_limits?.episodes,
+        affectiveLimit: this.config.memory_limits?.affective,
+        commitmentLimit: this.config.memory_limits?.commitments,
+      });
       const memoryContext = this.structuredMemoryStore?.getPromptContext({
         factLimit: this.config.memory_limits?.facts,
         episodeLimit: this.config.memory_limits?.episodes,
         affectiveLimit: this.config.memory_limits?.affective,
         commitmentLimit: this.config.memory_limits?.commitments,
       });
+      const effectiveUserName = resolveEffectiveUserName(
+        memorySnapshot?.facts,
+        event.metadata,
+      );
       const goalContext = buildGoalContextFromMetadata(
         event.metadata,
         promptLanguage,
@@ -1144,6 +1288,20 @@ export class Pipeline {
         s2StreamChunks.push({ type: 'text_delta', text: reply });
         s2StreamChunks.push({ type: 'stop', usage: { input_tokens: 0, output_tokens: 0 } });
         appliedFaults.push('force_reply_text');
+      } else if (identityStateQuery) {
+        reply = buildIdentityStateQueryReply(
+          event.content,
+          effectiveUserName,
+          promptLanguage,
+        );
+        s2Usage = {
+          input_tokens: 0,
+          output_tokens: Math.max(1, Math.ceil(reply.length / 4)),
+        };
+        s2FinishReason = 'identity_state_query_short_circuit';
+        console.info(
+          `[pipeline] identity-state-query shortcut: chars=${reply.length} user_name=${effectiveUserName ?? 'unknown'}`,
+        );
       } else {
         const preS2Ms = Date.now() - startMs;
         console.info(`[pipeline] pre-S2 overhead: ${preS2Ms}ms (S1: ${s1Ms}ms, post-S1: ${preS2Ms - s1Ms}ms, WI_activated: ${wiActivatedIds.length}, decision: ${decision}, directive: "${directiveResult.patternId}")`);
