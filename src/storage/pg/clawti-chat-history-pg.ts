@@ -39,6 +39,7 @@ export class ClawtiChatHistoryPgStoreAsync {
   private cache = new Map<string, ChatMessage[]>();
   private activeWorkspaceKey: string | null = null;
   private latestSessionByWorkspace = new Map<string, string>();
+  private forcedSessionByWorkspace = new Map<string, string>();
 
   /**
    * Pre-load chat history into cache before pipeline run.
@@ -46,8 +47,54 @@ export class ClawtiChatHistoryPgStoreAsync {
    * @param userId - owner user ID for cross-user isolation on vibe_conversation
    * @param limit - max messages to load
    */
-  async preload(workspaceKey: string, userId?: string, limit = 50): Promise<void> {
+  async preload(
+    workspaceKey: string,
+    userId?: string,
+    limit = 50,
+    options?: {
+      sessionId?: string;
+      historySource?: 'product' | 'admin_debug';
+    },
+  ): Promise<void> {
     this.activeWorkspaceKey = workspaceKey;
+    const historySource = options?.historySource ?? 'product';
+    const forcedSessionId = options?.sessionId?.trim();
+    if (forcedSessionId) {
+      this.forcedSessionByWorkspace.set(workspaceKey, forcedSessionId);
+    } else {
+      this.forcedSessionByWorkspace.delete(workspaceKey);
+    }
+
+    if (historySource === 'admin_debug' && forcedSessionId && userId) {
+      const rows = await clawtiQuery<{
+        id: string;
+        role: string;
+        content: string;
+        created_at: string;
+      }>(
+        `SELECT m.id, m.role, m.content, m.created_at
+         FROM clawti.admin_debug_chat_message m
+         JOIN clawti.admin_debug_chat_session s ON s.id = m.session_id
+         WHERE s.workspace_key = $1
+           AND s.target_user_id = $2
+           AND s.id = $3
+         ORDER BY m.created_at DESC, m.id DESC
+         LIMIT $4`,
+        [workspaceKey, userId, forcedSessionId, limit],
+      );
+
+      this.latestSessionByWorkspace.set(workspaceKey, forcedSessionId);
+      const messages: ChatMessage[] = rows.reverse().map((r, i) => ({
+        id: i,
+        session_id: forcedSessionId,
+        role: r.role,
+        content: normalizeHistoryContent(r.content),
+        timestamp: r.created_at,
+      }));
+      this.cache.set(workspaceKey, messages);
+      return;
+    }
+
     // Filter by user_id on vibe_conversation to prevent cross-user message leakage
     const userFilter = userId ? 'AND c.user_id = $3' : '';
     const params: unknown[] = userId
@@ -130,6 +177,10 @@ export class ClawtiChatHistoryPgStoreAsync {
     const latestSession = workspaceKey
       ? this.latestSessionByWorkspace.get(workspaceKey)
       : null;
+    const forcedSession = workspaceKey
+      ? this.forcedSessionByWorkspace.get(workspaceKey)
+      : null;
+    if (forcedSession) return forcedSession;
     if (latestSession && lastInteractionTime) {
       const elapsed = Date.now() - new Date(lastInteractionTime).getTime();
       const timeoutMs = timeoutHours * 3600_000;

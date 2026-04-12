@@ -1228,7 +1228,18 @@ export class AlanBotEngine {
     );
     const cachedCard = this.cardDataCache.get(cardCacheKey);
     const cachedWI = this.wiCache.get(wiCacheKey);
-    const historyCacheKey = `${workspaceKey}:${runContext.userId ?? 'anon'}`;
+    const debugHistorySource =
+      event.metadata?.admin_debug_mirror === true ? 'admin_debug' : 'product';
+    const debugHistorySessionId =
+      debugHistorySource === 'admin_debug' &&
+      typeof event.metadata?.session_id === 'string' &&
+      event.metadata.session_id.trim().length > 0
+        ? event.metadata.session_id.trim()
+        : undefined;
+    const historyCacheKey =
+      debugHistorySource === 'admin_debug'
+        ? `${workspaceKey}:${runContext.userId ?? 'anon'}:admin_debug:${debugHistorySessionId ?? 'none'}`
+        : `${workspaceKey}:${runContext.userId ?? 'anon'}`;
     const cachedEmotion = this.emotionCache.get(stateScopeKey);
     const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
     const cachedStructuredMemory = this.structuredMemoryCache.get(stateScopeKey);
@@ -1262,7 +1273,15 @@ export class AlanBotEngine {
     } else {
       optionalPreloadTasks.push({
         key: 'history',
-        task: chatHistory.preload(workspaceKey, runContext.userId, this.baseConfig.history_limit ?? 50),
+        task: chatHistory.preload(
+          workspaceKey,
+          runContext.userId,
+          this.baseConfig.history_limit ?? 50,
+          {
+            sessionId: debugHistorySessionId,
+            historySource: debugHistorySource,
+          },
+        ),
       });
     }
 

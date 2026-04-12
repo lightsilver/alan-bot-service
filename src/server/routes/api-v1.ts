@@ -353,6 +353,149 @@ type FeedWorldResponseBody = {
   action_hint?: 'pass_by';
 };
 
+function buildTraceLogEntries(trace: Record<string, unknown>): Array<{
+  timestamp: string;
+  level: string;
+  trace_id: string;
+  stage: string;
+  message: string;
+  data?: Record<string, unknown>;
+}> {
+  const traceId =
+    typeof trace.trace_id === 'string' ? trace.trace_id : 'unknown-trace';
+  const timestamp =
+    typeof trace.timestamp === 'string'
+      ? trace.timestamp
+      : new Date().toISOString();
+  const entries: Array<{
+    timestamp: string;
+    level: string;
+    trace_id: string;
+    stage: string;
+    message: string;
+    data?: Record<string, unknown>;
+  }> = [
+    {
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 'trace_loaded',
+      message: 'Loaded trace detail for debug inspection',
+      data: {
+        run_kind:
+          typeof trace.run_kind === 'string' ? trace.run_kind : undefined,
+        trace_version:
+          typeof trace.trace_version === 'number'
+            ? trace.trace_version
+            : undefined,
+      },
+    },
+  ];
+
+  const kernelEntry =
+    trace.kernel_entry && typeof trace.kernel_entry === 'object'
+      ? (trace.kernel_entry as Record<string, unknown>)
+      : null;
+  if (kernelEntry) {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 'kernel_entry',
+      message: 'Behavior kernel entry audit',
+      data: {
+        accepted: kernelEntry.accepted,
+        entry_mode: kernelEntry.entry_mode,
+        reject_reasons: kernelEntry.reject_reasons,
+      },
+    });
+  }
+
+  const wi =
+    trace.wi && typeof trace.wi === 'object'
+      ? (trace.wi as Record<string, unknown>)
+      : null;
+  if (wi) {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 'wi',
+      message: 'World info selection summary',
+      data: {
+        total_entries: wi.total_entries,
+        candidate_ids: wi.candidate_ids,
+        activated_ids: wi.activated_ids,
+      },
+    });
+  }
+
+  const metrics =
+    trace.metrics && typeof trace.metrics === 'object'
+      ? (trace.metrics as Record<string, unknown>)
+      : null;
+  if (metrics) {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 'metrics',
+      message: 'Coordinator metrics summary',
+      data: metrics,
+    });
+  }
+
+  const stageEnvelope =
+    trace.stage_envelope && typeof trace.stage_envelope === 'object'
+      ? (trace.stage_envelope as Record<string, unknown>)
+      : null;
+  if (stageEnvelope?.full_path_evidence && typeof stageEnvelope.full_path_evidence === 'object') {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 'full_path_evidence',
+      message: 'Full-path evidence available',
+      data: stageEnvelope.full_path_evidence as Record<string, unknown>,
+    });
+  }
+
+  if (typeof trace.s1_input === 'object' && trace.s1_input) {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 's1_input',
+      message: 'System 1 prompt captured',
+    });
+  }
+
+  if (typeof trace.s2_input === 'object' && trace.s2_input) {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 's2_input',
+      message: 'System 2 prompt captured',
+    });
+  }
+
+  if (typeof trace.s2_output === 'string') {
+    entries.push({
+      timestamp,
+      level: 'info',
+      trace_id: traceId,
+      stage: 's2_output',
+      message: 'System 2 output captured',
+      data: {
+        chars: trace.s2_output.length,
+      },
+    });
+  }
+
+  return entries;
+}
+
 function attachClientIdMetadata(
   req: Request,
   metadata: Record<string, unknown> | undefined,
@@ -3315,6 +3458,52 @@ export function apiV1Routes(
     const id = c.req.param('id');
     const res = await forward(debugApp, `/debug/traces/${id}`, c, 'GET');
     return wrapForward(c, res);
+  });
+
+  app.get('/api/v1/debug/traces/:id/logs', async (c) => {
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: c.req.query('user_id') ?? undefined,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({
+        ok: false,
+        error: { code: clawtiScope.code, message: clawtiScope.message },
+      }, clawtiScope.status as any);
+    }
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const trace = await pgEngines.clawti!.getTraceById({
+          workspace_key: clawtiScope.workspaceKey,
+          trace_id: c.req.param('id'),
+        });
+        if (!trace) {
+          return c.json({ ok: true, data: { logs: [] } });
+        }
+        return c.json({
+          ok: true,
+          data: {
+            logs: buildTraceLogEntries(trace as unknown as Record<string, unknown>),
+          },
+        });
+      } catch (err) {
+        console.error('[api-v1] /debug/traces/:id/logs failed:', err);
+        return c.json({
+          ok: false,
+          error: {
+            code: 'ENGINE_ERROR',
+            message: err instanceof Error ? err.message : String(err),
+          },
+        }, 500);
+      }
+    }
+
+    return c.json({ ok: true, data: { logs: [] } });
   });
 
   app.post('/api/v1/debug/wi/explain', async (c) => {
