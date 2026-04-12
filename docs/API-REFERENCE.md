@@ -195,7 +195,9 @@ API 文档的架构主语是:
 3. reviewed 最新 14 张活跃卡已具备这类字段，但旧卡未必如此
 4. 可选 `response_locale` 会进入 request metadata，并驱动 locale-aware static materialization
 5. 当前 `soulvai2` caller 还会透传 `metadata.user_name`；PG chat routes 必须保留这类 caller metadata，并与 `response_locale` 合并后再交给 `MessageInbox.submit()`，不能只留下 locale 把 `user_name` 丢掉
-6. static profile 当前优先读 `alan_profile_locale`，没有 localized row 时退回 source locale / legacy `alan_profile`
+6. 当前登录态/guest chat caller 还必须透传 `metadata.session_id`，其值应为 app 当前会话 id；PG runtime 不能回退到 workspace 维度 latest active session 来猜当前会话
+7. `soulvai2` 产品侧当前还按“默认单活跃会话”收口：同一 `user_id + agent_id` 在未显式要求开新线程前，应继续最新 active conversation；Alan 侧不能把“多个 active conversation 并存 + latest guess”当成主产品常态
+8. static profile 当前优先读 `alan_profile_locale`，没有 localized row 时退回 source locale / legacy `alan_profile`
 
 发布前 gate:
 
@@ -222,21 +224,22 @@ npm run verify:soulvai2:dual-user-live-proof
 当前补充现实：
 
 1. 默认仍保留现有 `message_start / content_block_* / message_delta / message_stop` SSE 事件
-2. 当前 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 的真实口径是：
+2. `/soulvai2/chat/stream` 与 `/clawti/chat/stream` 的 PG 主链当前会优先读取 `event.metadata.session_id` 作为 kernel session；调用方若省略该字段，runtime 会退回 latest active session 猜测，存在跨会话污染风险，因此产品 caller 必须显式透传
+3. 当前 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 的真实口径是：
    - S2 源头文本里，只有 `**double-asterisk**` 包裹的 narration / action beat 会被视为 `narration`
    - 所有未包在 `**...**` 里的用户可见文本默认都按 `dialogue` 处理
    - `Pipeline.run()` 会在 Alan-owned projection point 把这份源头显式 marker 文本解码成 canonical `display_segments`
    - parser 仍保留，但只承担有限兼容职责，不再把“首个 marker 之前的 plain text”默认猜成 narration
-3. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 且 Alan runtime 已在 `Pipeline.run()` 中产出 canonical `display_segments` 时，stream 还会在 `message_stop` 之后额外发送：
+4. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=true` 且 Alan runtime 已在 `Pipeline.run()` 中产出 canonical `display_segments` 时，stream 还会在 `message_stop` 之后额外发送：
    - `event: segments_complete`
    - payload 包含：
      - `type: "segments_complete"`
      - `segment_source: "explicit"`
      - `display_segments`
-4. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=false` 时：
+5. 当 `ALAN_EXPLICIT_SEGMENT_CONTRACT=false` 时：
    - route 仍会在 `message_stop.display_segments` 中提供 parser fallback 结果
    - 但不会额外发送 `segments_complete`
-5. `/api/v1/chat/messages/stream` 当前也遵守同一条规则：
+6. `/api/v1/chat/messages/stream` 当前也遵守同一条规则：
    - gate on + explicit segments -> 发送 `segments_complete`
    - gate off -> 只在最终 `done` payload 中带 `display_segments`
 

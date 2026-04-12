@@ -193,6 +193,8 @@ external client
 20. proactive runtime 已显式跟踪未回复预算字段：`last_user_reply_at`、`unanswered_proactive_count`、`last_proactive_sent_at`、`unanswered_window_start_at`
 21. successful proactive send 现在会同时写入 PG chat history/session，而不是只停留在 proactive queue 表
 22. 图片分享型 proactive reply 会被提升为结构化 `richPayload` / `rich_payload` metadata，供 API caller 直接消费
+23. `soulvai2` / `clawti` 产品 caller 当前还必须透传 `metadata.session_id = app conversationId`；否则 PG chat history 会退回 workspace 维度 latest active session 猜测，存在跨会话污染风险
+24. `soulvai2` 主产品当前默认只维护单条 active chat thread；Alan PG adapter 必须把“caller 已选定的 session”当成真相，而不是把“同 workspace 多 active conversation 并存”当作正常主路径
 
 发布前 gate:
 
@@ -237,6 +239,10 @@ npm run verify:soulvai2:release-gate
 ### 5.3 `POST /soulvai2/chat/stream`
 
 链路与非流式一致，差异只在输出:
+
+- caller metadata 必须保留 `session_id`
+- stream route 必须把 `response_locale` 与 caller metadata 合并后再提交给 `MessageInbox`
+- 不能只保留 locale 而丢失 `session_id` / `user_name`
 
 ```text
 /soulvai2/chat/stream
