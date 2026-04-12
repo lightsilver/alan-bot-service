@@ -9,6 +9,7 @@ dist/
 test-workspace/data/internal/
 .env
 .env.*
+!.env.clawti.local.example
 .local-workspace-live/
 .claude/
 assets/

@@ -7,6 +7,7 @@
     "build": "tsc",
     "dev": "tsx watch src/server/index.ts",
     "dev:local": "pnpm dev",
+    "dev:clawti:local": "bash scripts/dev-clawti-local.sh",
     "start": "node dist/server/index.js",
     "social:dev": "tsx watch src/social/main.ts",
     "social:start": "node dist/social/main.js",
