@@ -19,6 +19,7 @@ import { clawtiRoutes } from './routes/clawti.js';
 import { soulvai2Routes } from './routes/soulvai2.js';
 import { soulvaiRoutes } from './routes/soulvai.js';
 import { serviceKeyAuth } from './middleware/service-key-auth.js';
+import { installRawProcessLogCapture } from './raw-process-log-buffer.js';
 
 export interface ServerAppRuntime {
   app: Hono;
@@ -45,6 +46,7 @@ export function createServerAppRuntime(input?: {
   config?: AlanConfig;
   consoleDistPath?: string;
 }): ServerAppRuntime {
+  installRawProcessLogCapture();
   const config = input?.config ?? loadConfig();
   const proactiveStore = new ProactiveMessageStore();
   const tenantManager = new TenantEngineManager(config, proactiveStore);

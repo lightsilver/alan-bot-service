@@ -40,6 +40,7 @@ import {
   isReplyTestMode,
   type ReplyTestMode,
 } from './shared/fault-injection.js';
+import { queryRawProcessLogs } from '../raw-process-log-buffer.js';
 
 type ErrorPayload = {
   code: string;
@@ -3504,6 +3505,93 @@ export function apiV1Routes(
     }
 
     return c.json({ ok: true, data: { logs: [] } });
+  });
+
+  app.get('/api/v1/debug/traces/:id/raw-logs', async (c) => {
+    const clawtiScope = await resolveClawtiScope({
+      body: {
+        workspace_key: c.req.query('workspace_key') ?? undefined,
+        character_id: c.req.query('character_id') ?? undefined,
+        user_id: c.req.query('user_id') ?? undefined,
+        product: c.req.query('product') ?? undefined,
+      },
+      clawtiEngine: pgEngines.clawti,
+    });
+    if (clawtiScope.kind === 'error') {
+      return c.json({
+        ok: false,
+        error: { code: clawtiScope.code, message: clawtiScope.message },
+      }, clawtiScope.status as any);
+    }
+
+    const limit = parseLimit(c.req.query('limit') ?? undefined, 100, 100);
+    const windowMinutes = parseLimit(
+      c.req.query('window_minutes') ?? undefined,
+      30,
+      30,
+    );
+    const scope = c.req.query('scope') === 'global' ? 'global' : 'matched';
+    const cursor = c.req.query('cursor') ?? undefined;
+
+    if (clawtiScope.kind === 'clawti') {
+      try {
+        const trace = await pgEngines.clawti!.getTraceById({
+          workspace_key: clawtiScope.workspaceKey,
+          trace_id: c.req.param('id'),
+        });
+        if (!trace) {
+          return c.json({
+            ok: true,
+            data: {
+              items: [],
+              next_cursor: null,
+              has_more: false,
+              scope,
+            },
+          });
+        }
+        const rawLogs = queryRawProcessLogs({
+          traceId: c.req.param('id'),
+          workspaceKey: clawtiScope.workspaceKey,
+          userId: clawtiScope.userId,
+          characterId: clawtiScope.characterId,
+          traceTimestamp:
+            typeof trace.timestamp === 'string' ? trace.timestamp : undefined,
+          windowMinutes,
+          limit,
+          cursor,
+          scope,
+        });
+        return c.json({
+          ok: true,
+          data: {
+            items: rawLogs.items,
+            next_cursor: rawLogs.nextCursor,
+            has_more: rawLogs.hasMore,
+            scope,
+          },
+        });
+      } catch (err) {
+        console.error('[api-v1] /debug/traces/:id/raw-logs failed:', err);
+        return c.json({
+          ok: false,
+          error: {
+            code: 'ENGINE_ERROR',
+            message: err instanceof Error ? err.message : String(err),
+          },
+        }, 500);
+      }
+    }
+
+    return c.json({
+      ok: true,
+      data: {
+        items: [],
+        next_cursor: null,
+        has_more: false,
+        scope,
+      },
+    });
   });
 
   app.post('/api/v1/debug/wi/explain', async (c) => {
