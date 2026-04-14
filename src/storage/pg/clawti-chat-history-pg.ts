@@ -97,9 +97,12 @@ export class ClawtiChatHistoryPgStoreAsync {
 
     // Filter by user_id on vibe_conversation to prevent cross-user message leakage
     const userFilter = userId ? 'AND c.user_id = $3' : '';
-    const params: unknown[] = userId
-      ? [workspaceKey, limit, userId]
-      : [workspaceKey, limit];
+    const sessionFilter = forcedSessionId ? 'AND c.id = $4' : '';
+    const params: unknown[] = forcedSessionId
+      ? [workspaceKey, limit, userId, forcedSessionId]
+      : userId
+        ? [workspaceKey, limit, userId]
+        : [workspaceKey, limit];
 
     const rows = await clawtiQuery<{
       id: string;
@@ -112,7 +115,7 @@ export class ClawtiChatHistoryPgStoreAsync {
        FROM clawti.vibe_message m
        JOIN clawti.vibe_conversation c ON c.id = m.conversation_id
        JOIN clawti.vibe_agent a ON a.id = c.agent_id
-       WHERE a.workspace_key = $1 AND c.status = 'active' ${userFilter}
+       WHERE a.workspace_key = $1 AND c.status = 'active' ${userFilter} ${sessionFilter}
        ORDER BY m.created_at DESC,
                 CASE WHEN m.role = 'assistant' THEN 0 ELSE 1 END ASC
        LIMIT $2`,

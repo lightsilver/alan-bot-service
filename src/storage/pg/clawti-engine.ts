@@ -1230,6 +1230,12 @@ export class AlanBotEngine {
     const cachedWI = this.wiCache.get(wiCacheKey);
     const debugHistorySource =
       event.metadata?.admin_debug_mirror === true ? 'admin_debug' : 'product';
+    const productHistorySessionId =
+      debugHistorySource === 'product' &&
+      typeof runContext.sessionId === 'string' &&
+      runContext.sessionId.trim().length > 0
+        ? runContext.sessionId.trim()
+        : undefined;
     const debugHistorySessionId =
       debugHistorySource === 'admin_debug' &&
       typeof event.metadata?.session_id === 'string' &&
@@ -1239,7 +1245,11 @@ export class AlanBotEngine {
     const historyCacheKey =
       debugHistorySource === 'admin_debug'
         ? `${workspaceKey}:${runContext.userId ?? 'anon'}:admin_debug:${debugHistorySessionId ?? 'none'}`
-        : `${workspaceKey}:${runContext.userId ?? 'anon'}`;
+        : `${workspaceKey}:${runContext.userId ?? 'anon'}:product:${productHistorySessionId ?? 'latest'}`;
+    const preloadHistorySessionId =
+      debugHistorySource === 'admin_debug'
+        ? debugHistorySessionId
+        : productHistorySessionId;
     const cachedEmotion = this.emotionCache.get(stateScopeKey);
     const cachedHistory = this.chatHistoryCache.get(historyCacheKey);
     const cachedStructuredMemory = this.structuredMemoryCache.get(stateScopeKey);
@@ -1278,7 +1288,7 @@ export class AlanBotEngine {
           runContext.userId,
           this.baseConfig.history_limit ?? 50,
           {
-            sessionId: debugHistorySessionId,
+            sessionId: preloadHistorySessionId,
             historySource: debugHistorySource,
           },
         ),

@@ -108,6 +108,42 @@ describe('ClawtiChatHistoryPgStoreAsync', () => {
     ]);
   });
 
+  it('scopes product preload to an explicit session id when provided', async () => {
+    clawtiQueryMock.mockResolvedValue([
+      {
+        id: 'm-11',
+        session_id: 'session-b',
+        role: 'assistant',
+        content: 'reply b',
+        created_at: '2026-03-09T10:01:00.000Z',
+      },
+      {
+        id: 'm-10',
+        session_id: 'session-b',
+        role: 'user',
+        content: 'hello b',
+        created_at: '2026-03-09T10:00:00.000Z',
+      },
+    ]);
+
+    const store = new ClawtiChatHistoryPgStoreAsync();
+    await store.preload('ws-1', 'user-a', 50, {
+      sessionId: 'session-b',
+      historySource: 'product',
+    });
+
+    expect(clawtiQueryMock).toHaveBeenCalledTimes(1);
+    const [sql, params] = clawtiQueryMock.mock.calls[0] ?? [];
+    expect(sql).toContain('AND c.id = $4');
+    expect(params).toEqual(['ws-1', 50, 'user-a', 'session-b']);
+
+    const recent = store.getRecent('session-b', 10);
+    expect(recent).toHaveLength(2);
+    expect(recent[0]?.content).toBe('hello b');
+    expect(recent[1]?.content).toBe('reply b');
+    expect(store.getOrCreateSession(new Date().toISOString(), 1)).toBe('session-b');
+  });
+
   it('normalizes visual-share markdown into model-readable history text', async () => {
     clawtiQueryMock.mockResolvedValue([
       {

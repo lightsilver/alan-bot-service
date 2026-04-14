@@ -674,8 +674,21 @@ export function createPgChatRoutes(input: {
         }),
       });
 
-      const displaySegments = result.display_segments ?? [];
-      const segmentSource = result.display_segment_source ?? null;
+      const explicitDisplaySegments = result.display_segments ?? [];
+      const fallbackDisplaySegments = segmentParser
+        .getSegments()
+        .filter((segment) => segment.content.trim().length > 0)
+        .map((segment) => ({
+          type: segment.type === 'narration' ? 'narration' : 'dialogue',
+          content: segment.content,
+        }));
+      const displaySegments =
+        explicitDisplaySegments.length > 0
+          ? explicitDisplaySegments
+          : fallbackDisplaySegments;
+      const segmentSource =
+        result.display_segment_source
+        ?? (displaySegments.length > 0 ? 'parser_fallback' : null);
 
       await stream.writeSSE({
         event: 'message_stop',

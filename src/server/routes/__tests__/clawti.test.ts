@@ -203,7 +203,7 @@ describe('clawti routes contract', () => {
     expect(body.display_segments).toEqual(sample!.expected);
   });
 
-  it('does not emit segments_complete in streaming when falling back to route parser', async () => {
+  it('emits segments_complete in streaming when falling back to route parser', async () => {
     const app = createApp(async () => ({
       reply: '**她抬头看了看窗外。**\n\n你说得对。',
       trace_id: 'trace-sse-seg',
@@ -236,7 +236,15 @@ describe('clawti routes contract', () => {
     const messageStopIdx = text.indexOf('event: message_stop');
     const segmentsCompleteIdx = text.indexOf('event: segments_complete');
     expect(messageStopIdx).toBeGreaterThan(-1);
-    expect(segmentsCompleteIdx).toBe(-1);
+    expect(segmentsCompleteIdx).toBeGreaterThan(messageStopIdx);
+    const segLine = text.split('\n').find(l => l.includes('"segments_complete"') && l.startsWith('data:'));
+    expect(segLine).toBeDefined();
+    const segData = JSON.parse(segLine!.replace('data: ', ''));
+    expect(segData.segment_source).toBe('parser_fallback');
+    expect(segData.display_segments).toEqual([
+      { type: 'narration', content: '她抬头看了看窗外。' },
+      { type: 'dialogue', content: '你说得对。' },
+    ]);
   });
 
   it('uses pipeline display_segments and marks source as explicit in segments_complete', async () => {
