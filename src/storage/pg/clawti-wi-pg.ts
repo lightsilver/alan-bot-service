@@ -1,6 +1,5 @@
 /**
- * Clawti WIStore — reads from `clawti.alan_wi_entry` table.
- * Same API as WIStorePgSync but uses clawti pool and schema.
+ * Clawti WIStore — reads product truth from `soulvai2.alan_wi_entry`.
  */
 
 import type { WIEntry } from '../../types/actions.js';
@@ -42,7 +41,7 @@ export class ClawtiWIStorePgSync {
       }>(
         `SELECT id, keys, content, constant, embedding,
                 state_conditions, temporal_conditions, priority, enabled
-         FROM clawti.alan_wi_entry
+         FROM soulvai2.alan_wi_entry
          WHERE workspace_key = $1
            AND enabled = true
            AND ${locale ? 'locale = $2' : 'locale IS NULL'}
@@ -55,6 +54,7 @@ export class ClawtiWIStorePgSync {
           localizedRows.length > 0 ? localizedRows : queryRows(null),
         )
       : await queryRows(null);
+
     this.cache = rows.map((r) => ({
       id: r.id,
       keys: Array.isArray(r.keys)
@@ -105,7 +105,7 @@ export class ClawtiWIStorePgSync {
 
   updateEmbedding(id: string, embedding: number[]): void {
     clawtiQuery(
-      `UPDATE clawti.alan_wi_entry SET embedding = $1 WHERE id = $2 AND workspace_key = $3`,
+      `UPDATE soulvai2.alan_wi_entry SET embedding = $1 WHERE id = $2 AND workspace_key = $3`,
       [JSON.stringify(embedding), id, this.workspaceKey],
     ).catch((err) => {
       console.error('[clawti-wi] updateEmbedding error:', err);
@@ -114,7 +114,7 @@ export class ClawtiWIStorePgSync {
 
   private async upsertAsync(entry: WIEntry): Promise<void> {
     await clawtiQuery(
-      `INSERT INTO clawti.alan_wi_entry (id, workspace_key, locale, keys, content, constant, state_conditions, temporal_conditions, priority, enabled, updated_at)
+      `INSERT INTO soulvai2.alan_wi_entry (id, workspace_key, locale, keys, content, constant, state_conditions, temporal_conditions, priority, enabled, updated_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
        ON CONFLICT (id) DO UPDATE SET
          locale = $3, keys = $4, content = $5, constant = $6,

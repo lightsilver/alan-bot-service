@@ -40,6 +40,7 @@ import {
   isReplyTestMode,
   type ReplyTestMode,
 } from './shared/fault-injection.js';
+import { listDebugTraceLogs } from '../debug-trace-log-buffer.js';
 import { queryRawProcessLogs } from '../raw-process-log-buffer.js';
 
 type ErrorPayload = {
@@ -3486,10 +3487,14 @@ export function apiV1Routes(
         if (!trace) {
           return c.json({ ok: true, data: { logs: [] } });
         }
+        const bufferedLogs = listDebugTraceLogs(c.req.param('id'));
         return c.json({
           ok: true,
           data: {
-            logs: buildTraceLogEntries(trace as unknown as Record<string, unknown>),
+            logs:
+              bufferedLogs.length > 0
+                ? bufferedLogs
+                : buildTraceLogEntries(trace as unknown as Record<string, unknown>),
           },
         });
       } catch (err) {
