@@ -1201,7 +1201,11 @@ export class Pipeline {
                   emotionBefore.last_interaction,
                   this.config.session_timeout_hours,
                 );
-                return this.chatHistory.getRecent(sessionId, historyLimit).reverse().map(m => ({
+                // Stores return messages in chronological order (oldest → newest).
+                // Do NOT reverse here — the prompt assembler expects chronological
+                // input. Reversing caused the LLM to see conversation backwards,
+                // which made it mirror the "greeting" turn before every response.
+                return this.chatHistory.getRecent(sessionId, historyLimit).map(m => ({
                   role: m.role,
                   content: m.content,
                 }));
