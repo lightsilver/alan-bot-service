@@ -56,3 +56,7 @@ codex 主线开发
 .trae/
 .windsurf/
 .zencoder/
+
+# Local-only experimental scripts (ST card packaging).
+scripts/export-st-card-packages*
+scripts/import-st-card-snapshots*

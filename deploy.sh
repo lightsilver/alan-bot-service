@@ -46,7 +46,10 @@ Commands:
   --alan          Sync code, use remote .env.server, install, build, apply pending SQL migrations, restart service
   --sync          Sync code only
   --env           Full-overwrite remote .env.server from LOCAL_ENV_FILE (dangerous; prefer selective key sync)
-  --install-systemd  Install deploy/alan-bot.service to /etc/systemd/system
+  --install-systemd  Install systemd unit to /etc/systemd/system.
+                    Picks deploy/\${ALAN_SERVICE_NAME}.service when present
+                    (e.g. deploy/clawti-alan-bot.service which reads .env.clawti),
+                    otherwise falls back to deploy/alan-bot.service (.env.server).
   --migrate-alan  Apply alan SQL migrations that have not yet been executed
   --status        Show systemd status, port 7090, and health endpoints
   --logs          Tail systemd logs
@@ -186,14 +189,23 @@ set -euo pipefail
 remote_dir="$1"
 service_name="$2"
 
-source_unit="$remote_dir/deploy/alan-bot.service"
-target_unit="/etc/systemd/system/${service_name}.service"
+# Prefer a service-specific template (e.g. deploy/clawti-alan-bot.service)
+# so each flavor carries its own EnvironmentFile, and fall back to the
+# historical default only for the vanilla alan-bot soulvai service.
+specific_unit="$remote_dir/deploy/${service_name}.service"
+default_unit="$remote_dir/deploy/alan-bot.service"
 
-if [[ ! -f "$source_unit" ]]; then
-  echo "missing systemd template: $source_unit" >&2
+if [[ -f "$specific_unit" ]]; then
+  source_unit="$specific_unit"
+elif [[ -f "$default_unit" ]]; then
+  source_unit="$default_unit"
+else
+  echo "missing systemd template: tried $specific_unit and $default_unit" >&2
   exit 1
 fi
 
+target_unit="/etc/systemd/system/${service_name}.service"
+echo "using template: $source_unit"
 cp "$source_unit" "$target_unit"
 systemctl daemon-reload
 systemctl enable "$service_name"

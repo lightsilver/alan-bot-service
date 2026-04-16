@@ -1,0 +1,26 @@
+[Unit]
+Description=Clawti Dedicated Alan Bot Service
+After=network.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/p/alan-bot-service
+EnvironmentFile=/root/p/alan-bot-service/.env.clawti
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /root/p/alan-bot-service/dist/server/index.js
+Restart=always
+RestartSec=5
+TimeoutStartSec=60
+TimeoutStopSec=20
+KillSignal=SIGTERM
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=clawti-alan-bot
+
+# Keep file descriptors generous for SSE and long-lived HTTP connections.
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

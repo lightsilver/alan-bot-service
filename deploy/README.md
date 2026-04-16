@@ -9,24 +9,38 @@
 
 ## Systemd
 
-The production deploy script can install the unit file from:
+The production deploy script can install either unit. `--install-systemd`
+picks `deploy/${ALAN_SERVICE_NAME}.service` when present, so every flavor
+carries its own `EnvironmentFile` in the repo and is reproducible from a
+clean machine.
+
+### Soulvai (default, port 7090, `.env.server`)
 
 ```bash
 cd /Users/lightsilver/workspace/alan-bot-service
 ./deploy.sh --install-systemd
 ```
 
-Template path in repo:
-
-```bash
-deploy/alan-bot.service
-```
-
-Expected remote paths:
-
-- app: `/root/p/alan-bot-service`
+- template: `deploy/alan-bot.service`
 - env: `/root/p/alan-bot-service/.env.server`
 - unit: `/etc/systemd/system/alan-bot.service`
+
+### Clawti (port 8090, `.env.clawti`)
+
+```bash
+cd /Users/lightsilver/workspace/alan-bot-service
+ALAN_SERVICE_NAME=clawti-alan-bot ALAN_PORT=8090 ./deploy.sh --install-systemd
+```
+
+- template: `deploy/clawti-alan-bot.service`
+- env: `/root/p/alan-bot-service/.env.clawti`
+- unit: `/etc/systemd/system/clawti-alan-bot.service`
+
+Rule of thumb: any new flavor **must** ship a matching
+`deploy/<service-name>.service` with the correct `EnvironmentFile=` line,
+so the systemd unit and the intended env file can never drift silently
+(we previously edited `.env.server` expecting the clawti unit to pick
+it up — it didn't, because the clawti unit reads `.env.clawti`).
 
 This folder contains rollout helpers for the single-app Alan service and its
 dependencies.
