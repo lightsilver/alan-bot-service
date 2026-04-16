@@ -1213,6 +1213,18 @@ export class Pipeline {
             : [];
           // Append current user message — it hasn't been written to the store yet
           history.push({ role: 'user', content: event.content });
+          // ONE-SHOT diagnostic: verify chronological order post-fix.
+          if (process.env.ALAN_DEBUG_HISTORY_ORDER === '1') {
+            const first = history[0];
+            const last = history[history.length - 1];
+            const prev = history[history.length - 2];
+            console.log('[history-order-probe] len=%d first=%j prev=%j last=%j',
+              history.length,
+              first ? { role: first.role, head: first.content.slice(0, 40) } : null,
+              prev ? { role: prev.role, head: prev.content.slice(0, 40) } : null,
+              last ? { role: last.role, head: last.content.slice(0, 40) } : null,
+            );
+          }
           return history;
         })(),
         postHistoryInstructions: expandMacros(cardData?.post_history_instructions ?? '', charName, userName),
