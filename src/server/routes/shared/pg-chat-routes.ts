@@ -271,7 +271,7 @@ async function resolveDomainProfileForWorkspace(
 
 export function createPgChatRoutes(input: {
   engine: AlanBotEngine;
-  prefix: '/clawti' | '/soulvai2' | '/soulvai';
+  prefix: '/ss' | '/clawti' | '/soulvai2' | '/soulvai';
   mode: string;
   logLabel: string;
   serviceKeyEnvNames: string[];

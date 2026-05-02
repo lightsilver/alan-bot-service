@@ -16,6 +16,7 @@ import {
 } from './tenant.js';
 import { AlanBotEngine } from '../storage/pg/alan-bot-engine.js';
 import { clawtiRoutes } from './routes/clawti.js';
+import { ssRoutes } from './routes/ss.js';
 import { soulvai2Routes } from './routes/soulvai2.js';
 import { soulvaiRoutes } from './routes/soulvai.js';
 import { serviceKeyAuth } from './middleware/service-key-auth.js';
@@ -31,6 +32,7 @@ export interface ServerAppRuntime {
 
 const opsServiceKeyEnvNames = [
   'ALAN_SERVICE_KEY',
+  'SS_SERVICE_KEY',
   'CLAWTI_SERVICE_KEY',
   'SOULVAI_SERVICE_KEY',
 ];
@@ -70,11 +72,12 @@ export function createServerAppRuntime(input?: {
   app.route('/', anthropicRoutes(engine));
   let clawtiEngine: AlanBotEngine | undefined;
 
-  if (hasConfiguredEnv(['CLAWTI_PG_URL', 'ALAN_PG_URL'])) {
+  if (hasConfiguredEnv(['SS_PG_URL', 'CLAWTI_PG_URL', 'ALAN_PG_URL'])) {
     clawtiEngine = new AlanBotEngine(config);
     app.route('/', soulvaiRoutes(clawtiEngine));
     app.route('/', soulvai2Routes(clawtiEngine));
     app.route('/', clawtiRoutes(clawtiEngine));
+    app.route('/', ssRoutes(clawtiEngine));
     console.log('[alan] clawti PG mode enabled');
   }
 

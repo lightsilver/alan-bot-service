@@ -18,6 +18,7 @@ const POOL_RESET_THRESHOLD = 3;
 
 function resolveConnectionString(): string | null {
   const candidates = [
+    process.env.SS_PG_URL,
     process.env.CLAWTI_PG_URL,
     process.env.ALAN_PG_URL,
   ];
@@ -36,6 +37,11 @@ function validateSchemaName(schemaName: string): string {
 }
 
 export function resolveClawtiSchemaName(connectionString: string): string {
+  const ssEnvSchema = process.env.SS_PG_SCHEMA?.trim();
+  if (ssEnvSchema) {
+    return validateSchemaName(ssEnvSchema);
+  }
+
   const envSchema = process.env.CLAWTI_PG_SCHEMA?.trim();
   if (envSchema) {
     return validateSchemaName(envSchema);
@@ -51,8 +57,8 @@ export function resolveClawtiSchemaName(connectionString: string): string {
     // Fall back to the canonical default when the URL cannot be parsed.
   }
 
-  console.warn('[clawti-pg] schema not configured; defaulting to canonical soulvai2 schema');
-  return 'soulvai2';
+  console.warn('[clawti-pg] schema not configured; defaulting to canonical ss schema');
+  return 'ss';
 }
 
 export function getClawtiSchemaName(): string {
@@ -61,7 +67,10 @@ export function getClawtiSchemaName(): string {
     throw new Error('CLAWTI_PG_URL or ALAN_PG_URL env var is required for clawti storage adapter');
   }
 
-  const envSchema = process.env.CLAWTI_PG_SCHEMA?.trim() ?? null;
+  const envSchema =
+    process.env.SS_PG_SCHEMA?.trim()
+    ?? process.env.CLAWTI_PG_SCHEMA?.trim()
+    ?? null;
   if (
     !cachedSchemaName
     || cachedConnectionString !== connectionString
@@ -70,7 +79,7 @@ export function getClawtiSchemaName(): string {
     cachedSchemaName = resolveClawtiSchemaName(connectionString);
     cachedConnectionString = connectionString;
     cachedEnvSchemaName = envSchema;
-    if (cachedSchemaName !== 'soulvai2') {
+    if (cachedSchemaName !== 'ss') {
       console.warn(`[clawti-pg] non-canonical schema configured: ${cachedSchemaName}`);
     }
   }

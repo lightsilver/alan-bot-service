@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Alan — Behavioral Engine for AI Characters with Emotional Dynamics",
   "type": "module",
+  "packageManager": "pnpm@10.26.1",
   "scripts": {
     "build": "tsc",
     "dev": "tsx watch src/server/index.ts",
