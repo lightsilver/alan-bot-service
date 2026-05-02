@@ -1,0 +1,13 @@
+services:
+  ss-alan-bot:
+    container_name: ss-alan-bot
+    image: ss-alan-bot:latest
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file:
+      - ../.env.ss
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ../workspace:/app/workspace

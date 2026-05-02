@@ -104,3 +104,33 @@ ALAN_URL=http://127.0.0.1:7090 \
 ```
 
 If `jq` is unavailable, remove the `| jq '.'` segments in the script.
+
+## 5) SS Docker Deployment
+
+For the SS product flavor, prefer Docker over a bare-repo systemd runtime.
+This avoids native dependency drift such as `better-sqlite3` bindings on new
+machines.
+
+Files:
+
+- `Dockerfile`
+- `deploy/ss-alan.compose.yml`
+- `deploy/deploy-ss-alan-docker.sh`
+
+Expected env file on the target host:
+
+- `/root/p/alan-bot-service/.env.ss`
+
+Expected runtime:
+
+- host: `usa-ny2`
+- port: `8290`
+- route prefix: `/ss/*`
+
+Typical remote flow:
+
+```bash
+cd /root/p/alan-bot-service
+bash deploy/deploy-ss-alan-docker.sh
+curl -s http://127.0.0.1:8290/ss/health
+```
