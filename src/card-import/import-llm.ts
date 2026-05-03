@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { AlanConfig } from '../types/actions.js';
 import type { EmotionDimension } from '../types/index.js';
 import type { CardData } from './mapper.js';
-import { callGeneratorLLM } from './generator/llm-client.js';
+import { callGeneratorLLM, resolveImportLLMConfig } from './generator/llm-client.js';
 
 function buildToolDefinition(lang: string) {
   const soulDesc = lang === 'zh'
@@ -70,11 +70,7 @@ export async function callImportLLM(
   config: AlanConfig,
   workspacePath: string,
 ): Promise<ImportLLMResult | null> {
-  const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
-  const model = config.import_llm_model ?? config.system1_model;
-  const apiKey = config.import_llm_api_key ?? config.s1_api_key;
-  const format =
-    config.import_llm_api_format ?? config.system1_api_format ?? 'openai';
+  const llm = resolveImportLLMConfig(config);
 
   // Read card-data.json for character context
   const cardDataPath = path.join(workspacePath, 'internal', 'card-data.json');
@@ -112,10 +108,7 @@ export async function callImportLLM(
 
   try {
     const result = await callGeneratorLLM({
-      baseUrl,
-      model,
-      apiKey,
-      format,
+      ...llm,
       systemPrompt,
       userMessage,
       toolName: 'generate_character_init',

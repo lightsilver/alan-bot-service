@@ -240,6 +240,18 @@ export interface AlanConfig {
   import_llm_api_key?: string;
   /** API format for card import LLM (falls back to system1_api_format) */
   import_llm_api_format?: 'anthropic' | 'openai';
+  /** Timeout (ms) for a single import LLM attempt (default 60000) */
+  import_llm_timeout_ms?: number;
+  /** Fallback LLM base URL — tried once when primary returns null */
+  import_llm_fallback_base_url?: string;
+  /** Fallback LLM model */
+  import_llm_fallback_model?: string;
+  /** Fallback LLM API key */
+  import_llm_fallback_api_key?: string;
+  /** Fallback LLM API format */
+  import_llm_fallback_api_format?: 'anthropic' | 'openai';
+  /** Delay (ms) before racing fallback alongside a still-pending primary */
+  import_llm_fallback_delay_ms?: number;
   /** Writing quality output style — 'default' injects quality rules, 'casual' skips them (PRD §2.1.3) */
   output_style?: 'default' | 'casual';
   /** Companion mode relaxes non-safety writing guards for intimacy-focused experience */

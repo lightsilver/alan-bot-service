@@ -8,7 +8,7 @@
 
 import type { AlanConfig } from '../../types/actions.js';
 import type { ExtractedFields, SoulWriterResult, LLMStats } from './types.js';
-import { callGeneratorLLM } from './llm-client.js';
+import { callGeneratorLLM, resolveImportLLMConfig } from './llm-client.js';
 import type { ToolDefinition } from './llm-client.js';
 
 function buildToolDefinition(lang: string): ToolDefinition {
@@ -83,10 +83,7 @@ async function callSoulWriter(
   config: AlanConfig,
   logPrefix: string,
 ): Promise<SoulWriterResult | null> {
-  const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
-  const model = config.import_llm_model ?? config.system1_model;
-  const apiKey = config.import_llm_api_key ?? config.s1_api_key;
-  const format = config.import_llm_api_format ?? config.system1_api_format ?? 'anthropic';
+  const llm = resolveImportLLMConfig(config);
 
   const lang = fields.detected_language;
   const toolDef = buildToolDefinition(lang);
@@ -146,10 +143,7 @@ async function callSoulWriter(
   ].join('\n');
 
   const result = await callGeneratorLLM({
-    baseUrl,
-    model,
-    apiKey,
-    format,
+    ...llm,
     systemPrompt,
     userMessage,
     toolName: 'generate_soul',

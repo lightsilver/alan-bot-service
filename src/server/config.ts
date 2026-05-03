@@ -116,6 +116,12 @@ export function loadConfig(): AlanConfig {
       || process.env.ALAN_S1_API_KEY || undefined,
     import_llm_api_format: (process.env.ALAN_IMPORT_LLM_API_FORMAT as 'anthropic' | 'openai' | undefined)
       ?? (env('ALAN_S1_API_FORMAT', 'anthropic') as 'anthropic' | 'openai'),
+    import_llm_timeout_ms: envInt('ALAN_IMPORT_LLM_TIMEOUT_MS', 60_000),
+    import_llm_fallback_base_url: process.env.ALAN_IMPORT_LLM_FALLBACK_BASE_URL || undefined,
+    import_llm_fallback_model: process.env.ALAN_IMPORT_LLM_FALLBACK_MODEL || undefined,
+    import_llm_fallback_api_key: process.env.ALAN_IMPORT_LLM_FALLBACK_API_KEY || undefined,
+    import_llm_fallback_api_format: (process.env.ALAN_IMPORT_LLM_FALLBACK_API_FORMAT as 'anthropic' | 'openai' | undefined) ?? undefined,
+    import_llm_fallback_delay_ms: envInt('ALAN_IMPORT_LLM_FALLBACK_DELAY_MS', 10_000),
     output_style: (process.env.ALAN_OUTPUT_STYLE as 'default' | 'casual' | undefined) ?? undefined,
     companion_mode: env('ALAN_COMPANION_MODE', 'false') === 'true',
     disabled_guards: process.env.ALAN_DISABLED_GUARDS

@@ -60,3 +60,7 @@ codex 主线开发
 # Local-only experimental scripts (ST card packaging).
 scripts/export-st-card-packages*
 scripts/import-st-card-snapshots*
+
+# Local-only files with sensitive test material.
+tasks/e2e-grok-elon-test-plan.md
+test-workspace/e2e-elon-feed.ts

@@ -618,24 +618,15 @@ export function cardRoutes(engine: AlanEngine) {
       const fields = buildStructuredCreateFields(structuredBody);
       const sourceText = resolveCreateSourceText(structuredBody, fields);
       const explicitWiEntries = buildExplicitStructuredWiEntries(structuredBody);
-      const result = sourceText
-        ? await generateAlanCard({
-            sourceText,
-            alanConfig: engine.config,
-            workspacePath: ws,
-            exportCard: false,
-            embeddingConfig: buildEmbeddingConfig(engine.config),
-            explicitWiEntries,
-          })
-        : await generateAlanCardFromFields({
-            fields,
-            sourceText,
-            alanConfig: engine.config,
-            workspacePath: ws,
-            exportCard: false,
-            embeddingConfig: buildEmbeddingConfig(engine.config),
-            explicitWiEntries,
-          });
+      const result = await generateAlanCardFromFields({
+        fields,
+        sourceText,
+        alanConfig: engine.config,
+        workspacePath: ws,
+        exportCard: false,
+        embeddingConfig: buildEmbeddingConfig(engine.config),
+        explicitWiEntries,
+      });
 
       const baseline = buildEmotionBaseline(
         result.importResult.behavioral_engine,

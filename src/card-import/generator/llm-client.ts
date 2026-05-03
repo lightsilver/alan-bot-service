@@ -19,6 +19,64 @@ export interface ToolDefinition {
   };
 }
 
+/**
+ * Resolve the import-LLM endpoint + optional fallback from AlanConfig.
+ * Returns fields ready to spread into callGeneratorLLM options.
+ */
+export function resolveImportLLMConfig(config: {
+  import_llm_base_url?: string;
+  import_llm_model?: string;
+  import_llm_api_key?: string;
+  import_llm_api_format?: 'anthropic' | 'openai';
+  import_llm_timeout_ms?: number;
+  import_llm_fallback_base_url?: string;
+  import_llm_fallback_model?: string;
+  import_llm_fallback_api_key?: string;
+  import_llm_fallback_api_format?: 'anthropic' | 'openai';
+  import_llm_fallback_delay_ms?: number;
+  system1_base_url?: string;
+  system1_model?: string;
+  s1_api_key?: string;
+  system1_api_format?: 'anthropic' | 'openai';
+}): {
+  baseUrl: string;
+  model: string;
+  apiKey: string | undefined;
+  format: 'anthropic' | 'openai';
+  timeoutMs?: number;
+  fallback?: {
+    baseUrl: string;
+    model: string;
+    apiKey: string | undefined;
+    format: 'anthropic' | 'openai';
+  };
+  fallbackDelayMs?: number;
+} {
+  const baseUrl = config.import_llm_base_url ?? config.system1_base_url ?? '';
+  const model = config.import_llm_model ?? config.system1_model ?? '';
+  const apiKey = config.import_llm_api_key ?? config.s1_api_key;
+  const format = config.import_llm_api_format ?? config.system1_api_format ?? 'openai';
+
+  const fallback = config.import_llm_fallback_base_url && config.import_llm_fallback_model
+    ? {
+        baseUrl: config.import_llm_fallback_base_url,
+        model: config.import_llm_fallback_model,
+        apiKey: config.import_llm_fallback_api_key ?? apiKey,
+        format: config.import_llm_fallback_api_format ?? 'openai' as const,
+      }
+    : undefined;
+
+  return {
+    baseUrl,
+    model,
+    apiKey,
+    format,
+    timeoutMs: config.import_llm_timeout_ms,
+    fallback,
+    fallbackDelayMs: config.import_llm_fallback_delay_ms,
+  };
+}
+
 export interface GeneratorCallOptions {
   baseUrl: string;
   model: string;
@@ -30,6 +88,17 @@ export interface GeneratorCallOptions {
   toolDef: ToolDefinition;
   maxTokens?: number;
   logPrefix: string;
+  /** Per-request timeout. Default 180s. Shorter values fail fast. */
+  timeoutMs?: number;
+  /** Optional fallback — tried once if primary returns null. */
+  fallback?: {
+    baseUrl: string;
+    model: string;
+    apiKey: string | undefined;
+    format: 'anthropic' | 'openai';
+  };
+  /** Delay before racing the fallback attempt. Default 10s. */
+  fallbackDelayMs?: number;
 }
 
 export interface GeneratorCallResult {
@@ -45,30 +114,97 @@ export async function callGeneratorLLM(
   options: GeneratorCallOptions,
 ): Promise<GeneratorCallResult | null> {
   const {
-    baseUrl,
-    model,
-    apiKey,
-    format,
     systemPrompt,
     userMessage,
     toolName,
     toolDef,
     maxTokens = 4096,
     logPrefix,
+    timeoutMs,
+    fallback,
+    fallbackDelayMs = 10_000,
   } = options;
 
-  const base = baseUrl.replace(/\/$/, '');
-
-  try {
-    if (format === 'openai') {
-      return await callOpenAI({ base, model, apiKey, systemPrompt, userMessage, toolName, toolDef, maxTokens, logPrefix });
-    } else {
-      return await callAnthropic({ base, model, apiKey, systemPrompt, userMessage, toolName, toolDef, maxTokens, logPrefix });
+  const tryOnce = async (
+    baseUrl: string,
+    model: string,
+    apiKey: string | undefined,
+    format: 'anthropic' | 'openai',
+    prefix: string,
+  ): Promise<GeneratorCallResult | null> => {
+    const base = baseUrl.replace(/\/$/, '');
+    try {
+      if (format === 'openai') {
+        return await callOpenAI({ base, model, apiKey, systemPrompt, userMessage, toolName, toolDef, maxTokens, logPrefix: prefix, timeoutMs });
+      } else {
+        return await callAnthropic({ base, model, apiKey, systemPrompt, userMessage, toolName, toolDef, maxTokens, logPrefix: prefix, timeoutMs });
+      }
+    } catch (err) {
+      console.error(`${prefix} LLM call failed:`, err);
+      return null;
     }
-  } catch (err) {
-    console.error(`${logPrefix} LLM call failed:`, err);
+  };
+
+  if (!fallback) {
+    return tryOnce(
+      options.baseUrl,
+      options.model,
+      options.apiKey,
+      options.format,
+      logPrefix,
+    );
+  }
+
+  const primaryPromise = tryOnce(
+    options.baseUrl,
+    options.model,
+    options.apiKey,
+    options.format,
+    logPrefix,
+  );
+  const fallbackPrefix = `${logPrefix}[fallback:${fallback.model}]`;
+  let fallbackPromise: Promise<GeneratorCallResult | null> | null = null;
+  const startFallback = (reason: string) => {
+    if (!fallbackPromise) {
+      console.error(
+        `${logPrefix} ${reason} — racing fallback ${fallback.model}`,
+      );
+      fallbackPromise = tryOnce(
+        fallback.baseUrl,
+        fallback.model,
+        fallback.apiKey,
+        fallback.format,
+        fallbackPrefix,
+      );
+    }
+    return fallbackPromise;
+  };
+
+  const delayedFallbackPromise = new Promise<GeneratorCallResult | null>(
+    (resolve) => {
+      setTimeout(() => {
+        void startFallback(
+          `primary still pending after ${fallbackDelayMs}ms`,
+        ).then(resolve);
+      }, fallbackDelayMs);
+    },
+  );
+
+  const first = await Promise.race([primaryPromise, delayedFallbackPromise]);
+  if (first) return first;
+
+  if (!fallbackPromise) {
+    const alt = await startFallback('primary failed');
+    if (alt) return alt;
+    console.error(`${logPrefix} fallback also failed — giving up`);
     return null;
   }
+
+  const [primary, alt] = await Promise.all([primaryPromise, fallbackPromise]);
+  if (primary) return primary;
+  if (alt) return alt;
+  console.error(`${logPrefix} fallback also failed — giving up`);
+  return null;
 }
 
 // --- Anthropic ---
@@ -83,6 +219,7 @@ async function callAnthropic(opts: {
   toolDef: ToolDefinition;
   maxTokens: number;
   logPrefix: string;
+  timeoutMs?: number;
 }): Promise<GeneratorCallResult | null> {
   const url = `${opts.base}/v1/messages`;
 
@@ -101,34 +238,50 @@ async function callAnthropic(opts: {
     tool_choice: { type: 'tool', name: opts.toolName },
   };
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
+  const timeoutMs = opts.timeoutMs ?? 180_000;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!response.ok) {
-    console.error(`${opts.logPrefix} LLM returned ${response.status} (anthropic)`);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      console.error(`${opts.logPrefix} LLM returned ${response.status} (anthropic)`);
+      return null;
+    }
+
+    const data = await response.json() as {
+      content?: Array<{ type: string; name?: string; input?: Record<string, unknown> }>;
+      usage?: { input_tokens?: number; output_tokens?: number };
+    };
+
+    if (!data.content || !Array.isArray(data.content)) return null;
+
+    const toolBlock = data.content.find(b => b.type === 'tool_use' && b.name === opts.toolName);
+    if (!toolBlock?.input) return null;
+
+    return {
+      input: toolBlock.input,
+      usage: {
+        input_tokens: data.usage?.input_tokens ?? 0,
+        output_tokens: data.usage?.output_tokens ?? 0,
+      },
+    };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      console.error(`${opts.logPrefix} LLM request timed out after ${timeoutMs}ms`);
+    } else {
+      console.error(`${opts.logPrefix} LLM request failed:`, err);
+    }
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  const data = await response.json() as {
-    content?: Array<{ type: string; name?: string; input?: Record<string, unknown> }>;
-    usage?: { input_tokens?: number; output_tokens?: number };
-  };
-
-  if (!data.content || !Array.isArray(data.content)) return null;
-
-  const toolBlock = data.content.find(b => b.type === 'tool_use' && b.name === opts.toolName);
-  if (!toolBlock?.input) return null;
-
-  return {
-    input: toolBlock.input,
-    usage: {
-      input_tokens: data.usage?.input_tokens ?? 0,
-      output_tokens: data.usage?.output_tokens ?? 0,
-    },
-  };
 }
 
 // --- OpenAI ---

@@ -205,7 +205,7 @@ describe('card generate route', () => {
 
   it('returns full AlanCardV1 payload for admin cards create when output=full', async () => {
     const exportedCard = makeAlanCard([0.1, 0.2, 0.3]);
-    generateAlanCardMock.mockResolvedValue({
+    generateAlanCardFromFieldsMock.mockResolvedValue({
       card: exportedCard,
       raw_card: makeAlanCard(null),
       extracted_fields: {
@@ -277,7 +277,7 @@ describe('card generate route', () => {
 
   it('preserves explicit source_text while appending structured supplemental context for cards create', async () => {
     const exportedCard = makeAlanCard([0.1, 0.2, 0.3]);
-    generateAlanCardMock.mockResolvedValue({
+    generateAlanCardFromFieldsMock.mockResolvedValue({
       card: exportedCard,
       raw_card: makeAlanCard(null),
       extracted_fields: {
@@ -335,10 +335,12 @@ describe('card generate route', () => {
       }),
     });
 
-    const firstCall = generateAlanCardMock.mock.calls[0]?.[0] as {
+    const firstCall = generateAlanCardFromFieldsMock.mock.calls[0]?.[0] as {
+      fields: { name: string };
       sourceText: string;
       embeddingConfig?: { baseUrl?: string; apiKey?: string; model?: string };
     };
+    expect(firstCall.fields.name).toBe('Luna');
     expect(firstCall.sourceText).toContain(sourceText);
     expect(firstCall.sourceText).toContain('Structured supplement:');
     expect(firstCall.embeddingConfig).toEqual({
@@ -346,12 +348,12 @@ describe('card generate route', () => {
       apiKey: 'embedding-key',
       model: 'test-embedding-model',
     });
-    expect(generateAlanCardFromFieldsMock).not.toHaveBeenCalled();
+    expect(generateAlanCardMock).not.toHaveBeenCalled();
   });
 
   it('builds richer structured source text with extended character-book metadata when source_text is absent', async () => {
     const exportedCard = makeAlanCard([0.1, 0.2, 0.3]);
-    generateAlanCardMock.mockResolvedValue({
+    generateAlanCardFromFieldsMock.mockResolvedValue({
       card: exportedCard,
       raw_card: makeAlanCard(null),
       extracted_fields: {
@@ -434,7 +436,7 @@ describe('card generate route', () => {
       }),
     });
 
-    const firstCall = generateAlanCardMock.mock.calls[0]?.[0] as {
+    const firstCall = generateAlanCardFromFieldsMock.mock.calls[0]?.[0] as {
       sourceText: string;
     };
     expect(firstCall.sourceText).toContain('Gender: female');
@@ -451,7 +453,7 @@ describe('card generate route', () => {
 
   it('forwards api v1 cards create through the standard envelope', async () => {
     const exportedCard = makeAlanCard([0.1, 0.2, 0.3]);
-    generateAlanCardMock.mockResolvedValue({
+    generateAlanCardFromFieldsMock.mockResolvedValue({
       card: exportedCard,
       raw_card: makeAlanCard(null),
       extracted_fields: {

@@ -7,7 +7,7 @@ import type { AlanConfig } from '../../types/actions.js';
 import type { EmotionDimension } from '../../types/index.js';
 import type { ExtractedFields, LLMStats } from './types.js';
 import { detectLanguage } from '../index.js';
-import { callGeneratorLLM } from './llm-client.js';
+import { callGeneratorLLM, resolveImportLLMConfig } from './llm-client.js';
 import type { ToolDefinition } from './llm-client.js';
 
 const EMOTION_DIMENSIONS: EmotionDimension[] = ['joy', 'sadness', 'anger', 'anxiety', 'longing', 'trust'];
@@ -116,10 +116,7 @@ export async function extractCharacterFields(
   sourceText: string,
   config: AlanConfig,
 ): Promise<ExtractResult | null> {
-  const baseUrl = config.import_llm_base_url ?? config.system1_base_url;
-  const model = config.import_llm_model ?? config.system1_model;
-  const apiKey = config.import_llm_api_key ?? config.s1_api_key;
-  const format = config.import_llm_api_format ?? config.system1_api_format ?? 'anthropic';
+  const llm = resolveImportLLMConfig(config);
 
   const lang = detectLanguage(sourceText);
   const toolDef = buildToolDefinition(lang);
@@ -139,10 +136,7 @@ export async function extractCharacterFields(
   ].join('\n');
 
   const result = await callGeneratorLLM({
-    baseUrl,
-    model,
-    apiKey,
-    format,
+    ...llm,
     systemPrompt,
     userMessage: sourceText,
     toolName: 'extract_character_fields',
